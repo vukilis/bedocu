@@ -17,3 +17,6 @@ backend/internal/web/dist/*
 # Editors / OS
 .DS_Store
 *.swp
+
+# Editor settings
+.vscode/
