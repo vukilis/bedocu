@@ -72,7 +72,11 @@ func TestPatchPreferences(t *testing.T) {
 		{"anonymous", `{"theme":"dark"}`, nil, http.StatusUnauthorized, ""},
 		{"no CSRF header", `{"theme":"dark"}`, []reqOpt{withCookie(cookie), noCSRFHeader()}, http.StatusForbidden, ""},
 		{"invalid theme", `{"theme":"neon"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
-		{"unknown field", `{"date_format":"YYYY-MM-DD"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
+		{"unknown field", `{"color":"red"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
+		{"invalid date format", `{"date_format":"DD/MM/YY"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
+		{"invalid syntax theme", `{"syntax_theme":"neon"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
+		{"text size too small", `{"note_text_size":9}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
+		{"text size too large", `{"note_text_size":33}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"empty", `{}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"dark", `{"theme":"dark"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "dark"},
 		{"light", `{"theme":"light"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "light"},
@@ -94,5 +98,32 @@ func TestPatchPreferences(t *testing.T) {
 				t.Errorf("GET after PATCH theme %q, want %q", got, tt.wantTheme)
 			}
 		})
+	}
+}
+
+func TestPatchPreferencesAllFields(t *testing.T) {
+	e, cookie := newPrefsEnv(t)
+	body := `{"theme":"dark","date_format":"YYYY-MM-DD","time_format":"12h","first_day_of_week":"sunday",` +
+		`"autosave":false,"note_text_size":20,"syntax_theme":"nord"}`
+	rec := e.do(http.MethodPatch, "/api/v1/me/preferences", body, withCookie(cookie))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	want := prefs.Preferences{
+		Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h", FirstDayOfWeek: "sunday",
+		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
+	}
+	if got := decodePrefs(t, rec.Body.Bytes()); got != want {
+		t.Fatalf("PATCH response %+v, want %+v", got, want)
+	}
+	// A partial patch keeps everything else.
+	rec = e.do(http.MethodPatch, "/api/v1/me/preferences", `{"time_format":"24h"}`, withCookie(cookie))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	want.TimeFormat = "24h"
+	rec = e.do(http.MethodGet, "/api/v1/me/preferences", "", withCookie(cookie))
+	if got := decodePrefs(t, rec.Body.Bytes()); got != want {
+		t.Fatalf("GET after partial PATCH %+v, want %+v", got, want)
 	}
 }

@@ -33,4 +33,4 @@ defaults:                 # default user preferences (users can override in Sett
   first_day_of_week: monday # monday|sunday
   autosave: true          # save while typing; false = only on Save / Ctrl+S
   note_text_size: 16      # px, 10-32
-  syntax_theme: github-dark # Monaco/shiki theme for code
+  syntax_theme: github-dark # Monaco/shiki theme for code; one of config.SyntaxThemes (e.g. dracula, nord, one-dark-pro, github-light)

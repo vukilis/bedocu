@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
@@ -90,6 +91,18 @@ func resetAdmin(ctx context.Context, args []string, stdin io.Reader, stdout io.W
 		cfg.Auth.PasswordMinLength)
 	if err != nil {
 		return err
+	}
+	action := "reset_admin"
+	if res.Created {
+		action = "reset_admin_create"
+	}
+	// Synchronous: the CLI has no background audit writer. A failure here
+	// must not hide that the reset itself worked.
+	if err := audit.Insert(ctx, database, audit.Entry{
+		UserID: res.UserID, Category: audit.CatAuth, Action: action, TargetType: "user", TargetID: audit.ID(res.UserID),
+		Meta: map[string]any{"username": strings.TrimSpace(*username), "revoked_sessions": res.RevokedSessions, "via": "cli"},
+	}); err != nil {
+		fmt.Fprintf(stdout, "warning: could not write the audit log entry: %v\n", err)
 	}
 	if res.Created {
 		fmt.Fprintf(stdout, "created admin user %q (id %d)\n", strings.TrimSpace(*username), res.UserID)

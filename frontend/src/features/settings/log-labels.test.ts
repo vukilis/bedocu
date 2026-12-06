@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import type { LogEntry } from "@/lib/api/types";
+import { formatBytes, logDetails, logLabel } from "./log-labels";
+
+const entry = (
+  category: LogEntry["category"],
+  action: string,
+  meta: Record<string, unknown> = {},
+) => ({
+  category,
+  action,
+  meta,
+});
+
+describe("log labels", () => {
+  it("names known and unknown actions", () => {
+    expect(logLabel(entry("auth", "login"))).toBe("Signed in");
+    expect(logLabel(entry("admin", "binding_set"))).toBe("Granted a role access to a category");
+    expect(logLabel(entry("document", "share_create"))).toBe("Share create");
+  });
+
+  it.each([
+    [entry("document", "update", { title: "Plan", version: 3 }), "“Plan”"],
+    [
+      entry("document", "update", { title: "B", old_title: "A", autosave: true }),
+      "“A” → “B” · autosave",
+    ],
+    [entry("document", "update", { title: "B", from_folder: "", folder: "x" }), "“B” · moved"],
+    [entry("category", "rename", { old_name: "Old", name: "New" }), "“Old” → “New”"],
+    [
+      entry("settings", "username_change", {
+        old_username: "ana",
+        new_username: "ana2",
+        fields: ["username"],
+      }),
+      "“ana” → “ana2”",
+    ],
+    [
+      entry("settings", "preferences_update", { changed: ["theme", "note_text_size"] }),
+      "theme, note text size",
+    ],
+    [
+      entry("auth", "login_failed", { username: "bob", reason: "invalid_credentials" }),
+      "@bob · invalid credentials",
+    ],
+    [entry("session", "revoke_others", { count: 1 }), "1 session"],
+    [
+      entry("document", "backup_download", { documents: 3, attachments: 1, categories: 2 }),
+      "3 documents · 1 attachment",
+    ],
+    [
+      entry("admin", "binding_set", { category_id: 4, can_read: true, can_write: false }),
+      "read only",
+    ],
+    [
+      entry("admin", "user_delete", { username: "x", categories_transferred: 2 }),
+      "@x · 2 categories transferred",
+    ],
+    [entry("attachment", "upload", { name: "a.png", size_bytes: 2048 }), "“a.png” · 2.0 KB"],
+    [entry("auth", "logout"), ""],
+  ])("describes %o", (e, want) => {
+    expect(logDetails(e)).toBe(want);
+  });
+
+  it("formats bytes", () => {
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(25 * 1024 * 1024)).toBe("25 MB");
+  });
+});

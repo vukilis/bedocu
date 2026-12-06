@@ -5,8 +5,12 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/url"
+	"path"
 	"strconv"
+	"strings"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 )
 
@@ -19,6 +23,9 @@ type UserResponse struct {
 	DisplayName string   `json:"display_name"`
 	Roles       []string `json:"roles"`
 	IsAdmin     bool     `json:"is_admin"`
+	// AvatarURL is the uploaded avatar (versioned, cacheable forever); null =
+	// show the generated initials avatar.
+	AvatarURL *string `json:"avatar_url"`
 }
 
 func userResponse(u *auth.User) UserResponse {
@@ -28,8 +35,22 @@ func userResponse(u *auth.User) UserResponse {
 	}
 	return UserResponse{
 		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
-		Roles: roles, IsAdmin: u.IsAdmin(),
+		Roles: roles, IsAdmin: u.IsAdmin(), AvatarURL: avatarURL(u.ID, u.AvatarPath),
 	}
+}
+
+// avatarURL is /api/v1/users/{id}/avatar?v=<file name>: every upload gets a
+// new random file name, so the URL changes whenever the image does.
+func avatarURL(userID int64, avatarPath string) *string {
+	if avatarPath == "" {
+		return nil
+	}
+	v := path.Base(avatarPath)
+	if i := strings.IndexByte(v, '.'); i > 0 {
+		v = v[:i]
+	}
+	u := "/api/v1/users/" + strconv.FormatInt(userID, 10) + "/avatar?v=" + url.QueryEscape(v)
+	return &u
 }
 
 // LoginRequest is the body of POST /api/v1/auth/login.
@@ -77,16 +98,30 @@ func handleLogin(d Deps) http.HandlerFunc {
 			IP: a.ClientIP(r), UserAgent: r.UserAgent(),
 		})
 		var rl *auth.RateLimitedError
+		failed := func(action, reason string) {
+			// Attributed to the account if it exists, so its owner sees the attempts.
+			e := audit.Entry{
+				UserID: audit.Anonymous, Level: audit.Warn, Category: audit.CatAuth, Action: action,
+				Meta: map[string]any{"username": req.Username, "reason": reason},
+			}
+			if id, ok := a.UserIDByName(r.Context(), req.Username); ok {
+				e.UserID = id
+			}
+			record(d, r, e)
+		}
 		switch {
 		case err == nil:
 		case errors.As(err, &rl):
+			failed("login_rate_limited", "too_many_attempts")
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(rl.RetryAfter.Seconds()))))
 			WriteError(w, http.StatusTooManyRequests, CodeTooManyRequests, "too many login attempts, try again later")
 			return
 		case errors.Is(err, auth.ErrInvalidCredentials):
+			failed("login_failed", "invalid_credentials")
 			WriteError(w, http.StatusUnauthorized, CodeInvalidCredentials, "invalid username or password")
 			return
 		case errors.Is(err, auth.ErrUserDisabled):
+			failed("login_failed", "account_disabled")
 			WriteError(w, http.StatusForbidden, CodeAccountDisabled, "this account is disabled")
 			return
 		default:
@@ -102,6 +137,11 @@ func handleLogin(d Deps) http.HandlerFunc {
 			}
 		}
 		auth.SetSessionCookie(w, res.Token, res.IssuedAt, res.ExpiresAt, a.Options().CookieSecure)
+		record(d, r, audit.Entry{
+			UserID: res.User.ID, Category: audit.CatAuth, Action: "login",
+			TargetType: "session", TargetID: audit.ID(res.User.SessionID),
+			Meta: map[string]any{"user_agent": r.UserAgent()},
+		})
 		WriteJSON(w, http.StatusOK, userResponse(res.User))
 	}
 }
@@ -117,6 +157,7 @@ func handleLogout(d Deps) http.HandlerFunc {
 				WriteError(w, http.StatusInternalServerError, CodeInternal, "internal error")
 				return
 			}
+			record(d, r, audit.Entry{Category: audit.CatAuth, Action: "logout", TargetType: "session", TargetID: audit.ID(u.SessionID)})
 		}
 		auth.ClearSessionCookie(w, a.Options().CookieSecure)
 		w.Header().Set("Cache-Control", "no-store")

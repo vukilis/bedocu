@@ -48,8 +48,10 @@ type User struct {
 	Username    string
 	Email       string
 	DisplayName string
-	Roles       []string
-	SessionID   int64
+	// AvatarPath is the uploaded avatar relative to paths.data; "" = none.
+	AvatarPath string
+	Roles      []string
+	SessionID  int64
 }
 
 // IsAdmin reports whether the user has the built-in admin role.
@@ -190,7 +192,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, er
 	return &LoginResult{
 		User: &User{
 			ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
-			Roles: roles, SessionID: sessionID,
+			AvatarPath: u.AvatarPath, Roles: roles, SessionID: sessionID,
 		},
 		Token:     token,
 		IssuedAt:  expires.Add(-s.opts.SessionTTL),
@@ -280,8 +282,50 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*User, error)
 	}
 	return &User{
 		ID: row.UserID, Username: row.Username, Email: row.Email, DisplayName: row.DisplayName,
-		Roles: roles, SessionID: row.SessionID,
+		AvatarPath: row.AvatarPath, Roles: roles, SessionID: row.SessionID,
 	}, nil
+}
+
+// UserIDByName returns the id of the user with that (case-insensitive)
+// username, for attributing failed logins.
+func (s *Service) UserIDByName(ctx context.Context, username string) (int64, bool) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return 0, false
+	}
+	u, err := s.db.Read.GetUserByUsername(ctx, username)
+	if err != nil {
+		return 0, false
+	}
+	return u.ID, true
+}
+
+// CheckPassword verifies the password of an authenticated user before a
+// sensitive change (password change, account deletion). Attempts count
+// against the same per-IP and per-username limits as logins, so a stolen
+// session can't be used to brute-force the password. Errors:
+// *RateLimitedError, ErrInvalidCredentials, or an internal error.
+func (s *Service) CheckPassword(ctx context.Context, userID int64, ip netip.Addr, password string) error {
+	u, err := s.db.Read.GetUserByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("get user: %w", err)
+	}
+	ipKey := ip.String()
+	if ok, retry := s.limiter.Reserve(ipKey, u.Username); !ok {
+		return &RateLimitedError{RetryAfter: retry}
+	}
+	if password == "" || len(password) > MaxPasswordBytes {
+		return ErrInvalidCredentials
+	}
+	ok, err := s.hasher.Verify(password, u.PasswordHash)
+	if err != nil {
+		return fmt.Errorf("verify password for user %d: %w", u.ID, err)
+	}
+	if !ok {
+		return ErrInvalidCredentials
+	}
+	s.limiter.Success(ipKey, u.Username)
+	return nil
 }
 
 // Logout deletes the session.

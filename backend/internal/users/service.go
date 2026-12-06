@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,23 +91,40 @@ type Config struct {
 	Hasher            *auth.Hasher
 	Notes             *notes.Service // category lock for ownership transfer on delete
 	PasswordMinLength int
-	Now               func() time.Time // nil: time.Now
+	// Avatars stores uploaded avatars; nil disables SetAvatar.
+	Avatars *AvatarStore
+	// MaxAvatarBytes is the upload limit for avatars (uploads.max_avatar_kb).
+	MaxAvatarBytes int64
+	Logger         *slog.Logger     // nil: slog.Default()
+	Now            func() time.Time // nil: time.Now
 }
 
 // Service implements user management.
 type Service struct {
-	db     *db.DB
-	hasher *auth.Hasher
-	notes  *notes.Service
-	minPw  int
-	now    func() time.Time
+	db        *db.DB
+	hasher    *auth.Hasher
+	notes     *notes.Service
+	minPw     int
+	avatars   *AvatarStore
+	maxAvatar int64
+	logger    *slog.Logger
+	now       func() time.Time
 }
 
 // NewService returns a Service.
 func NewService(c Config) *Service {
-	s := &Service{db: c.DB, hasher: c.Hasher, notes: c.Notes, minPw: c.PasswordMinLength, now: c.Now}
+	s := &Service{
+		db: c.DB, hasher: c.Hasher, notes: c.Notes, minPw: c.PasswordMinLength,
+		avatars: c.Avatars, maxAvatar: c.MaxAvatarBytes, logger: c.Logger, now: c.Now,
+	}
 	if s.now == nil {
 		s.now = time.Now
+	}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	if s.maxAvatar <= 0 {
+		s.maxAvatar = 1 << 20
 	}
 	return s
 }
@@ -441,16 +459,22 @@ type DeleteResult struct {
 // row. actorID can't delete themselves here (that is Settings → Delete
 // account). Errors: ErrNotFound, ErrSelf, ErrLastAdmin.
 func (s *Service) Delete(ctx context.Context, actorID, id int64) (DeleteResult, error) {
-	var res DeleteResult
 	if actorID == id {
-		return res, ErrSelf
+		return DeleteResult{}, ErrSelf
 	}
+	return s.deleteUser(ctx, id)
+}
+
+func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error) {
+	var res DeleteResult
+	var avatar string
 	err := s.notes.WithCategoryLock(func() error {
 		return s.db.WithTx(ctx, func(q *gen.Queries) error {
 			u, err := requireUser(ctx, q, id)
 			if err != nil {
 				return err
 			}
+			avatar = u.AvatarPath
 			if err := guardLastAdmin(ctx, q, id); err != nil {
 				return err
 			}
@@ -479,6 +503,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id int64) (DeleteResult, 
 	if err != nil {
 		return DeleteResult{}, fmt.Errorf("users: delete: %w", err)
 	}
+	s.removeAvatarFile(ctx, avatar)
 	return res, nil
 }
 

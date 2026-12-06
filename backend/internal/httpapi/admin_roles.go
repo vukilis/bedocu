@@ -95,6 +95,7 @@ func handleAdminCreateRole(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "create role", err)
 			return
 		}
+		logAdmin(d, r, "role_create", "role", role.ID, map[string]any{"name": role.Name})
 		writeRole(w, r, d, http.StatusCreated, role.ID)
 	}
 }
@@ -110,10 +111,16 @@ func handleAdminUpdateRole(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
+		old, err := d.Roles.GetRole(r.Context(), id)
+		if err != nil {
+			writeAdminError(w, r, d, "update role", err)
+			return
+		}
 		if err := d.Roles.UpdateRole(r.Context(), id, req.Name, req.Description); err != nil {
 			writeAdminError(w, r, d, "update role", err)
 			return
 		}
+		logAdmin(d, r, "role_update", "role", id, map[string]any{"old_name": old.Name, "name": req.Name})
 		writeRole(w, r, d, http.StatusOK, id)
 	}
 }
@@ -125,10 +132,16 @@ func handleAdminDeleteRole(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		old, err := d.Roles.GetRole(r.Context(), id)
+		if err != nil {
+			writeAdminError(w, r, d, "delete role", err)
+			return
+		}
 		if err := d.Roles.DeleteRole(r.Context(), id); err != nil {
 			writeAdminError(w, r, d, "delete role", err)
 			return
 		}
+		logAdmin(d, r, "role_delete", "role", id, map[string]any{"name": old.Name})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -163,6 +176,9 @@ func handleAdminSetBinding(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "set binding", err)
 			return
 		}
+		logAdmin(d, r, "binding_set", "role", roleID, map[string]any{
+			"category_id": catID, "can_read": req.CanRead || req.CanWrite, "can_write": req.CanWrite,
+		})
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
 }
@@ -178,6 +194,7 @@ func handleAdminDeleteBinding(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "delete binding", err)
 			return
 		}
+		logAdmin(d, r, "binding_delete", "role", roleID, map[string]any{"category_id": catID})
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
 }
@@ -216,10 +233,12 @@ func handleAdminTransferCategory(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 1<<10, &req) {
 			return
 		}
-		if _, err := d.Notes.TransferCategory(r.Context(), id, req.OwnerID); err != nil {
+		c, err := d.Notes.TransferCategory(r.Context(), id, req.OwnerID)
+		if err != nil {
 			writeAdminError(w, r, d, "transfer category", err)
 			return
 		}
+		logAdmin(d, r, "category_transfer", "category", id, map[string]any{"name": c.Name, "new_owner_id": req.OwnerID})
 		writeCategory(w, r, d, http.StatusOK, id)
 	}
 }

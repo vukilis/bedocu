@@ -32,6 +32,8 @@ const (
 	CodeRoleNameTaken = "role_name_taken" // 409: role create/rename
 	CodeBuiltinRole   = "builtin_role"    // 400: rename/delete/bind a built-in role
 	CodeLastAdmin     = "last_admin"      // 409: would leave no active admin
+
+	CodeWrongPassword = "wrong_password" // 400: current password check failed (password change, account delete)
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

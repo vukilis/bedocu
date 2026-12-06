@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
@@ -23,6 +26,10 @@ const shutdownTimeout = 10 * time.Second
 
 // sessionCleanupInterval is how often expired sessions are deleted.
 const sessionCleanupInterval = 15 * time.Minute
+
+// auditRetentionInterval is how often audit log entries older than
+// logs.retention_days are deleted.
+const auditRetentionInterval = 24 * time.Hour
 
 // shutdownHook runs after the HTTP server has stopped and before the
 // database is closed, e.g. to flush buffered writers into the DB.
@@ -59,18 +66,29 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		logger.Info("database closed")
 	}()
 
-	// TODO(phase7): append the audit log writer's flush here, e.g.
-	// {name: "audit log", fn: auditWriter.Close}; it must drain its buffer
-	// into database.Write before the DB is closed.
-	var hooks []shutdownHook
+	// The audit writer drains its buffer into the DB on shutdown, after the
+	// HTTP server has stopped and before the DB is closed.
+	auditLog := audit.New(database, audit.Options{Logger: logger})
+	hooks := []shutdownHook{{name: "audit log", fn: auditLog.Close}}
+	// Startup failures return before the hooks run; Close is idempotent, so
+	// this only does work on those paths (defers run before the DB close).
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		_ = auditLog.Close(cctx)
+	}()
 
 	authSvc, closeGeo, err := newAuthService(cfg, database, logger)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = closeGeo() }()
-	if _, err := auth.Bootstrap(ctx, database, authSvc.Hasher(), adminCredentials(cfg), cfg.Auth.PasswordMinLength, logger); err != nil {
+	created, err := auth.Bootstrap(ctx, database, authSvc.Hasher(), adminCredentials(cfg), cfg.Auth.PasswordMinLength, logger)
+	if err != nil {
 		return err
+	}
+	if created {
+		logBootstrap(ctx, database, auditLog, cfg.Admin.Username)
 	}
 	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, logger)
 	if err != nil {
@@ -81,11 +99,20 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	// Expired-session cleanup + limiter sweep; stopped and awaited before the DB closes.
+	usersSvc, closeAvatars, err := newUsersService(cfg, database, authSvc, notesSvc, logger)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = closeAvatars() }()
+	// Expired-session cleanup + limiter sweep and audit log retention;
+	// stopped and awaited before the DB closes.
 	bgCtx, stopBG := context.WithCancel(ctx)
-	bgDone := make(chan struct{})
-	go func() { defer close(bgDone); authSvc.RunMaintenance(bgCtx, sessionCleanupInterval) }()
-	defer func() { stopBG(); <-bgDone }()
+	var bg sync.WaitGroup
+	bg.Go(func() { authSvc.RunMaintenance(bgCtx, sessionCleanupInterval) })
+	bg.Go(func() {
+		auditLog.RunRetention(bgCtx, time.Duration(cfg.Logs.RetentionDays)*24*time.Hour, auditRetentionInterval)
+	})
+	defer func() { stopBG(); bg.Wait() }()
 
 	spa, err := web.Handler()
 	if err != nil {
@@ -103,8 +130,9 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		RBAC:   rbac.New(database),
 
 		Attachments: attachmentsSvc,
-		Users:       newUsersService(cfg, database, authSvc, notesSvc),
+		Users:       usersSvc,
 		Roles:       rbac.NewManager(database),
+		Audit:       auditLog,
 	})
 
 	addr := cfg.Server.Addr()
@@ -174,4 +202,16 @@ func serveUntilDone(ctx context.Context, srv *http.Server, ln net.Listener, logg
 	// Shutdown hooks (audit flush) and DB close follow in runServe.
 	logger.Info("http server stopped")
 	return nil
+}
+
+// logBootstrap records the creation of the first admin (category auth).
+func logBootstrap(ctx context.Context, database *db.DB, log *audit.Service, username string) {
+	var uid int64
+	if u, err := database.Read.GetUserByUsername(ctx, strings.TrimSpace(username)); err == nil {
+		uid = u.ID
+	}
+	log.Log(audit.Entry{
+		UserID: uid, Category: audit.CatAuth, Action: "admin_bootstrap", TargetType: "user", TargetID: audit.ID(uid),
+		Meta: map[string]any{"username": strings.TrimSpace(username)},
+	})
 }

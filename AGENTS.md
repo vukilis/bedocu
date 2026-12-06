@@ -57,10 +57,10 @@ bedocu/
 │       ├── db/                 # migrations/*.sql, queries/*.sql, gen/ (sqlc output, don't edit)
 │       ├── auth/               # passwords, sessions, middleware, rate limiting
 │       ├── rbac/               # roles, category permissions
-│       ├── users/              # admin user management (create, roles, disable, delete, sessions)
+│       ├── users/              # admin user management + self-service profile, avatars, account delete
 │       ├── notes/              # filesystem store, versions, reconcile, backup zip
 │       ├── attachments/
-│       ├── audit/              # user activity log (async, batched writer)
+│       ├── audit/              # user activity log (async batched writer, retention, filtered list)
 │       ├── prefs/              # user preferences
 │       ├── httpapi/            # handlers, router, JSON helpers, errors
 │       └── web/                # go:embed of dist/, static file server
@@ -127,6 +127,8 @@ Until the `justfile` exists, run the underlying commands directly.
 - At least one admin must always exist: block deleting or demoting the last admin.
 - The Markdown preview never renders raw HTML. Sanitize with DOMPurify anyway.
 - Serve attachments with `X-Content-Type-Options: nosniff`. Serve non-images with `Content-Disposition: attachment`.
+- **Avatars:** never store the uploaded bytes. `users.ProcessAvatar` decodes (JPEG/PNG/GIF/WebP, refusing images over 40 MP), applies EXIF orientation, center-crops, scales to 256×256 and re-encodes (JPEG if opaque, else PNG), which also strips metadata. Files live in `data/avatars/` under a random name per upload, opened through `os.Root`. URLs carry `?v=` and are served `private, immutable`, only to the owner and admins (others get 404). Decoding uses `golang.org/x/image` (WebP + high-quality scaling).
+- Self-service actions that need the current password (password change, account delete) go through `auth.CheckPassword`, which shares the login rate limiter. A password change revokes the user's other sessions.
 
 ### Permissions (RBAC)
 
@@ -155,6 +157,9 @@ Until the `justfile` exists, run the underlying commands directly.
 - Levels: `info`, `warn`, `error`. Categories: `auth`, `document`, `category`, `settings`, `admin`, `attachment`, `session`.
 - Writes go through a buffered channel and are batch-inserted every 1 s or every 100 entries, so request handlers never wait on log inserts. Flush on shutdown.
 - Delete entries older than `BEDOCU_LOG_RETENTION_DAYS` in a daily background job.
+- Handlers log through `record(d, r, audit.Entry{...})` (`internal/httpapi/audit.go`), which fills in the user and client IP; admin actions use `logAdmin`. Put names (old/new title, username, role) into `Meta`, since targets may be renamed or deleted later. Never log secrets or document content.
+- An entry's `user_id` becomes NULL if the user no longer exists (insert is FK-safe). `audit.Anonymous` marks entries with no user (e.g. a deleted account); failed logins are attributed to the targeted account when it exists.
+- The CLI (`reset-admin`) writes synchronously with `audit.Insert`, since it has no long-running writer.
 
 ### HTTP API
 

@@ -83,3 +83,19 @@ WHERE id = sqlc.arg(id) AND disabled_at IS NULL;
 -- action); documents, versions, attachments and logs keep their rows with
 -- the user reference set to NULL ("deleted user").
 DELETE FROM users WHERE id = ?;
+
+-- ---------------------------------------------------------------- Phase 7:
+-- self-service profile (Settings).
+
+-- name: UpdateUserProfile :exec
+UPDATE users
+SET username = sqlc.arg(username), email = sqlc.arg(email), display_name = sqlc.arg(display_name),
+    updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id);
+
+-- name: UsernameTakenByOther :one
+SELECT EXISTS (SELECT 1 FROM users WHERE username = sqlc.arg(username) AND id <> sqlc.arg(id)) AS taken;
+
+-- name: SetUserAvatar :exec
+-- avatar_path is relative to paths.data ('' = generated initials avatar).
+UPDATE users SET avatar_path = sqlc.arg(avatar_path), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id);

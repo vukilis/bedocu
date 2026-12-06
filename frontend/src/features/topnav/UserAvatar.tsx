@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { avatarColor, initials } from "./avatar";
 
-/** User avatar: the uploaded image if any (Phase 7), else colored initials. */
+/** User avatar: the uploaded image if any, else colored initials (also while the image loads). */
 export function UserAvatar({
   username,
   name,

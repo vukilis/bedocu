@@ -22,7 +22,8 @@ export type ErrorCode =
   | "username_taken"
   | "role_name_taken"
   | "builtin_role"
-  | "last_admin";
+  | "last_admin"
+  | "wrong_password";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -48,6 +49,22 @@ export interface User {
   display_name: string;
   roles: string[];
   is_admin: boolean;
+  /** Uploaded avatar (versioned URL, cacheable); null = generated initials avatar. */
+  avatar_url: string | null;
+}
+
+/** PATCH /api/v1/me body (Go: httpapi.ProfilePatch). Absent fields are kept. */
+export interface ProfilePatch {
+  username?: string;
+  email?: string;
+  /** "" falls back to the username. */
+  display_name?: string;
+}
+
+/** PUT /api/v1/me/password body (Go: httpapi.PasswordChangeRequest). */
+export interface PasswordChangeRequest {
+  current_password: string;
+  new_password: string;
 }
 
 export type Theme = "light" | "dark" | "system";
@@ -65,10 +82,8 @@ export interface Preferences {
   syntax_theme: string;
 }
 
-/** PATCH /api/v1/me/preferences body (Go: httpapi.PreferencesPatch). Only theme for now (Phase 7 adds the rest). */
-export interface PreferencesPatch {
-  theme?: Theme;
-}
+/** PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept. */
+export type PreferencesPatch = Partial<Preferences>;
 
 /** POST /api/v1/auth/login body (Go: httpapi.LoginRequest). */
 export interface LoginRequest {
@@ -195,6 +210,70 @@ export interface ClientConfig {
   allowed_upload_types: string[];
   max_document_mb: number;
   autosave_debounce_ms: number;
+  max_avatar_kb: number;
+  password_min_length: number;
+}
+
+/** GET /api/v1/me/sessions and /admin/users/{id}/sessions item (Go: httpapi.SessionResponse). */
+export interface Session {
+  id: number;
+  os: string;
+  browser: string;
+  ip: string;
+  /** "" = unknown (no GeoIP). */
+  location: string;
+  user_agent: string;
+  created_at: number;
+  last_seen_at: number;
+  expires_at: number;
+  /** The session making this request. */
+  current: boolean;
+}
+
+// ---------------------------------------------------------------- audit log (Phase 7)
+
+/** Audit log levels (Go: audit.Levels). */
+export const LOG_LEVELS = ["info", "warn", "error"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** Audit log categories (Go: audit.Categories). */
+export const LOG_CATEGORIES = [
+  "auth",
+  "document",
+  "category",
+  "settings",
+  "admin",
+  "attachment",
+  "session",
+] as const;
+export type LogCategory = (typeof LOG_CATEGORIES)[number];
+
+/** GET /api/v1/me/logs and /admin/logs item (Go: httpapi.LogEntryResponse). */
+export interface LogEntry {
+  id: number;
+  /** Who did it; null = anonymous, system or deleted user. */
+  user: UserRef | null;
+  created_at: number;
+  level: LogLevel;
+  category: LogCategory;
+  /** snake_case, e.g. "login_failed". */
+  action: string;
+  target_type: string;
+  target_id: string;
+  ip: string;
+  meta: Record<string, unknown>;
+}
+
+/** Filters of the log list; every field is optional. */
+export interface LogFilter {
+  /** Unix ms, inclusive. */
+  from?: number;
+  /** Unix ms, inclusive. */
+  to?: number;
+  level?: LogLevel;
+  category?: LogCategory;
+  /** Admin view only: one user. */
+  user_id?: number;
 }
 
 // ---------------------------------------------------------------- admin (Phase 6)
@@ -239,22 +318,6 @@ export interface AdminDeleteUserResult {
   categories_transferred: number;
   /** 0 when nothing was transferred. */
   new_owner_id: number;
-}
-
-/** GET /api/v1/admin/users/{id}/sessions item (Go: httpapi.AdminSessionResponse). */
-export interface AdminSession {
-  id: number;
-  os: string;
-  browser: string;
-  ip: string;
-  /** "" = unknown (no GeoIP). */
-  location: string;
-  user_agent: string;
-  created_at: number;
-  last_seen_at: number;
-  expires_at: number;
-  /** The session making this request. */
-  current: boolean;
 }
 
 /** A role ↔ category grant (Go: httpapi.BindingResponse). */

@@ -15,7 +15,7 @@ SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, no
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
-// default" (config.Defaults). Phase 7 (settings page) adds the full update.
+// default" (config.Defaults).
 func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPreference, error) {
 	row := q.db.QueryRowContext(ctx, getUserPreferences, userID)
 	var i UserPreference
@@ -33,19 +33,47 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 	return i, err
 }
 
-const setUserTheme = `-- name: SetUserTheme :exec
-INSERT INTO user_preferences (user_id, theme, updated_at)
-VALUES (?1, ?2, ?3)
-ON CONFLICT (user_id) DO UPDATE SET theme = excluded.theme, updated_at = excluded.updated_at
+const updateUserPreferences = `-- name: UpdateUserPreferences :exec
+INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
+                              note_text_size, syntax_theme, updated_at)
+VALUES (?1, ?2, ?3, ?4,
+        ?5, ?6, ?7, ?8,
+        ?9)
+ON CONFLICT (user_id) DO UPDATE SET
+    theme             = COALESCE(excluded.theme, user_preferences.theme),
+    date_format       = COALESCE(excluded.date_format, user_preferences.date_format),
+    time_format       = COALESCE(excluded.time_format, user_preferences.time_format),
+    first_day_of_week = COALESCE(excluded.first_day_of_week, user_preferences.first_day_of_week),
+    autosave          = COALESCE(excluded.autosave, user_preferences.autosave),
+    note_text_size    = COALESCE(excluded.note_text_size, user_preferences.note_text_size),
+    syntax_theme      = COALESCE(excluded.syntax_theme, user_preferences.syntax_theme),
+    updated_at        = excluded.updated_at
 `
 
-type SetUserThemeParams struct {
-	UserID int64   `json:"user_id"`
-	Theme  *string `json:"theme"`
-	Now    int64   `json:"now"`
+type UpdateUserPreferencesParams struct {
+	UserID         int64   `json:"user_id"`
+	Theme          *string `json:"theme"`
+	DateFormat     *string `json:"date_format"`
+	TimeFormat     *string `json:"time_format"`
+	FirstDayOfWeek *string `json:"first_day_of_week"`
+	Autosave       *bool   `json:"autosave"`
+	NoteTextSize   *int64  `json:"note_text_size"`
+	SyntaxTheme    *string `json:"syntax_theme"`
+	Now            int64   `json:"now"`
 }
 
-func (q *Queries) SetUserTheme(ctx context.Context, arg SetUserThemeParams) error {
-	_, err := q.db.ExecContext(ctx, setUserTheme, arg.UserID, arg.Theme, arg.Now)
+// Sets the non-NULL arguments and keeps the other columns (PATCH semantics).
+func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPreferencesParams) error {
+	_, err := q.db.ExecContext(ctx, updateUserPreferences,
+		arg.UserID,
+		arg.Theme,
+		arg.DateFormat,
+		arg.TimeFormat,
+		arg.FirstDayOfWeek,
+		arg.Autosave,
+		arg.NoteTextSize,
+		arg.SyntaxTheme,
+		arg.Now,
+	)
 	return err
 }

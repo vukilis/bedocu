@@ -213,6 +213,42 @@ func (q *Queries) LatestDocumentVersion(ctx context.Context, documentID int64) (
 	return i, err
 }
 
+const listBackupDocuments = `-- name: ListBackupDocuments :many
+SELECT id, path FROM documents
+WHERE category_id = ? AND archived_at IS NULL AND missing_at IS NULL
+ORDER BY path
+`
+
+type ListBackupDocumentsRow struct {
+	ID   int64  `json:"id"`
+	Path string `json:"path"`
+}
+
+// Active documents of a category whose file is present, for the backup zip.
+// path is relative to the notes root (<category>/[<folder>/]<doc>.md).
+func (q *Queries) ListBackupDocuments(ctx context.Context, categoryID int64) ([]ListBackupDocumentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBackupDocuments, categoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBackupDocumentsRow{}
+	for rows.Next() {
+		var i ListBackupDocumentsRow
+		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCategoryDocuments = `-- name: ListCategoryDocuments :many
 SELECT d.id, d.category_id, d.folder, d.title, d.slug, d.version, d.updated_at, d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username

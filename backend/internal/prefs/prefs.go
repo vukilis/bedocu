@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vukilis/bedocu/internal/config"
@@ -68,16 +69,114 @@ func (s *Service) Get(ctx context.Context, userID int64) (Preferences, error) {
 // SetTheme stores userID's theme (light|dark|system) and returns the new
 // effective preferences.
 func (s *Service) SetTheme(ctx context.Context, userID int64, theme string) (Preferences, error) {
-	if !slices.Contains(config.Themes, theme) {
-		return Preferences{}, fmt.Errorf("%w: theme %q", ErrInvalid, theme)
+	p, _, err := s.Update(ctx, userID, Patch{Theme: &theme})
+	return p, err
+}
+
+// Patch changes some preferences; nil fields are kept.
+type Patch struct {
+	Theme          *string `json:"theme"`
+	DateFormat     *string `json:"date_format"`
+	TimeFormat     *string `json:"time_format"`
+	FirstDayOfWeek *string `json:"first_day_of_week"`
+	Autosave       *bool   `json:"autosave"`
+	NoteTextSize   *int    `json:"note_text_size"`
+	SyntaxTheme    *string `json:"syntax_theme"`
+}
+
+// Empty reports whether the patch changes nothing.
+func (p Patch) Empty() bool {
+	return p.Theme == nil && p.DateFormat == nil && p.TimeFormat == nil && p.FirstDayOfWeek == nil &&
+		p.Autosave == nil && p.NoteTextSize == nil && p.SyntaxTheme == nil
+}
+
+// InvalidError names the preference that has a bad value.
+type InvalidError struct {
+	Field string
+	Msg   string
+}
+
+func (e *InvalidError) Error() string { return "prefs: " + e.Field + ": " + e.Msg }
+
+// Unwrap makes errors.Is(err, ErrInvalid) work.
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
+func oneOf(field string, v *string, allowed []string) error {
+	if v != nil && !slices.Contains(allowed, *v) {
+		return &InvalidError{Field: field, Msg: "must be one of " + strings.Join(allowed, ", ")}
 	}
-	err := s.db.Write.SetUserTheme(ctx, gen.SetUserThemeParams{
-		UserID: userID, Theme: &theme, Now: s.now().UnixMilli(),
+	return nil
+}
+
+// Validate checks every set field.
+func (p Patch) Validate() error {
+	if err := oneOf("theme", p.Theme, config.Themes); err != nil {
+		return err
+	}
+	if err := oneOf("date_format", p.DateFormat, config.DateFormats); err != nil {
+		return err
+	}
+	if err := oneOf("time_format", p.TimeFormat, config.TimeFormats); err != nil {
+		return err
+	}
+	if err := oneOf("first_day_of_week", p.FirstDayOfWeek, config.FirstDays); err != nil {
+		return err
+	}
+	if err := oneOf("syntax_theme", p.SyntaxTheme, config.SyntaxThemes); err != nil {
+		return err
+	}
+	if n := p.NoteTextSize; n != nil && (*n < config.MinNoteTextPx || *n > config.MaxNoteTextPx) {
+		return &InvalidError{Field: "note_text_size", Msg: fmt.Sprintf("must be between %d and %d", config.MinNoteTextPx, config.MaxNoteTextPx)}
+	}
+	return nil
+}
+
+// Update stores the set fields of p and returns the new effective
+// preferences plus the names of the preferences whose effective value
+// changed. Errors: *InvalidError (wraps ErrInvalid).
+func (s *Service) Update(ctx context.Context, userID int64, p Patch) (Preferences, []string, error) {
+	if err := p.Validate(); err != nil {
+		return Preferences{}, nil, err
+	}
+	before, err := s.Get(ctx, userID)
+	if err != nil {
+		return Preferences{}, nil, err
+	}
+	var size *int64
+	if p.NoteTextSize != nil {
+		n := int64(*p.NoteTextSize)
+		size = &n
+	}
+	err = s.db.Write.UpdateUserPreferences(ctx, gen.UpdateUserPreferencesParams{
+		UserID: userID, Theme: p.Theme, DateFormat: p.DateFormat, TimeFormat: p.TimeFormat,
+		FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: size, SyntaxTheme: p.SyntaxTheme,
+		Now: s.now().UnixMilli(),
 	})
 	if err != nil {
-		return Preferences{}, fmt.Errorf("prefs: set theme for user %d: %w", userID, err)
+		return Preferences{}, nil, fmt.Errorf("prefs: update user %d: %w", userID, err)
 	}
-	return s.Get(ctx, userID)
+	after, err := s.Get(ctx, userID)
+	if err != nil {
+		return Preferences{}, nil, err
+	}
+	return after, changed(before, after), nil
+}
+
+func changed(a, b Preferences) []string {
+	var out []string
+	add := func(name string, diff bool) {
+		if diff {
+			out = append(out, name)
+		}
+	}
+	add("theme", a.Theme != b.Theme)
+	add("date_format", a.DateFormat != b.DateFormat)
+	add("time_format", a.TimeFormat != b.TimeFormat)
+	add("first_day_of_week", a.FirstDayOfWeek != b.FirstDayOfWeek)
+	add("autosave", a.Autosave != b.Autosave)
+	add("note_text_size", a.NoteTextSize != b.NoteTextSize)
+	add("syntax_theme", a.SyntaxTheme != b.SyntaxTheme)
+	return out
 }
 
 // merge overlays the non-NULL columns of row on p.

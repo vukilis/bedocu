@@ -169,7 +169,8 @@ func TestClientConfigAPI(t *testing.T) {
 	rec := e.as("bob", http.MethodGet, "/api/v1/config", "")
 	wantStatus(t, rec, http.StatusOK, "")
 	c := decodeBody[ClientConfig](t, rec)
-	if c.BaseURL != "https://docs.example.com" || c.MaxUploadMB == 0 || len(c.AllowedUploadTypes) == 0 {
+	if c.BaseURL != "https://docs.example.com" || c.MaxUploadMB == 0 || len(c.AllowedUploadTypes) == 0 ||
+		c.MaxAvatarKB == 0 || c.PasswordMinLength == 0 {
 		t.Fatalf("config: %+v", c)
 	}
 	wantStatus(t, e.do(http.MethodGet, "/api/v1/config", ""), http.StatusUnauthorized, CodeUnauthorized)

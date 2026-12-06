@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
@@ -110,20 +112,20 @@ func registerDocumentRoutes(api *http.ServeMux, d Deps) {
 
 // authorizeDocument loads document id's metadata and checks act on its
 // category. Missing, archived and hidden documents are all 404.
-func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (id, categoryID int64, ok bool) {
+func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (id int64, meta gen.GetDocumentRow, ok bool) {
 	id, ok = pathID(w, r)
 	if !ok {
-		return 0, 0, false
+		return 0, meta, false
 	}
 	meta, err := d.Notes.DocumentMeta(r.Context(), id)
 	if err != nil {
 		writeNotesError(w, r, d, "load document", err)
-		return 0, 0, false
+		return 0, meta, false
 	}
 	if !authorize(w, r, d, act, meta.CategoryID) {
-		return 0, 0, false
+		return 0, meta, false
 	}
-	return id, meta.CategoryID, true
+	return id, meta, true
 }
 
 // GET /api/v1/documents/{id}
@@ -164,6 +166,10 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "create document", err)
 			return
 		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
+			Meta: map[string]any{"title": doc.Title, "category_id": doc.CategoryID, "folder": doc.Folder},
+		})
 		writeDocument(w, http.StatusCreated, doc)
 	}
 }
@@ -186,10 +192,11 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		id, fromCategory, ok := authorizeDocument(w, r, d, rbac.Write)
+		id, before, ok := authorizeDocument(w, r, d, rbac.Write)
 		if !ok {
 			return
 		}
+		fromCategory := before.CategoryID
 		var req UpdateDocumentRequest
 		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
 			return
@@ -202,9 +209,10 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		}
 		u := auth.UserFromContext(r.Context())
 		autosave := r.URL.Query().Get("autosave")
+		isAutosave := autosave == "1" || autosave == "true"
 		doc, err := d.Notes.UpdateDocument(r.Context(), u.ID, id, version, notes.UpdateInput{
 			CategoryID: req.CategoryID, Folder: req.Folder, Title: req.Title, Content: req.Content,
-			Autosave: autosave == "1" || autosave == "true",
+			Autosave: isAutosave,
 		})
 		var ce *notes.ConflictError
 		if errors.As(err, &ce) {
@@ -215,6 +223,7 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "update document", err)
 			return
 		}
+		logDocumentUpdate(d, r, before, doc, isAutosave)
 		writeDocument(w, http.StatusOK, doc)
 	}
 }
@@ -222,7 +231,7 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 // DELETE /api/v1/documents/{id}: archive (requires write on the category).
 func handleArchiveDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, _, ok := authorizeDocument(w, r, d, rbac.Write)
+		id, meta, ok := authorizeDocument(w, r, d, rbac.Write)
 		if !ok {
 			return
 		}
@@ -231,6 +240,35 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "archive document", err)
 			return
 		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "archive", TargetType: "document", TargetID: audit.ID(id),
+			Meta: map[string]any{"title": meta.Title, "category_id": meta.CategoryID},
+		})
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// logDocumentUpdate records a save. Autosaves run every second while typing,
+// so they are logged only when they rename or move the document; explicit
+// saves are always logged.
+func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc notes.Document, autosave bool) {
+	renamed := before.Title != doc.Title
+	moved := before.CategoryID != doc.CategoryID || before.Folder != doc.Folder
+	if autosave && !renamed && !moved {
+		return
+	}
+	meta := map[string]any{"title": doc.Title, "version": doc.Version}
+	if renamed {
+		meta["old_title"] = before.Title
+	}
+	if moved {
+		meta["from_category_id"], meta["from_folder"] = before.CategoryID, before.Folder
+		meta["category_id"], meta["folder"] = doc.CategoryID, doc.Folder
+	}
+	if autosave {
+		meta["autosave"] = true
+	}
+	record(d, r, audit.Entry{
+		Category: audit.CatDocument, Action: "update", TargetType: "document", TargetID: audit.ID(doc.ID), Meta: meta,
+	})
 }

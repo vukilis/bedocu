@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vukilis/bedocu/internal/attachments"
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
@@ -102,6 +103,10 @@ func handleUploadAttachment(d Deps) http.HandlerFunc {
 				writeUploadError(w, r, d, err)
 				return
 			}
+			record(d, r, audit.Entry{
+				Category: audit.CatAttachment, Action: "upload", TargetType: "attachment", TargetID: audit.ID(row.ID),
+				Meta: map[string]any{"name": row.Name, "size_bytes": row.SizeBytes, "category_id": row.CategoryID, "document_id": row.DocumentID},
+			})
 			w.Header().Set("Cache-Control", "no-store")
 			WriteJSON(w, http.StatusCreated, attachmentResponse(row))
 			return

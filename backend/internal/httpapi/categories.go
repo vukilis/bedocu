@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -156,6 +157,10 @@ func handleCreateCategory(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "create category", err)
 			return
 		}
+		record(d, r, audit.Entry{
+			Category: audit.CatCategory, Action: "create", TargetType: "category", TargetID: audit.ID(c.ID),
+			Meta: map[string]any{"name": c.Name},
+		})
 		writeCategory(w, r, d, http.StatusCreated, c.ID)
 	}
 }
@@ -174,9 +179,17 @@ func handleRenameCategory(d Deps) http.HandlerFunc {
 		if !authorize(w, r, d, rbac.Manage, id) {
 			return
 		}
-		if _, err := d.Notes.RenameCategory(r.Context(), id, req.Name); err != nil {
+		old, _, _ := d.RBAC.ReadableOne(r.Context(), auth.UserFromContext(r.Context()), id)
+		c, err := d.Notes.RenameCategory(r.Context(), id, req.Name)
+		if err != nil {
 			writeNotesError(w, r, d, "rename category", err)
 			return
+		}
+		if old.Name != c.Name {
+			record(d, r, audit.Entry{
+				Category: audit.CatCategory, Action: "rename", TargetType: "category", TargetID: audit.ID(id),
+				Meta: map[string]any{"old_name": old.Name, "name": c.Name},
+			})
 		}
 		writeCategory(w, r, d, http.StatusOK, id)
 	}
@@ -189,10 +202,15 @@ func handleDeleteCategory(d Deps) http.HandlerFunc {
 		if !ok || !authorize(w, r, d, rbac.Manage, id) {
 			return
 		}
+		old, _, _ := d.RBAC.ReadableOne(r.Context(), auth.UserFromContext(r.Context()), id)
 		if err := d.Notes.DeleteCategory(r.Context(), id); err != nil {
 			writeNotesError(w, r, d, "delete category", err)
 			return
 		}
+		record(d, r, audit.Entry{
+			Category: audit.CatCategory, Action: "delete", TargetType: "category", TargetID: audit.ID(id),
+			Meta: map[string]any{"name": old.Name},
+		})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

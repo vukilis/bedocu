@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchMe, safeRedirect } from "./auth";
+import type { User } from "./types";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,13 +15,14 @@ function jsonResponse(status: number, body: unknown) {
 
 describe("fetchMe", () => {
   it("returns the user", async () => {
-    const user = {
+    const user: User = {
       id: 1,
       username: "admin",
       email: "",
       display_name: "admin",
       roles: ["admin"],
       is_admin: true,
+      avatar_url: null,
     };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, user)));
     await expect(fetchMe()).resolves.toEqual(user);

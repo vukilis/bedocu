@@ -94,3 +94,10 @@ UPDATE documents
 SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime),
     updated_at = sqlc.arg(updated_at), version = version + 1, missing_at = NULL
 WHERE id = sqlc.arg(id);
+
+-- name: ListBackupDocuments :many
+-- Active documents of a category whose file is present, for the backup zip.
+-- path is relative to the notes root (<category>/[<folder>/]<doc>.md).
+SELECT id, path FROM documents
+WHERE category_id = ? AND archived_at IS NULL AND missing_at IS NULL
+ORDER BY path;

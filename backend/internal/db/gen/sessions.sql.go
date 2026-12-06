@@ -148,7 +148,7 @@ func (q *Queries) EvictOldSessions(ctx context.Context, arg EvictOldSessionsPara
 
 const getSessionWithUser = `-- name: GetSessionWithUser :one
 SELECT s.id AS session_id, s.user_id, s.created_at, s.last_seen_at, s.expires_at,
-       u.username, u.email, u.display_name, u.disabled_at,
+       u.username, u.email, u.display_name, u.avatar_path, u.disabled_at,
        CAST(COALESCE((SELECT group_concat(r.name, char(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = s.user_id), '') AS TEXT) AS role_names
@@ -166,6 +166,7 @@ type GetSessionWithUserRow struct {
 	Username    string `json:"username"`
 	Email       string `json:"email"`
 	DisplayName string `json:"display_name"`
+	AvatarPath  string `json:"avatar_path"`
 	DisabledAt  *int64 `json:"disabled_at"`
 	RoleNames   string `json:"role_names"`
 }
@@ -184,6 +185,7 @@ func (q *Queries) GetSessionWithUser(ctx context.Context, tokenHash []byte) (Get
 		&i.Username,
 		&i.Email,
 		&i.DisplayName,
+		&i.AvatarPath,
 		&i.DisabledAt,
 		&i.RoleNames,
 	)
@@ -215,7 +217,7 @@ type ListUserSessionsRow struct {
 	ExpiresAt  int64  `json:"expires_at"`
 }
 
-// Live sessions of one user, most recently active first (admin panel; Phase 7 settings).
+// Live sessions of one user, most recently active first (admin panel, settings).
 func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]ListUserSessionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUserSessions, arg.UserID, arg.Now)
 	if err != nil {

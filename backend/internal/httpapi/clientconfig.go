@@ -13,6 +13,8 @@ type ClientConfig struct {
 	AllowedUploadTypes []string `json:"allowed_upload_types"`
 	MaxDocumentMB      int      `json:"max_document_mb"`
 	AutosaveDebounceMS int      `json:"autosave_debounce_ms"`
+	MaxAvatarKB        int      `json:"max_avatar_kb"`
+	PasswordMinLength  int      `json:"password_min_length"`
 }
 
 func registerClientConfigRoutes(api *http.ServeMux, d Deps) {
@@ -29,6 +31,8 @@ func handleClientConfig(d Deps) http.HandlerFunc {
 		AllowedUploadTypes: c.Uploads.AllowedTypes,
 		MaxDocumentMB:      c.Notes.MaxDocumentMB,
 		AutosaveDebounceMS: c.Notes.AutosaveDebounceMS,
+		MaxAvatarKB:        c.Uploads.MaxAvatarKB,
+		PasswordMinLength:  c.Auth.PasswordMinLength,
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

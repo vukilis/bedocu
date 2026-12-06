@@ -48,7 +48,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Frontend: login page, auth guard on routes, `/me` query
 - [ ] Verify the login flow in a browser (`just dev`): login → redirect back, logout, expired session → `/login?redirect=…`, error messages. So far checked only by typecheck, unit tests, build and curl against the binary
 - [ ] Test `MaxMindGeo` against a real GeoLite2-City `.mmdb` (only the no-DB path and formatting are unit-tested)
-- [ ] Audit-log auth events (login ok/failed/rate-limited, logout, reset-admin, bootstrap) once the audit writer exists (Phase 7)
+- [x] Audit-log auth events (login ok/failed/rate-limited, logout, reset-admin, bootstrap) once the audit writer exists (Phase 7)
 
 ## Phase 3 — Layout shell
 
@@ -57,9 +57,9 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Top nav bar on the right: user button (avatar + username + arrow icon) → dropdown **Settings, Archive, Attachments, About, Logout**
 - [x] Theme provider (light / dark / system) driven by user preference
 - [x] Responsive behavior: sidebar as overlay on narrow screens
-- [ ] Avatar image in the top nav once `GET /me` returns the avatar URL (Phase 7). `UserAvatar` already takes `src`
+- [x] Avatar image in the top nav once `GET /me` returns the avatar URL (Phase 7). `UserAvatar` already takes `src`
 - [x] Phase 5: if the editor binds Ctrl/Cmd+B to bold, call `preventDefault()` in that handler. The sidebar toggle skips events that were already handled
-- [ ] Phase 7: extend `PATCH /api/v1/me/preferences` (today it accepts only `theme`) and use `useThemePreference` on the settings page
+- [x] Phase 7: extend `PATCH /api/v1/me/preferences` (today it accepts only `theme`) and use `useThemePreference` on the settings page
 - [ ] Phase 10 (CSP): `public/theme-init.js` is a blocking `<script src>`, so no `'unsafe-inline'` is needed for scripts
 
 ## Phase 4 — Categories & documents (core)
@@ -99,7 +99,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Trim the Monaco chunk, keeping the diff editor (decided 2026-12-06). Measured per feature: the optional contributions are only ~3% of the chunk; folding and links were dropped (788 → ~775 KB gz). The rest is Monaco core (`editor.api` statically includes the diff editor, lists, quick input), so a real cut would mean replacing Monaco (a stack change)
 - [x] Rewrite attachment links when a document moves to another folder or category: the server rebases relative `_attachments/` links on save and, on a category move, copies the linked files and rows into the new category (decided 2026-12-06). The editor adopts the rebased content; the preview and uploads resolve against the saved location until the move is saved
 - [ ] Restoring a version written in another folder brings back links for that folder (versions don't record their folder); consider storing the folder per version and rebasing on restore
-- [ ] Syntax themes and fenced-code languages are a curated list (`features/editor/highlight.ts`: 20 themes, ~37 grammars); the Settings page (Phase 7) should offer exactly `SYNTAX_THEMES`, and the backend could validate `syntax_theme` against it
+- [x] Syntax themes and fenced-code languages are a curated list (`features/editor/highlight.ts`: 20 themes, ~37 grammars); the Settings page (Phase 7) should offer exactly `SYNTAX_THEMES`, and the backend could validate `syntax_theme` against it
 - [ ] Synced scroll is ratio-based (editor scroll % → preview scroll %); a line-anchored sync would be more precise for documents with large images
 - [x] Restore brings back both content and title (renames the file). Decided 2026-12-06: keep it
 - [ ] Version history: show a title diff when the version's title differs from the current one
@@ -121,35 +121,44 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 
 ### Profile
 
-- [ ] Change avatar (upload, size/type limit, resized to e.g. 256×256 server-side; default generated avatar from initials)
-- [ ] Profile information (display name, email)
-- [ ] Change username (unique, audit-logged)
-- [ ] Change password (requires current password; revokes other sessions)
+- [x] Change avatar (upload, size/type limit, resized to e.g. 256×256 server-side; default generated avatar from initials)
+- [x] Profile information (display name, email)
+- [x] Change username (unique, audit-logged)
+- [x] Change password (requires current password; revokes other sessions)
 
 ### Sessions
 
-- [ ] Active sessions list: OS, browser, IP, location, "signed in X ago", "last active X ago", current session badge
-- [ ] Revoke single session / revoke all others
+- [x] Active sessions list: OS, browser, IP, location, "signed in X ago", "last active X ago", current session badge
+- [x] Revoke single session / revoke all others
 
 ### User Logs
 
-- [ ] Async batched audit writer + retention job
-- [ ] Log every meaningful action (login/logout/failed login, doc create/update/archive/restore/delete, category/role/user changes, settings changes, backup download, attachment upload/delete)
-- [ ] Table with cursor pagination; filters: date range, level (`info|warn|error`), category (`auth|document|category|settings|admin|attachment|session`)
-- [ ] Admin can view logs of all users (extra user filter)
-- [ ] Audit-log the Phase 6 admin actions (category `admin`): user create / roles change / disable / enable / password reset / delete (with categories transferred), session revoke (single, all), role create / rename / delete, role-category binding set / remove, category ownership transfer. Handlers are in `internal/httpapi/admin_users.go` and `admin_roles.go` (see the TODO(phase7) there)
+- [x] Async batched audit writer + retention job
+- [x] Log every meaningful action (login/logout/failed login, doc create/update/archive/restore/delete, category/role/user changes, settings changes, backup download, attachment upload/delete)
+- [x] Table with cursor pagination; filters: date range, level (`info|warn|error`), category (`auth|document|category|settings|admin|attachment|session`)
+- [x] Admin can view logs of all users (extra user filter)
+- [x] Audit-log the Phase 6 admin actions (category `admin`): user create / roles change / disable / enable / password reset / delete (with categories transferred), session revoke (single, all), role create / rename / delete, role-category binding set / remove, category ownership transfer. Handlers are in `internal/httpapi/admin_users.go` and `admin_roles.go` (done: `logAdmin` in both files)
 
 ### User Preferences
 
-- [ ] **General:** preferred theme (light/dark/system), date format (e.g. `DD.MM.YYYY`, `YYYY-MM-DD`, `MM/DD/YYYY`), time format (24h/12h), first day of week (Monday/Sunday)
-- [ ] **Notes:** autosave toggle (default on — "saves your note as you type; turn off to save only when you press Save"), note text size, Markdown syntax theme
-- [ ] **Account management:** Delete account (password confirmation; owned categories transfer to the first admin; documents stay, attributed to "deleted user"; last admin blocked), **Backup** → streams a zip of all readable `.md` files **and their attachments** (`<category>/[<folder>/]<doc>.md`, `<category>/_attachments/...`) and triggers the browser download
-- [ ] Preferences defaults come from server config; stored per user in `user_preferences`
+- [x] **General:** preferred theme (light/dark/system), date format (e.g. `DD.MM.YYYY`, `YYYY-MM-DD`, `MM/DD/YYYY`), time format (24h/12h), first day of week (Monday/Sunday)
+- [x] **Notes:** autosave toggle (default on — "saves your note as you type; turn off to save only when you press Save"), note text size, Markdown syntax theme
+- [x] **Account management:** Delete account (password confirmation; owned categories transfer to the first admin; documents stay, attributed to "deleted user"; last admin blocked), **Backup** → streams a zip of all readable `.md` files **and their attachments** (`<category>/[<folder>/]<doc>.md`, `<category>/_attachments/...`) and triggers the browser download
+- [x] Preferences defaults come from server config; stored per user in `user_preferences`
+
+### Follow-ups found in Phase 7
+
+- [ ] "First day of the week" is stored but not used yet: the log filter uses native `<input type="date">`, whose calendar follows the browser locale. Use it once a custom date picker or calendar view exists
+- [ ] Audit entries are written in batches (≤ 1 s), so the newest action can be missing from the log table right after it happens. Consider a `Flush` before `GET /me/logs` if users notice
+- [ ] Avatars are served only to their owner and admins (`GET /api/v1/users/{id}/avatar`). Show other users' avatars (version history, editor footer) once there is a "can see this user" rule, e.g. shared categories
+- [ ] Log filter by user shows only accounts that still exist; entries of deleted users show "—" (anonymous failed sign-ins show the attempted username from `meta`)
+- [ ] Verify `docker compose` with the avatars volume: `data/avatars/` is created at startup inside the `data/` bind mount (checked only with the binary)
 
 ## Phase 8 — Archive, Attachments, About
 
 - [ ] **Archive:** archived documents list, restore, permanent delete (admin or write permission)
 - [ ] **Attachments:** list of uploaded files (name, size, document, uploader, date), preview images, download, delete; size limit from config
+- [ ] Audit-log archive restore, permanent delete and attachment delete when those endpoints land (`record(d, r, audit.Entry{...})` in `internal/httpapi/audit.go`; categories `document` / `attachment`)
 - [ ] **About:** app version (injected via `-ldflags`), build date, Go version, links
 
 ## Phase 9 — Search & public sharing

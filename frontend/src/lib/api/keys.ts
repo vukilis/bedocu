@@ -16,6 +16,12 @@ export const queryKeys = {
   /** GET /documents/{id}/versions/{vid}. */
   version: (docId: number, versionId: number) =>
     ["documents", docId, "versions", versionId] as const,
+  /** GET /me/sessions. */
+  mySessions: ["mySessions"] as const,
+  /** Prefix of every log list (own and admin). */
+  logsAll: ["logs"] as const,
+  /** GET /me/logs or /admin/logs with filters (all loaded pages). */
+  logs: (scope: "me" | "admin", filter: object) => ["logs", scope, filter] as const,
   /** GET /config. */
   clientConfig: ["clientConfig"] as const,
   /** Prefix of every admin query (invalidate after any admin mutation). */

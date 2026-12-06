@@ -94,9 +94,7 @@ func (c *Config) validate() []string {
 	if s := c.Defaults.NoteTextSize; s < MinNoteTextPx || s > MaxNoteTextPx {
 		add("defaults.note_text_size / BEDOCU_DEFAULT_NOTE_TEXT_SIZE must be between %d and %d (got %d)", MinNoteTextPx, MaxNoteTextPx, s)
 	}
-	if strings.TrimSpace(c.Defaults.SyntaxTheme) == "" {
-		add("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME must not be empty")
-	}
+	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
 
 	// Auth.
 	if c.Auth.SessionTTL <= 0 {

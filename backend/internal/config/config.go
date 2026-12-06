@@ -21,11 +21,19 @@ import (
 // Allowed values for enum settings. Exported so the preferences API and the
 // frontend contract can reuse them.
 var (
-	Themes         = []string{"light", "dark", "system"}
-	DateFormats    = []string{"DD.MM.YYYY", "YYYY-MM-DD", "MM/DD/YYYY"}
-	TimeFormats    = []string{"24h", "12h"}
-	FirstDays      = []string{"monday", "sunday"}
-	LogLevels      = []string{"debug", "info", "warn", "error"}
+	Themes      = []string{"light", "dark", "system"}
+	DateFormats = []string{"DD.MM.YYYY", "YYYY-MM-DD", "MM/DD/YYYY"}
+	TimeFormats = []string{"24h", "12h"}
+	FirstDays   = []string{"monday", "sunday"}
+	LogLevels   = []string{"debug", "info", "warn", "error"}
+	// SyntaxThemes are the code themes the frontend bundles. Keep in sync
+	// with THEMES in frontend/src/features/editor/highlight.ts (a frontend
+	// test compares the two lists).
+	SyntaxThemes = []string{
+		"catppuccin-latte", "catppuccin-mocha", "dark-plus", "dracula", "github-dark", "github-light",
+		"light-plus", "min-dark", "min-light", "monokai", "nord", "one-dark-pro", "one-light", "rose-pine",
+		"rose-pine-dawn", "solarized-dark", "solarized-light", "tokyo-night", "vitesse-dark", "vitesse-light",
+	}
 	MinNoteTextPx  = 10 // keep in sync with the CHECK in user_preferences
 	MaxNoteTextPx  = 32
 	MinPasswordLen = 8

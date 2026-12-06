@@ -18,6 +18,13 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "Built-in roles (admin, user) can't be changed.";
     case "last_admin":
       return "At least one active admin must remain. Make another user an admin first.";
+    case "wrong_password":
+      return "Wrong password.";
+    case "too_many_requests":
+      return "Too many attempts. Wait a few minutes and try again.";
+    case "too_large":
+    case "unsupported_type":
+      return error.message || fallback;
     case "not_found":
       return "Not found, or you don't have access.";
     case "network_error":

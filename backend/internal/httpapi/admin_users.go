@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -12,9 +13,8 @@ import (
 )
 
 // Admin API (Phase 6). Every route is admin-only (auth.RequireAdmin: 403 for
-// regular users). TODO(phase7): audit-log every mutating admin action here
-// (category "admin": user create/roles/disable/enable/password/delete,
-// session revoke, role CRUD, bindings, ownership transfer).
+// regular users). Every mutating action is audit-logged under category
+// "admin", attributed to the acting admin (see logAdmin).
 
 // RoleRefResponse is a role assigned to a user.
 type RoleRefResponse struct {
@@ -46,21 +46,6 @@ type AdminCreateUserRequest struct {
 	DisplayName string  `json:"display_name"`
 	Password    string  `json:"password"`
 	RoleIDs     []int64 `json:"role_ids"`
-}
-
-// AdminSessionResponse is one session in the admin panel.
-// Keep in sync with AdminSession in frontend/src/lib/api/types.ts.
-type AdminSessionResponse struct {
-	ID         int64  `json:"id"`
-	OS         string `json:"os"`
-	Browser    string `json:"browser"`
-	IP         string `json:"ip"`
-	Location   string `json:"location"`
-	UserAgent  string `json:"user_agent"`
-	CreatedAt  int64  `json:"created_at"`
-	LastSeenAt int64  `json:"last_seen_at"`
-	ExpiresAt  int64  `json:"expires_at"`
-	Current    bool   `json:"current"` // the admin's own request session
 }
 
 func adminUserResponse(u users.User) AdminUserResponse {
@@ -139,6 +124,21 @@ func writeAdminError(w http.ResponseWriter, r *http.Request, d Deps, what string
 	}
 }
 
+// logAdmin records an admin action on a target.
+func logAdmin(d Deps, r *http.Request, action, targetType string, targetID int64, meta map[string]any) {
+	record(d, r, audit.Entry{
+		Category: audit.CatAdmin, Action: action, TargetType: targetType, TargetID: audit.ID(targetID), Meta: meta,
+	})
+}
+
+func roleNames(rs []users.RoleRef) []string {
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = r.Name
+	}
+	return out
+}
+
 func writeAdminUser(w http.ResponseWriter, status int, u users.User) {
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, status, adminUserResponse(u))
@@ -189,6 +189,7 @@ func handleAdminCreateUser(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "create user", err)
 			return
 		}
+		logAdmin(d, r, "user_create", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
 		writeAdminUser(w, http.StatusCreated, u)
 	}
 }
@@ -227,6 +228,7 @@ func handleAdminSetUserRoles(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "set roles", err)
 			return
 		}
+		logAdmin(d, r, "user_roles", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
 		writeAdminUser(w, http.StatusOK, u)
 	}
 }
@@ -244,6 +246,11 @@ func handleAdminSetDisabled(d Deps, disabled bool) http.HandlerFunc {
 			writeAdminError(w, r, d, "set disabled", err)
 			return
 		}
+		action := "user_enable"
+		if disabled {
+			action = "user_disable"
+		}
+		logAdmin(d, r, action, "user", u.ID, map[string]any{"username": u.Username})
 		writeAdminUser(w, http.StatusOK, u)
 	}
 }
@@ -272,6 +279,7 @@ func handleAdminResetPassword(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "reset password", err)
 			return
 		}
+		logAdmin(d, r, "user_password_reset", "user", id, nil)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -284,11 +292,19 @@ func handleAdminDeleteUser(d Deps) http.HandlerFunc {
 			return
 		}
 		actor := auth.UserFromContext(r.Context())
+		target, err := d.Users.Get(r.Context(), id)
+		if err != nil {
+			writeAdminError(w, r, d, "delete user", err)
+			return
+		}
 		res, err := d.Users.Delete(r.Context(), actor.ID, id)
 		if err != nil {
 			writeAdminError(w, r, d, "delete user", err)
 			return
 		}
+		logAdmin(d, r, "user_delete", "user", id, map[string]any{
+			"username": target.Username, "categories_transferred": res.CategoriesTransferred, "new_owner_id": res.NewOwnerID,
+		})
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, map[string]any{
 			"categories_transferred": res.CategoriesTransferred,
@@ -310,15 +326,8 @@ func handleAdminListSessions(d Deps) http.HandlerFunc {
 			return
 		}
 		cur := auth.UserFromContext(r.Context()).SessionID
-		items := make([]AdminSessionResponse, len(list))
-		for i, s := range list {
-			items[i] = AdminSessionResponse{
-				ID: s.ID, OS: s.Os, Browser: s.Browser, IP: s.Ip, Location: s.Location, UserAgent: s.UserAgent,
-				CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt, ExpiresAt: s.ExpiresAt, Current: s.ID == cur,
-			}
-		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+		WriteJSON(w, http.StatusOK, map[string]any{"items": sessionResponses(list, cur)})
 	}
 }
 
@@ -340,6 +349,7 @@ func handleAdminRevokeSessions(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "revoke sessions", err)
 			return
 		}
+		logAdmin(d, r, "sessions_revoke_all", "user", id, map[string]any{"count": n})
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, map[string]int64{"revoked": n})
 	}
@@ -361,6 +371,7 @@ func handleAdminRevokeSession(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "revoke session", err)
 			return
 		}
+		logAdmin(d, r, "session_revoke", "user", id, map[string]any{"session_id": sid})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

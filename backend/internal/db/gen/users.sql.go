@@ -288,6 +288,22 @@ func (q *Queries) RehashUserPassword(ctx context.Context, arg RehashUserPassword
 	return err
 }
 
+const setUserAvatar = `-- name: SetUserAvatar :exec
+UPDATE users SET avatar_path = ?1, updated_at = ?2 WHERE id = ?3
+`
+
+type SetUserAvatarParams struct {
+	AvatarPath string `json:"avatar_path"`
+	Now        int64  `json:"now"`
+	ID         int64  `json:"id"`
+}
+
+// avatar_path is relative to paths.data (” = generated initials avatar).
+func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error {
+	_, err := q.db.ExecContext(ctx, setUserAvatar, arg.AvatarPath, arg.Now, arg.ID)
+	return err
+}
+
 const setUserPassword = `-- name: SetUserPassword :exec
 UPDATE users
 SET password_hash = ?1, password_changed_at = ?2, updated_at = ?2
@@ -306,12 +322,57 @@ func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams
 	return err
 }
 
+const updateUserProfile = `-- name: UpdateUserProfile :exec
+
+UPDATE users
+SET username = ?1, email = ?2, display_name = ?3,
+    updated_at = ?4
+WHERE id = ?5
+`
+
+type UpdateUserProfileParams struct {
+	Username    string `json:"username"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Now         int64  `json:"now"`
+	ID          int64  `json:"id"`
+}
+
+// ---------------------------------------------------------------- Phase 7:
+// self-service profile (Settings).
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error {
+	_, err := q.db.ExecContext(ctx, updateUserProfile,
+		arg.Username,
+		arg.Email,
+		arg.DisplayName,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
 const usernameTaken = `-- name: UsernameTaken :one
 SELECT EXISTS (SELECT 1 FROM users WHERE username = ?) AS taken
 `
 
 func (q *Queries) UsernameTaken(ctx context.Context, username string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, usernameTaken, username)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
+const usernameTakenByOther = `-- name: UsernameTakenByOther :one
+SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1 AND id <> ?2) AS taken
+`
+
+type UsernameTakenByOtherParams struct {
+	Username string `json:"username"`
+	ID       int64  `json:"id"`
+}
+
+func (q *Queries) UsernameTakenByOther(ctx context.Context, arg UsernameTakenByOtherParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, usernameTakenByOther, arg.Username, arg.ID)
 	var taken bool
 	err := row.Scan(&taken)
 	return taken, err

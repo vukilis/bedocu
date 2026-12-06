@@ -110,3 +110,31 @@ func (q *Queries) GetAttachmentByName(ctx context.Context, arg GetAttachmentByNa
 	)
 	return i, err
 }
+
+const listCategoryAttachmentNames = `-- name: ListCategoryAttachmentNames :many
+SELECT stored_name FROM attachments WHERE category_id = ? ORDER BY stored_name
+`
+
+// Stored names of a category's attachments, for the backup zip.
+func (q *Queries) ListCategoryAttachmentNames(ctx context.Context, categoryID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCategoryAttachmentNames, categoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var stored_name string
+		if err := rows.Scan(&stored_name); err != nil {
+			return nil, err
+		}
+		items = append(items, stored_name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

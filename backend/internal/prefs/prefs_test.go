@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/config"
@@ -98,5 +99,40 @@ func TestSetTheme(t *testing.T) {
 		if p.Theme != theme || p.DateFormat != s.Defaults().DateFormat {
 			t.Errorf("after SetTheme(%q): %+v", theme, p)
 		}
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	ctx := context.Background()
+	s, uid := newTestService(t)
+
+	// Setting a value equal to the default stores it but changes nothing effective.
+	p, changed, err := s.Update(ctx, uid, Patch{Theme: ptr("system"), NoteTextSize: ptr(20), SyntaxTheme: ptr("nord")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.NoteTextSize != 20 || p.SyntaxTheme != "nord" || p.Theme != "system" {
+		t.Fatalf("after update: %+v", p)
+	}
+	if strings.Join(changed, ",") != "note_text_size,syntax_theme" {
+		t.Errorf("changed = %v", changed)
+	}
+	// Later patches keep earlier values.
+	p, changed, err = s.Update(ctx, uid, Patch{Autosave: ptr(false)})
+	if err != nil || p.NoteTextSize != 20 || p.Autosave || strings.Join(changed, ",") != "autosave" {
+		t.Fatalf("second update: %v %+v %v", err, p, changed)
+	}
+
+	var inv *InvalidError
+	for _, patch := range []Patch{
+		{DateFormat: ptr("YY")}, {TimeFormat: ptr("13h")}, {FirstDayOfWeek: ptr("friday")},
+		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")},
+	} {
+		if _, _, err := s.Update(ctx, uid, patch); !errors.As(err, &inv) || !errors.Is(err, ErrInvalid) {
+			t.Errorf("Update(%+v) err = %v, want InvalidError", patch, err)
+		}
+	}
+	if !(Patch{}).Empty() || (Patch{Autosave: ptr(true)}).Empty() {
+		t.Error("Empty")
 	}
 }

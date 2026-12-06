@@ -5,15 +5,15 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/prefs"
 )
 
-// PreferencesPatch is the body of PATCH /api/v1/me/preferences. Only the
-// theme can be changed for now; the settings page (Phase 7) adds the rest.
-type PreferencesPatch struct {
-	Theme *string `json:"theme"`
-}
+// PreferencesPatch is the body of PATCH /api/v1/me/preferences: every
+// field is optional, absent fields are kept.
+// Keep in sync with PreferencesPatch in frontend/src/lib/api/types.ts.
+type PreferencesPatch = prefs.Patch
 
 func registerPrefsRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/me/preferences", handleGetPrefs(d))
@@ -43,23 +43,27 @@ func handlePatchPrefs(d Deps) http.HandlerFunc {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
-			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body (only theme can be changed)")
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body or unknown preference")
 			return
 		}
-		if req.Theme == nil {
+		if req.Empty() {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "nothing to update")
 			return
 		}
-		p, err := d.Prefs.SetTheme(r.Context(), u.ID, *req.Theme)
+		p, changed, err := d.Prefs.Update(r.Context(), u.ID, req)
+		var inv *prefs.InvalidError
 		switch {
 		case err == nil:
-		case errors.Is(err, prefs.ErrInvalid):
-			WriteError(w, http.StatusBadRequest, CodeBadRequest, "theme must be light, dark or system")
+		case errors.As(err, &inv):
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, inv.Field+" "+inv.Msg)
 			return
 		default:
-			d.Logger.ErrorContext(r.Context(), "set theme", "err", err)
+			d.Logger.ErrorContext(r.Context(), "update preferences", "err", err)
 			WriteError(w, http.StatusInternalServerError, CodeInternal, "internal error")
 			return
+		}
+		if len(changed) > 0 {
+			record(d, r, audit.Entry{Category: audit.CatSettings, Action: "preferences_update", Meta: map[string]any{"changed": changed}})
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, p)

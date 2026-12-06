@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -134,6 +135,10 @@ func handleRestoreVersion(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "restore version", err)
 			return
 		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "version_restore", TargetType: "document", TargetID: audit.ID(id),
+			Meta: map[string]any{"title": doc.Title, "version_id": vid},
+		})
 		writeDocument(w, http.StatusOK, doc)
 	}
 }

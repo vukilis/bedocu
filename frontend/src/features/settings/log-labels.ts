@@ -1,0 +1,117 @@
+import type { LogEntry } from "@/lib/api/types";
+
+// Human-readable text for audit log entries. Unknown actions fall back to
+// the raw action name, so a newer backend never breaks the table.
+
+const LABELS: Record<string, string> = {
+  "auth/login": "Signed in",
+  "auth/login_failed": "Failed sign-in",
+  "auth/login_rate_limited": "Sign-in blocked: too many attempts",
+  "auth/logout": "Signed out",
+  "auth/password_check_failed": "Wrong current password",
+  "auth/password_check_rate_limited": "Password check blocked: too many attempts",
+  "auth/admin_bootstrap": "First admin created",
+  "auth/reset_admin": "Admin reset from the command line",
+  "auth/reset_admin_create": "Admin created from the command line",
+  "document/create": "Created a document",
+  "document/update": "Saved a document",
+  "document/archive": "Archived a document",
+  "document/version_restore": "Restored a version",
+  "document/backup_download": "Downloaded a backup",
+  "category/create": "Created a category",
+  "category/rename": "Renamed a category",
+  "category/delete": "Deleted a category",
+  "settings/profile_update": "Updated the profile",
+  "settings/username_change": "Changed the username",
+  "settings/password_change": "Changed the password",
+  "settings/avatar_update": "Changed the avatar",
+  "settings/avatar_remove": "Removed the avatar",
+  "settings/preferences_update": "Changed preferences",
+  "settings/account_delete": "Deleted the account",
+  "session/revoke": "Signed out a session",
+  "session/revoke_others": "Signed out all other sessions",
+  "attachment/upload": "Uploaded an attachment",
+  "admin/user_create": "Created a user",
+  "admin/user_roles": "Changed a user's roles",
+  "admin/user_disable": "Disabled a user",
+  "admin/user_enable": "Enabled a user",
+  "admin/user_password_reset": "Reset a user's password",
+  "admin/user_delete": "Deleted a user",
+  "admin/session_revoke": "Revoked a user's session",
+  "admin/sessions_revoke_all": "Revoked all sessions of a user",
+  "admin/role_create": "Created a role",
+  "admin/role_update": "Renamed a role",
+  "admin/role_delete": "Deleted a role",
+  "admin/binding_set": "Granted a role access to a category",
+  "admin/binding_delete": "Removed a role's access to a category",
+  "admin/category_transfer": "Transferred a category",
+};
+
+/** "Signed in", "Saved a document", ...; unknown actions are de-snake-cased. */
+export function logLabel(e: Pick<LogEntry, "category" | "action">): string {
+  const known = LABELS[`${e.category}/${e.action}`];
+  if (known) return known;
+  const s = e.action.replaceAll("_", " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+const str = (v: unknown): string | undefined =>
+  typeof v === "string" && v !== "" ? v : typeof v === "number" ? String(v) : undefined;
+const list = (v: unknown): string[] | undefined =>
+  Array.isArray(v) && v.length > 0 ? v.map((x) => String(x).replaceAll("_", " ")) : undefined;
+const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+/** A one-line summary of the entry's details (names, changes, counts) from its meta. */
+export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): string {
+  const m = e.meta;
+  const parts: string[] = [];
+  const renamed = (oldKey: string, newKey: string) => {
+    const from = str(m[oldKey]);
+    const to = str(m[newKey]);
+    if (from && to && from !== to) {
+      parts.push(`“${from}” → “${to}”`);
+      return true;
+    }
+    return false;
+  };
+
+  if (!renamed("old_title", "title") && str(m.title)) parts.push(`“${str(m.title)}”`);
+  if (!renamed("old_name", "name") && str(m.name)) parts.push(`“${str(m.name)}”`);
+  if (!renamed("old_username", "new_username") && str(m.username))
+    parts.push(`@${str(m.username)}`);
+  const changed = list(m.changed) ?? (e.action === "username_change" ? undefined : list(m.fields));
+  if (changed) parts.push(changed.join(", "));
+  const roles = list(m.roles);
+  if (roles) parts.push(`roles: ${roles.join(", ")}`);
+  if (typeof m.reason === "string") parts.push(m.reason.replaceAll("_", " "));
+  if (typeof m.from_folder === "string" || typeof m.from_category_id === "number")
+    parts.push("moved");
+  if (m.autosave === true) parts.push("autosave");
+  if (typeof m.count === "number") parts.push(plural(m.count, "session"));
+  if (typeof m.documents === "number") {
+    parts.push(plural(m.documents, "document"));
+    if (typeof m.attachments === "number") parts.push(plural(m.attachments, "attachment"));
+  }
+  if (typeof m.categories_transferred === "number" && m.categories_transferred > 0) {
+    parts.push(`${plural(m.categories_transferred, "category", "categories")} transferred`);
+  }
+  if (typeof m.can_write === "boolean") {
+    parts.push(m.can_write ? "read & write" : m.can_read === false ? "no access" : "read only");
+  }
+  if (typeof m.size_bytes === "number") parts.push(formatBytes(m.size_bytes));
+  if (typeof m.error === "string") parts.push(m.error);
+  return parts.join(" · ");
+}
+
+/** 1536 → "1.5 KB". */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}

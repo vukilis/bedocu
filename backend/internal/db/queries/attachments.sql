@@ -18,3 +18,7 @@ SELECT sqlc.arg(to_category_id), sqlc.arg(document_id), a.stored_name, a.name, a
 FROM attachments a
 WHERE a.category_id = sqlc.arg(from_category_id) AND a.stored_name = sqlc.arg(stored_name)
 ON CONFLICT (category_id, stored_name) DO NOTHING;
+
+-- name: ListCategoryAttachmentNames :many
+-- Stored names of a category's attachments, for the backup zip.
+SELECT stored_name FROM attachments WHERE category_id = ? ORDER BY stored_name;

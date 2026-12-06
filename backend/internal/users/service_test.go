@@ -17,11 +17,12 @@ import (
 const pw = "correct horse battery"
 
 type env struct {
-	d     *db.DB
-	svc   *Service
-	auth  *auth.Service
-	notes *notes.Service
-	admin User
+	d       *db.DB
+	avatars string // avatars directory
+	svc     *Service
+	auth    *auth.Service
+	notes   *notes.Service
+	admin   User
 }
 
 func newEnv(t *testing.T) *env {
@@ -41,11 +42,21 @@ func newEnv(t *testing.T) *env {
 	logger := slog.New(slog.DiscardHandler)
 	hasher := auth.NewHasher(auth.Argon2Params{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})
 	ns := notes.NewService(d, store, notes.Options{Logger: logger})
+	avatarsDir := filepath.Join(dir, "data", AvatarsDirName)
+	avatars, err := OpenAvatarStore(avatarsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = avatars.Close() })
 	e := &env{
-		d:     d,
-		notes: ns,
-		svc:   NewService(Config{DB: d, Hasher: hasher, Notes: ns, PasswordMinLength: 12}),
-		auth:  auth.NewService(auth.ServiceConfig{DB: d, Options: auth.DefaultOptions(), Hasher: hasher, Logger: logger}),
+		d:       d,
+		avatars: avatarsDir,
+		notes:   ns,
+		svc: NewService(Config{
+			DB: d, Hasher: hasher, Notes: ns, PasswordMinLength: 12,
+			Avatars: avatars, MaxAvatarBytes: 256 << 10, Logger: logger,
+		}),
+		auth: auth.NewService(auth.ServiceConfig{DB: d, Options: auth.DefaultOptions(), Hasher: hasher, Logger: logger}),
 	}
 	e.admin = e.create(t, "admin", rbac.AdminRoleID)
 	return e

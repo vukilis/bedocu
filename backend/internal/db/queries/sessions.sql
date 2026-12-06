@@ -21,7 +21,7 @@ WHERE sessions.user_id = sqlc.arg(user_id)
 -- One round trip per authenticated request: session, user and role names
 -- (joined with the unit separator char(31)).
 SELECT s.id AS session_id, s.user_id, s.created_at, s.last_seen_at, s.expires_at,
-       u.username, u.email, u.display_name, u.disabled_at,
+       u.username, u.email, u.display_name, u.avatar_path, u.disabled_at,
        CAST(COALESCE((SELECT group_concat(r.name, char(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = s.user_id), '') AS TEXT) AS role_names
@@ -43,7 +43,7 @@ DELETE FROM sessions WHERE user_id = ?;
 DELETE FROM sessions WHERE expires_at <= sqlc.arg(now) OR last_seen_at <= sqlc.arg(idle_before);
 
 -- name: ListUserSessions :many
--- Live sessions of one user, most recently active first (admin panel; Phase 7 settings).
+-- Live sessions of one user, most recently active first (admin panel, settings).
 SELECT id, user_id, user_agent, os, browser, ip, location, created_at, last_seen_at, expires_at
 FROM sessions
 WHERE user_id = sqlc.arg(user_id) AND expires_at > sqlc.arg(now)

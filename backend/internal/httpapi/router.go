@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/vukilis/bedocu/internal/attachments"
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
@@ -43,6 +44,9 @@ type Deps struct {
 	// Notes/RBAC) disables it.
 	Users *users.Service
 	Roles *rbac.Manager
+	// Audit is the activity log. Nil disables logging (handlers call it
+	// through record, which is nil-safe) and the log routes.
+	Audit *audit.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -96,6 +100,15 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
+	}
+	if d.Users != nil && d.Auth != nil {
+		registerAccountRoutes(api, d)
+	}
+	if d.Notes != nil && d.RBAC != nil {
+		registerBackupRoutes(api, d)
+	}
+	if d.Audit != nil {
+		registerLogRoutes(api, d)
 	}
 
 	mux.Handle("/api/", protectAPI(api, d))

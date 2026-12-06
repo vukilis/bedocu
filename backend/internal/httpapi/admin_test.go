@@ -197,13 +197,13 @@ func TestAdminUserLifecycle(t *testing.T) {
 	// Sessions: admin sees alice's session and the current flag is false.
 	rec = e.as("admin", http.MethodGet, base+"/sessions", "")
 	wantStatus(t, rec, http.StatusOK, "")
-	sess := decodeBody[struct{ Items []AdminSessionResponse }](t, rec)
+	sess := decodeBody[struct{ Items []SessionResponse }](t, rec)
 	if len(sess.Items) != 1 || sess.Items[0].Current {
 		t.Fatalf("sessions = %+v", sess.Items)
 	}
 	// Own sessions: current flagged.
 	rec = e.as("admin", http.MethodGet, self+"/sessions", "")
-	if own := decodeBody[struct{ Items []AdminSessionResponse }](t, rec); len(own.Items) != 1 || !own.Items[0].Current {
+	if own := decodeBody[struct{ Items []SessionResponse }](t, rec); len(own.Items) != 1 || !own.Items[0].Current {
 		t.Fatalf("own sessions = %+v", own.Items)
 	}
 
@@ -228,7 +228,7 @@ func TestAdminUserLifecycle(t *testing.T) {
 
 	// Revoke one session, then all.
 	rec = e.as("admin", http.MethodGet, base+"/sessions", "")
-	sess = decodeBody[struct{ Items []AdminSessionResponse }](t, rec)
+	sess = decodeBody[struct{ Items []SessionResponse }](t, rec)
 	wantStatus(t, e.as("admin", http.MethodDelete, fmt.Sprintf("%s/sessions/%d", self, sess.Items[0].ID), ""), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("admin", http.MethodDelete, fmt.Sprintf("%s/sessions/%d", base, sess.Items[0].ID), ""), http.StatusNoContent, "")
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/me", ""), http.StatusUnauthorized, CodeUnauthorized)

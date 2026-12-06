@@ -224,6 +224,7 @@ func TestLoadErrors(t *testing.T) {
 		{name: "bad base url", env: map[string]string{"BEDOCU_BASE_URL": "localhost:8080"}, want: []string{"BEDOCU_BASE_URL must be an absolute http(s) URL"}},
 		{name: "bad log level", env: map[string]string{"BEDOCU_LOG_LEVEL": "trace"}, want: []string{"BEDOCU_LOG_LEVEL must be one of debug|info|warn|error"}},
 		{name: "bad theme", env: map[string]string{"BEDOCU_DEFAULT_THEME": "blue"}, want: []string{"defaults.theme"}},
+		{name: "unknown syntax theme", env: map[string]string{"BEDOCU_DEFAULT_SYNTAX_THEME": "neon"}, want: []string{"defaults.syntax_theme"}},
 		{name: "bad time format", env: map[string]string{"BEDOCU_DEFAULT_TIME_FORMAT": "13h"}, want: []string{"time_format"}},
 		{name: "bad first day", env: map[string]string{"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "friday"}, want: []string{"first_day_of_week"}},
 		{name: "bad date format", env: map[string]string{"BEDOCU_DEFAULT_DATE_FORMAT": "YY"}, want: []string{"date_format"}},

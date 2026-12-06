@@ -51,7 +51,11 @@ export function UserMenu({ user }: { user: User }) {
           className="h-9 gap-2 px-1.5 data-[state=open]:bg-accent sm:pr-2"
           aria-label={`Account menu for ${user.username}`}
         >
-          <UserAvatar username={user.username} name={user.display_name} />
+          <UserAvatar
+            username={user.username}
+            name={user.display_name}
+            src={user.avatar_url ?? undefined}
+          />
           <span className="hidden max-w-40 truncate font-medium text-sm sm:inline">
             {user.username}
           </span>

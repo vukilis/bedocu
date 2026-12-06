@@ -4,11 +4,11 @@ import { queryKeys } from "./keys";
 import type {
   AdminCreateUserRequest,
   AdminDeleteUserResult,
-  AdminSession,
   AdminUser,
   Category,
   Page,
   Role,
+  Session,
 } from "./types";
 
 // Admin API (/api/v1/admin/...). Every endpoint answers 403 for non-admins.
@@ -32,8 +32,8 @@ export const adminUsersQueryOptions = queryOptions({
   queryFn: ({ signal }) => fetchAllUsers(signal),
 });
 
-export function useAdminUsers() {
-  return useQuery(adminUsersQueryOptions);
+export function useAdminUsers(opts?: { enabled?: boolean }) {
+  return useQuery({ ...adminUsersQueryOptions, enabled: opts?.enabled ?? true });
 }
 
 export const adminRolesQueryOptions = queryOptions({
@@ -60,8 +60,7 @@ export function useAdminUserSessions(userId: number, opts?: { enabled?: boolean 
   return useQuery({
     queryKey: queryKeys.adminUserSessions(userId),
     queryFn: async ({ signal }) =>
-      (await api.get<{ items: AdminSession[] }>(`admin/users/${userId}/sessions`, { signal }))
-        .items,
+      (await api.get<{ items: Session[] }>(`admin/users/${userId}/sessions`, { signal })).items,
     enabled: opts?.enabled ?? true,
   });
 }
