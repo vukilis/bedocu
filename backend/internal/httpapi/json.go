@@ -1,0 +1,66 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+// Error codes shared by all handlers. Add new ones here so the frontend's
+// ApiError codes (frontend/src/lib/api/types.ts) stay in sync.
+const (
+	CodeBadRequest       = "bad_request"
+	CodeUnauthorized     = "unauthorized"
+	CodeForbidden        = "forbidden"
+	CodeNotFound         = "not_found"
+	CodeMethodNotAllowed = "method_not_allowed"
+	CodeConflict         = "conflict"
+	CodeTooManyRequests  = "too_many_requests"
+	CodeInternal         = "internal"
+
+	CodeInvalidCredentials = "invalid_credentials" //nolint:gosec // error code, not a credential
+	CodeAccountDisabled    = "account_disabled"    // login: correct password, disabled account
+
+	CodePreconditionRequired = "precondition_required" // 428: document save without If-Match
+	CodeCategoryNameTaken    = "category_name_taken"   // 409: owner already has a category with this name
+	CodeCategoryNotEmpty     = "category_not_empty"    // 409: delete of a category with documents
+	CodeVersionConflict      = "version_conflict"      // 409: stale If-Match; body also has "current"
+
+	CodeTooLarge        = "too_large"        // 413: upload over uploads.max_upload_mb
+	CodeUnsupportedType = "unsupported_type" // 415: upload type not in uploads.allowed_types
+
+	CodeUsernameTaken = "username_taken"  // 409: admin create user
+	CodeRoleNameTaken = "role_name_taken" // 409: role create/rename
+	CodeBuiltinRole   = "builtin_role"    // 400: rename/delete/bind a built-in role
+	CodeLastAdmin     = "last_admin"      // 409: would leave no active admin
+)
+
+// ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.
+type ErrorBody struct {
+	Error ErrorDetail `json:"error"`
+}
+
+// ErrorDetail is the payload of ErrorBody.
+type ErrorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// WriteJSON writes v as a JSON response with the given status code.
+// Encoding errors are not reported: headers are already sent at that point.
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	if v == nil {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// WriteError writes the standard JSON error envelope.
+func WriteError(w http.ResponseWriter, status int, code, msg string) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	WriteJSON(w, status, ErrorBody{Error: ErrorDetail{Code: code, Message: msg}})
+}

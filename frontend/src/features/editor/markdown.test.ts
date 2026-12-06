@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { folderDepth, relativeFromFolder, resolveAttachmentUrl } from "./links";
+import { createMarkdown, renderMarkdown } from "./markdown";
+
+const env = (folder: string) => ({ categoryId: 7, folder });
+
+describe("relative attachment links", () => {
+  it.each([
+    ["", 0, "_attachments/a.png"],
+    ["api", 1, "../_attachments/a.png"],
+    ["api/v2", 2, "../../_attachments/a.png"],
+    [" api / v2 /", 2, "../../_attachments/a.png"],
+  ])("folder %j", (folder, depth, link) => {
+    expect(folderDepth(folder)).toBe(depth);
+    expect(relativeFromFolder(folder, "_attachments/a.png")).toBe(link);
+  });
+
+  it.each([
+    ["_attachments/a.png", "", "/api/v1/categories/7/attachments/a.png"],
+    ["./_attachments/a.png", "", "/api/v1/categories/7/attachments/a.png"],
+    ["../../_attachments/a.png", "api/v2", "/api/v1/categories/7/attachments/a.png"],
+    // Wrong depth: resolves to api/_attachments, which is not the category's.
+    ["../_attachments/a.png", "api/v2", "../_attachments/a.png"],
+    ["https://example.com/a.png", "", "https://example.com/a.png"],
+    ["/abs/a.png", "", "/abs/a.png"],
+    ["#anchor", "", "#anchor"],
+    ["other-doc.md", "", "other-doc.md"],
+    ["_attachments/sub/a.png", "", "_attachments/sub/a.png"],
+  ])("resolves %s from %j", (href, folder, want) => {
+    expect(resolveAttachmentUrl(href, env(folder))).toBe(want);
+  });
+
+  it("leaves links alone without a category", () => {
+    expect(resolveAttachmentUrl("_attachments/a.png", { categoryId: null, folder: "" })).toBe(
+      "_attachments/a.png",
+    );
+  });
+});
+
+describe("createMarkdown", () => {
+  const md = createMarkdown();
+
+  it("escapes raw HTML", () => {
+    const html = renderMarkdown(
+      md,
+      '<script>alert(1)</script>\n\n<img src=x onerror="alert(1)">',
+      env(""),
+    );
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("drops javascript: links", () => {
+    expect(renderMarkdown(md, "[x](javascript:alert(1))", env(""))).not.toContain(
+      'href="javascript',
+    );
+  });
+
+  it("renders task lists", () => {
+    const html = renderMarkdown(md, "- [ ] todo\n- [x] done\n- plain", env(""));
+    expect(html).toContain('<li class="task-list-item"><input type="checkbox"');
+    expect(html).toMatch(/disabled checked> done/);
+    expect(html).toMatch(/disabled> todo/);
+    expect(html).toContain("<li>plain</li>");
+  });
+
+  it("rewrites attachment images and opens external links in a new tab", () => {
+    const html = renderMarkdown(
+      md,
+      "![shot](../_attachments/s.png) [site](https://example.com)",
+      env("api"),
+    );
+    expect(html).toContain('src="/api/v1/categories/7/attachments/s.png"');
+    expect(html).toContain('target="_blank" rel="noopener noreferrer"');
+  });
+
+  it("uses the highlighter for fences", () => {
+    const hl = createMarkdown((code, info) =>
+      info === "go" ? `<pre class="hl">${code}</pre>` : null,
+    );
+    expect(renderMarkdown(hl, "```go\nx\n```", env(""))).toContain('<pre class="hl">x\n</pre>');
+    expect(renderMarkdown(hl, "```text\n<b>\n```", env(""))).toContain("&lt;b&gt;");
+  });
+});

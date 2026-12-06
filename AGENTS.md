@@ -1,0 +1,216 @@
+# AGENTS.md — bedocu
+
+Guide for AI coding agents (Claude Code, Codex, Cursor, etc.) working in this repository.
+The roadmap and feature checklist live in [TODO.md](TODO.md). Read it before you start a task,
+and tick items off there when you finish them.
+
+## What bedocu is
+
+A self-hosted web app for writing project documentation in Markdown.
+
+- Left: a collapsible sidebar with the logo, collapsible categories that hold documents, and a **New Note** button at the bottom.
+- Right: a top navigation bar with the user menu (avatar, username, arrow), which opens **Settings, Archive, Attachments, About, Logout**.
+- Below the nav bar: the main editor (Monaco, Markdown). It has a title and category picker, a Markdown toolbar, fullscreen, a live preview on the right, version history, a copy-share-link button, and a "Last modified — date — by user" footer.
+- Users and roles: a bootstrap admin creates users. Built-in roles are `admin` and `user`. Every user can create their own categories and documents, which are private to them. Categories owned by others stay invisible until an admin assigns a custom role bound to them, which grants read or write access.
+- Documents are stored as plain `.md` files under `notes/` so they are easy to back up and move. Everything administrative (users, sessions, roles, logs, preferences, document metadata, versions) lives in SQLite.
+- Ships as one container from `docker compose`, listening on port **8080**.
+
+**Top priority: performance and a small footprint.** When two approaches are otherwise equal, pick the one with fewer processes, fewer dependencies, less JavaScript, and fewer allocations.
+
+## Stack (decided — don't change it without asking)
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Backend | Go (latest stable), stdlib `net/http` with Go 1.22+ pattern routing | No framework overhead; one static binary |
+| DB | SQLite via `modernc.org/sqlite` (pure Go, `CGO_ENABLED=0`) | Static binary, distroless image |
+| SQL | `sqlc` for typed queries, `goose` for migrations (embedded with `go:embed`) | Compile-time-checked SQL, no ORM |
+| Frontend | React + TypeScript + Vite, TanStack Router + TanStack Query | SPA behind a login: SSR adds a Node process and gives nothing back |
+| UI | Tailwind CSS v4 + shadcn/ui (Radix primitives) | Copy-in components, tree-shaken |
+| Editor | `monaco-editor`, **self-hosted** (no CDN), Markdown language only, lazy-loaded | Biggest bundle; load it only on the editor route |
+| Preview | `markdown-it` (raw HTML disabled) + DOMPurify, code highlighting with `shiki` (lazy, only the themes and languages in use) | Fast, safe |
+| Package manager | `pnpm` | |
+| Lint/format | Go: `gofmt` + `golangci-lint`. TS: Biome | |
+| Dev env | Nix flake (`nix develop`) | Reproducible toolchain |
+| Tasks | `just` | |
+| Deploy | Multi-stage Dockerfile → `gcr.io/distroless/static:nonroot`, `compose.yml` | ~25 MB image, one process |
+
+The frontend is built into `backend/internal/web/dist` and embedded into the Go binary with `go:embed`. `go:embed` cannot reach parent directories, so the Vite `outDir` **must** stay inside the Go module.
+
+## Repository layout (target)
+
+```text
+bedocu/
+├── AGENTS.md / CLAUDE.md / TODO.md
+├── flake.nix, flake.lock       # dev toolchain
+├── justfile                    # task runner
+├── compose.yml, Dockerfile
+├── .env.example                # copy to .env; admin bootstrap + key settings
+├── config.yaml                 # default app settings (committed)
+├── notes/                      # RUNTIME DATA: <category-slug>/<doc-slug>.md (gitignored)
+├── data/                       # RUNTIME DATA: bedocu.db, avatars/ (gitignored)
+├── backend/
+│   ├── go.mod
+│   ├── sqlc.yaml
+│   ├── cmd/bedocu/main.go      # `bedocu serve`, `bedocu healthcheck`, `bedocu reset-admin`
+│   └── internal/
+│       ├── config/             # defaults < config.yaml < env vars
+│       ├── db/                 # migrations/*.sql, queries/*.sql, gen/ (sqlc output, don't edit)
+│       ├── auth/               # passwords, sessions, middleware, rate limiting
+│       ├── rbac/               # roles, category permissions
+│       ├── users/              # admin user management (create, roles, disable, delete, sessions)
+│       ├── notes/              # filesystem store, versions, reconcile, backup zip
+│       ├── attachments/
+│       ├── audit/              # user activity log (async, batched writer)
+│       ├── prefs/              # user preferences
+│       ├── httpapi/            # handlers, router, JSON helpers, errors
+│       └── web/                # go:embed of dist/, static file server
+└── frontend/
+    ├── package.json, vite.config.ts, biome.json
+    └── src/
+        ├── routes/             # TanStack Router file routes
+        ├── features/           # editor/, sidebar/, settings/, admin/, archive/, attachments/
+        ├── components/ui/      # shadcn components
+        └── lib/                # api client, query keys, date formatting, markdown
+```
+
+## Commands
+
+Run everything inside `nix develop`, or use direnv with `use flake`.
+
+```sh
+just dev          # backend with air (hot reload, :8080) + Vite dev server (:5173, proxies /api to :8080)
+just gen          # sqlc generate (run after editing backend/internal/db/queries or migrations)
+just test         # go test -race ./... && pnpm -C frontend test
+just lint         # golangci-lint run && pnpm -C frontend biome check
+just build        # pnpm build → backend/internal/web/dist, then go build → ./bin/bedocu
+just up           # docker compose up --build
+```
+
+Until the `justfile` exists, run the underlying commands directly.
+**Before you say a task is done, run `just lint` and `just test`.** If you changed SQL, also run `just gen` and commit the generated code.
+
+## Architecture rules
+
+### Storage: filesystem + SQLite
+
+- **Folders (decided 2026-12-06):** a category may contain nested folders, up to 8 levels (`notes.MaxFolderDepth`). `documents.folder` stores the slug path inside the category (`''` = root, e.g. `api/v2`). Folders are implicit: one exists while it holds a document, and emptied folder directories are removed after a move or archive. Access control stays per category, and folders inherit it. Folder input is slugified per segment (`API docs / v2` → `api-docs/v2`). A document slug is unique per (category, folder).
+- **The file on disk holds a document's current content.** Path: `notes/<category-slug>/[<folder>/...]<doc-slug>.md`. The body is plain Markdown with no front matter, so files stay portable.
+- **SQLite holds metadata:** `documents(id, category_id, slug, title, path, created_by, updated_by, created_at, updated_at, archived_at, content_hash, version)`.
+- **Old versions** are kept in `document_versions` in SQLite. A version is created on explicit Save, and on autosave only if the last version is older than `notes.version_interval` (default 10 min). Skip the version if `content_hash` is unchanged. Old versions are pruned by `notes.max_versions_per_doc`.
+- **Write files atomically:** write a temp file in the same directory, `fsync`, `rename`, then update the DB row in the same logical operation. If the DB update fails, restore the previous file.
+- **Reconcile on startup:** scan `notes/` and index `.md` files that have no DB row (for example, files copied in by hand). Mark rows whose file is missing.
+  - **Non-slug names are renamed to their slug (decided 2026-12-06).** A hand-made directory or file whose name is not a valid slug is renamed on disk before indexing, e.g. `Ručne Beleške/Moja Ideja.md` → `rucne-beleske/moja-ideja.md`. Each rename is logged. This keeps every path slug-safe; the original name survives as the category name / document title.
+  - Top-level directories are categories; inside them, folders are walked recursively up to `MaxFolderDepth` and their `*.md` files are indexed with the folder path. Dotfiles (incl. `.archive`), `_*` directories (e.g. `_attachments`) and symlinks are skipped; non-slug folder names are renamed too.
+  - A known file whose size/mtime changed is re-hashed; if the content changed, `content_hash`, `updated_at` and `version` are bumped so an open editor gets a `409` instead of overwriting the outside edit. Missing files get `missing_at`, cleared when the file reappears.
+- **Paths:** never build a path from raw user input. Slugify (`[a-z0-9-]`), then `filepath.Join` and check that the result is still inside the notes root.
+- Renaming a document or category renames the file or directory on disk.
+- Archiving moves the file to `notes/.archive/<category-slug>/[<folder>/...]<doc-slug>.md` (the folder is kept for restore) and sets `archived_at`.
+- Attachments go in `notes/<category-slug>/_attachments/<uuid>-<name>` and are referenced with relative Markdown links, so a copied category folder still renders. A document in a folder must link with the matching number of `../` (e.g. `../../_attachments/...` from `api/v2/`).
+
+### SQLite
+
+- Open with `_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)`.
+- Use **two pools:** a write pool with `SetMaxOpenConns(1)`, and a read pool with N connections. All writes go through the write pool.
+- Store all timestamps as UTC unix milliseconds (`INTEGER`). The client formats them using the user's preferences.
+- Every query that filters or sorts a list needs an index (logs by `user_id, created_at`; sessions by `user_id`; documents by `category_id`).
+- Migrations are forward-only and numbered (`00001_init.sql`). Never edit a migration that has already been committed.
+
+### Auth & security
+
+- Hash passwords with argon2id (`golang.org/x/crypto/argon2`). Minimum length comes from config.
+- **Sessions are server-side:** a 32-byte random token goes in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` when `BEDOCU_COOKIE_SECURE=true`). Store only the token's SHA-256 hash. Each session row stores user agent, parsed OS and browser, IP, optional GeoIP location, `created_at`, and `last_seen_at`. Update `last_seen_at` at most once a minute.
+- **CSRF:** mutating requests (`POST/PUT/PATCH/DELETE`) must carry `X-Requested-With: bedocu` and a matching `Origin`.
+- Rate-limit login attempts per IP and per username.
+- Use the real client IP only from `BEDOCU_TRUSTED_PROXIES`. Otherwise use `RemoteAddr`.
+- GeoIP is optional: if `BEDOCU_GEOIP_DB` points to a MaxMind `.mmdb` file, resolve the city and country. Otherwise show "Unknown". Never call an external geo API.
+- **Admin bootstrap:** on startup, if the `users` table is empty, create the admin from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`. Never overwrite an existing admin from env. `bedocu reset-admin` is the recovery path.
+- At least one admin must always exist: block deleting or demoting the last admin.
+- The Markdown preview never renders raw HTML. Sanitize with DOMPurify anyway.
+- Serve attachments with `X-Content-Type-Options: nosniff`. Serve non-images with `Content-Disposition: attachment`.
+
+### Permissions (RBAC)
+
+- `roles(id, name, builtin)`. `admin` and `user` are built-in and cannot be deleted.
+- `user_roles(user_id, role_id)` — many-to-many.
+- `categories(id, name, slug, owner_id, created_at, ...)`. Every category has an **owner**: the user who created it.
+- `category_permissions(role_id, category_id, can_read, can_write)`.
+- **Access rule.** A user can access category C if any of these is true:
+  1. the user is an `admin`, which gives full access to everything;
+  2. the user **owns** C, which gives full access: read, write, rename, delete, archive, share;
+  3. one of the user's roles has a `category_permissions` row for C. `can_read` gives read access and `can_write` gives create and edit access. Rename and delete of C stay with the owner and admins.
+- **There is no other default access.** Categories owned by others are invisible (they don't appear in the sidebar, search, backup or API responses) until an admin assigns a role bound to them. A protected category returns `404`, not `403`, so its existence does not leak.
+- **Every user can create their own categories and documents.** Creating a category needs no role. A new user starts with an empty sidebar and can create a category right away.
+- Only admins manage roles and role ↔ category bindings. An admin can bind a role to any category, including one a user created, to share it. Owners can't grant access themselves.
+- Category names are unique **per owner**. The on-disk directory slug is unique **globally**: if a slug is taken, add a suffix (`ideas-2`) and don't tell the user, so the error doesn't reveal a hidden category.
+- Categories found on disk during reconcile with no DB row are owned by the first admin.
+- Deleting a user account **transfers ownership** of their categories to the first admin. Their documents stay, attributed to "deleted user".
+  - **Name collisions on transfer (decided 2026-12-06):** an admin's explicit ownership transfer is refused (`409 category_name_taken`) if the new owner already has a category with that name. The automatic transfer on user deletion never fails: the moved category is renamed to `<name> (<deleted username>)` (then `... 2`, `3`, ...). The directory slug never changes.
+- The last active admin can't be deleted, disabled or lose the `admin` role (`409 last_admin`). Disabled admins don't count. Disabling a user deletes their sessions.
+- The readable set is `owned ∪ role-granted`, or everything for admins. Compute it in one SQL fragment and reuse it for the sidebar, search, backup, archive and attachments lists.
+- Check permissions in **one place** (`rbac.Can(ctx, user, action, categoryID)`) and call it from handlers. Never check only in the frontend.
+
+### Audit log (User Logs)
+
+- `audit_logs(id, user_id, created_at, level, category, action, target_type, target_id, ip, meta_json)`.
+- Levels: `info`, `warn`, `error`. Categories: `auth`, `document`, `category`, `settings`, `admin`, `attachment`, `session`.
+- Writes go through a buffered channel and are batch-inserted every 1 s or every 100 entries, so request handlers never wait on log inserts. Flush on shutdown.
+- Delete entries older than `BEDOCU_LOG_RETENTION_DAYS` in a daily background job.
+
+### HTTP API
+
+- JSON under `/api/v1`. Everything else falls back to the SPA's `index.html`.
+- Errors use the shape `{"error": {"code": "not_found", "message": "..."}}` with the right HTTP status.
+- Lists are paginated with a cursor (`?cursor=&limit=`, max 100).
+- Document saves send `If-Match: <version>`. A stale version returns `409` so the client can show a conflict instead of overwriting someone else's edit.
+- Backup (`GET /api/v1/me/backup`) **streams** a zip of every document the user can read, **plus those categories' attachments** (`<category>/[<folder>/]<doc>.md`, `<category>/_attachments/...`), straight to the response with `archive/zip`. No temp files.
+
+### Search
+
+- SQLite FTS5 table `documents_fts(title, content)`, rowid = `documents.id`, tokenizer `unicode61 remove_diacritics 2`. Fold Serbian `đ`→`d` explicitly at both index and query time.
+- Keep the index in sync **in the same transaction** as document metadata writes. Startup reconcile rebuilds entries for files changed outside the app. Archived documents are not indexed.
+- Rank with `bm25()`, title weighted higher than content. Return `snippet()` excerpts. Apply the permission filter (readable category IDs) inside the SQL query, never after it.
+
+### Public share links
+
+- Two kinds of link: the **internal** `/d/<id>`, which needs a login and the normal RBAC check, and the **public read-only** `/s/<token>`, which needs neither.
+- `document_shares(id, document_id, token, created_by, created_at, expires_at, revoked_at)`. The token is 32 random bytes, base64url. Only an admin, the category owner, or a user whose role grants `can_write` on the category can create or revoke a link.
+- The whole feature is gated by `BEDOCU_PUBLIC_SHARING`. When it is off, public routes return 404.
+- The public API lives under `/api/v1/public/...`. It is the **only** unauthenticated API besides login and `/healthz`. It is rate-limited per IP and sends `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`. Attachments of a shared document are served only through the share token's path.
+- Archiving or deleting a document makes its links stop working. The public page never loads Monaco or the app shell.
+- Static assets: Vite file names are hashed, so serve them with `Cache-Control: public, max-age=31536000, immutable`. Serve `index.html` with `no-cache`. Pre-compress assets at build time (gzip and brotli) and serve the right file by `Accept-Encoding`.
+- Health check: `GET /healthz`. The `bedocu healthcheck` subcommand calls it, which the distroless image needs because it has no curl.
+
+### Frontend
+
+- Code-split by route. Monaco, shiki, and the settings pages load lazily.
+- Load Monaco through `@monaco-editor/react` with `loader.config({ monaco })` pointing at the bundled package. Register only the Markdown language and the editor worker.
+- The live preview re-renders with a ~150 ms debounce. Move rendering to a Web Worker if large documents make typing lag.
+- Autosave (on by default) uses a ~1 s debounce, and only one save request may be in flight at a time. With autosave off, save on the Save button or `Ctrl/Cmd+S`.
+- Server state lives in TanStack Query. Keep client state small and local; no Redux.
+- Theme (light/dark/system), date format, time format, first day of week, note text size, and editor syntax theme come from user preferences. Server defaults come from config.
+- Use shadcn components from `components/ui` before writing new ones.
+
+## Configuration
+
+Precedence: **code defaults < `config.yaml` < environment (`.env`)**.
+
+- `config.yaml` (committed) holds app defaults: paths, limits, default user preferences, version retention.
+- `.env` (not committed; `.env.example` is) holds the admin bootstrap, secrets, and deployment values. All env vars use the `BEDOCU_` prefix.
+- When you add a setting, add it to the config struct, `config.yaml`, and `.env.example` (if it can be overridden by env), with a comment.
+- The YAML path comes from `BEDOCU_CONFIG` (default `./config.yaml`; a missing default file is fine). Unknown YAML keys are errors. Session/security settings, log level, trusted proxies and `BEDOCU_ADMIN_*` are env-only. An empty env value (`VAR=`) counts as unset.
+- `config.Load` takes a lookup func (`os.LookupEnv` in `serve`); tests pass a map, never the process env.
+
+## Deployment
+
+- `cp .env.example .env`, edit it, then `docker compose up -d --build`. The image runs as distroless `nonroot` (**UID/GID 65532**), with the binary at `/app/bedocu`, data in `/app/notes` and `/app/data`.
+- Bind mounts must be writable by that user: `mkdir -p notes data && sudo chown -R 65532:65532 notes data`. Or uncomment `user: "${UID:-65532}:${GID:-65532}"` in `compose.yml` and set `UID`/`GID` in `.env`.
+- Startup fails fast with a clear message if the config is invalid or `notes/`/`data/` aren't writable. SIGTERM stops HTTP, runs shutdown hooks (audit flush), then closes the DB.
+
+## Code conventions
+
+- Go: return errors wrapped with `fmt.Errorf("...: %w", err)`. Pass `context.Context` as the first argument. No global mutable state; wire dependencies in `main.go`. Log with `log/slog` (JSON in production).
+- Keep handlers thin: parse → `rbac` check → service call → JSON response.
+- Tests: table-driven Go tests. Use a real SQLite DB in `t.TempDir()`, not mocks. Use `httptest` for handlers.
+- TypeScript: `strict`, no `any`. Keep API types in `src/lib/api/types.ts` in sync with the Go response structs.
+- Don't add a dependency when the stdlib or an existing dependency covers it. Say why in the PR or commit message when you do add one.
+- Never commit `.env`, `data/`, `notes/`, `backend/internal/web/dist/` (except a `.gitkeep`), or `node_modules/`.

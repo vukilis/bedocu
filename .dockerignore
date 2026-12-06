@@ -1,0 +1,24 @@
+# Keep the build context small; only backend/, frontend/ and config.yaml are needed.
+.git
+.direnv
+.go
+**/.go
+bin
+tmp
+**/node_modules
+backend/internal/web/dist
+frontend/dist
+data
+notes
+.env
+.env.*
+*.md
+.envrc
+flake.nix
+flake.lock
+justfile
+compose.yml
+Dockerfile
+.dockerignore
+.DS_Store
+*.swp

@@ -1,0 +1,37 @@
+package httpapi
+
+import "net/http"
+
+// ClientConfig is the server configuration the SPA needs (GET /api/v1/config).
+// Keep in sync with ClientConfig in frontend/src/lib/api/types.ts.
+type ClientConfig struct {
+	// BaseURL is BEDOCU_BASE_URL without a trailing slash; share links are
+	// BaseURL + "/d/<id>".
+	BaseURL            string   `json:"base_url"`
+	PublicSharing      bool     `json:"public_sharing"`
+	MaxUploadMB        int      `json:"max_upload_mb"`
+	AllowedUploadTypes []string `json:"allowed_upload_types"`
+	MaxDocumentMB      int      `json:"max_document_mb"`
+	AutosaveDebounceMS int      `json:"autosave_debounce_ms"`
+}
+
+func registerClientConfigRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/config", handleClientConfig(d))
+}
+
+// GET /api/v1/config: needs a session like every other API route.
+func handleClientConfig(d Deps) http.HandlerFunc {
+	c := d.Config
+	body := ClientConfig{
+		BaseURL:            c.Server.BaseURL,
+		PublicSharing:      c.Sharing.PublicLinks,
+		MaxUploadMB:        c.Uploads.MaxUploadMB,
+		AllowedUploadTypes: c.Uploads.AllowedTypes,
+		MaxDocumentMB:      c.Notes.MaxDocumentMB,
+		AutosaveDebounceMS: c.Notes.AutosaveDebounceMS,
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, body)
+	}
+}

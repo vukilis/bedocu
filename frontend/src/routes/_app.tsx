@@ -1,0 +1,52 @@
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { AppSidebar } from "@/features/sidebar/AppSidebar";
+import { SidebarProvider } from "@/features/sidebar/sidebar-context";
+import { ThemeSync } from "@/features/theme/theme-provider";
+import { TopNavSlotProvider } from "@/features/topnav/slot";
+import { TopNav } from "@/features/topnav/TopNav";
+import { meQueryOptions, useMe } from "@/lib/api/auth";
+import { categoriesQueryOptions } from "@/lib/api/categories";
+import { preferencesQueryOptions } from "@/lib/api/preferences";
+
+/**
+ * Pathless layout for every page that needs a login: sidebar on the left,
+ * top nav + page on the right. Child routes get the user from the route
+ * context (`Route.useRouteContext().user`) or `useMe()`.
+ */
+export const Route = createFileRoute("/_app")({
+  beforeLoad: async ({ context, location }) => {
+    const user = await context.queryClient.ensureQueryData(meQueryOptions);
+    if (!user) {
+      throw redirect({ to: "/login", search: { redirect: location.href } });
+    }
+    return { user };
+  },
+  // Start the shell's requests while the route chunks load; don't block on them.
+  loader: ({ context }) => {
+    void context.queryClient.prefetchQuery(preferencesQueryOptions);
+    void context.queryClient.prefetchQuery(categoriesQueryOptions);
+  },
+  component: AppLayout,
+});
+
+function AppLayout() {
+  const { user: initialUser } = Route.useRouteContext();
+  // Live value (e.g. after a profile edit); the guard's snapshot until then.
+  const user = useMe().data ?? initialUser;
+  return (
+    <SidebarProvider>
+      <TopNavSlotProvider>
+        <ThemeSync />
+        <div className="flex h-svh overflow-hidden">
+          <AppSidebar />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <TopNav user={user} />
+            <main className="min-h-0 flex-1 overflow-y-auto">
+              <Outlet />
+            </main>
+          </div>
+        </div>
+      </TopNavSlotProvider>
+    </SidebarProvider>
+  );
+}

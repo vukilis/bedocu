@@ -1,0 +1,275 @@
+package rbac
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
+)
+
+// Fixed ids of the built-in roles (00001_init.sql).
+const (
+	AdminRoleID int64 = 1
+	UserRoleID  int64 = 2
+)
+
+// Role name / description limits (runes).
+const (
+	MaxRoleNameLen        = 50
+	MaxRoleDescriptionLen = 200
+)
+
+var (
+	// ErrRoleNotFound: no role with that id.
+	ErrRoleNotFound = errors.New("role not found")
+	// ErrCategoryNotFound: no category with that id.
+	ErrCategoryNotFound = errors.New("category not found")
+	// ErrBuiltinRole: built-in roles can't be renamed, deleted, or (admin) bound to categories.
+	ErrBuiltinRole = errors.New("built-in role")
+	// ErrRoleNameTaken: another role already has this name (case-insensitive).
+	ErrRoleNameTaken = errors.New("role name taken")
+)
+
+// InvalidError is a validation failure; Msg is safe to show to the user.
+type InvalidError struct{ Msg string }
+
+func (e *InvalidError) Error() string { return e.Msg }
+
+// Binding is one role-category grant.
+type Binding struct {
+	CategoryID    int64
+	CategoryName  string
+	OwnerUsername string
+	CanRead       bool
+	CanWrite      bool
+}
+
+// Role is a role with its member count and category bindings.
+type Role struct {
+	ID          int64
+	Name        string
+	Description string
+	Builtin     bool
+	CreatedAt   int64
+	UserCount   int64
+	Bindings    []Binding
+}
+
+// Manager changes roles and role-category bindings. Only admins may call
+// it; handlers enforce that (auth.RequireAdmin).
+type Manager struct {
+	db  *db.DB
+	now func() int64
+}
+
+// NewManager returns a Manager writing through d's write pool.
+func NewManager(d *db.DB) *Manager { return &Manager{db: d, now: db.NowMillis} }
+
+// ListRoles returns every role (built-in first, then by name) with bindings.
+func (m *Manager) ListRoles(ctx context.Context) ([]Role, error) {
+	rows, err := m.db.Read.ListRolesWithUserCount(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("rbac: list roles: %w", err)
+	}
+	binds, err := m.db.Read.ListRoleBindings(ctx, 0)
+	if err != nil {
+		return nil, fmt.Errorf("rbac: list bindings: %w", err)
+	}
+	byRole := make(map[int64][]Binding, len(rows))
+	for _, b := range binds {
+		byRole[b.RoleID] = append(byRole[b.RoleID], Binding{
+			CategoryID: b.CategoryID, CategoryName: b.CategoryName, OwnerUsername: b.OwnerUsername,
+			CanRead: b.CanRead, CanWrite: b.CanWrite,
+		})
+	}
+	out := make([]Role, len(rows))
+	for i, r := range rows {
+		bs := byRole[r.ID]
+		if bs == nil {
+			bs = []Binding{}
+		}
+		out[i] = Role{
+			ID: r.ID, Name: r.Name, Description: r.Description, Builtin: r.Builtin,
+			CreatedAt: r.CreatedAt, UserCount: r.UserCount, Bindings: bs,
+		}
+	}
+	return out, nil
+}
+
+// GetRole returns one role with bindings.
+func (m *Manager) GetRole(ctx context.Context, id int64) (Role, error) {
+	all, err := m.ListRoles(ctx)
+	if err != nil {
+		return Role{}, err
+	}
+	for _, r := range all {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+	return Role{}, ErrRoleNotFound
+}
+
+func cleanRoleInput(name, description string) (string, string, error) {
+	name = strings.TrimSpace(name)
+	description = strings.TrimSpace(description)
+	switch {
+	case name == "":
+		return "", "", &InvalidError{"role name is required"}
+	case !utf8.ValidString(name) || !utf8.ValidString(description):
+		return "", "", &InvalidError{"role name and description must be valid UTF-8"}
+	case strings.IndexFunc(name, unicode.IsControl) >= 0:
+		return "", "", &InvalidError{"role name must not contain control characters"}
+	case utf8.RuneCountInString(name) > MaxRoleNameLen:
+		return "", "", &InvalidError{fmt.Sprintf("role name is longer than %d characters", MaxRoleNameLen)}
+	case utf8.RuneCountInString(description) > MaxRoleDescriptionLen:
+		return "", "", &InvalidError{fmt.Sprintf("description is longer than %d characters", MaxRoleDescriptionLen)}
+	}
+	return name, description, nil
+}
+
+// CreateRole creates a custom role. Errors: *InvalidError, ErrRoleNameTaken.
+func (m *Manager) CreateRole(ctx context.Context, name, description string) (gen.Role, error) {
+	name, description, err := cleanRoleInput(name, description)
+	if err != nil {
+		return gen.Role{}, err
+	}
+	var out gen.Role
+	err = m.db.WithTx(ctx, func(q *gen.Queries) error {
+		taken, err := q.RoleNameTaken(ctx, gen.RoleNameTakenParams{Name: name})
+		if err != nil {
+			return fmt.Errorf("check role name: %w", err)
+		}
+		if taken {
+			return ErrRoleNameTaken
+		}
+		out, err = q.CreateRole(ctx, gen.CreateRoleParams{Name: name, Description: description, CreatedAt: m.now()})
+		return err
+	})
+	if err != nil {
+		return gen.Role{}, fmt.Errorf("rbac: create role: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateRole renames a custom role and sets its description. Errors:
+// *InvalidError, ErrRoleNotFound, ErrBuiltinRole, ErrRoleNameTaken.
+func (m *Manager) UpdateRole(ctx context.Context, id int64, name, description string) error {
+	name, description, err := cleanRoleInput(name, description)
+	if err != nil {
+		return err
+	}
+	err = m.db.WithTx(ctx, func(q *gen.Queries) error {
+		if err := requireCustomRole(ctx, q, id); err != nil {
+			return err
+		}
+		taken, err := q.RoleNameTaken(ctx, gen.RoleNameTakenParams{Name: name, ExcludeID: id})
+		if err != nil {
+			return fmt.Errorf("check role name: %w", err)
+		}
+		if taken {
+			return ErrRoleNameTaken
+		}
+		_, err = q.UpdateRole(ctx, gen.UpdateRoleParams{Name: name, Description: description, ID: id})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("rbac: update role: %w", err)
+	}
+	return nil
+}
+
+// DeleteRole deletes a custom role; its user assignments and category
+// bindings go with it (ON DELETE CASCADE). Errors: ErrRoleNotFound, ErrBuiltinRole.
+func (m *Manager) DeleteRole(ctx context.Context, id int64) error {
+	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+		if err := requireCustomRole(ctx, q, id); err != nil {
+			return err
+		}
+		_, err := q.DeleteRole(ctx, id)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("rbac: delete role: %w", err)
+	}
+	return nil
+}
+
+func requireCustomRole(ctx context.Context, q *gen.Queries, id int64) error {
+	r, err := q.GetRole(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRoleNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("get role: %w", err)
+	}
+	if r.Builtin {
+		return ErrBuiltinRole
+	}
+	return nil
+}
+
+// SetBinding grants role roleID access to category categoryID (any category,
+// including one a user owns: this is how a private category gets shared).
+// canWrite implies canRead; canRead=false with canWrite=false removes the
+// binding. The built-in admin role already has full access and can't be
+// bound; binding the built-in user role shares the category with every
+// regular user. Errors: ErrRoleNotFound, ErrCategoryNotFound, ErrBuiltinRole.
+func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, canRead, canWrite bool) error {
+	if canWrite {
+		canRead = true
+	}
+	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+		if _, err := q.GetRole(ctx, roleID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrRoleNotFound
+			}
+			return fmt.Errorf("get role: %w", err)
+		}
+		if roleID == AdminRoleID {
+			return ErrBuiltinRole
+		}
+		if _, err := q.GetCategory(ctx, categoryID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrCategoryNotFound
+			}
+			return fmt.Errorf("get category: %w", err)
+		}
+		if !canRead {
+			_, err := q.DeleteCategoryPermission(ctx, gen.DeleteCategoryPermissionParams{RoleID: roleID, CategoryID: categoryID})
+			return err
+		}
+		return q.UpsertCategoryPermission(ctx, gen.UpsertCategoryPermissionParams{
+			RoleID: roleID, CategoryID: categoryID, CanRead: canRead, CanWrite: canWrite,
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("rbac: set binding: %w", err)
+	}
+	return nil
+}
+
+// DeleteBinding removes a role-category binding. Missing bindings are not an
+// error (idempotent), but a missing role is (ErrRoleNotFound).
+func (m *Manager) DeleteBinding(ctx context.Context, roleID, categoryID int64) error {
+	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+		if _, err := q.GetRole(ctx, roleID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrRoleNotFound
+			}
+			return fmt.Errorf("get role: %w", err)
+		}
+		_, err := q.DeleteCategoryPermission(ctx, gen.DeleteCategoryPermissionParams{RoleID: roleID, CategoryID: categoryID})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("rbac: delete binding: %w", err)
+	}
+	return nil
+}

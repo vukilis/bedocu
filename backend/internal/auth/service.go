@@ -1,0 +1,331 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
+)
+
+// touchInterval throttles last_seen_at updates.
+const touchInterval = time.Minute
+
+// Role names of the built-in roles.
+const (
+	RoleAdmin = "admin"
+	RoleUser  = "user"
+)
+
+var (
+	// ErrInvalidCredentials is returned for an unknown user or wrong password.
+	ErrInvalidCredentials = errors.New("invalid credentials")
+	// ErrUserDisabled is returned when the password is correct but the account is disabled.
+	ErrUserDisabled = errors.New("account disabled")
+	// ErrNoSession is returned when a token does not map to a live session.
+	ErrNoSession = errors.New("no valid session")
+)
+
+// RateLimitedError is returned by Login when the client is rate limited.
+type RateLimitedError struct {
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitedError) Error() string {
+	return fmt.Sprintf("too many login attempts, retry after %s", e.RetryAfter)
+}
+
+// User is the authenticated user attached to a request context.
+type User struct {
+	ID          int64
+	Username    string
+	Email       string
+	DisplayName string
+	Roles       []string
+	SessionID   int64
+}
+
+// IsAdmin reports whether the user has the built-in admin role.
+func (u *User) IsAdmin() bool {
+	if u == nil {
+		return false
+	}
+	for _, r := range u.Roles {
+		if r == RoleAdmin {
+			return true
+		}
+	}
+	return false
+}
+
+// ServiceConfig holds the dependencies of a Service.
+type ServiceConfig struct {
+	DB      *db.DB
+	Options Options
+	Hasher  *Hasher          // nil: NewHasher(DefaultArgon2Params)
+	Geo     GeoLocator       // nil: NoGeo
+	Logger  *slog.Logger     // nil: slog.Default()
+	Now     func() time.Time // nil: time.Now (tests inject a clock)
+}
+
+// Service implements login, logout and session authentication.
+type Service struct {
+	db      *db.DB
+	opts    Options
+	hasher  *Hasher
+	limiter *LoginLimiter
+	ips     *IPResolver
+	geo     GeoLocator
+	logger  *slog.Logger
+	now     func() time.Time
+}
+
+// NewService builds a Service.
+func NewService(c ServiceConfig) *Service {
+	s := &Service{db: c.DB, opts: c.Options, hasher: c.Hasher, geo: c.Geo, logger: c.Logger, now: c.Now}
+	if s.hasher == nil {
+		s.hasher = NewHasher(DefaultArgon2Params)
+	}
+	if s.geo == nil {
+		s.geo = NoGeo{}
+	}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.opts.LoginWindow <= 0 {
+		s.opts.LoginWindow = LoginWindow
+	}
+	s.limiter = NewLoginLimiter(s.opts.LoginMaxAttempts, s.opts.LoginWindow, s.now)
+	s.ips = NewIPResolver(s.opts.TrustedProxies)
+	return s
+}
+
+// Options returns the service options.
+func (s *Service) Options() Options { return s.opts }
+
+// Now returns the current time from the service clock.
+func (s *Service) Now() time.Time { return s.now() }
+
+// Hasher returns the password hasher.
+func (s *Service) Hasher() *Hasher { return s.hasher }
+
+// ClientIP returns the real client IP of r (see IPResolver).
+func (s *Service) ClientIP(r *http.Request) netip.Addr { return s.ips.ClientIP(r) }
+
+// LoginRequest is the input of Login.
+type LoginRequest struct {
+	Username  string
+	Password  string
+	IP        netip.Addr
+	UserAgent string
+}
+
+// LoginResult is a successful login.
+type LoginResult struct {
+	User      *User
+	Token     string // cookie value
+	IssuedAt  time.Time
+	ExpiresAt time.Time
+}
+
+// Login checks the credentials and creates a session. Errors:
+// *RateLimitedError, ErrInvalidCredentials, ErrUserDisabled, or an internal error.
+func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, error) {
+	ipKey := req.IP.String()
+	if ok, retry := s.limiter.Reserve(ipKey, req.Username); !ok {
+		return nil, &RateLimitedError{RetryAfter: retry}
+	}
+
+	username := strings.TrimSpace(req.Username)
+	if username == "" || len(req.Password) > MaxPasswordBytes {
+		s.hasher.VerifyDummy(req.Password[:min(len(req.Password), MaxPasswordBytes)])
+		return nil, ErrInvalidCredentials
+	}
+	u, err := s.db.Read.GetUserByUsername(ctx, username)
+	if errors.Is(err, sql.ErrNoRows) {
+		s.hasher.VerifyDummy(req.Password) // equalize timing with a real check
+		return nil, ErrInvalidCredentials
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get user: %w", err)
+	}
+	ok, err := s.hasher.Verify(req.Password, u.PasswordHash)
+	if err != nil {
+		return nil, fmt.Errorf("verify password for user %d: %w", u.ID, err)
+	}
+	if !ok {
+		return nil, ErrInvalidCredentials
+	}
+	if u.DisabledAt != nil {
+		return nil, ErrUserDisabled
+	}
+	s.limiter.Success(ipKey, req.Username)
+
+	if s.hasher.NeedsRehash(u.PasswordHash) {
+		if h, err := s.hasher.Hash(req.Password); err == nil {
+			if err := s.db.Write.RehashUserPassword(ctx, gen.RehashUserPasswordParams{PasswordHash: h, ID: u.ID}); err != nil {
+				s.logger.WarnContext(ctx, "rehash password", "user_id", u.ID, "err", err)
+			}
+		}
+	}
+
+	token, expires, sessionID, err := s.createSession(ctx, u.ID, req.IP, req.UserAgent)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := s.db.Read.ListUserRoleNames(ctx, u.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list roles: %w", err)
+	}
+	return &LoginResult{
+		User: &User{
+			ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
+			Roles: roles, SessionID: sessionID,
+		},
+		Token:     token,
+		IssuedAt:  expires.Add(-s.opts.SessionTTL),
+		ExpiresAt: expires,
+	}, nil
+}
+
+// createSession inserts a session and evicts the user's oldest sessions
+// beyond MaxSessionsPerUser, in one write transaction.
+func (s *Service) createSession(ctx context.Context, userID int64, ip netip.Addr, userAgent string) (string, time.Time, int64, error) {
+	token, hash, err := NewToken()
+	if err != nil {
+		return "", time.Time{}, 0, err
+	}
+	if len(userAgent) > 512 {
+		userAgent = userAgent[:512]
+	}
+	ua := ParseUserAgent(userAgent)
+	ipStr, location := "", UnknownLocation
+	if ip.IsValid() {
+		ipStr = ip.String()
+		location = s.geo.Locate(ip)
+	}
+	now := s.now()
+	expires := now.Add(s.opts.SessionTTL)
+	var id int64
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		var err error
+		id, err = q.CreateSession(ctx, gen.CreateSessionParams{
+			TokenHash: hash, UserID: userID, UserAgent: userAgent, Os: ua.OS, Browser: ua.Browser,
+			Ip: ipStr, Location: location, Now: now.UnixMilli(), ExpiresAt: expires.UnixMilli(),
+		})
+		if err != nil {
+			return fmt.Errorf("create session: %w", err)
+		}
+		if s.opts.MaxSessionsPerUser > 0 {
+			if _, err := q.EvictOldSessions(ctx, gen.EvictOldSessionsParams{
+				UserID: userID, MaxSessions: int64(s.opts.MaxSessionsPerUser),
+			}); err != nil {
+				return fmt.Errorf("evict sessions: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return "", time.Time{}, 0, err
+	}
+	return token, expires, id, nil
+}
+
+// Authenticate resolves a cookie token to its user. It enforces the absolute
+// TTL, the idle timeout and disabled accounts (deleting dead sessions), and
+// bumps last_seen_at at most once per touchInterval. Returns ErrNoSession if
+// the token is not a live session.
+func (s *Service) Authenticate(ctx context.Context, token string) (*User, error) {
+	hash, err := HashToken(token)
+	if err != nil {
+		return nil, ErrNoSession
+	}
+	row, err := s.db.Read.GetSessionWithUser(ctx, hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNoSession
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get session: %w", err)
+	}
+	now := s.now().UnixMilli()
+	expired := now >= row.ExpiresAt ||
+		(s.opts.IdleTimeout > 0 && now-row.LastSeenAt >= s.opts.IdleTimeout.Milliseconds())
+	if expired || row.DisabledAt != nil {
+		if err := s.db.Write.DeleteSession(ctx, row.SessionID); err != nil {
+			return nil, fmt.Errorf("delete dead session: %w", err)
+		}
+		return nil, ErrNoSession
+	}
+	if now-row.LastSeenAt >= touchInterval.Milliseconds() {
+		if err := s.db.Write.TouchSession(ctx, gen.TouchSessionParams{Now: now, ID: row.SessionID}); err != nil {
+			// Not fatal: the request can proceed, the next one will retry.
+			s.logger.WarnContext(ctx, "touch session", "session_id", row.SessionID, "err", err)
+		}
+	}
+	var roles []string
+	if row.RoleNames != "" {
+		roles = strings.Split(row.RoleNames, "\x1f")
+	} else {
+		roles = []string{}
+	}
+	return &User{
+		ID: row.UserID, Username: row.Username, Email: row.Email, DisplayName: row.DisplayName,
+		Roles: roles, SessionID: row.SessionID,
+	}, nil
+}
+
+// Logout deletes the session.
+func (s *Service) Logout(ctx context.Context, sessionID int64) error {
+	if err := s.db.Write.DeleteSession(ctx, sessionID); err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	return nil
+}
+
+// DeleteExpiredSessions removes sessions past their TTL or idle timeout.
+func (s *Service) DeleteExpiredSessions(ctx context.Context) (int64, error) {
+	now := s.now()
+	idleBefore := int64(-1) // never matches when the idle timeout is disabled
+	if s.opts.IdleTimeout > 0 {
+		idleBefore = now.Add(-s.opts.IdleTimeout).UnixMilli()
+	}
+	n, err := s.db.Write.DeleteExpiredSessions(ctx, gen.DeleteExpiredSessionsParams{
+		Now: now.UnixMilli(), IdleBefore: idleBefore,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sessions: %w", err)
+	}
+	return n, nil
+}
+
+// RunMaintenance deletes expired sessions and sweeps the login limiter right
+// away and then every interval, until ctx is done.
+func (s *Service) RunMaintenance(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		s.limiter.Sweep()
+		if n, err := s.DeleteExpiredSessions(ctx); err != nil {
+			if ctx.Err() == nil {
+				s.logger.ErrorContext(ctx, "session cleanup", "err", err)
+			}
+		} else if n > 0 {
+			s.logger.InfoContext(ctx, "expired sessions removed", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

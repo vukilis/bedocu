@@ -1,0 +1,113 @@
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { api, isApiError } from "./client";
+import { queryKeys } from "./keys";
+import type {
+  CreateDocumentRequest,
+  Document,
+  DocumentSummary,
+  UpdateDocumentRequest,
+} from "./types";
+
+export function documentQueryOptions(id: number) {
+  return queryOptions({
+    queryKey: queryKeys.document(id),
+    queryFn: ({ signal }) => api.get<Document>(`documents/${id}`, { signal }),
+  });
+}
+
+export function useDocument(id: number) {
+  return useQuery(documentQueryOptions(id));
+}
+
+function toSummary(d: Document): DocumentSummary {
+  return {
+    id: d.id,
+    category_id: d.category_id,
+    folder: d.folder,
+    title: d.title,
+    slug: d.slug,
+    version: d.version,
+    updated_at: d.updated_at,
+    updated_by: d.updated_by,
+  };
+}
+
+/** Patches a document's summary in its category list without a refetch. */
+function patchSummary(qc: QueryClient, d: Document) {
+  qc.setQueryData<DocumentSummary[]>(queryKeys.categoryDocuments(d.category_id), (old) =>
+    old?.map((s) => (s.id === d.id ? toSummary(d) : s)),
+  );
+}
+
+export function useCreateDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateDocumentRequest) => api.post<Document>("documents", body),
+    onSuccess: (doc) => {
+      qc.setQueryData(queryKeys.document(doc.id), doc);
+      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.categories }); // document_count
+    },
+  });
+}
+
+export interface UpdateDocumentVars extends UpdateDocumentRequest {
+  id: number;
+  /** The version the edit is based on (sent as If-Match). */
+  version: number;
+  /** Autosave: the server only snapshots a version if the last one is older than notes.version_interval. */
+  autosave?: boolean;
+}
+
+export function useUpdateDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, version, autosave, ...body }: UpdateDocumentVars) =>
+      api.put<Document>(`documents/${id}${autosave ? "?autosave=1" : ""}`, body, {
+        headers: { "If-Match": String(version) },
+      }),
+    onSuccess: (doc) => {
+      const prev = qc.getQueryData<Document>(queryKeys.document(doc.id));
+      qc.setQueryData(queryKeys.document(doc.id), doc);
+      if (!prev || prev.category_id !== doc.category_id) {
+        // Moved (or unknown origin): both lists and the counts change.
+        void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
+        void qc.invalidateQueries({ queryKey: queryKeys.categories });
+      } else if (prev.title !== doc.title) {
+        // Sort order by title may change.
+        void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
+      } else {
+        patchSummary(qc, doc);
+      }
+    },
+  });
+}
+
+export function useArchiveDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (doc: Pick<DocumentSummary, "id" | "category_id">) =>
+      api.delete<void>(`documents/${doc.id}`),
+    onSuccess: (_data, doc) => {
+      qc.removeQueries({ queryKey: queryKeys.document(doc.id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.categories });
+    },
+  });
+}
+
+/** The server's current document from a 409 version_conflict error, or null for any other error. */
+export function conflictCurrent(error: unknown): Document | null {
+  if (!isApiError(error) || error.code !== "version_conflict") return null;
+  const body = error.body;
+  if (typeof body === "object" && body !== null && "current" in body) {
+    return body.current as Document;
+  }
+  return null;
+}

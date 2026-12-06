@@ -1,0 +1,277 @@
+// The Monaco Markdown editor. Default export, loaded with React.lazy so that
+// Monaco ends up in its own chunk.
+import Editor, { type OnMount } from "@monaco-editor/react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { applyFormat, type FormatAction } from "./format";
+import { ensureMonacoTheme, monaco } from "./monaco";
+
+type CodeEditor = monaco.editor.IStandaloneCodeEditor;
+
+/** Imperative API for the toolbar and file uploads. */
+export interface EditorHandle {
+  format(action: FormatAction): void;
+  focus(): void;
+}
+
+export interface MarkdownEditorProps {
+  value: string;
+  onChange: (value: string) => void;
+  readOnly?: boolean;
+  /** px (note_text_size preference). */
+  fontSize: number;
+  /** shiki theme name (syntax_theme preference). */
+  syntaxTheme: string;
+  /** Fallback Monaco theme while the syntax theme loads. */
+  dark: boolean;
+  handleRef?: Ref<EditorHandle | null>;
+  /**
+   * Uploads a pasted or dropped file and returns the Markdown to insert, or
+   * null on failure (the caller shows the error). Absent: files are ignored.
+   */
+  uploadFile?: (file: File) => Promise<string | null>;
+  /** Scroll position as a 0..1 ratio, for the preview's synced scroll. */
+  onScrollRatio?: (ratio: number) => void;
+  onSave?: () => void;
+}
+
+const { KeyMod, KeyCode } = monaco;
+
+const SHORTCUTS: [FormatAction, string, number][] = [
+  ["bold", "Bold", KeyMod.CtrlCmd | KeyCode.KeyB],
+  ["italic", "Italic", KeyMod.CtrlCmd | KeyCode.KeyI],
+  ["strike", "Strikethrough", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyX],
+  ["code", "Inline code", KeyMod.CtrlCmd | KeyCode.KeyE],
+  ["link", "Link", KeyMod.CtrlCmd | KeyCode.KeyK],
+  ["codeblock", "Code block", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyC],
+  ["h1", "Heading 1", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.Digit1],
+  ["h2", "Heading 2", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.Digit2],
+  ["h3", "Heading 3", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.Digit3],
+  ["numbered", "Numbered list", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Digit7],
+  ["bullet", "Bullet list", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Digit8],
+  ["task", "Task list", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Digit9],
+  ["quote", "Quote", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Period],
+];
+
+/** Applies a formatting action as one undoable edit (only the changed span is replaced). */
+function format(ed: CodeEditor, action: FormatAction) {
+  const model = ed.getModel();
+  const sel = ed.getSelection();
+  if (!model || !sel || ed.getOption(monaco.editor.EditorOption.readOnly)) return;
+  const text = model.getValue();
+  const a = model.getOffsetAt(sel.getStartPosition());
+  const b = model.getOffsetAt(sel.getEndPosition());
+  const next = applyFormat({ text, start: a, end: b }, action);
+
+  // Common prefix/suffix → a single minimal replacement.
+  let p = 0;
+  const max = Math.min(text.length, next.text.length);
+  while (p < max && text.charCodeAt(p) === next.text.charCodeAt(p)) p++;
+  let s = 0;
+  while (
+    s < max - p &&
+    text.charCodeAt(text.length - 1 - s) === next.text.charCodeAt(next.text.length - 1 - s)
+  ) {
+    s++;
+  }
+  const from = model.getPositionAt(p);
+  const to = model.getPositionAt(text.length - s);
+  ed.pushUndoStop();
+  ed.executeEdits("toolbar", [
+    {
+      range: monaco.Range.fromPositions(from, to),
+      text: next.text.slice(p, next.text.length - s),
+      forceMoveMarkers: true,
+    },
+  ]);
+  ed.pushUndoStop();
+  const start = model.getPositionAt(next.start);
+  const end = model.getPositionAt(next.end);
+  ed.setSelection(monaco.Selection.fromPositions(start, end));
+  ed.revealPositionInCenterIfOutsideViewport(end);
+  ed.focus();
+}
+
+let uploadSeq = 0;
+
+/** Inserts a placeholder per file at the caret, uploads, then swaps in the real link. */
+async function insertUploads(
+  ed: CodeEditor,
+  files: File[],
+  upload: (f: File) => Promise<string | null>,
+) {
+  const model = ed.getModel();
+  if (!model) return;
+  const jobs = files.map((f) => {
+    const placeholder = `![Uploading ${f.name.replace(/[[\]\n]/g, "")} #${++uploadSeq}…]()`;
+    return { f, placeholder };
+  });
+  const sel = ed.getSelection() ?? new monaco.Selection(1, 1, 1, 1);
+  ed.executeEdits("upload", [
+    { range: sel, text: jobs.map((j) => j.placeholder).join("\n"), forceMoveMarkers: true },
+  ]);
+  await Promise.all(
+    jobs.map(async ({ f, placeholder }) => {
+      const md = await upload(f);
+      const m = model.isDisposed()
+        ? null
+        : model.findMatches(placeholder, false, false, true, null, false)[0];
+      if (m) ed.executeEdits("upload", [{ range: m.range, text: md ?? "" }]);
+    }),
+  );
+}
+
+function hasFiles(dt: DataTransfer | null): dt is DataTransfer {
+  return !!dt && Array.from(dt.types).includes("Files");
+}
+
+export default function MarkdownEditor({
+  value,
+  onChange,
+  readOnly,
+  fontSize,
+  syntaxTheme,
+  dark,
+  handleRef,
+  uploadFile,
+  onScrollRatio,
+  onSave,
+}: MarkdownEditorProps) {
+  const edRef = useRef<CodeEditor | null>(null);
+  const [theme, setTheme] = useState(dark ? "vs-dark" : "vs");
+  // Latest callbacks for the listeners registered once on mount.
+  const cb = useRef({ uploadFile, onScrollRatio, onSave });
+  cb.current = { uploadFile, onScrollRatio, onSave };
+
+  useImperativeHandle(handleRef, () => ({
+    format: (action) => {
+      if (edRef.current) format(edRef.current, action);
+    },
+    focus: () => edRef.current?.focus(),
+  }));
+
+  useEffect(() => {
+    let live = true;
+    ensureMonacoTheme(syntaxTheme).then(
+      (id) => live && setTheme(id),
+      () => {}, // keep the fallback theme
+    );
+    return () => {
+      live = false;
+    };
+  }, [syntaxTheme]);
+
+  const onMount: OnMount = (ed) => {
+    edRef.current = ed;
+    for (const [action, label, key] of SHORTCUTS) {
+      ed.addAction({
+        id: `bedocu.${action}`,
+        label,
+        keybindings: [key],
+        run: () => format(ed, action),
+      });
+    }
+    // Handled here (and preventDefault-ed by Monaco), so the page-level
+    // Ctrl/Cmd+S listener skips it and saves only once.
+    ed.addAction({
+      id: "bedocu.save",
+      label: "Save",
+      keybindings: [KeyMod.CtrlCmd | KeyCode.KeyS],
+      run: () => cb.current.onSave?.(),
+    });
+    ed.onDidScrollChange((e) => {
+      if (!e.scrollTopChanged) return;
+      const max = e.scrollHeight - ed.getLayoutInfo().height;
+      cb.current.onScrollRatio?.(max > 0 ? e.scrollTop / max : 0);
+    });
+
+    const node = ed.getContainerDomNode();
+    const upload = (files: File[]) => {
+      const fn = cb.current.uploadFile;
+      if (fn && files.length > 0 && !ed.getOption(monaco.editor.EditorOption.readOnly)) {
+        void insertUploads(ed, files, fn);
+      }
+    };
+    node.addEventListener(
+      "paste",
+      (e) => {
+        const files = Array.from(e.clipboardData?.files ?? []);
+        if (files.length === 0 || !cb.current.uploadFile) return;
+        e.preventDefault();
+        e.stopPropagation();
+        upload(files);
+      },
+      true,
+    );
+    node.addEventListener(
+      "dragover",
+      (e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = cb.current.uploadFile ? "copy" : "none";
+      },
+      true,
+    );
+    node.addEventListener(
+      "drop",
+      (e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const target = ed.getTargetAtClientPoint(e.clientX, e.clientY);
+        if (target?.position) ed.setPosition(target.position);
+        upload(Array.from(e.dataTransfer.files));
+      },
+      true,
+    );
+  };
+
+  useEffect(
+    () => () => {
+      edRef.current = null;
+    },
+    [],
+  );
+
+  return (
+    <Editor
+      value={value}
+      onChange={(v) => onChange(v ?? "")}
+      language="markdown"
+      theme={theme}
+      onMount={onMount}
+      loading={null}
+      options={{
+        readOnly,
+        fontSize,
+        lineHeight: Math.round(fontSize * 1.6),
+        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+        wordWrap: "on",
+        wrappingIndent: "same",
+        minimap: { enabled: false },
+        lineNumbers: "off",
+        glyphMargin: false,
+        folding: true,
+        lineDecorationsWidth: 12,
+        renderLineHighlight: "none",
+        scrollBeyondLastLine: false,
+        automaticLayout: true,
+        padding: { top: 16, bottom: 16 },
+        overviewRulerLanes: 0,
+        hideCursorInOverviewRuler: true,
+        scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+        quickSuggestions: false,
+        suggestOnTriggerCharacters: false,
+        wordBasedSuggestions: "off",
+        occurrencesHighlight: "off",
+        selectionHighlight: false,
+        unicodeHighlight: { ambiguousCharacters: false, invisibleCharacters: false },
+        dragAndDrop: true,
+        dropIntoEditor: { enabled: false },
+        pasteAs: { enabled: false },
+        placeholder: "Write Markdown…",
+        accessibilitySupport: "auto",
+        tabSize: 2,
+      }}
+    />
+  );
+}

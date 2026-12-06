@@ -1,0 +1,96 @@
+-- Documents: metadata of the Markdown files under notes/ and their versions.
+
+-- name: GetDocument :one
+SELECT d.*,
+       CAST(COALESCE(cu.username, '') AS TEXT) AS created_by_username,
+       CAST(COALESCE(uu.username, '') AS TEXT) AS updated_by_username
+FROM documents d
+LEFT JOIN users cu ON cu.id = d.created_by
+LEFT JOIN users uu ON uu.id = d.updated_by
+WHERE d.id = ?;
+
+-- name: ListCategoryDocuments :many
+-- Active documents of a category, keyset-paginated by (title NOCASE, id).
+-- after_id = 0 means the first page.
+SELECT d.id, d.category_id, d.folder, d.title, d.slug, d.version, d.updated_at, d.updated_by,
+       CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username
+FROM documents d
+LEFT JOIN users u ON u.id = d.updated_by
+WHERE d.category_id = sqlc.arg(category_id) AND d.archived_at IS NULL
+  AND (0 = CAST(sqlc.arg(after_id) AS INTEGER)
+       OR d.title > sqlc.arg(after_title) COLLATE NOCASE
+       OR (d.title = sqlc.arg(after_title) COLLATE NOCASE AND d.id > sqlc.arg(after_id)))
+ORDER BY d.title COLLATE NOCASE, d.id
+LIMIT sqlc.arg(lim);
+
+-- name: DocumentSlugTaken :one
+SELECT EXISTS (
+    SELECT 1 FROM documents
+    WHERE category_id = sqlc.arg(category_id) AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
+      AND archived_at IS NULL
+) AS taken;
+
+-- name: DocumentPathTaken :one
+SELECT EXISTS (SELECT 1 FROM documents WHERE path = ?) AS taken;
+
+-- name: CreateDocument :one
+INSERT INTO documents (category_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
+                       content_hash, version, file_size, file_mtime)
+VALUES (sqlc.arg(category_id), sqlc.arg(folder), sqlc.arg(slug), sqlc.arg(title), sqlc.arg(path), sqlc.arg(user_id), sqlc.arg(user_id),
+        sqlc.arg(now), sqlc.arg(now), sqlc.arg(content_hash), 1, sqlc.arg(file_size), sqlc.arg(file_mtime))
+RETURNING id;
+
+-- name: UpdateDocument :execrows
+-- Optimistic concurrency: only applies when the row is still at expected_version.
+UPDATE documents
+SET category_id = sqlc.arg(category_id), folder = sqlc.arg(folder), slug = sqlc.arg(slug), title = sqlc.arg(title), path = sqlc.arg(path),
+    updated_by = sqlc.arg(user_id), updated_at = sqlc.arg(now), content_hash = sqlc.arg(content_hash),
+    version = version + 1, file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime), missing_at = NULL
+WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NULL;
+
+-- name: ArchiveDocument :execrows
+UPDATE documents
+SET path = sqlc.arg(path), updated_at = sqlc.arg(now), archived_at = sqlc.arg(now), updated_by = sqlc.arg(user_id)
+WHERE id = sqlc.arg(id) AND archived_at IS NULL;
+
+-- name: LatestDocumentVersion :one
+SELECT content_hash, created_at FROM document_versions
+WHERE document_id = ?
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
+
+-- name: CreateDocumentVersion :exec
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at)
+VALUES (sqlc.arg(document_id), sqlc.arg(version), sqlc.arg(title), sqlc.arg(content), sqlc.arg(content_hash),
+        sqlc.arg(user_id), sqlc.arg(now));
+
+-- name: PruneDocumentVersions :execrows
+-- Keep only the newest keep versions of a document.
+DELETE FROM document_versions
+WHERE document_versions.document_id = sqlc.arg(document_id)
+  AND document_versions.id NOT IN (
+    SELECT v.id FROM document_versions v
+    WHERE v.document_id = sqlc.arg(document_id)
+    ORDER BY v.created_at DESC, v.id DESC
+    LIMIT sqlc.arg(keep)
+  );
+
+-- name: ListDocumentsForReconcile :many
+SELECT id, category_id, path, archived_at, missing_at, content_hash, file_size, file_mtime
+FROM documents;
+
+-- name: SetDocumentMissing :exec
+UPDATE documents SET missing_at = CAST(sqlc.arg(now) AS INTEGER) WHERE id = sqlc.arg(id) AND missing_at IS NULL;
+
+-- name: SetDocumentFileStat :exec
+-- File unchanged in content (or only touched): refresh the stat snapshot and clear missing_at.
+UPDATE documents SET file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime), missing_at = NULL
+WHERE id = sqlc.arg(id);
+
+-- name: SetDocumentChangedOnDisk :exec
+-- The file was edited outside bedocu: new hash, bump version so open editors
+-- see a conflict instead of overwriting the outside edit.
+UPDATE documents
+SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime),
+    updated_at = sqlc.arg(updated_at), version = version + 1, missing_at = NULL
+WHERE id = sqlc.arg(id);

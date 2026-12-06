@@ -1,0 +1,274 @@
+# TODO — bedocu roadmap
+
+Work through the phases in order; each phase should end with a working, testable app.
+Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when done.
+
+---
+
+## Phase 0 — Project skeleton
+
+- [x] `flake.nix` dev shell (go, gopls, golangci-lint, sqlc, goose, air, delve, sqlite, node 24, pnpm, just)
+- [x] `AGENTS.md`, `CLAUDE.md`, `TODO.md`
+- [x] `git init`, `.gitignore` (`.env`, `data/`, `notes/`, `.go/`, `bin/`, `node_modules/`, `backend/internal/web/dist/*` except `.gitkeep`, `.direnv/`)
+- [x] `.envrc` with `use flake` (optional, for direnv users)
+- [x] `backend/go.mod` (module `github.com/<owner>/bedocu`), `cmd/bedocu/main.go` with subcommands `serve`, `healthcheck`, `reset-admin`
+- [x] `frontend/`: Vite + React + TS (`strict`), TanStack Router + Query, Tailwind v4, shadcn/ui init, Biome
+- [x] Vite `outDir` → `backend/internal/web/dist`; dev proxy `/api` → `:8080`
+- [x] `justfile`: `dev`, `gen`, `test`, `lint`, `build`, `up`
+- [x] `backend/internal/web`: `go:embed` SPA, SPA fallback to `index.html`, immutable caching for hashed assets, precompressed `.br`/`.gz` serving
+- [x] `GET /healthz`
+- [x] CI-free sanity: `just lint && just test && just build` pass on empty app
+- [ ] Optional bundle trim: shadcn's `cn` runtime is ~14 KB gz (engine + full class tables). Try the `cn/vite` build plugin (tables for used classes only), or measure against `clsx` + `tailwind-merge`
+
+## Phase 1 — Config, DB, Docker
+
+- [x] `config.yaml` in repo root with defaults (see "Config reference" below)
+- [x] `internal/config`: load defaults → `config.yaml` → `BEDOCU_*` env; validate on startup, fail fast with clear messages
+- [x] `.env.example` with every env var, commented
+- [x] SQLite open with WAL pragmas; separate write pool (1 conn) and read pool
+- [x] goose migrations embedded; run on startup
+- [x] `00001_init.sql`: `users`, `roles`, `user_roles`, `categories`, `category_permissions`, `documents`, `document_versions`, `attachments`, `sessions`, `audit_logs`, `user_preferences` (+ indexes). `document_shares` and `documents_fts` come in their own migrations in Phase 9
+- [x] sqlc setup (`sqlc.yaml`, `queries/`, `gen/`)
+- [x] `Dockerfile`: stage 1 `node:24-alpine` (pnpm build) → stage 2 `golang:1.27-alpine` (`CGO_ENABLED=0`, `-trimpath -ldflags="-s -w"`) → `gcr.io/distroless/static:nonroot`
+- [x] `compose.yml`: service `bedocu`, `ports: ["8080:8080"]`, `env_file: .env`, volumes `./notes:/app/notes`, `./data:/app/data`, `./config.yaml:/app/config.yaml:ro`, healthcheck `["/app/bedocu","healthcheck"]`, `restart: unless-stopped`
+- [x] Document bind-mount ownership (distroless nonroot = UID 65532) or make UID configurable via `user:` in compose
+- [x] Graceful shutdown (SIGTERM): stop HTTP, flush audit log buffer, close DB
+- [ ] Verify `docker compose build` on a host with BuildKit/buildx (cache mounts). Checked here only with the classic builder and the `--mount` flags stripped: build OK, image 26.9 MB, runs as 65532, healthcheck OK
+
+## Phase 2 — Auth, users, sessions
+
+- [x] argon2id password hashing, min length from config
+- [x] Admin bootstrap from `BEDOCU_ADMIN_*` when `users` is empty (never overwrite later)
+- [x] `bedocu reset-admin` CLI recovery
+- [x] Login / logout endpoints, session cookie, session middleware, `last_seen_at` throttled update
+- [x] CSRF guard (`X-Requested-With` + `Origin` check) on mutating requests
+- [x] Login rate limiting (per IP + per username)
+- [x] Session metadata: user agent → OS + browser parsing, IP (honoring `BEDOCU_TRUSTED_PROXIES`), optional GeoIP (`BEDOCU_GEOIP_DB`)
+- [x] Session TTL + idle timeout + max sessions per user (oldest evicted)
+- [x] Frontend: login page, auth guard on routes, `/me` query
+- [ ] Verify the login flow in a browser (`just dev`): login → redirect back, logout, expired session → `/login?redirect=…`, error messages. So far checked only by typecheck, unit tests, build and curl against the binary
+- [ ] Test `MaxMindGeo` against a real GeoLite2-City `.mmdb` (only the no-DB path and formatting are unit-tested)
+- [ ] Audit-log auth events (login ok/failed/rate-limited, logout, reset-admin, bootstrap) once the audit writer exists (Phase 7)
+
+## Phase 3 — Layout shell
+
+- [x] Left collapsible sidebar: logo, collapsible categories stacked vertically, documents inside each, **New Note** button at the bottom → opens empty editor
+- [x] Sidebar collapsed state persisted (localStorage)
+- [x] Top nav bar on the right: user button (avatar + username + arrow icon) → dropdown **Settings, Archive, Attachments, About, Logout**
+- [x] Theme provider (light / dark / system) driven by user preference
+- [x] Responsive behavior: sidebar as overlay on narrow screens
+- [ ] Avatar image in the top nav once `GET /me` returns the avatar URL (Phase 7). `UserAvatar` already takes `src`
+- [x] Phase 5: if the editor binds Ctrl/Cmd+B to bold, call `preventDefault()` in that handler. The sidebar toggle skips events that were already handled
+- [ ] Phase 7: extend `PATCH /api/v1/me/preferences` (today it accepts only `theme`) and use `useThemePreference` on the settings page
+- [ ] Phase 10 (CSP): `public/theme-init.js` is a blocking `<script src>`, so no `'unsafe-inline'` is needed for scripts
+
+## Phase 4 — Categories & documents (core)
+
+- [x] Categories CRUD (create/rename/delete-if-empty), slug ↔ directory under `notes/`. **Any user can create a category** and becomes its owner (`categories.owner_id`)
+- [x] Name unique per owner; directory slug unique globally with a silent `-2` suffix on collision (no leak of hidden categories)
+- [x] Only the owner or an admin can rename or delete a category
+- [x] Documents CRUD; filesystem store with atomic write (temp + fsync + rename) + DB metadata
+- [x] Path safety: slugify, `filepath.Join`, assert inside notes root (tests for `../` etc.)
+- [x] Startup reconcile: index untracked `.md` files, flag missing files
+- [x] Migration `00002`: `documents` has no column for the "file missing" flag yet. Add one (e.g. `missing_at INTEGER`) for reconcile
+- [x] Optimistic concurrency: `If-Match: <version>` → `409` on conflict; UI conflict dialog
+- [x] Sidebar shows only readable categories = **owned ∪ role-granted** (admin: all). Owned categories come first. Role-granted ones get a small "shared" icon. A new user sees an empty state with a **Create category** button
+- [x] Inaccessible categories and documents return `404` (not `403`)
+- [x] **New Note** is always enabled. The category select lists writable categories (owned plus role `can_write`) and ends with a "+ New category…" option, so a user with no categories can create one inline
+- [x] Reconcile renames hand-made directories/files with non-slug names to their slug (`My Notes/Plan A.md` → `my-notes/plan-a.md`, logged). Decided 2026-12-06: keep it, documented in AGENTS.md
+- [x] Folders inside a category (2026-12-06): migration `00003` (`documents.folder`, slug unique per category+folder), recursive reconcile (max depth 8, non-slug folders renamed), API `folder` on create/update/list, sidebar folder tree (expanded state per category in localStorage, auto-expands to the active document), folder field with suggestions in the editor, `/new?folder=`
+- [ ] Sidebar: "New note here" action on a folder row (links to `/new?category=&folder=`); folder rename/move as a whole
+- [ ] Files changed outside the app keep the previous `updated_by` (reconcile only bumps `updated_at`/version); consider an "edited outside bedocu" marker
+- [x] Max document size is configurable: `notes.max_document_mb` / `BEDOCU_MAX_DOCUMENT_MB` (default 5, 1–64); applies to API saves and to files indexed by reconcile
+- [ ] Phase 3 sidebar: visually verify the "shared" icon for role-granted categories and the empty state (checked here only: owned-first order, rename/delete menu, document links, via headless Chrome)
+
+## Phase 5 — Editor
+
+- [x] Monaco (self-hosted, Markdown only, lazy-loaded route chunk)
+- [x] Header: document title input + category select
+- [x] Toolbar: bold, italic, strikethrough, H1–H3, link, image, inline code, code block, quote, bullet / numbered / task list, table, horizontal rule — each wraps selection via Monaco edits; keyboard shortcuts
+- [x] Fullscreen toggle (editor + preview fill the viewport, Esc exits)
+- [x] **Preview** toggle: split view, live markdown-it render (debounced ~150 ms), DOMPurify, shiki highlighting, synced scroll (nice-to-have)
+- [x] Autosave (pref, default on, ~1 s debounce, single in-flight request) / manual Save button + `Ctrl/Cmd+S` when off; "Saving… / Saved" indicator
+- [x] Note text size from preferences (applies to editor and preview)
+- [x] Editor syntax theme from preferences (Monaco theme + matching shiki theme)
+- [x] **Version history**: list versions (date, author), view a version read-only, diff against current (Monaco diff editor), restore
+- [x] **Copy link**: copies `BEDOCU_BASE_URL/d/<doc-id>` to clipboard + toast (public link option comes in Phase 9)
+- [x] Footer: "Last modified — <date per user prefs> — by <username>"
+- [x] Image paste / drag-drop in editor → upload as attachment → insert a relative Markdown link (`../` per folder level of the document, see AGENTS.md)
+- [ ] Monaco chunk is ~3.1 MB min / ~800 KB gz (core + diff editor + find/folding/links/multicursor/lines ops). Lazy and cached immutably, but consider trimming features (folding, linesOperations) or measuring the cost of the diff editor
+- [ ] Attachment links are relative to the document's folder at upload time; moving a document to another folder/category does not rewrite them (and the file stays in the old category's `_attachments/`)
+- [ ] Syntax themes and fenced-code languages are a curated list (`features/editor/highlight.ts`: 20 themes, ~37 grammars); the Settings page (Phase 7) should offer exactly `SYNTAX_THEMES`, and the backend could validate `syntax_theme` against it
+- [ ] Synced scroll is ratio-based (editor scroll % → preview scroll %); a line-anchored sync would be more precise for documents with large images
+- [ ] Version history shows the restored/previous title in the dialog but there is no title diff; restoring also restores the version's title (renames the file)
+
+## Phase 6 — Roles & admin
+
+- [x] Built-in roles `admin`, `user` (non-deletable, non-renamable); custom roles CRUD (**New Role** button). `rbac.Manager`, `/api/v1/admin/roles`
+- [x] Assign roles to categories with `can_read` / `can_write` (any category, including user-created ones; this is how a private category gets shared). `can_write` implies read; both off removes the binding. The `admin` role can't be bound (it already sees everything); binding the built-in `user` role shares a category with every user
+- [x] Admin: list all categories with owner, transfer ownership. Transfer is refused with `409 category_name_taken` when the new owner already has a category with that name (rename first); the directory slug never changes
+- [x] `rbac.Can()` single check point; tests for every action × (admin | owner | role read | role write | no access), plus bindings managed through `rbac.Manager` driving `Can`
+- [x] Admin panel (`/admin`, lazy route chunk, "Admin" in the user menu for admins only): users list, create user (username, email, display name, generated temp password, roles), edit roles, disable/enable, reset password, delete. Disabling revokes the user's sessions in the same transaction; login answers `account_disabled`. Deleting moves owned categories to the first remaining admin (a name the admin already uses gets ` (<username>)` appended), documents/versions/attachments keep their rows with `created_by`/`updated_by` = NULL ("deleted user"). Admins can't disable or delete their own account from the panel
+- [x] Guard: last admin cannot be deleted / demoted / disabled (`409 last_admin`; counts only active admins; checked inside the write transaction)
+- [x] Admin can view and revoke any user's sessions (single + all; revoking your own "all" keeps the current session)
+- [ ] Admin: edit a user's email / display name (create sets them; Phase 7 profile covers self-service)
+- [ ] Show "deleted user" for documents whose `created_by`/`updated_by` is NULL wherever authors are displayed (API already returns `null`; check the editor footer and version list once Phase 5 lands)
+
+## Phase 7 — Settings
+
+### Profile
+
+- [ ] Change avatar (upload, size/type limit, resized to e.g. 256×256 server-side; default generated avatar from initials)
+- [ ] Profile information (display name, email)
+- [ ] Change username (unique, audit-logged)
+- [ ] Change password (requires current password; revokes other sessions)
+
+### Sessions
+
+- [ ] Active sessions list: OS, browser, IP, location, "signed in X ago", "last active X ago", current session badge
+- [ ] Revoke single session / revoke all others
+
+### User Logs
+
+- [ ] Async batched audit writer + retention job
+- [ ] Log every meaningful action (login/logout/failed login, doc create/update/archive/restore/delete, category/role/user changes, settings changes, backup download, attachment upload/delete)
+- [ ] Table with cursor pagination; filters: date range, level (`info|warn|error`), category (`auth|document|category|settings|admin|attachment|session`)
+- [ ] Admin can view logs of all users (extra user filter)
+- [ ] Audit-log the Phase 6 admin actions (category `admin`): user create / roles change / disable / enable / password reset / delete (with categories transferred), session revoke (single, all), role create / rename / delete, role-category binding set / remove, category ownership transfer. Handlers are in `internal/httpapi/admin_users.go` and `admin_roles.go` (see the TODO(phase7) there)
+
+### User Preferences
+
+- [ ] **General:** preferred theme (light/dark/system), date format (e.g. `DD.MM.YYYY`, `YYYY-MM-DD`, `MM/DD/YYYY`), time format (24h/12h), first day of week (Monday/Sunday)
+- [ ] **Notes:** autosave toggle (default on — "saves your note as you type; turn off to save only when you press Save"), note text size, Markdown syntax theme
+- [ ] **Account management:** Delete account (password confirmation; owned categories transfer to the first admin; documents stay, attributed to "deleted user"; last admin blocked), **Backup** → streams a zip of all readable `.md` files **and their attachments** (`<category>/[<folder>/]<doc>.md`, `<category>/_attachments/...`) and triggers the browser download
+- [ ] Preferences defaults come from server config; stored per user in `user_preferences`
+
+## Phase 8 — Archive, Attachments, About
+
+- [ ] **Archive:** archived documents list, restore, permanent delete (admin or write permission)
+- [ ] **Attachments:** list of uploaded files (name, size, document, uploader, date), preview images, download, delete; size limit from config
+- [ ] **About:** app version (injected via `-ldflags`), build date, Go version, links
+
+## Phase 9 — Search & public sharing
+
+### Search (SQLite FTS5)
+
+- [ ] Migration: FTS5 table `documents_fts(title, content)` keyed by `documents.id` (rowid), tokenizer `unicode61 remove_diacritics 2`
+- [ ] Update the FTS row in the same transaction as the document's metadata on create, update and rename. Delete it on permanent delete. Exclude archived documents
+- [ ] Rebuild the index during startup reconcile (covers `.md` files edited outside the app)
+- [ ] `GET /api/v1/search?q=&category=&cursor=&limit=`: prefix matching (`term*`), ranked by `bm25()` with title weighted higher than content, `snippet()` with highlighted matches
+- [ ] Filter results with the RBAC readable-category set **in SQL**, not after the query, so pagination stays correct
+- [ ] Test Serbian Latin diacritics: `čćšžđ` ↔ `ccszd`. `đ` may need explicit folding at index and query time
+- [ ] UI: search field in the top nav bar plus a `Ctrl/Cmd+K` command palette. Debounce ~200 ms, keyboard navigation, result → open document, show the category and a snippet
+- [ ] Benchmark: under 50 ms for 10k documents
+
+### Public read-only links
+
+- [ ] Migration: `document_shares(id, document_id, token, created_by, created_at, expires_at NULL, revoked_at NULL)`. Token is 32 random bytes, base64url
+- [ ] Global switch `BEDOCU_PUBLIC_SHARING=true|false`. When off, every `/s/*` returns 404 and the UI hides the option
+- [ ] Only the category owner, users with role `can_write` on it, or an admin can create or revoke a public link
+- [ ] Editor "Share" menu: **Copy internal link** (`/d/<id>`, needs login) and **Create / copy / revoke public link**, with optional expiry (never, 1 day, 7 days, 30 days)
+- [ ] `GET /api/v1/public/shares/{token}` (no auth): title, rendered-ready Markdown, last modified. Rate-limited per IP
+- [ ] Attachments of a shared document are reachable only through `/api/v1/public/shares/{token}/attachments/{id}`, never through the authenticated attachment URL
+- [ ] SPA route `/s/:token`: minimal read-only page with the same markdown-it, DOMPurify, and shiki pipeline. No sidebar and **no Monaco chunk**
+- [ ] Headers on public responses: `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`
+- [ ] Archiving or deleting a document disables its shares. Audit-log share create, revoke, and expiry
+- [ ] Admin view: list of all active public links, with revoke
+
+## Phase 10 — Performance & hardening
+
+- [ ] Bundle budget check: initial JS (without Monaco) < 150 KB gzipped; Monaco chunk loaded only on editor route
+- [ ] Lighthouse / web-perf pass on login, sidebar, editor
+- [ ] Go benchmarks for document save + list endpoints; `pprof` behind admin-only flag
+- [ ] Security headers (CSP without `unsafe-inline` for scripts, `Referrer-Policy`, `X-Frame-Options: DENY`)
+- [ ] Load test: 50 concurrent editors autosaving
+- [ ] Backup/restore round-trip test (zip → fresh instance → reconcile; attachment links still resolve; search index rebuilt)
+- [ ] `packages.default` in `flake.nix` (`buildGoModule` + pnpm deps) so `nix build` produces the binary
+
+## Decisions (answered open questions, 2026-12-06)
+
+- **Share links:** both. The internal link (`/d/<id>`) needs a login. A **public read-only link** (`/s/<token>`) is optional per document and can be revoked → Phase 9.
+- **Backup:** includes attachments (`<category>/_attachments/...`) as well as `.md` files, so relative image links keep working after unzip.
+- **Category visibility:** every user can **create their own categories and documents** (owner = full access). Categories owned by others are **invisible** until an admin gives the user a role bound to them (`can_read` / `can_write`). Admins see everything.
+- **Search:** yes, full-text search with SQLite FTS5 → Phase 9.
+
+---
+
+## Config reference (proposal for Phase 1)
+
+### `.env.example`
+
+```dotenv
+# --- Admin bootstrap (used only when the database has no users) ---
+BEDOCU_ADMIN_USERNAME=admin
+BEDOCU_ADMIN_PASSWORD=change-me-now-please
+BEDOCU_ADMIN_EMAIL=admin@example.com
+
+# --- Server ---
+BEDOCU_PORT=8080
+BEDOCU_BASE_URL=http://localhost:8080      # used for share links
+BEDOCU_LOG_LEVEL=info                      # debug|info|warn|error
+BEDOCU_TRUSTED_PROXIES=                    # comma-separated CIDRs, e.g. 172.16.0.0/12
+TZ=Europe/Belgrade
+
+# --- Sessions & security ---
+BEDOCU_COOKIE_SECURE=false                 # true behind HTTPS
+BEDOCU_SESSION_TTL=720h                    # absolute lifetime (30 days)
+BEDOCU_SESSION_IDLE_TIMEOUT=168h           # logout after 7 days inactive
+BEDOCU_MAX_SESSIONS_PER_USER=10
+BEDOCU_PASSWORD_MIN_LENGTH=12
+BEDOCU_LOGIN_MAX_ATTEMPTS=5                # per 15 minutes
+BEDOCU_GEOIP_DB=                           # optional path to GeoLite2-City.mmdb
+BEDOCU_PUBLIC_SHARING=true                 # allow public read-only document links (/s/<token>)
+
+# --- Retention & limits ---
+BEDOCU_LOG_RETENTION_DAYS=90
+BEDOCU_MAX_VERSIONS_PER_DOC=50
+BEDOCU_MAX_DOCUMENT_MB=5
+BEDOCU_MAX_UPLOAD_MB=25
+BEDOCU_MAX_AVATAR_KB=1024
+
+# --- Default user preferences (users can override in Settings) ---
+BEDOCU_DEFAULT_THEME=system                # light|dark|system
+BEDOCU_DEFAULT_DATE_FORMAT=DD.MM.YYYY
+BEDOCU_DEFAULT_TIME_FORMAT=24h             # 24h|12h
+BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK=monday    # monday|sunday
+BEDOCU_DEFAULT_AUTOSAVE=true
+BEDOCU_DEFAULT_NOTE_TEXT_SIZE=16           # px
+BEDOCU_DEFAULT_SYNTAX_THEME=github-dark
+```
+
+### `config.yaml`
+
+```yaml
+server:
+  port: 8080
+  base_url: http://localhost:8080
+paths:
+  notes: ./notes
+  data: ./data            # bedocu.db, avatars/
+notes:
+  version_interval: 10m   # min gap between autosave-created versions
+  max_versions_per_doc: 50
+  max_document_mb: 5
+  autosave_debounce_ms: 1000
+sharing:
+  public_links: true      # allow public read-only links (/s/<token>)
+  public_rate_limit_per_min: 60
+search:
+  max_results: 50
+uploads:
+  max_upload_mb: 25
+  max_avatar_kb: 1024
+  allowed_types: [image/png, image/jpeg, image/webp, image/gif, application/pdf, text/plain, application/zip]
+logs:
+  retention_days: 90
+defaults:
+  theme: system
+  date_format: DD.MM.YYYY
+  time_format: 24h
+  first_day_of_week: monday
+  autosave: true
+  note_text_size: 16
+  syntax_theme: github-dark
+```

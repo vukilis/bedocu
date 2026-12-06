@@ -1,0 +1,524 @@
+// Package users implements user management for the admin panel: create,
+// roles, disable/enable, password reset, delete and session revocation.
+//
+// Invariant: at least one active (not disabled) admin always exists. Every
+// operation that could remove the last one (delete, disable, dropping the
+// admin role) checks it inside the same write transaction (BEGIN IMMEDIATE),
+// so two concurrent requests can't both pass the check.
+package users
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/rbac"
+)
+
+// Limits.
+const (
+	MinUsernameLen    = 2
+	MaxUsernameLen    = 32
+	MaxEmailLen       = 254
+	MaxDisplayNameLen = 100
+	MaxPageSize       = 100
+)
+
+var (
+	// ErrNotFound: no user with that id.
+	ErrNotFound = errors.New("user not found")
+	// ErrUsernameTaken: the username is in use (case-insensitive).
+	ErrUsernameTaken = errors.New("username taken")
+	// ErrLastAdmin: the operation would leave no active admin.
+	ErrLastAdmin = errors.New("last admin")
+	// ErrSelf: admins can't disable or delete their own account from the admin panel.
+	ErrSelf = errors.New("not allowed on your own account")
+	// ErrUnknownRole: a role id in the request does not exist.
+	ErrUnknownRole = errors.New("unknown role")
+	// ErrSessionNotFound: no such session for that user.
+	ErrSessionNotFound = errors.New("session not found")
+)
+
+// InvalidError is a validation failure; Msg is safe to show to the user.
+type InvalidError struct{ Msg string }
+
+func (e *InvalidError) Error() string { return e.Msg }
+
+func invalid(format string, args ...any) error {
+	return &InvalidError{Msg: fmt.Sprintf(format, args...)}
+}
+
+// RoleRef is a role assigned to a user.
+type RoleRef struct {
+	ID   int64
+	Name string
+}
+
+// User is a user as the admin panel sees it.
+type User struct {
+	ID            int64
+	Username      string
+	Email         string
+	DisplayName   string
+	Roles         []RoleRef // sorted by name
+	DisabledAt    *int64
+	CreatedAt     int64
+	LastSeenAt    int64 // 0 = no live session
+	SessionCount  int64
+	CategoryCount int64 // owned categories
+}
+
+// IsAdmin reports whether the user has the built-in admin role.
+func (u User) IsAdmin() bool {
+	return slices.ContainsFunc(u.Roles, func(r RoleRef) bool { return r.ID == rbac.AdminRoleID })
+}
+
+// Config holds the dependencies of a Service.
+type Config struct {
+	DB                *db.DB
+	Hasher            *auth.Hasher
+	Notes             *notes.Service // category lock for ownership transfer on delete
+	PasswordMinLength int
+	Now               func() time.Time // nil: time.Now
+}
+
+// Service implements user management.
+type Service struct {
+	db     *db.DB
+	hasher *auth.Hasher
+	notes  *notes.Service
+	minPw  int
+	now    func() time.Time
+}
+
+// NewService returns a Service.
+func NewService(c Config) *Service {
+	s := &Service{db: c.DB, hasher: c.Hasher, notes: c.Notes, minPw: c.PasswordMinLength, now: c.Now}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	return s
+}
+
+// PasswordMinLength is the configured minimum password length.
+func (s *Service) PasswordMinLength() int { return s.minPw }
+
+func toUser(r gen.ListUsersAdminRow) User {
+	u := User{
+		ID: r.ID, Username: r.Username, Email: r.Email, DisplayName: r.DisplayName,
+		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt,
+		SessionCount: r.SessionCount, CategoryCount: r.CategoryCount, Roles: []RoleRef{},
+	}
+	if r.Roles != "" {
+		for p := range strings.SplitSeq(r.Roles, "\x1f") {
+			idStr, name, ok := strings.Cut(p, "\x1e")
+			id, err := strconv.ParseInt(idStr, 10, 64)
+			if !ok || err != nil {
+				continue
+			}
+			u.Roles = append(u.Roles, RoleRef{ID: id, Name: name})
+		}
+		slices.SortFunc(u.Roles, func(a, b RoleRef) int { return strings.Compare(a.Name, b.Name) })
+	}
+	return u
+}
+
+// List returns up to limit users with id > afterID, ordered by id, and the
+// cursor of the next page ("" = last page).
+func (s *Service) List(ctx context.Context, cursor string, limit int) ([]User, string, error) {
+	var afterID int64
+	if cursor != "" {
+		n, err := strconv.ParseInt(cursor, 10, 64)
+		if err != nil || n < 0 {
+			return nil, "", invalid("invalid cursor")
+		}
+		afterID = n
+	}
+	limit = min(max(limit, 1), MaxPageSize)
+	rows, err := s.db.Read.ListUsersAdmin(ctx, gen.ListUsersAdminParams{AfterID: afterID, Lim: int64(limit) + 1})
+	if err != nil {
+		return nil, "", fmt.Errorf("users: list: %w", err)
+	}
+	next := ""
+	if len(rows) > limit {
+		rows = rows[:limit]
+		next = strconv.FormatInt(rows[len(rows)-1].ID, 10)
+	}
+	out := make([]User, len(rows))
+	for i, r := range rows {
+		out[i] = toUser(r)
+	}
+	return out, next, nil
+}
+
+// Get returns one user. Errors: ErrNotFound.
+func (s *Service) Get(ctx context.Context, id int64) (User, error) {
+	return get(ctx, s.db.Read, id)
+}
+
+func get(ctx context.Context, q *gen.Queries, id int64) (User, error) {
+	if id <= 0 {
+		return User{}, ErrNotFound
+	}
+	rows, err := q.ListUsersAdmin(ctx, gen.ListUsersAdminParams{OnlyID: id, Lim: 1})
+	if err != nil {
+		return User{}, fmt.Errorf("users: get: %w", err)
+	}
+	if len(rows) == 0 {
+		return User{}, ErrNotFound
+	}
+	return toUser(rows[0]), nil
+}
+
+// CreateInput is the input of Create.
+type CreateInput struct {
+	Username    string
+	Email       string
+	DisplayName string // "" = username
+	Password    string // temporary password, told to the user out of band
+	RoleIDs     []int64
+}
+
+// ValidateUsername checks a username: MinUsernameLen..MaxUsernameLen
+// letters, digits, '.', '_' or '-'.
+func ValidateUsername(name string) error {
+	n := utf8.RuneCountInString(name)
+	if n < MinUsernameLen || n > MaxUsernameLen {
+		return invalid("username must be %d to %d characters", MinUsernameLen, MaxUsernameLen)
+	}
+	for _, r := range name {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.' && r != '_' && r != '-' {
+			return invalid("username may contain only letters, digits, '.', '_' and '-'")
+		}
+	}
+	return nil
+}
+
+func validateEmail(email string) error {
+	if email == "" {
+		return nil
+	}
+	local, domain, ok := strings.Cut(email, "@")
+	if len(email) > MaxEmailLen || !ok || local == "" || domain == "" || strings.ContainsAny(email, " \t\r\n<>") ||
+		strings.Contains(domain, "@") {
+		return invalid("email address is not valid")
+	}
+	return nil
+}
+
+func (s *Service) validatePassword(pw string) error {
+	switch err := auth.ValidatePassword(pw, s.minPw); {
+	case errors.Is(err, auth.ErrPasswordTooShort):
+		return invalid("password must be at least %d characters", s.minPw)
+	case errors.Is(err, auth.ErrPasswordTooLong):
+		return invalid("password is too long")
+	case err != nil:
+		return invalid("%s", err.Error())
+	}
+	return nil
+}
+
+// Create creates a user with a temporary password. Without any role the
+// built-in user role is assigned. Errors: *InvalidError, ErrUsernameTaken,
+// ErrUnknownRole.
+func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
+	in.Username = strings.TrimSpace(in.Username)
+	in.Email = strings.TrimSpace(in.Email)
+	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	if err := ValidateUsername(in.Username); err != nil {
+		return User{}, err
+	}
+	if err := validateEmail(in.Email); err != nil {
+		return User{}, err
+	}
+	if utf8.RuneCountInString(in.DisplayName) > MaxDisplayNameLen ||
+		strings.IndexFunc(in.DisplayName, unicode.IsControl) >= 0 {
+		return User{}, invalid("display name is too long or contains control characters")
+	}
+	if in.DisplayName == "" {
+		in.DisplayName = in.Username
+	}
+	if err := s.validatePassword(in.Password); err != nil {
+		return User{}, err
+	}
+	roleIDs := uniqueIDs(in.RoleIDs)
+	if len(roleIDs) == 0 {
+		roleIDs = []int64{rbac.UserRoleID}
+	}
+	hash, err := s.hasher.Hash(in.Password) // slow: before taking the write lock
+	if err != nil {
+		return User{}, fmt.Errorf("users: create: %w", err)
+	}
+	var id int64
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		taken, err := q.UsernameTaken(ctx, in.Username)
+		if err != nil {
+			return fmt.Errorf("check username: %w", err)
+		}
+		if taken {
+			return ErrUsernameTaken
+		}
+		u, err := q.CreateUser(ctx, gen.CreateUserParams{
+			Username: in.Username, Email: in.Email, DisplayName: in.DisplayName,
+			PasswordHash: hash, Now: s.now().UnixMilli(),
+		})
+		if err != nil {
+			return fmt.Errorf("create user: %w", err)
+		}
+		id = u.ID
+		return assignRoles(ctx, q, u.ID, roleIDs)
+	})
+	if err != nil {
+		return User{}, fmt.Errorf("users: create: %w", err)
+	}
+	return s.Get(ctx, id)
+}
+
+func uniqueIDs(ids []int64) []int64 {
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func assignRoles(ctx context.Context, q *gen.Queries, userID int64, roleIDs []int64) error {
+	for _, rid := range roleIDs {
+		if _, err := q.GetRole(ctx, rid); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrUnknownRole
+			}
+			return fmt.Errorf("get role: %w", err)
+		}
+		if err := q.AddUserRole(ctx, gen.AddUserRoleParams{UserID: userID, RoleID: rid}); err != nil {
+			return fmt.Errorf("add role: %w", err)
+		}
+	}
+	return nil
+}
+
+// guardLastAdmin returns ErrLastAdmin when id is an active admin and no other
+// active admin exists. Runs inside the caller's write transaction.
+func guardLastAdmin(ctx context.Context, q *gen.Queries, id int64) error {
+	active, err := q.IsActiveAdmin(ctx, id)
+	if err != nil {
+		return fmt.Errorf("check admin: %w", err)
+	}
+	if !active {
+		return nil
+	}
+	others, err := q.CountActiveAdminsExcept(ctx, id)
+	if err != nil {
+		return fmt.Errorf("count admins: %w", err)
+	}
+	if others == 0 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+func requireUser(ctx context.Context, q *gen.Queries, id int64) (gen.User, error) {
+	u, err := q.GetUserByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return gen.User{}, ErrNotFound
+	}
+	if err != nil {
+		return gen.User{}, fmt.Errorf("get user: %w", err)
+	}
+	return u, nil
+}
+
+// SetRoles replaces the user's roles. Removing the admin role from the last
+// active admin fails with ErrLastAdmin. Errors: ErrNotFound, ErrUnknownRole,
+// ErrLastAdmin.
+func (s *Service) SetRoles(ctx context.Context, id int64, roleIDs []int64) (User, error) {
+	roleIDs = uniqueIDs(roleIDs)
+	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+		if _, err := requireUser(ctx, q, id); err != nil {
+			return err
+		}
+		if !slices.Contains(roleIDs, rbac.AdminRoleID) {
+			if err := guardLastAdmin(ctx, q, id); err != nil {
+				return err
+			}
+		}
+		if err := q.DeleteUserRoles(ctx, id); err != nil {
+			return fmt.Errorf("clear roles: %w", err)
+		}
+		return assignRoles(ctx, q, id, roleIDs)
+	})
+	if err != nil {
+		return User{}, fmt.Errorf("users: set roles: %w", err)
+	}
+	return s.Get(ctx, id)
+}
+
+// SetDisabled disables or enables user id. Disabling revokes all of the
+// user's sessions in the same transaction (and login refuses disabled
+// accounts). actorID can't disable themselves. Errors: ErrNotFound, ErrSelf,
+// ErrLastAdmin.
+func (s *Service) SetDisabled(ctx context.Context, actorID, id int64, disabled bool) (User, error) {
+	if disabled && actorID == id {
+		return User{}, ErrSelf
+	}
+	now := s.now().UnixMilli()
+	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+		if _, err := requireUser(ctx, q, id); err != nil {
+			return err
+		}
+		if !disabled {
+			return q.EnableUser(ctx, gen.EnableUserParams{Now: now, ID: id})
+		}
+		if err := guardLastAdmin(ctx, q, id); err != nil {
+			return err
+		}
+		if _, err := q.DisableUser(ctx, gen.DisableUserParams{Now: &now, ID: id}); err != nil {
+			return fmt.Errorf("disable: %w", err)
+		}
+		if _, err := q.DeleteUserSessions(ctx, id); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return User{}, fmt.Errorf("users: set disabled: %w", err)
+	}
+	return s.Get(ctx, id)
+}
+
+// ResetPassword sets a new (temporary) password and revokes the user's
+// sessions, except keepSessionID (the admin's own session when resetting
+// their own password; 0 = revoke all). Errors: *InvalidError, ErrNotFound.
+func (s *Service) ResetPassword(ctx context.Context, id int64, password string, keepSessionID int64) error {
+	if err := s.validatePassword(password); err != nil {
+		return err
+	}
+	if _, err := requireUser(ctx, s.db.Read, id); err != nil {
+		return err
+	}
+	hash, err := s.hasher.Hash(password)
+	if err != nil {
+		return fmt.Errorf("users: reset password: %w", err)
+	}
+	now := s.now().UnixMilli()
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		if _, err := requireUser(ctx, q, id); err != nil {
+			return err
+		}
+		if err := q.SetUserPassword(ctx, gen.SetUserPasswordParams{PasswordHash: hash, Now: now, ID: id}); err != nil {
+			return fmt.Errorf("set password: %w", err)
+		}
+		if _, err := q.DeleteUserSessionsExcept(ctx, gen.DeleteUserSessionsExceptParams{UserID: id, KeepID: keepSessionID}); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("users: reset password: %w", err)
+	}
+	return nil
+}
+
+// DeleteResult reports what Delete did.
+type DeleteResult struct {
+	CategoriesTransferred int
+	NewOwnerID            int64 // 0 when no categories were transferred
+}
+
+// Delete deletes user id. Their categories are transferred to the first
+// admin (see notes.TransferOwnedCategories for name collisions); documents,
+// versions and attachments stay with the user reference set to NULL, which
+// the UI shows as "deleted user". Sessions, roles and preferences go with the
+// row. actorID can't delete themselves here (that is Settings → Delete
+// account). Errors: ErrNotFound, ErrSelf, ErrLastAdmin.
+func (s *Service) Delete(ctx context.Context, actorID, id int64) (DeleteResult, error) {
+	var res DeleteResult
+	if actorID == id {
+		return res, ErrSelf
+	}
+	err := s.notes.WithCategoryLock(func() error {
+		return s.db.WithTx(ctx, func(q *gen.Queries) error {
+			u, err := requireUser(ctx, q, id)
+			if err != nil {
+				return err
+			}
+			if err := guardLastAdmin(ctx, q, id); err != nil {
+				return err
+			}
+			owned, err := q.ListOwnedCategories(ctx, id)
+			if err != nil {
+				return fmt.Errorf("list categories: %w", err)
+			}
+			if len(owned) > 0 {
+				to, err := q.FirstAdminIDExcept(ctx, id)
+				if err != nil {
+					// Unreachable while the last-admin guard holds.
+					return fmt.Errorf("find admin for categories: %w", err)
+				}
+				n, err := notes.TransferOwnedCategories(ctx, q, id, to, u.Username, s.now().UnixMilli())
+				if err != nil {
+					return err
+				}
+				res = DeleteResult{CategoriesTransferred: n, NewOwnerID: to}
+			}
+			if _, err := q.DeleteUser(ctx, id); err != nil {
+				return fmt.Errorf("delete user: %w", err)
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		return DeleteResult{}, fmt.Errorf("users: delete: %w", err)
+	}
+	return res, nil
+}
+
+// Session is a live session of a user.
+type Session = gen.ListUserSessionsRow
+
+// Sessions lists the user's live sessions, most recently active first.
+// Errors: ErrNotFound.
+func (s *Service) Sessions(ctx context.Context, id int64) ([]Session, error) {
+	if _, err := requireUser(ctx, s.db.Read, id); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Read.ListUserSessions(ctx, gen.ListUserSessionsParams{UserID: id, Now: s.now().UnixMilli()})
+	if err != nil {
+		return nil, fmt.Errorf("users: sessions: %w", err)
+	}
+	return rows, nil
+}
+
+// RevokeSession deletes one session of user id. Errors: ErrSessionNotFound.
+func (s *Service) RevokeSession(ctx context.Context, id, sessionID int64) error {
+	n, err := s.db.Write.DeleteUserSession(ctx, gen.DeleteUserSessionParams{ID: sessionID, UserID: id})
+	if err != nil {
+		return fmt.Errorf("users: revoke session: %w", err)
+	}
+	if n == 0 {
+		return ErrSessionNotFound
+	}
+	return nil
+}
+
+// RevokeSessions deletes every session of user id except keepSessionID
+// (0 = all) and returns how many were deleted. Errors: ErrNotFound.
+func (s *Service) RevokeSessions(ctx context.Context, id, keepSessionID int64) (int64, error) {
+	if _, err := requireUser(ctx, s.db.Read, id); err != nil {
+		return 0, err
+	}
+	n, err := s.db.Write.DeleteUserSessionsExcept(ctx, gen.DeleteUserSessionsExceptParams{UserID: id, KeepID: keepSessionID})
+	if err != nil {
+		return 0, fmt.Errorf("users: revoke sessions: %w", err)
+	}
+	return n, nil
+}

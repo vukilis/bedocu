@@ -1,0 +1,114 @@
+// Package httpapi holds the HTTP router, JSON helpers and API handlers.
+package httpapi
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/vukilis/bedocu/internal/attachments"
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/config"
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/rbac"
+	"github.com/vukilis/bedocu/internal/users"
+)
+
+// Deps carries everything handlers need. It is built in cmd/bedocu (serve.go).
+// Extend it with new fields (config, DB, auth service, ...) as features land;
+// keep zero values safe where practical so tests can build a minimal router.
+type Deps struct {
+	// Logger is used by handlers for request-scoped errors. Nil means slog.Default().
+	Logger *slog.Logger
+	// SPA serves the embedded frontend (see internal/web). Nil means 404 for
+	// every non-API path, which is what most handler tests want.
+	SPA http.Handler
+	// Config is the validated application config. Nil in minimal tests.
+	Config *config.Config
+	// DB holds the SQLite write/read pools and sqlc queries. Nil in minimal tests.
+	DB *db.DB
+	// Auth is the session/login service. Nil disables the auth routes and the
+	// API protection (CSRF + session), which keeps minimal router tests simple.
+	Auth *auth.Service
+	// Prefs resolves user preferences. Nil disables /api/v1/me/preferences.
+	Prefs *prefs.Service
+	// Notes is the category/document service and RBAC the permission
+	// checker. Both nil disables the category and document routes.
+	Notes *notes.Service
+	RBAC  *rbac.Checker
+	// Attachments stores uploads; nil (or nil Notes/RBAC) disables the attachment routes.
+	Attachments *attachments.Service
+	// Users and Roles back the admin API (/api/v1/admin/...); nil (or nil
+	// Notes/RBAC) disables it.
+	Users *users.Service
+	Roles *rbac.Manager
+}
+
+// NewRouter returns the application's root handler.
+//
+// Routing (stdlib ServeMux, Go 1.22+ patterns; the most specific pattern wins):
+//   - GET /healthz           liveness probe, used by `bedocu healthcheck`
+//   - /api/v1/...            JSON API; unknown API routes get a JSON 404, never the SPA
+//   - everything else        SPA (static files, fallback to index.html)
+//
+// Register new API routes on `api` with method + path patterns, e.g.
+// api.HandleFunc("GET /api/v1/categories", ...), ideally from a
+// registerXxxRoutes(api, d) function in the feature's own file. Routes on
+// `api` get the CSRF guard (mutating methods) and require a session; use
+// auth.UserFromContext / auth.RequireAdmin in handlers. Only routes that must
+// work without a session (login, logout, public share API) go on `mux`.
+// An unknown /api/ route answers 401 when anonymous, 404 when logged in.
+func NewRouter(d Deps) http.Handler {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
+	spa := d.SPA
+	if spa == nil {
+		spa = http.NotFoundHandler()
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", handleHealthz)
+
+	// Session-protected API. Its catch-all must stay a JSON 404 so API
+	// clients never get index.html.
+	api := http.NewServeMux()
+	api.HandleFunc("/api/", handleAPINotFound)
+
+	// Feature routes go here.
+	if d.Auth != nil {
+		registerAuthRoutes(mux, api, d)
+	}
+	if d.Prefs != nil {
+		registerPrefsRoutes(api, d)
+	}
+	if d.Notes != nil && d.RBAC != nil {
+		registerCategoryRoutes(api, d)
+		registerDocumentRoutes(api, d)
+		registerVersionRoutes(api, d)
+	}
+	if d.Notes != nil && d.RBAC != nil && d.Attachments != nil {
+		registerAttachmentRoutes(api, d)
+	}
+	if d.Config != nil {
+		registerClientConfigRoutes(api, d)
+	}
+	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
+		registerAdminRoutes(api, d)
+	}
+
+	mux.Handle("/api/", protectAPI(api, d))
+
+	mux.Handle("/", spa)
+	return mux
+}
+
+func handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
+	WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
+}

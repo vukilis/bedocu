@@ -1,0 +1,414 @@
+import { PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { type FormEvent, useId, useState } from "react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  useAdminCategories,
+  useAdminRoles,
+  useCreateRole,
+  useDeleteBinding,
+  useDeleteRole,
+  useSetBinding,
+  useUpdateRole,
+} from "@/lib/api/admin";
+import { apiErrorMessage } from "@/lib/api/errors";
+import type { Role, RoleBinding } from "@/lib/api/types";
+
+const ADMIN_ROLE_ID = 1;
+
+export function RolesPanel() {
+  const roles = useAdminRoles();
+  const [editing, setEditing] = useState<Role | "new" | null>(null);
+  const [deleting, setDeleting] = useState<Role | null>(null);
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-semibold">Roles</h2>
+          <p className="text-muted-foreground text-sm">
+            Bind a role to categories to share them with everyone who has the role.
+          </p>
+        </div>
+        <Button onClick={() => setEditing("new")}>
+          <PlusIcon /> New role
+        </Button>
+      </div>
+
+      {roles.isPending ? (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-32" />
+          <Skeleton className="h-32" />
+        </div>
+      ) : roles.isError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {apiErrorMessage(roles.error, "Could not load roles.")}
+        </p>
+      ) : (
+        roles.data.map((r) => (
+          <RoleCard
+            key={r.id}
+            role={r}
+            onEdit={() => setEditing(r)}
+            onDelete={() => setDeleting(r)}
+          />
+        ))
+      )}
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent className="sm:max-w-sm">
+          {editing !== null && (
+            <RoleForm role={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+          )}
+        </DialogContent>
+      </Dialog>
+      <DeleteRoleDialog role={deleting} onClose={() => setDeleting(null)} />
+    </section>
+  );
+}
+
+function RoleCard({
+  role,
+  onEdit,
+  onDelete,
+}: {
+  role: Role;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Card className="gap-4 py-4">
+      <CardHeader className="px-4">
+        <CardTitle className="flex items-center gap-2">
+          {role.name}
+          {role.builtin && <Badge variant="secondary">built-in</Badge>}
+          <span className="font-normal text-muted-foreground text-xs">
+            {role.user_count} {role.user_count === 1 ? "user" : "users"}
+          </span>
+        </CardTitle>
+        {role.description && <CardDescription>{role.description}</CardDescription>}
+        {!role.builtin && (
+          <CardAction className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Edit ${role.name}`}
+              onClick={onEdit}
+            >
+              <PencilIcon />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Delete ${role.name}`}
+              onClick={onDelete}
+            >
+              <Trash2Icon />
+            </Button>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent className="px-4">
+        {role.id === ADMIN_ROLE_ID ? (
+          <p className="text-muted-foreground text-sm">Full access to every category.</p>
+        ) : (
+          <Bindings role={role} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Bindings({ role }: { role: Role }) {
+  const setBinding = useSetBinding();
+  const deleteBinding = useDeleteBinding();
+  const onError = (e: unknown) => toast.error(apiErrorMessage(e, "Could not update the access."));
+  const update = (b: RoleBinding, canRead: boolean, canWrite: boolean) =>
+    setBinding.mutate(
+      { roleId: role.id, categoryId: b.category_id, canRead, canWrite },
+      { onError },
+    );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {role.bindings.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {role.id === 2
+            ? "No categories. Binding the built-in user role shares a category with every user."
+            : "No categories yet."}
+        </p>
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Category</TableHead>
+                <TableHead className="w-20 text-center">Read</TableHead>
+                <TableHead className="w-20 text-center">Write</TableHead>
+                <TableHead className="w-10">
+                  <span className="sr-only">Remove</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {role.bindings.map((b) => (
+                <TableRow key={b.category_id}>
+                  <TableCell>
+                    {b.category_name}
+                    <span className="ml-1.5 text-muted-foreground text-xs">
+                      owner {b.owner_username || "—"}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Checkbox
+                      aria-label={`Read ${b.category_name}`}
+                      checked={b.can_read}
+                      // Write implies read: unticking read removes the binding.
+                      onCheckedChange={(c) => update(b, c === true, c === true && b.can_write)}
+                    />
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Checkbox
+                      aria-label={`Write ${b.category_name}`}
+                      checked={b.can_write}
+                      onCheckedChange={(c) => update(b, true, c === true)}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Remove ${b.category_name}`}
+                      onClick={() =>
+                        deleteBinding.mutate(
+                          { roleId: role.id, categoryId: b.category_id },
+                          { onError },
+                        )
+                      }
+                    >
+                      <XIcon />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      <AddBinding role={role} />
+    </div>
+  );
+}
+
+function AddBinding({ role }: { role: Role }) {
+  const categories = useAdminCategories();
+  const setBinding = useSetBinding();
+  const [categoryId, setCategoryId] = useState("");
+  const [access, setAccess] = useState<"read" | "write">("read");
+  const bound = new Set(role.bindings.map((b) => b.category_id));
+  const available = (categories.data ?? []).filter((c) => !bound.has(c.id));
+  if (categories.isSuccess && available.length === 0) return null;
+
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const id = Number(categoryId);
+        if (!id) return;
+        setBinding.mutate(
+          { roleId: role.id, categoryId: id, canRead: true, canWrite: access === "write" },
+          {
+            onSuccess: () => setCategoryId(""),
+            onError: (err) => toast.error(apiErrorMessage(err, "Could not add the category.")),
+          },
+        );
+      }}
+    >
+      <Select value={categoryId} onValueChange={setCategoryId}>
+        <SelectTrigger size="sm" className="w-56" aria-label={`Category to add to ${role.name}`}>
+          <SelectValue placeholder="Add a category…" />
+        </SelectTrigger>
+        <SelectContent>
+          {available.map((c) => (
+            <SelectItem key={c.id} value={String(c.id)}>
+              {c.name}
+              <span className="text-muted-foreground text-xs">({c.owner_username})</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select value={access} onValueChange={(v) => setAccess(v === "write" ? "write" : "read")}>
+        <SelectTrigger size="sm" className="w-36" aria-label="Access">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="read">Read</SelectItem>
+          <SelectItem value="write">Read &amp; write</SelectItem>
+        </SelectContent>
+      </Select>
+      <Button
+        type="submit"
+        size="sm"
+        variant="outline"
+        disabled={!categoryId || setBinding.isPending}
+      >
+        <PlusIcon /> Add
+      </Button>
+    </form>
+  );
+}
+
+function RoleForm({ role, onDone }: { role: Role | null; onDone: () => void }) {
+  const id = useId();
+  const [name, setName] = useState(role?.name ?? "");
+  const [description, setDescription] = useState(role?.description ?? "");
+  const create = useCreateRole();
+  const update = useUpdateRole();
+  const m = role ? update : create;
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const body = { name: name.trim(), description: description.trim() };
+    const opts = {
+      onSuccess: () => {
+        toast.success(role ? `Saved ${body.name}` : `Created role ${body.name}`);
+        onDone();
+      },
+    };
+    if (role) update.mutate({ id: role.id, ...body }, opts);
+    else create.mutate(body, opts);
+  }
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+      <DialogHeader>
+        <DialogTitle>{role ? `Edit ${role.name}` : "New role"}</DialogTitle>
+        <DialogDescription>
+          {role
+            ? "Members and category bindings stay as they are."
+            : "Assign it to users (Users tab) and bind it to categories here."}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-n`}>Name</Label>
+        <Input
+          id={`${id}-n`}
+          value={name}
+          maxLength={50}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-d`}>Description (optional)</Label>
+        <Textarea
+          id={`${id}-d`}
+          value={description}
+          maxLength={200}
+          rows={2}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </div>
+      {m.isError && (
+        <p className="text-destructive text-sm" role="alert">
+          {apiErrorMessage(m.error, "Could not save the role.")}
+        </p>
+      )}
+      <DialogFooter>
+        <Button type="submit" disabled={!name.trim() || m.isPending}>
+          {m.isPending ? "Saving…" : role ? "Save" : "Create role"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function DeleteRoleDialog({ role, onClose }: { role: Role | null; onClose: () => void }) {
+  const del = useDeleteRole();
+  return (
+    <AlertDialog open={role !== null} onOpenChange={(o) => !o && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete role {role?.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {role?.user_count ?? 0} {role?.user_count === 1 ? "user loses" : "users lose"} the
+            access it grants to {role?.bindings.length ?? 0}{" "}
+            {role?.bindings.length === 1 ? "category" : "categories"}. Categories and documents are
+            not deleted.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={del.isPending}
+            onClick={(e) => {
+              e.preventDefault();
+              if (!role) return;
+              del.mutate(role.id, {
+                onSuccess: () => {
+                  onClose();
+                  toast.success(`Deleted role ${role.name}`);
+                },
+                onError: (err) => {
+                  onClose();
+                  toast.error(apiErrorMessage(err, "Could not delete the role."));
+                },
+              });
+            }}
+          >
+            Delete role
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

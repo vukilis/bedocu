@@ -1,0 +1,19 @@
+# Secrets & runtime data
+.env
+data/
+notes/
+
+# Toolchain / build output
+.go/
+bin/
+tmp/
+node_modules/
+.direnv/
+
+# Embedded SPA build output (keep the placeholder so go:embed compiles)
+backend/internal/web/dist/*
+!backend/internal/web/dist/.gitkeep
+
+# Editors / OS
+.DS_Store
+*.swp

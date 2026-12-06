@@ -1,0 +1,291 @@
+package config
+
+import (
+	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// env returns a LookupFunc backed by a map.
+func env(m map[string]string) LookupFunc {
+	return func(k string) (string, bool) {
+		v, ok := m[k]
+		return v, ok
+	}
+}
+
+// writeYAML writes a config file and returns its path.
+func writeYAML(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDefaultsAreValid(t *testing.T) {
+	c := Default()
+	if p := c.validate(); len(p) > 0 {
+		t.Fatalf("defaults invalid: %v", p)
+	}
+}
+
+// The committed config.yaml must decode cleanly and match the code defaults.
+func TestRepoConfigMatchesDefaults(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "config.yaml")
+	got, err := Load(env(map[string]string{"BEDOCU_CONFIG": path}))
+	if err != nil {
+		t.Fatalf("Load repo config.yaml: %v", err)
+	}
+	want := Default()
+	want.ConfigFile = path
+	if !reflect.DeepEqual(*got, want) {
+		t.Errorf("config.yaml differs from Default():\n got  %+v\n want %+v", *got, want)
+	}
+}
+
+func TestLoadPrecedence(t *testing.T) {
+	yamlPath := writeYAML(t, `
+server:
+  port: 9000
+  base_url: https://docs.example.com/
+notes:
+  version_interval: 5m
+  max_versions_per_doc: 20
+uploads:
+  allowed_types: [image/png]
+defaults:
+  theme: dark
+  autosave: false
+`)
+
+	tests := []struct {
+		name  string
+		env   map[string]string
+		check func(t *testing.T, c *Config)
+	}{
+		{
+			name: "defaults only when default file missing",
+			env:  map[string]string{},
+			check: func(t *testing.T, c *Config) {
+				// The test runs in internal/config, where ./config.yaml does not exist.
+				if c.ConfigFile != "" || c.Server.Port != 8080 || c.Defaults.Theme != "system" {
+					t.Errorf("got file=%q port=%d theme=%q", c.ConfigFile, c.Server.Port, c.Defaults.Theme)
+				}
+			},
+		},
+		{
+			name: "yaml overrides defaults",
+			env:  map[string]string{"BEDOCU_CONFIG": yamlPath},
+			check: func(t *testing.T, c *Config) {
+				if c.Server.Port != 9000 {
+					t.Errorf("port = %d, want 9000", c.Server.Port)
+				}
+				if c.Server.BaseURL != "https://docs.example.com" {
+					t.Errorf("base_url = %q, want trailing slash trimmed", c.Server.BaseURL)
+				}
+				if c.Notes.VersionInterval != 5*time.Minute || c.Notes.MaxVersionsPerDoc != 20 {
+					t.Errorf("notes = %+v", c.Notes)
+				}
+				if !reflect.DeepEqual(c.Uploads.AllowedTypes, []string{"image/png"}) {
+					t.Errorf("allowed_types = %v", c.Uploads.AllowedTypes)
+				}
+				if c.Defaults.Theme != "dark" || c.Defaults.Autosave {
+					t.Errorf("defaults = %+v", c.Defaults)
+				}
+				// Untouched keys keep code defaults.
+				if c.Uploads.MaxUploadMB != 25 || c.Defaults.TimeFormat != "24h" {
+					t.Errorf("unset keys lost defaults: %+v %+v", c.Uploads, c.Defaults)
+				}
+			},
+		},
+		{
+			name: "env overrides yaml",
+			env: map[string]string{
+				"BEDOCU_CONFIG":                    yamlPath,
+				"BEDOCU_PORT":                      "9100",
+				"BEDOCU_DEFAULT_THEME":             "light",
+				"BEDOCU_DEFAULT_AUTOSAVE":          "true",
+				"BEDOCU_MAX_VERSIONS_PER_DOC":      "7",
+				"BEDOCU_MAX_DOCUMENT_MB":           "12",
+				"BEDOCU_SESSION_TTL":               "24h",
+				"BEDOCU_SESSION_IDLE_TIMEOUT":      "1h30m",
+				"BEDOCU_COOKIE_SECURE":             "true",
+				"BEDOCU_TRUSTED_PROXIES":           " 172.16.0.0/12, 10.0.0.1 ,,fd00::/8",
+				"BEDOCU_LOG_LEVEL":                 "DEBUG",
+				"BEDOCU_PUBLIC_SHARING":            "false",
+				"BEDOCU_ADMIN_USERNAME":            "root",
+				"BEDOCU_ADMIN_PASSWORD":            "a-long-enough-password",
+				"BEDOCU_ADMIN_EMAIL":               "root@example.com",
+				"BEDOCU_DEFAULT_NOTE_TEXT_SIZE":    "18",
+				"BEDOCU_DEFAULT_DATE_FORMAT":       "YYYY-MM-DD",
+				"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "Sunday",
+			},
+			check: func(t *testing.T, c *Config) {
+				if c.Server.Port != 9100 || c.Defaults.Theme != "light" || !c.Defaults.Autosave {
+					t.Errorf("env did not override yaml: port=%d theme=%q autosave=%v",
+						c.Server.Port, c.Defaults.Theme, c.Defaults.Autosave)
+				}
+				if c.Notes.MaxVersionsPerDoc != 7 || c.Notes.VersionInterval != 5*time.Minute || c.Notes.MaxDocumentBytes() != 12<<20 {
+					t.Errorf("notes = %+v", c.Notes)
+				}
+				if c.Auth.SessionTTL != 24*time.Hour || c.Auth.SessionIdleTimeout != 90*time.Minute || !c.Auth.CookieSecure {
+					t.Errorf("auth = %+v", c.Auth)
+				}
+				want := []netip.Prefix{
+					netip.MustParsePrefix("172.16.0.0/12"),
+					netip.MustParsePrefix("10.0.0.1/32"),
+					netip.MustParsePrefix("fd00::/8"),
+				}
+				if !reflect.DeepEqual(c.Server.TrustedProxies, want) {
+					t.Errorf("trusted proxies = %v, want %v", c.Server.TrustedProxies, want)
+				}
+				if c.Server.LogLevel != "debug" || c.Server.SlogLevel().String() != "DEBUG" {
+					t.Errorf("log level = %q", c.Server.LogLevel)
+				}
+				if c.Sharing.PublicLinks {
+					t.Error("public sharing should be off")
+				}
+				if c.Admin != (Admin{Username: "root", Password: "a-long-enough-password", Email: "root@example.com"}) {
+					t.Errorf("admin = %+v", c.Admin)
+				}
+				if c.Defaults.NoteTextSize != 18 || c.Defaults.DateFormat != "YYYY-MM-DD" || c.Defaults.FirstDayOfWeek != "sunday" {
+					t.Errorf("defaults = %+v", c.Defaults)
+				}
+			},
+		},
+		{
+			name: "empty env value keeps lower layer",
+			env: map[string]string{
+				"BEDOCU_CONFIG":          yamlPath,
+				"BEDOCU_PORT":            "",
+				"BEDOCU_TRUSTED_PROXIES": "",
+				"BEDOCU_GEOIP_DB":        "  ",
+			},
+			check: func(t *testing.T, c *Config) {
+				if c.Server.Port != 9000 || len(c.Server.TrustedProxies) != 0 || c.Auth.GeoIPDB != "" {
+					t.Errorf("port=%d proxies=%v geoip=%q", c.Server.Port, c.Server.TrustedProxies, c.Auth.GeoIPDB)
+				}
+			},
+		},
+		{
+			name: "empty yaml file",
+			env:  map[string]string{"BEDOCU_CONFIG": writeYAML(t, "# nothing here\n")},
+			check: func(t *testing.T, c *Config) {
+				if c.Server.Port != 8080 {
+					t.Errorf("port = %d", c.Server.Port)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := Load(env(tt.env))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			tt.check(t, c)
+		})
+	}
+}
+
+func TestLoadErrors(t *testing.T) {
+	geoip := filepath.Join(t.TempDir(), "GeoLite2-City.mmdb")
+	if err := os.WriteFile(geoip, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		yaml string // optional config file content
+		env  map[string]string
+		want []string // substrings that must all appear in the error
+	}{
+		{
+			name: "explicit config file missing",
+			env:  map[string]string{"BEDOCU_CONFIG": filepath.Join(t.TempDir(), "missing.yaml")},
+			want: []string{"read", "missing.yaml"},
+		},
+		{name: "unknown yaml key", yaml: "server:\n  prot: 1\n", want: []string{"prot"}},
+		{name: "bad yaml duration", yaml: "notes:\n  version_interval: soon\n", want: []string{"soon"}},
+		{name: "yaml int as duration", yaml: "notes:\n  version_interval: 600\n", want: []string{"line 2", "time.Duration"}},
+		{name: "port out of range", env: map[string]string{"BEDOCU_PORT": "70000"}, want: []string{"BEDOCU_PORT must be between 1 and 65535"}},
+		{name: "port not a number", env: map[string]string{"BEDOCU_PORT": "http"}, want: []string{`BEDOCU_PORT: invalid integer "http"`}},
+		{name: "bad bool", env: map[string]string{"BEDOCU_COOKIE_SECURE": "yes"}, want: []string{"BEDOCU_COOKIE_SECURE: invalid boolean"}},
+		{name: "bad duration", env: map[string]string{"BEDOCU_SESSION_TTL": "30d"}, want: []string{"BEDOCU_SESSION_TTL: invalid duration"}},
+		{name: "zero duration", env: map[string]string{"BEDOCU_SESSION_IDLE_TIMEOUT": "0s"}, want: []string{"BEDOCU_SESSION_IDLE_TIMEOUT must be greater than 0"}},
+		{name: "bad cidr", env: map[string]string{"BEDOCU_TRUSTED_PROXIES": "10.0.0.0/8,10.0.0.0/33,nope"}, want: []string{"10.0.0.0/33, nope"}},
+		{name: "bad base url", env: map[string]string{"BEDOCU_BASE_URL": "localhost:8080"}, want: []string{"BEDOCU_BASE_URL must be an absolute http(s) URL"}},
+		{name: "bad log level", env: map[string]string{"BEDOCU_LOG_LEVEL": "trace"}, want: []string{"BEDOCU_LOG_LEVEL must be one of debug|info|warn|error"}},
+		{name: "bad theme", env: map[string]string{"BEDOCU_DEFAULT_THEME": "blue"}, want: []string{"defaults.theme"}},
+		{name: "bad time format", env: map[string]string{"BEDOCU_DEFAULT_TIME_FORMAT": "13h"}, want: []string{"time_format"}},
+		{name: "bad first day", env: map[string]string{"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "friday"}, want: []string{"first_day_of_week"}},
+		{name: "bad date format", env: map[string]string{"BEDOCU_DEFAULT_DATE_FORMAT": "YY"}, want: []string{"date_format"}},
+		{name: "note text size", env: map[string]string{"BEDOCU_DEFAULT_NOTE_TEXT_SIZE": "64"}, want: []string{"note_text_size"}},
+		{name: "non-positive limits", env: map[string]string{
+			"BEDOCU_MAX_UPLOAD_MB": "0", "BEDOCU_MAX_AVATAR_KB": "-1", "BEDOCU_LOG_RETENTION_DAYS": "0",
+			"BEDOCU_MAX_VERSIONS_PER_DOC": "0", "BEDOCU_MAX_SESSIONS_PER_USER": "0", "BEDOCU_LOGIN_MAX_ATTEMPTS": "0",
+		}, want: []string{"MAX_UPLOAD_MB", "MAX_AVATAR_KB", "LOG_RETENTION_DAYS", "MAX_VERSIONS_PER_DOC", "MAX_SESSIONS_PER_USER", "LOGIN_MAX_ATTEMPTS"}},
+		{name: "document size", env: map[string]string{"BEDOCU_MAX_DOCUMENT_MB": "0"}, want: []string{"MAX_DOCUMENT_MB must be greater than 0"}},
+		{name: "document size too big", env: map[string]string{"BEDOCU_MAX_DOCUMENT_MB": "65"}, want: []string{"MAX_DOCUMENT_MB must be at most 64"}},
+		{name: "bad mime", yaml: "uploads:\n  allowed_types: [png]\n", want: []string{`invalid MIME type "png"`}},
+		{name: "empty mime list", yaml: "uploads:\n  allowed_types: []\n", want: []string{"at least one MIME type"}},
+		{name: "password min length too low", env: map[string]string{"BEDOCU_PASSWORD_MIN_LENGTH": "4"}, want: []string{"BEDOCU_PASSWORD_MIN_LENGTH must be at least 8"}},
+		{name: "admin password too short", env: map[string]string{"BEDOCU_ADMIN_PASSWORD": "short"}, want: []string{"BEDOCU_ADMIN_PASSWORD must be at least BEDOCU_PASSWORD_MIN_LENGTH=12"}},
+		{name: "admin password without username", env: map[string]string{"BEDOCU_ADMIN_PASSWORD": "long-enough-password"}, want: []string{"BEDOCU_ADMIN_USERNAME must be set"}},
+		{name: "bad admin email", env: map[string]string{"BEDOCU_ADMIN_EMAIL": "not-an-email"}, want: []string{"BEDOCU_ADMIN_EMAIL"}},
+		{name: "geoip missing", env: map[string]string{"BEDOCU_GEOIP_DB": "/nonexistent/x.mmdb"}, want: []string{"BEDOCU_GEOIP_DB"}},
+		{name: "errors are aggregated", env: map[string]string{"BEDOCU_PORT": "0", "BEDOCU_DEFAULT_THEME": "x", "BEDOCU_LOG_LEVEL": "loud"},
+			want: []string{"BEDOCU_PORT", "defaults.theme", "BEDOCU_LOG_LEVEL"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := map[string]string{}
+			for k, v := range tt.env {
+				m[k] = v
+			}
+			if tt.yaml != "" {
+				m["BEDOCU_CONFIG"] = writeYAML(t, tt.yaml)
+			}
+			_, err := Load(env(m))
+			if err == nil {
+				t.Fatal("Load succeeded, want error")
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q does not contain %q", err, w)
+				}
+			}
+		})
+	}
+
+	// Sanity: a valid GeoIP path passes, and validation errors are typed.
+	if _, err := Load(env(map[string]string{"BEDOCU_GEOIP_DB": geoip})); err != nil {
+		t.Errorf("valid GeoIP path rejected: %v", err)
+	}
+	_, err := Load(env(map[string]string{"BEDOCU_PORT": "0"}))
+	var ve *ValidationError
+	if !errors.As(err, &ve) || len(ve.Problems) != 1 {
+		t.Errorf("want *ValidationError with 1 problem, got %v", err)
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	c := Default()
+	c.Paths.Data = "/srv/data"
+	if got := c.DBPath(); got != "/srv/data/bedocu.db" {
+		t.Errorf("DBPath = %q", got)
+	}
+	if got := c.Server.Addr(); got != ":8080" {
+		t.Errorf("Addr = %q", got)
+	}
+	if got := c.Uploads.MaxUploadBytes(); got != 25<<20 {
+		t.Errorf("MaxUploadBytes = %d", got)
+	}
+}

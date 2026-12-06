@@ -1,0 +1,325 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/rbac"
+)
+
+type notesEnv struct {
+	*authEnv
+	root    string
+	cookies map[string]string // username → session cookie value
+	ids     map[string]int64
+}
+
+func newNotesEnv(t *testing.T) *notesEnv {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	logger := slog.New(slog.DiscardHandler)
+	opts := auth.DefaultOptions()
+	opts.BaseURL = testOrigin
+	hasher := auth.NewHasher(auth.Argon2Params{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})
+	svc := auth.NewService(auth.ServiceConfig{DB: d, Options: opts, Hasher: hasher, Logger: logger})
+
+	root := filepath.Join(dir, "notes")
+	store, err := notes.OpenStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	notesSvc := notes.NewService(d, store, notes.Options{MaxVersionsPerDoc: 10, Logger: logger})
+
+	e := &notesEnv{
+		authEnv: &authEnv{
+			h:  NewRouter(Deps{Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d)}),
+			db: d, svc: svc,
+		},
+		root: root, cookies: map[string]string{}, ids: map[string]int64{},
+	}
+	hash, err := hasher.Hash(testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []struct {
+		name string
+		role int64
+	}{{"admin", 1}, {"alice", 2}, {"bob", 2}} {
+		row, err := d.Write.CreateUser(ctx, gen.CreateUserParams{Username: u.name, PasswordHash: hash, Now: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Write.AddUserRole(ctx, gen.AddUserRoleParams{UserID: row.ID, RoleID: u.role}); err != nil {
+			t.Fatal(err)
+		}
+		e.ids[u.name] = row.ID
+		rec := e.do(http.MethodPost, "/api/v1/auth/login", `{"username":"`+u.name+`","password":"`+testPassword+`"}`)
+		c := sessionCookie(t, rec)
+		if rec.Code != http.StatusOK || c == nil {
+			t.Fatalf("login %s: %d %s", u.name, rec.Code, rec.Body.String())
+		}
+		e.cookies[u.name] = c.Value
+	}
+	return e
+}
+
+// as performs a request as user (cookie + CSRF headers).
+func (e *notesEnv) as(user, method, path, body string, opts ...reqOpt) *httptest.ResponseRecorder {
+	return e.do(method, path, body, append([]reqOpt{withCookie(e.cookies[user])}, opts...)...)
+}
+
+func withHeader(k, v string) reqOpt { return func(r *http.Request) { r.Header.Set(k, v) } }
+
+func decodeBody[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("decode %q: %v", rec.Body.String(), err)
+	}
+	return v
+}
+
+func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body.String())
+	}
+	if code != "" {
+		if got := errorCode(t, rec); got != code {
+			t.Fatalf("code %q, want %q", got, code)
+		}
+	}
+}
+
+func (e *notesEnv) exists(rel string) bool {
+	_, err := os.Stat(filepath.Join(e.root, filepath.FromSlash(rel)))
+	return err == nil
+}
+
+func (e *notesEnv) createCategory(t *testing.T, user, name string) CategoryResponse {
+	t.Helper()
+	rec := e.as(user, http.MethodPost, "/api/v1/categories", `{"name":`+jsonString(name)+`}`)
+	wantStatus(t, rec, http.StatusCreated, "")
+	return decodeBody[CategoryResponse](t, rec)
+}
+
+func (e *notesEnv) createDocument(t *testing.T, user string, catID int64, title, content string) DocumentResponse {
+	t.Helper()
+	rec := e.as(user, http.MethodPost, "/api/v1/documents",
+		fmt.Sprintf(`{"category_id":%d,"title":%s,"content":%s}`, catID, jsonString(title), jsonString(content)))
+	wantStatus(t, rec, http.StatusCreated, "")
+	return decodeBody[DocumentResponse](t, rec)
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func (e *notesEnv) grant(t *testing.T, user string, catID int64, write bool) {
+	t.Helper()
+	ctx := context.Background()
+	role, err := e.db.Write.CreateRole(ctx, gen.CreateRoleParams{Name: fmt.Sprintf("r-%s-%d-%v", user, catID, write), CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Write.AddUserRole(ctx, gen.AddUserRoleParams{UserID: e.ids[user], RoleID: role.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.WriteDB.ExecContext(ctx,
+		"INSERT INTO category_permissions (role_id, category_id, can_read, can_write) VALUES (?, ?, 1, ?)",
+		role.ID, catID, write); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCategoriesAPI(t *testing.T) {
+	e := newNotesEnv(t)
+
+	// New user: empty list.
+	rec := e.as("alice", http.MethodGet, "/api/v1/categories", "")
+	wantStatus(t, rec, http.StatusOK, "")
+	if got := rec.Body.String(); strings.TrimSpace(got) != `{"items":[]}` {
+		t.Fatalf("empty list = %s", got)
+	}
+
+	ideas := e.createCategory(t, "alice", "Ideas")
+	if ideas.Slug != "ideas" || !ideas.Owned || ideas.Shared || !ideas.CanWrite || !ideas.CanManage || ideas.OwnerUsername != "alice" {
+		t.Fatalf("created = %+v", ideas)
+	}
+	if !e.exists("ideas") {
+		t.Fatal("directory not created")
+	}
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/categories", `{"name":"IDEAS"}`), http.StatusConflict, CodeCategoryNameTaken)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/categories", `{"name":"  "}`), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/categories", `{`), http.StatusBadRequest, CodeBadRequest)
+
+	// Bob can't see Alice's category: absent from his list, 404 everywhere.
+	bobIdeas := e.createCategory(t, "bob", "Ideas")
+	if bobIdeas.Slug != "ideas-2" {
+		t.Fatalf("slug collision with a hidden category: %q", bobIdeas.Slug)
+	}
+	list := decodeBody[struct{ Items []CategoryResponse }](t, e.as("bob", http.MethodGet, "/api/v1/categories", ""))
+	if len(list.Items) != 1 || list.Items[0].ID != bobIdeas.ID {
+		t.Fatalf("bob sees %+v", list.Items)
+	}
+	hidden := fmt.Sprintf("/api/v1/categories/%d", ideas.ID)
+	wantStatus(t, e.as("bob", http.MethodPatch, hidden, `{"name":"Mine"}`), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodDelete, hidden, ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, hidden+"/documents", ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/categories/9999/documents", ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/categories/abc/documents", ""), http.StatusNotFound, CodeNotFound)
+
+	// Admin sees everything, owned first.
+	e.createCategory(t, "admin", "Zeta")
+	list = decodeBody[struct{ Items []CategoryResponse }](t, e.as("admin", http.MethodGet, "/api/v1/categories", ""))
+	if len(list.Items) != 3 || list.Items[0].Name != "Zeta" || !list.Items[1].CanManage || list.Items[1].Owned {
+		t.Fatalf("admin list = %+v", list.Items)
+	}
+
+	// Read-only role: visible as shared, but not manageable.
+	e.grant(t, "bob", ideas.ID, false)
+	list = decodeBody[struct{ Items []CategoryResponse }](t, e.as("bob", http.MethodGet, "/api/v1/categories", ""))
+	if len(list.Items) != 2 || list.Items[0].ID != bobIdeas.ID || !list.Items[1].Shared || list.Items[1].CanWrite || list.Items[1].CanManage {
+		t.Fatalf("bob with role = %+v", list.Items)
+	}
+	wantStatus(t, e.as("bob", http.MethodPatch, hidden, `{"name":"Mine"}`), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, e.as("bob", http.MethodGet, hidden+"/documents", ""), http.StatusOK, "")
+
+	// Rename moves the directory and the documents.
+	doc := e.createDocument(t, "alice", ideas.ID, "Plan", "# Plan")
+	rec = e.as("alice", http.MethodPatch, hidden, `{"name":"Projects"}`)
+	wantStatus(t, rec, http.StatusOK, "")
+	if c := decodeBody[CategoryResponse](t, rec); c.Slug != "projects" || c.Name != "Projects" || c.DocumentCount != 1 {
+		t.Fatalf("renamed = %+v", c)
+	}
+	if e.exists("ideas") || !e.exists("projects/plan.md") {
+		t.Fatal("files not moved on rename")
+	}
+	got := decodeBody[DocumentResponse](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""))
+	if got.Content != "# Plan" {
+		t.Fatalf("doc after rename = %+v", got)
+	}
+
+	// Delete only when empty (archived documents count).
+	wantStatus(t, e.as("alice", http.MethodDelete, hidden, ""), http.StatusConflict, CodeCategoryNotEmpty)
+	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
+	wantStatus(t, e.as("alice", http.MethodDelete, hidden, ""), http.StatusConflict, CodeCategoryNotEmpty)
+	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/categories/%d", bobIdeas.ID), ""), http.StatusNoContent, "")
+	if e.exists("ideas-2") {
+		t.Fatal("directory not removed")
+	}
+	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/categories/%d", bobIdeas.ID), ""), http.StatusNotFound, CodeNotFound)
+}
+
+func TestDocumentsAPI(t *testing.T) {
+	e := newNotesEnv(t)
+	cat := e.createCategory(t, "alice", "Docs")
+	other := e.createCategory(t, "alice", "Other")
+
+	doc := e.createDocument(t, "alice", cat.ID, "Read Me", "hello")
+	if doc.Slug != "read-me" || doc.Version != 1 || doc.Content != "hello" || doc.Missing ||
+		doc.CreatedBy == nil || doc.CreatedBy.Username != "alice" || doc.UpdatedBy == nil {
+		t.Fatalf("created = %+v", doc)
+	}
+	if b, err := os.ReadFile(filepath.Join(e.root, "docs", "read-me.md")); err != nil || string(b) != "hello" {
+		t.Fatalf("file = %q, %v", b, err)
+	}
+	docURL := fmt.Sprintf("/api/v1/documents/%d", doc.ID)
+
+	// Hidden from bob: 404 for every verb, also when creating in the category.
+	wantStatus(t, e.as("bob", http.MethodGet, docURL, ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodPut, docURL, `{"title":"x","content":"x"}`, withHeader("If-Match", "1")), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodDelete, docURL, ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"x"}`, cat.ID)), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/documents/999", ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("admin", http.MethodGet, docURL, ""), http.StatusOK, "")
+
+	// List.
+	e.createDocument(t, "alice", cat.ID, "another", "")
+	page := decodeBody[DocumentPage](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/documents?limit=1", cat.ID), ""))
+	if len(page.Items) != 1 || page.Items[0].Title != "another" || page.NextCursor == nil {
+		t.Fatalf("page 1 = %+v", page)
+	}
+	page = decodeBody[DocumentPage](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/documents?limit=1&cursor=%s", cat.ID, *page.NextCursor), ""))
+	if len(page.Items) != 1 || page.Items[0].Title != "Read Me" || page.NextCursor != nil {
+		t.Fatalf("page 2 = %+v", page)
+	}
+
+	// Optimistic concurrency.
+	body := fmt.Sprintf(`{"category_id":%d,"title":"Read Me","content":"v2"}`, cat.ID)
+	wantStatus(t, e.as("alice", http.MethodPut, docURL, body), http.StatusPreconditionRequired, CodePreconditionRequired)
+	wantStatus(t, e.as("alice", http.MethodPut, docURL, body, withHeader("If-Match", "abc")), http.StatusBadRequest, CodeBadRequest)
+	rec := e.as("alice", http.MethodPut, docURL, body, withHeader("If-Match", `"1"`))
+	wantStatus(t, rec, http.StatusOK, "")
+	if u := decodeBody[DocumentResponse](t, rec); u.Version != 2 || u.Content != "v2" || rec.Header().Get("ETag") != `"2"` {
+		t.Fatalf("updated = %+v etag %q", u, rec.Header().Get("ETag"))
+	}
+	rec = e.as("alice", http.MethodPut, docURL, strings.Replace(body, "v2", "mine", 1), withHeader("If-Match", "1"))
+	wantStatus(t, rec, http.StatusConflict, CodeVersionConflict)
+	if c := decodeBody[VersionConflictBody](t, rec); c.Current.Version != 2 || c.Current.Content != "v2" {
+		t.Fatalf("conflict body = %+v", c)
+	}
+
+	// Title change renames the file; move needs write on both categories.
+	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"v3"}`, cat.ID), withHeader("If-Match", "2"))
+	wantStatus(t, rec, http.StatusOK, "")
+	if e.exists("docs/read-me.md") || !e.exists("docs/guide.md") {
+		t.Fatal("title change did not rename the file")
+	}
+	bobCat := e.createCategory(t, "bob", "Bob")
+	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"v3"}`, bobCat.ID), withHeader("If-Match", "3"))
+	wantStatus(t, rec, http.StatusNotFound, CodeNotFound)
+	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"v3"}`, other.ID), withHeader("If-Match", "3"))
+	wantStatus(t, rec, http.StatusOK, "")
+	if !e.exists("other/guide.md") || e.exists("docs/guide.md") {
+		t.Fatal("move did not move the file")
+	}
+
+	// Role-based access: read-only → 403 on writes; write → allowed.
+	e.grant(t, "bob", other.ID, false)
+	wantStatus(t, e.as("bob", http.MethodGet, docURL, ""), http.StatusOK, "")
+	wantStatus(t, e.as("bob", http.MethodPut, docURL, `{"title":"x","content":"x"}`, withHeader("If-Match", "4")), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, e.as("bob", http.MethodDelete, docURL, ""), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"x"}`, other.ID)), http.StatusForbidden, CodeForbidden)
+	e.grant(t, "bob", other.ID, true)
+	rec = e.as("bob", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"bob was here"}`, other.ID), withHeader("If-Match", "4"))
+	wantStatus(t, rec, http.StatusOK, "")
+	if u := decodeBody[DocumentResponse](t, rec); u.UpdatedBy == nil || u.UpdatedBy.Username != "bob" || u.CreatedBy.Username != "alice" {
+		t.Fatalf("authors = %+v / %+v", u.UpdatedBy, u.CreatedBy)
+	}
+
+	// Archive moves the file; the document is gone from the API.
+	wantStatus(t, e.as("alice", http.MethodDelete, docURL, ""), http.StatusNoContent, "")
+	if e.exists("other/guide.md") || !e.exists(".archive/other/guide.md") {
+		t.Fatal("archive did not move the file")
+	}
+	wantStatus(t, e.as("alice", http.MethodGet, docURL, ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("alice", http.MethodDelete, docURL, ""), http.StatusNotFound, CodeNotFound)
+
+	// Validation.
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/documents", `{"title":"x"}`), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"a\nb"}`, cat.ID)), http.StatusBadRequest, CodeBadRequest)
+
+	// Anonymous: 401.
+	wantStatus(t, e.do(http.MethodGet, docURL, ""), http.StatusUnauthorized, CodeUnauthorized)
+}

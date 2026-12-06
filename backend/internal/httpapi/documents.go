@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/rbac"
+)
+
+// UserRef identifies a user inside another resource; null = deleted user.
+type UserRef struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+}
+
+func userRef(id *int64, username string) *UserRef {
+	if id == nil {
+		return nil
+	}
+	return &UserRef{ID: *id, Username: username}
+}
+
+// DocumentSummary is a document in a list (no content). Timestamps are unix ms.
+// Keep in sync with DocumentSummary in frontend/src/lib/api/types.ts.
+type DocumentSummary struct {
+	ID         int64    `json:"id"`
+	CategoryID int64    `json:"category_id"`
+	Folder     string   `json:"folder"` // slug path inside the category, "" = root, e.g. "api/v2"
+	Title      string   `json:"title"`
+	Slug       string   `json:"slug"`
+	Version    int64    `json:"version"`
+	UpdatedAt  int64    `json:"updated_at"`
+	UpdatedBy  *UserRef `json:"updated_by"`
+}
+
+// DocumentPage is the cursor-paginated document list.
+type DocumentPage struct {
+	Items      []DocumentSummary `json:"items"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
+// DocumentResponse is a document with its content.
+// Keep in sync with Document in frontend/src/lib/api/types.ts.
+type DocumentResponse struct {
+	DocumentSummary
+	Content   string   `json:"content"`
+	CreatedAt int64    `json:"created_at"`
+	CreatedBy *UserRef `json:"created_by"`
+	Missing   bool     `json:"missing"` // the file is gone from disk (reconcile); content is ""
+}
+
+// VersionConflictBody is the 409 body of a stale save: the error envelope
+// plus the server's current document.
+type VersionConflictBody struct {
+	Error   ErrorDetail      `json:"error"`
+	Current DocumentResponse `json:"current"`
+}
+
+// CreateDocumentRequest is the body of POST /api/v1/documents.
+type CreateDocumentRequest struct {
+	CategoryID int64  `json:"category_id"`
+	Folder     string `json:"folder"` // free text, slugified per segment ("API docs/v2" → "api-docs/v2")
+	Title      string `json:"title"`
+	Content    string `json:"content"`
+}
+
+// UpdateDocumentRequest is the body of PUT /api/v1/documents/{id}.
+type UpdateDocumentRequest struct {
+	CategoryID int64   `json:"category_id"` // 0/absent: keep the current category
+	Folder     *string `json:"folder"`      // absent/null: keep the current folder; "" = category root
+	Title      string  `json:"title"`
+	Content    string  `json:"content"`
+}
+
+// maxDocumentBody is the raw request body limit for document saves. JSON
+// escaping can blow content up (\n → 2 bytes, control chars → 6), so it is
+// generous; the service enforces the real limit (notes.max_document_mb).
+func maxDocumentBody(svc *notes.Service) int64 { return 4*svc.MaxContentBytes() + 16<<10 }
+
+func documentResponse(doc notes.Document) DocumentResponse {
+	return DocumentResponse{
+		DocumentSummary: DocumentSummary{
+			ID: doc.ID, CategoryID: doc.CategoryID, Folder: doc.Folder, Title: doc.Title, Slug: doc.Slug, Version: doc.Version,
+			UpdatedAt: doc.UpdatedAt, UpdatedBy: userRef(doc.UpdatedBy, doc.UpdatedByUsername),
+		},
+		Content:   doc.Content,
+		CreatedAt: doc.CreatedAt,
+		CreatedBy: userRef(doc.CreatedBy, doc.CreatedByUsername),
+		Missing:   doc.Missing,
+	}
+}
+
+func writeDocument(w http.ResponseWriter, status int, doc notes.Document) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("ETag", `"`+strconv.FormatInt(doc.Version, 10)+`"`)
+	WriteJSON(w, status, documentResponse(doc))
+}
+
+func registerDocumentRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/documents/{id}", handleGetDocument(d))
+	api.HandleFunc("POST /api/v1/documents", handleCreateDocument(d))
+	api.HandleFunc("PUT /api/v1/documents/{id}", handleUpdateDocument(d))
+	api.HandleFunc("DELETE /api/v1/documents/{id}", handleArchiveDocument(d))
+}
+
+// authorizeDocument loads document id's metadata and checks act on its
+// category. Missing, archived and hidden documents are all 404.
+func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (id, categoryID int64, ok bool) {
+	id, ok = pathID(w, r)
+	if !ok {
+		return 0, 0, false
+	}
+	meta, err := d.Notes.DocumentMeta(r.Context(), id)
+	if err != nil {
+		writeNotesError(w, r, d, "load document", err)
+		return 0, 0, false
+	}
+	if !authorize(w, r, d, act, meta.CategoryID) {
+		return 0, 0, false
+	}
+	return id, meta.CategoryID, true
+}
+
+// GET /api/v1/documents/{id}
+func handleGetDocument(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _, ok := authorizeDocument(w, r, d, rbac.Read)
+		if !ok {
+			return
+		}
+		doc, err := d.Notes.GetDocument(r.Context(), id)
+		if err != nil {
+			writeNotesError(w, r, d, "get document", err)
+			return
+		}
+		writeDocument(w, http.StatusOK, doc)
+	}
+}
+
+// POST /api/v1/documents: requires write on the category.
+func handleCreateDocument(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req CreateDocumentRequest
+		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
+			return
+		}
+		if req.CategoryID <= 0 {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "category_id is required")
+			return
+		}
+		if !authorize(w, r, d, rbac.Write, req.CategoryID) {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		doc, err := d.Notes.CreateDocument(r.Context(), u.ID, notes.CreateInput{
+			CategoryID: req.CategoryID, Folder: req.Folder, Title: req.Title, Content: req.Content,
+		})
+		if err != nil {
+			writeNotesError(w, r, d, "create document", err)
+			return
+		}
+		writeDocument(w, http.StatusCreated, doc)
+	}
+}
+
+// parseIfMatch accepts `3`, `"3"` and `W/"3"`.
+func parseIfMatch(v string) (int64, bool) {
+	v = strings.TrimSpace(v)
+	v = strings.TrimPrefix(v, "W/")
+	v = strings.Trim(v, `"`)
+	n, err := strconv.ParseInt(v, 10, 64)
+	return n, err == nil && n > 0
+}
+
+// PUT /api/v1/documents/{id} with If-Match: <version>. Requires write on the
+// document's category and, when moving, on the target category.
+// ?autosave=1 applies the version_interval rule to the version snapshot.
+func handleUpdateDocument(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		version, ok := requireIfMatch(w, r)
+		if !ok {
+			return
+		}
+		id, fromCategory, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		var req UpdateDocumentRequest
+		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
+			return
+		}
+		if req.CategoryID <= 0 {
+			req.CategoryID = fromCategory
+		}
+		if req.CategoryID != fromCategory && !authorize(w, r, d, rbac.Write, req.CategoryID) {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		autosave := r.URL.Query().Get("autosave")
+		doc, err := d.Notes.UpdateDocument(r.Context(), u.ID, id, version, notes.UpdateInput{
+			CategoryID: req.CategoryID, Folder: req.Folder, Title: req.Title, Content: req.Content,
+			Autosave: autosave == "1" || autosave == "true",
+		})
+		var ce *notes.ConflictError
+		if errors.As(err, &ce) {
+			writeVersionConflict(w, ce)
+			return
+		}
+		if err != nil {
+			writeNotesError(w, r, d, "update document", err)
+			return
+		}
+		writeDocument(w, http.StatusOK, doc)
+	}
+}
+
+// DELETE /api/v1/documents/{id}: archive (requires write on the category).
+func handleArchiveDocument(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		if err := d.Notes.ArchiveDocument(r.Context(), u.ID, id); err != nil {
+			writeNotesError(w, r, d, "archive document", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

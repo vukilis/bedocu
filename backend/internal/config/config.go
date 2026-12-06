@@ -1,0 +1,257 @@
+// Package config loads bedocu settings with the precedence
+// code defaults < config.yaml < BEDOCU_* environment variables,
+// and validates them so the server fails fast on bad input.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Allowed values for enum settings. Exported so the preferences API and the
+// frontend contract can reuse them.
+var (
+	Themes         = []string{"light", "dark", "system"}
+	DateFormats    = []string{"DD.MM.YYYY", "YYYY-MM-DD", "MM/DD/YYYY"}
+	TimeFormats    = []string{"24h", "12h"}
+	FirstDays      = []string{"monday", "sunday"}
+	LogLevels      = []string{"debug", "info", "warn", "error"}
+	MinNoteTextPx  = 10 // keep in sync with the CHECK in user_preferences
+	MaxNoteTextPx  = 32
+	MinPasswordLen = 8
+)
+
+// DefaultConfigPath is used when BEDOCU_CONFIG is not set.
+const DefaultConfigPath = "./config.yaml"
+
+// Config is the complete application configuration. Sections tagged
+// yaml:"-" are deployment values and can only be set from the environment.
+type Config struct {
+	Server   Server   `yaml:"server"`
+	Paths    Paths    `yaml:"paths"`
+	Notes    Notes    `yaml:"notes"`
+	Sharing  Sharing  `yaml:"sharing"`
+	Search   Search   `yaml:"search"`
+	Uploads  Uploads  `yaml:"uploads"`
+	Logs     Logs     `yaml:"logs"`
+	Defaults Defaults `yaml:"defaults"`
+
+	// Auth holds session and security settings (env only).
+	Auth Auth `yaml:"-"`
+	// Admin holds the bootstrap admin credentials (env only). They are used
+	// only when the users table is empty.
+	Admin Admin `yaml:"-"`
+
+	// ConfigFile is the YAML file that was loaded, or "" if none was found.
+	ConfigFile string `yaml:"-"`
+}
+
+// Server holds listener and deployment settings.
+type Server struct {
+	Port    int    `yaml:"port"`     // BEDOCU_PORT
+	BaseURL string `yaml:"base_url"` // BEDOCU_BASE_URL, no trailing slash after Load
+
+	LogLevel string `yaml:"-"` // BEDOCU_LOG_LEVEL: debug|info|warn|error
+	// TrustedProxies are the networks whose X-Forwarded-For is honoured
+	// (BEDOCU_TRUSTED_PROXIES, comma-separated CIDRs or bare IPs).
+	TrustedProxies []netip.Prefix `yaml:"-"`
+}
+
+// Paths holds runtime data locations.
+type Paths struct {
+	Notes string `yaml:"notes"` // Markdown files: <category>/<doc>.md
+	Data  string `yaml:"data"`  // bedocu.db, avatars/
+}
+
+// Notes holds document versioning settings.
+type Notes struct {
+	VersionInterval    time.Duration `yaml:"version_interval"`     // min gap between autosave-created versions
+	MaxVersionsPerDoc  int           `yaml:"max_versions_per_doc"` // BEDOCU_MAX_VERSIONS_PER_DOC
+	AutosaveDebounceMS int           `yaml:"autosave_debounce_ms"`
+	MaxDocumentMB      int           `yaml:"max_document_mb"` // BEDOCU_MAX_DOCUMENT_MB; size limit of one Markdown document
+}
+
+// MaxDocumentBytes is the size limit of one Markdown document in bytes.
+func (n Notes) MaxDocumentBytes() int64 { return int64(n.MaxDocumentMB) << 20 }
+
+// Sharing holds public read-only link settings.
+type Sharing struct {
+	PublicLinks           bool `yaml:"public_links"` // BEDOCU_PUBLIC_SHARING
+	PublicRateLimitPerMin int  `yaml:"public_rate_limit_per_min"`
+}
+
+// Search holds full-text search settings.
+type Search struct {
+	MaxResults int `yaml:"max_results"`
+}
+
+// Uploads holds attachment and avatar limits.
+type Uploads struct {
+	MaxUploadMB  int      `yaml:"max_upload_mb"` // BEDOCU_MAX_UPLOAD_MB
+	MaxAvatarKB  int      `yaml:"max_avatar_kb"` // BEDOCU_MAX_AVATAR_KB
+	AllowedTypes []string `yaml:"allowed_types"` // MIME types accepted for attachments
+}
+
+// Logs holds audit log settings.
+type Logs struct {
+	RetentionDays int `yaml:"retention_days"` // BEDOCU_LOG_RETENTION_DAYS
+}
+
+// Defaults are the server-side default user preferences.
+type Defaults struct {
+	Theme          string `yaml:"theme"`             // light|dark|system
+	DateFormat     string `yaml:"date_format"`       // see DateFormats
+	TimeFormat     string `yaml:"time_format"`       // 24h|12h
+	FirstDayOfWeek string `yaml:"first_day_of_week"` // monday|sunday
+	Autosave       bool   `yaml:"autosave"`
+	NoteTextSize   int    `yaml:"note_text_size"` // px
+	SyntaxTheme    string `yaml:"syntax_theme"`   // shiki / Monaco theme name
+}
+
+// Auth holds session and login security settings (env only).
+type Auth struct {
+	CookieSecure       bool          // BEDOCU_COOKIE_SECURE
+	SessionTTL         time.Duration // BEDOCU_SESSION_TTL: absolute session lifetime
+	SessionIdleTimeout time.Duration // BEDOCU_SESSION_IDLE_TIMEOUT
+	MaxSessionsPerUser int           // BEDOCU_MAX_SESSIONS_PER_USER (oldest evicted)
+	PasswordMinLength  int           // BEDOCU_PASSWORD_MIN_LENGTH
+	LoginMaxAttempts   int           // BEDOCU_LOGIN_MAX_ATTEMPTS per LoginWindow
+	LoginWindow        time.Duration // fixed 15m window for LoginMaxAttempts
+	GeoIPDB            string        // BEDOCU_GEOIP_DB: optional .mmdb path
+}
+
+// Admin holds the bootstrap admin (env only).
+type Admin struct {
+	Username string // BEDOCU_ADMIN_USERNAME
+	Password string // BEDOCU_ADMIN_PASSWORD
+	Email    string // BEDOCU_ADMIN_EMAIL
+}
+
+// Default returns the built-in defaults (the lowest precedence layer).
+func Default() Config {
+	return Config{
+		Server: Server{
+			Port:     8080,
+			BaseURL:  "http://localhost:8080",
+			LogLevel: "info",
+		},
+		Paths: Paths{Notes: "./notes", Data: "./data"},
+		Notes: Notes{
+			VersionInterval:    10 * time.Minute,
+			MaxVersionsPerDoc:  50,
+			AutosaveDebounceMS: 1000,
+			MaxDocumentMB:      5,
+		},
+		Sharing: Sharing{PublicLinks: true, PublicRateLimitPerMin: 60},
+		Search:  Search{MaxResults: 50},
+		Uploads: Uploads{
+			MaxUploadMB: 25,
+			MaxAvatarKB: 1024,
+			AllowedTypes: []string{
+				"image/png", "image/jpeg", "image/webp", "image/gif",
+				"application/pdf", "text/plain", "application/zip",
+			},
+		},
+		Logs: Logs{RetentionDays: 90},
+		Defaults: Defaults{
+			Theme:          "system",
+			DateFormat:     "DD.MM.YYYY",
+			TimeFormat:     "24h",
+			FirstDayOfWeek: "monday",
+			Autosave:       true,
+			NoteTextSize:   16,
+			SyntaxTheme:    "github-dark",
+		},
+		Auth: Auth{
+			CookieSecure:       false,
+			SessionTTL:         720 * time.Hour,
+			SessionIdleTimeout: 168 * time.Hour,
+			MaxSessionsPerUser: 10,
+			PasswordMinLength:  12,
+			LoginMaxAttempts:   5,
+			LoginWindow:        15 * time.Minute,
+		},
+	}
+}
+
+// LookupFunc looks up an environment variable; os.LookupEnv in production,
+// a map in tests.
+type LookupFunc func(key string) (string, bool)
+
+// Load builds the configuration from defaults, the YAML file named by
+// BEDOCU_CONFIG (default ./config.yaml) and BEDOCU_* variables from lookup,
+// then validates it. A missing default config file is not an error; a
+// missing file explicitly named by BEDOCU_CONFIG is.
+func Load(lookup LookupFunc) (*Config, error) {
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	cfg := Default()
+
+	path, explicit := lookup("BEDOCU_CONFIG")
+	if !explicit || path == "" {
+		path, explicit = DefaultConfigPath, false
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // path comes from the operator
+	switch {
+	case err == nil:
+		if err := decodeYAML(data, &cfg); err != nil {
+			return nil, fmt.Errorf("config: %s: %w", path, err)
+		}
+		cfg.ConfigFile = path
+	case errors.Is(err, fs.ErrNotExist) && !explicit:
+		// No config file: defaults + env only.
+	default:
+		return nil, fmt.Errorf("config: read %s: %w", path, err)
+	}
+
+	problems := applyEnv(&cfg, lookup)
+	problems = append(problems, cfg.validate()...)
+	if len(problems) > 0 {
+		return nil, &ValidationError{Problems: problems}
+	}
+	return &cfg, nil
+}
+
+func decodeYAML(data []byte, cfg *Config) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true) // typos in keys are errors, not silent no-ops
+	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+// DBPath is the SQLite database file inside the data directory.
+func (c *Config) DBPath() string { return filepath.Join(c.Paths.Data, "bedocu.db") }
+
+// AvatarsDir is where uploaded avatars are stored.
+func (c *Config) AvatarsDir() string { return filepath.Join(c.Paths.Data, "avatars") }
+
+// SlogLevel returns the configured log level for log/slog.
+func (s Server) SlogLevel() slog.Level {
+	var l slog.Level
+	if err := l.UnmarshalText([]byte(s.LogLevel)); err != nil {
+		return slog.LevelInfo
+	}
+	return l
+}
+
+// Addr is the listen address for net/http.
+func (s Server) Addr() string { return fmt.Sprintf(":%d", s.Port) }
+
+// MaxUploadBytes is the attachment size limit in bytes.
+func (u Uploads) MaxUploadBytes() int64 { return int64(u.MaxUploadMB) << 20 }
+
+// MaxAvatarBytes is the avatar size limit in bytes.
+func (u Uploads) MaxAvatarBytes() int64 { return int64(u.MaxAvatarKB) << 10 }

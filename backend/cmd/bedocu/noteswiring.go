@@ -1,0 +1,48 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/vukilis/bedocu/internal/config"
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/notes"
+)
+
+// newNotesService opens the notes root, builds the document service and runs
+// the startup reconcile (must happen after the admin bootstrap, which owns
+// categories found on disk, and before the server listens). The returned
+// close func releases the notes root handle.
+func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, logger *slog.Logger) (*notes.Service, func() error, error) {
+	store, err := notes.OpenStore(cfg.Paths.Notes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open notes directory %s: %w", cfg.Paths.Notes, err)
+	}
+	svc := notes.NewService(database, store, notes.Options{
+		VersionInterval:   cfg.Notes.VersionInterval,
+		MaxVersionsPerDoc: cfg.Notes.MaxVersionsPerDoc,
+		MaxContentBytes:   cfg.Notes.MaxDocumentBytes(),
+		Logger:            logger,
+	})
+	start := time.Now()
+	st, err := svc.Reconcile(ctx)
+	if err != nil {
+		_ = store.Close()
+		return nil, nil, fmt.Errorf("reconcile notes: %w", err)
+	}
+	logger.Info("notes reconciled",
+		"took", time.Since(start).Round(time.Millisecond).String(),
+		"unchanged", st.Unchanged,
+		"indexed", st.Indexed,
+		"changed_on_disk", st.ChangedOnDisk,
+		"marked_missing", st.MarkedMissing,
+		"reappeared", st.Reappeared,
+		"categories_created", st.CategoriesCreated,
+		"renamed", st.Renamed,
+		"folders_renamed", st.FoldersRenamed,
+		"skipped", st.Skipped,
+	)
+	return svc, store.Close, nil
+}

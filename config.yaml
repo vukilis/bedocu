@@ -1,0 +1,36 @@
+# bedocu application defaults (committed).
+# Precedence: code defaults < this file < BEDOCU_* environment variables (.env).
+# Override the file location with BEDOCU_CONFIG. Unknown keys are rejected.
+# Durations use Go syntax: 90s, 10m, 720h.
+
+server:
+  port: 8080                     # env: BEDOCU_PORT
+  base_url: http://localhost:8080 # env: BEDOCU_BASE_URL; used for share links
+paths:
+  notes: ./notes          # Markdown files: <category-slug>/<doc-slug>.md
+  data: ./data            # bedocu.db, avatars/
+notes:
+  version_interval: 10m   # min gap between autosave-created versions
+  max_versions_per_doc: 50 # env: BEDOCU_MAX_VERSIONS_PER_DOC; older versions are pruned
+  autosave_debounce_ms: 1000 # editor autosave debounce
+  max_document_mb: 5      # env: BEDOCU_MAX_DOCUMENT_MB; size limit of one Markdown document (1-64)
+sharing:
+  public_links: true      # allow public read-only links (/s/<token>); env: BEDOCU_PUBLIC_SHARING
+  public_rate_limit_per_min: 60 # requests per minute per IP on the public API
+search:
+  max_results: 50         # upper bound of results per search request
+uploads:
+  max_upload_mb: 25       # attachment size limit; env: BEDOCU_MAX_UPLOAD_MB
+  max_avatar_kb: 1024     # avatar size limit; env: BEDOCU_MAX_AVATAR_KB
+  # MIME types accepted for attachments
+  allowed_types: [image/png, image/jpeg, image/webp, image/gif, application/pdf, text/plain, application/zip]
+logs:
+  retention_days: 90      # delete audit log entries older than this; env: BEDOCU_LOG_RETENTION_DAYS
+defaults:                 # default user preferences (users can override in Settings)
+  theme: system           # light|dark|system
+  date_format: DD.MM.YYYY # DD.MM.YYYY|YYYY-MM-DD|MM/DD/YYYY
+  time_format: 24h        # 24h|12h
+  first_day_of_week: monday # monday|sunday
+  autosave: true          # save while typing; false = only on Save / Ctrl+S
+  note_text_size: 16      # px, 10-32
+  syntax_theme: github-dark # Monaco/shiki theme for code
