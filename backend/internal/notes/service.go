@@ -1,0 +1,908 @@
+package notes
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
+)
+
+// Limits for user input.
+const (
+	MaxCategoryNameLen = 100 // runes
+	MaxTitleLen        = 200 // runes
+	MaxPageSize        = 100
+	// DefaultMaxContentBytes is the document size limit when
+	// Options.MaxContentBytes is 0 (config: notes.max_document_mb).
+	DefaultMaxContentBytes = 5 << 20
+	defaultTitle           = "Untitled"
+	maxSuffix              = 10000 // slug suffix attempts before giving up
+)
+
+// Options configures a Service.
+type Options struct {
+	// VersionInterval is the minimum gap between autosave-created versions.
+	VersionInterval time.Duration
+	// MaxVersionsPerDoc caps document_versions rows per document (0 = keep all).
+	MaxVersionsPerDoc int
+	// MaxContentBytes is the size limit of one document (0: DefaultMaxContentBytes).
+	MaxContentBytes int64
+	Logger          *slog.Logger     // nil: slog.Default()
+	Now             func() time.Time // nil: time.Now
+}
+
+// Service implements categories and documents on top of the Store and SQLite.
+//
+// Concurrency: every filesystem mutation and its DB transaction run under one
+// process-wide lock (mu). Writes are rare and short (one small file plus one
+// write transaction, which SQLite serializes anyway through the single-conn
+// write pool), so a global lock costs nothing measurable, while it makes slug
+// allocation, "check free → create file → insert row", category directory
+// renames and document moves race-free without per-category lock bookkeeping
+// (a move touches two categories). Reads that pair a row with its file take
+// the read lock so they never see a row whose file is mid-rename.
+type Service struct {
+	db     *db.DB
+	store  *Store
+	opts   Options
+	logger *slog.Logger
+	now    func() time.Time
+	mu     sync.RWMutex
+}
+
+// NewService returns a Service. The caller owns d and store.
+func NewService(d *db.DB, store *Store, opts Options) *Service {
+	s := &Service{db: d, store: store, opts: opts, logger: opts.Logger, now: opts.Now}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.opts.MaxContentBytes <= 0 {
+		s.opts.MaxContentBytes = DefaultMaxContentBytes
+	}
+	return s
+}
+
+// MaxContentBytes is the size limit of one document in bytes.
+func (s *Service) MaxContentBytes() int64 { return s.opts.MaxContentBytes }
+
+// sizeLimitText formats the document size limit for error messages.
+func (s *Service) sizeLimitText() string {
+	if n := s.opts.MaxContentBytes; n%(1<<20) == 0 {
+		return fmt.Sprintf("%d MiB", n>>20)
+	}
+	return fmt.Sprintf("%d bytes", s.opts.MaxContentBytes)
+}
+
+// Store returns the underlying file store.
+func (s *Service) Store() *Store { return s.store }
+
+// Document is a document's metadata plus its current content.
+type Document struct {
+	gen.GetDocumentRow
+	Content string
+	// Missing: the file is not on disk (content is empty).
+	Missing bool
+}
+
+func hashContent(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// ---------------------------------------------------------------- validation
+
+func cleanName(s string, maxLen int, what string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) {
+		return "", invalid("%s is not valid UTF-8", what)
+	}
+	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "", invalid("%s must not contain control characters", what)
+	}
+	if n := utf8.RuneCountInString(s); n > maxLen {
+		return "", invalid("%s is longer than %d characters", what, maxLen)
+	}
+	return s, nil
+}
+
+func cleanCategoryName(s string) (string, error) {
+	s, err := cleanName(s, MaxCategoryNameLen, "name")
+	if err == nil && s == "" {
+		err = invalid("name is required")
+	}
+	return s, err
+}
+
+func cleanTitle(s string) (string, error) {
+	s, err := cleanName(s, MaxTitleLen, "title")
+	if err == nil && s == "" {
+		s = defaultTitle
+	}
+	return s, err
+}
+
+// maxFolderInput caps the raw folder input before it is slugified.
+const maxFolderInput = 1024
+
+// CleanFolder turns user input such as "API docs / v2" into a folder path
+// as stored in documents.folder ("api-docs/v2"): segments are slugified and
+// empty ones dropped, so "" or "/" mean the category root. ".." is refused.
+func CleanFolder(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) {
+		return "", invalid("folder is not valid UTF-8")
+	}
+	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "", invalid("folder must not contain control characters")
+	}
+	if len(s) > maxFolderInput {
+		return "", invalid("folder is longer than %d bytes", maxFolderInput)
+	}
+	var parts []string
+	for _, p := range strings.Split(strings.ReplaceAll(s, `\`, "/"), "/") {
+		p = strings.TrimSpace(p)
+		switch p {
+		case "", ".":
+			continue
+		case "..":
+			return "", invalid(`folder must not contain ".."`)
+		}
+		parts = append(parts, Slugify(p, "folder"))
+	}
+	if len(parts) > MaxFolderDepth {
+		return "", invalid("folder is nested deeper than %d levels", MaxFolderDepth)
+	}
+	return strings.Join(parts, "/"), nil
+}
+
+func (s *Service) checkContent(c string) error {
+	if int64(len(c)) > s.opts.MaxContentBytes {
+		return invalid("content is larger than %s", s.sizeLimitText())
+	}
+	if !utf8.ValidString(c) {
+		return invalid("content is not valid UTF-8")
+	}
+	return nil
+}
+
+// slugMatches reports whether cur is base or base with a numeric suffix
+// (base-2, base-3, ...), i.e. a rename to a title with the same base slug
+// can keep the current file name.
+func slugMatches(cur, base string) bool {
+	if cur == base {
+		return true
+	}
+	rest, ok := strings.CutPrefix(cur, base+"-")
+	if !ok || rest == "" {
+		return false
+	}
+	_, err := strconv.Atoi(rest)
+	return err == nil && rest[0] != '0'
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// ---------------------------------------------------------------- categories
+
+// allocCategorySlug returns the first free slug base, base-2, ... A slug is
+// free when no category row uses it and neither notes/<slug> nor
+// notes/.archive/<slug> exists. Hidden categories are never revealed: the
+// caller just gets a suffixed slug. Caller holds mu.
+func (s *Service) allocCategorySlug(ctx context.Context, base string) (string, error) {
+	for n := 1; n < maxSuffix; n++ {
+		cand := withSuffix(base, n)
+		taken, err := s.db.Read.CategorySlugTaken(ctx, cand)
+		if err != nil {
+			return "", fmt.Errorf("slug taken: %w", err)
+		}
+		if taken {
+			continue
+		}
+		if ex, err := s.store.Exists(cand); err != nil || ex {
+			if err != nil {
+				return "", err
+			}
+			continue
+		}
+		if ex, err := s.store.Exists(ArchiveDir + "/" + cand); err != nil || ex {
+			if err != nil {
+				return "", err
+			}
+			continue
+		}
+		return cand, nil
+	}
+	return "", fmt.Errorf("no free slug for %q", base)
+}
+
+// CreateCategory creates a category owned by ownerID and its directory.
+func (s *Service) CreateCategory(ctx context.Context, ownerID int64, name string) (gen.Category, error) {
+	name, err := cleanCategoryName(name)
+	if err != nil {
+		return gen.Category{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.createCategoryLocked(ctx, ownerID, name)
+}
+
+func (s *Service) createCategoryLocked(ctx context.Context, ownerID int64, name string) (gen.Category, error) {
+	taken, err := s.db.Read.CategoryNameTaken(ctx, gen.CategoryNameTakenParams{OwnerID: ownerID, Name: name})
+	if err != nil {
+		return gen.Category{}, fmt.Errorf("create category: %w", err)
+	}
+	if taken {
+		return gen.Category{}, ErrNameTaken
+	}
+	slug, err := s.allocCategorySlug(ctx, Slugify(name, "category"))
+	if err != nil {
+		return gen.Category{}, fmt.Errorf("create category: %w", err)
+	}
+	if err := s.store.MkdirAll(slug); err != nil {
+		return gen.Category{}, fmt.Errorf("create category dir: %w", err)
+	}
+	c, err := s.db.Write.CreateCategory(ctx, gen.CreateCategoryParams{
+		OwnerID: ownerID, Name: name, Slug: slug, Now: s.now().UnixMilli(),
+	})
+	if err != nil {
+		_ = s.store.Remove(slug)
+		return gen.Category{}, fmt.Errorf("create category: %w", err)
+	}
+	return c, nil
+}
+
+// RenameCategory renames category id; if the slug changes, its directory
+// (and its archive directory) move and document paths are rewritten.
+func (s *Service) RenameCategory(ctx context.Context, id int64, name string) (gen.Category, error) {
+	name, err := cleanCategoryName(name)
+	if err != nil {
+		return gen.Category{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	c, err := s.db.Read.GetCategory(ctx, id)
+	if err != nil {
+		return gen.Category{}, notFound(err)
+	}
+	taken, err := s.db.Read.CategoryNameTaken(ctx, gen.CategoryNameTakenParams{OwnerID: c.OwnerID, Name: name, ExcludeID: id})
+	if err != nil {
+		return gen.Category{}, fmt.Errorf("rename category: %w", err)
+	}
+	if taken {
+		return gen.Category{}, ErrNameTaken
+	}
+	now := s.now().UnixMilli()
+	base := Slugify(name, "category")
+	if slugMatches(c.Slug, base) {
+		if err := s.db.Write.RenameCategory(ctx, gen.RenameCategoryParams{Name: name, Slug: c.Slug, Now: now, ID: id}); err != nil {
+			return gen.Category{}, fmt.Errorf("rename category: %w", err)
+		}
+		c.Name, c.UpdatedAt = name, now
+		return c, nil
+	}
+
+	newSlug, err := s.allocCategorySlug(ctx, base)
+	if err != nil {
+		return gen.Category{}, fmt.Errorf("rename category: %w", err)
+	}
+	// Move directories first; undo on failure.
+	type move struct{ from, to string }
+	var done []move
+	undo := func() {
+		for i := len(done) - 1; i >= 0; i-- {
+			if err := s.store.Rename(done[i].to, done[i].from); err != nil {
+				s.logger.ErrorContext(ctx, "rename category: undo move failed", "from", done[i].to, "to", done[i].from, "err", err)
+			}
+		}
+	}
+	for _, m := range []move{{c.Slug, newSlug}, {ArchiveDir + "/" + c.Slug, ArchiveDir + "/" + newSlug}} {
+		ex, err := s.store.Exists(m.from)
+		if err != nil {
+			undo()
+			return gen.Category{}, err
+		}
+		if !ex {
+			continue
+		}
+		if err := s.store.Rename(m.from, m.to); err != nil {
+			undo()
+			return gen.Category{}, fmt.Errorf("rename category dir: %w", err)
+		}
+		done = append(done, m)
+	}
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		if err := q.RenameCategory(ctx, gen.RenameCategoryParams{Name: name, Slug: newSlug, Now: now, ID: id}); err != nil {
+			return err
+		}
+		if err := q.ReplaceCategoryPathPrefix(ctx, gen.ReplaceCategoryPathPrefixParams{
+			NewPrefix: newSlug + "/", OldPrefix: c.Slug + "/", CategoryID: id,
+		}); err != nil {
+			return err
+		}
+		return q.ReplaceCategoryPathPrefix(ctx, gen.ReplaceCategoryPathPrefixParams{
+			NewPrefix: ArchiveDir + "/" + newSlug + "/", OldPrefix: ArchiveDir + "/" + c.Slug + "/", CategoryID: id,
+		})
+	})
+	if err != nil {
+		undo()
+		return gen.Category{}, fmt.Errorf("rename category: %w", err)
+	}
+	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
+	return c, nil
+}
+
+// DeleteCategory deletes an empty category and its (empty) directories.
+func (s *Service) DeleteCategory(ctx context.Context, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	c, err := s.db.Read.GetCategory(ctx, id)
+	if err != nil {
+		return notFound(err)
+	}
+	n, err := s.db.Read.CountCategoryContent(ctx, id)
+	if err != nil {
+		return fmt.Errorf("delete category: %w", err)
+	}
+	if n > 0 {
+		return ErrNotEmpty
+	}
+	// Empty folder and _attachments dirs may be left over; files we don't
+	// track keep the category (reconcile would otherwise re-create it on next
+	// start).
+	s.removeEmptyDirs(c.Slug, 0)
+	s.removeEmptyDirs(ArchiveDir+"/"+c.Slug, 0)
+	if err := s.store.Remove(c.Slug); err != nil {
+		if isNotEmpty(err) {
+			return ErrNotEmpty
+		}
+		return fmt.Errorf("delete category dir: %w", err)
+	}
+	_ = s.store.Remove(ArchiveDir + "/" + c.Slug)
+	if err := s.db.Write.DeleteCategory(ctx, id); err != nil {
+		_ = s.store.MkdirAll(c.Slug)
+		return fmt.Errorf("delete category: %w", err)
+	}
+	return nil
+}
+
+// removeEmptyDirs removes every empty directory below rel, bottom-up. It
+// never removes files: a directory that still holds one stays. Caller holds mu.
+func (s *Service) removeEmptyDirs(rel string, depth int) {
+	if depth > MaxFolderDepth {
+		return
+	}
+	entries, err := s.store.ReadDir(rel)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() { // symlinks report !IsDir and are left alone
+			continue
+		}
+		child := rel + "/" + e.Name()
+		s.removeEmptyDirs(child, depth+1)
+		_ = s.store.Remove(child) // fails harmlessly while it still holds files
+	}
+}
+
+// pruneEmptyFolders removes the folder directories above the file rel that
+// became empty, up to but excluding the category directory (active or
+// archive). Caller holds mu.
+func (s *Service) pruneEmptyFolders(ctx context.Context, rel string) {
+	keep := 1 // <cat>/...
+	if strings.HasPrefix(rel, ArchiveDir+"/") {
+		keep = 2 // .archive/<cat>/...
+	}
+	for dir := path.Dir(rel); strings.Count(dir, "/") >= keep; dir = path.Dir(dir) {
+		if err := s.store.Remove(dir); err != nil {
+			if !isNotEmpty(err) {
+				s.logger.WarnContext(ctx, "remove empty folder", "dir", dir, "err", err)
+			}
+			return
+		}
+	}
+}
+
+// ---------------------------------------------------------------- documents
+
+// allocDocSlug returns the first free document slug base, base-2, ... in
+// folder of category catID (directory catSlug). keep, if non-empty, is the
+// document's current slug in that folder and is returned when it matches
+// base. Caller holds mu.
+func (s *Service) allocDocSlug(ctx context.Context, catID int64, catSlug, folder, base, keep string) (string, error) {
+	if keep != "" && slugMatches(keep, base) {
+		return keep, nil
+	}
+	for n := 1; n < maxSuffix; n++ {
+		cand := withSuffix(base, n)
+		taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{CategoryID: catID, Folder: folder, Slug: cand})
+		if err != nil {
+			return "", fmt.Errorf("doc slug taken: %w", err)
+		}
+		if taken {
+			continue
+		}
+		rel, err := DocumentRel(catSlug, folder, cand)
+		if err != nil {
+			return "", err
+		}
+		if taken, err = s.db.Read.DocumentPathTaken(ctx, rel); err != nil {
+			return "", fmt.Errorf("doc path taken: %w", err)
+		}
+		if taken {
+			continue
+		}
+		ex, err := s.store.Exists(rel)
+		if err != nil {
+			return "", err
+		}
+		if !ex {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("no free document slug for %q", base)
+}
+
+// readContent reads a document file; a missing file yields ("", true).
+func (s *Service) readContent(rel string) (string, bool, error) {
+	b, err := s.store.Read(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read %s: %w", rel, err)
+	}
+	return string(b), false, nil
+}
+
+// DocumentMeta returns the metadata of an active document (ErrNotFound for
+// missing or archived ones). Handlers use it to find the category for rbac.
+func (s *Service) DocumentMeta(ctx context.Context, id int64) (gen.GetDocumentRow, error) {
+	row, err := s.db.Read.GetDocument(ctx, id)
+	if err != nil {
+		return row, notFound(err)
+	}
+	if row.ArchivedAt != nil {
+		return row, ErrNotFound
+	}
+	return row, nil
+}
+
+// GetDocument returns an active document with its content.
+func (s *Service) GetDocument(ctx context.Context, id int64) (Document, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.loadDocument(ctx, s.db.Read, id)
+}
+
+func (s *Service) loadDocument(ctx context.Context, q *gen.Queries, id int64) (Document, error) {
+	row, err := q.GetDocument(ctx, id)
+	if err != nil {
+		return Document{}, notFound(err)
+	}
+	if row.ArchivedAt != nil {
+		return Document{}, ErrNotFound
+	}
+	content, missing, err := s.readContent(row.Path)
+	if err != nil {
+		return Document{}, err
+	}
+	return Document{GetDocumentRow: row, Content: content, Missing: missing}, nil
+}
+
+// Cursor of ListDocuments: base64url("<id>:<title>").
+func encodeCursor(id int64, title string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(id, 10) + ":" + title))
+}
+
+func decodeCursor(c string) (int64, string, error) {
+	b, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return 0, "", invalid("invalid cursor")
+	}
+	idStr, title, ok := strings.Cut(string(b), ":")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if !ok || err != nil || id <= 0 {
+		return 0, "", invalid("invalid cursor")
+	}
+	return id, title, nil
+}
+
+// ListDocuments returns one page of a category's active documents sorted by
+// title, and the cursor of the next page ("" = last page).
+func (s *Service) ListDocuments(ctx context.Context, categoryID int64, cursor string, limit int) ([]gen.ListCategoryDocumentsRow, string, error) {
+	if limit <= 0 || limit > MaxPageSize {
+		limit = MaxPageSize
+	}
+	p := gen.ListCategoryDocumentsParams{CategoryID: categoryID, Lim: int64(limit) + 1}
+	if cursor != "" {
+		id, title, err := decodeCursor(cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		p.AfterID, p.AfterTitle = id, title
+	}
+	rows, err := s.db.Read.ListCategoryDocuments(ctx, p)
+	if err != nil {
+		return nil, "", fmt.Errorf("list documents: %w", err)
+	}
+	next := ""
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[limit-1]
+		next = encodeCursor(last.ID, last.Title)
+	}
+	return rows, next, nil
+}
+
+// CreateInput is the input of CreateDocument.
+type CreateInput struct {
+	CategoryID int64
+	// Folder is raw user input ("API docs/v2"); see CleanFolder.
+	Folder  string
+	Title   string
+	Content string
+}
+
+// CreateDocument writes a new document file and its row (version 1, with a
+// first version snapshot). The caller has checked write access.
+func (s *Service) CreateDocument(ctx context.Context, userID int64, in CreateInput) (Document, error) {
+	title, err := cleanTitle(in.Title)
+	if err != nil {
+		return Document{}, err
+	}
+	if err := s.checkContent(in.Content); err != nil {
+		return Document{}, err
+	}
+	folder, err := CleanFolder(in.Folder)
+	if err != nil {
+		return Document{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cat, err := s.db.Read.GetCategory(ctx, in.CategoryID)
+	if err != nil {
+		return Document{}, notFound(err)
+	}
+	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, Slugify(title, "untitled"), "")
+	if err != nil {
+		return Document{}, fmt.Errorf("create document: %w", err)
+	}
+	rel, err := DocumentRel(cat.Slug, folder, slug)
+	if err != nil {
+		return Document{}, err
+	}
+	data := []byte(in.Content)
+	fi, err := s.store.WriteAtomic(rel, data)
+	if err != nil {
+		return Document{}, fmt.Errorf("create document: %w", err)
+	}
+	hash, now, uid := hashContent(data), s.now().UnixMilli(), &userID
+	var id int64
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		var err error
+		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
+			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
+			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
+		})
+		if err != nil {
+			return err
+		}
+		return q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
+			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
+		})
+	})
+	if err != nil {
+		if rerr := s.store.Remove(rel); rerr != nil {
+			s.logger.ErrorContext(ctx, "create document: remove orphan file", "path", rel, "err", rerr)
+		}
+		s.pruneEmptyFolders(ctx, rel)
+		return Document{}, fmt.Errorf("create document: %w", err)
+	}
+	return s.loadDocument(ctx, s.db.Write, id)
+}
+
+// UpdateInput is the input of UpdateDocument.
+type UpdateInput struct {
+	CategoryID int64
+	// Folder is raw user input (see CleanFolder); nil keeps the current folder.
+	Folder  *string
+	Title   string
+	Content string
+	// Autosave: snapshot a version only if the newest one is older than
+	// Options.VersionInterval (explicit saves always snapshot changed content).
+	Autosave bool
+}
+
+// UpdateDocument saves a document if it is still at expectedVersion
+// (otherwise *ConflictError). A title change renames the file, a category
+// change moves it. A folder or category change also rebases the content's
+// relative attachment links, and a category change copies the linked
+// attachments into the new category (see RebaseAttachmentLinks), so the
+// returned content can differ from in.Content. The caller has checked write
+// access to both categories.
+func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersion int64, in UpdateInput) (Document, error) {
+	title, err := cleanTitle(in.Title)
+	if err != nil {
+		return Document{}, err
+	}
+	if err := s.checkContent(in.Content); err != nil {
+		return Document{}, err
+	}
+	var newFolder *string
+	if in.Folder != nil {
+		f, err := CleanFolder(*in.Folder)
+		if err != nil {
+			return Document{}, err
+		}
+		newFolder = &f
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cur, err := s.loadDocument(ctx, s.db.Read, id)
+	if err != nil {
+		return Document{}, err
+	}
+	if cur.Version != expectedVersion {
+		return Document{}, &ConflictError{Current: cur}
+	}
+	folder := cur.Folder
+	if newFolder != nil {
+		folder = *newFolder
+	}
+	data := []byte(in.Content)
+	hash := hashContent(data)
+	if title == cur.Title && in.CategoryID == cur.CategoryID && folder == cur.Folder && hash == cur.ContentHash && !cur.Missing {
+		// Nothing to save; keep the version. An explicit save still records a
+		// snapshot if autosaves skipped this content (snapshotVersion dedups).
+		if !in.Autosave {
+			err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false)
+			})
+			if err != nil {
+				return Document{}, fmt.Errorf("update document: snapshot: %w", err)
+			}
+		}
+		return cur, nil
+	}
+
+	cat, err := s.db.Read.GetCategory(ctx, in.CategoryID)
+	if err != nil {
+		return Document{}, notFound(err)
+	}
+	keep := ""
+	if cat.ID == cur.CategoryID && folder == cur.Folder {
+		keep = cur.Slug
+	}
+	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, Slugify(title, "untitled"), keep)
+	if err != nil {
+		return Document{}, fmt.Errorf("update document: %w", err)
+	}
+	rel, err := DocumentRel(cat.Slug, folder, slug)
+	if err != nil {
+		return Document{}, err
+	}
+	moved := rel != cur.Path
+
+	// A move to another folder rebases the relative attachment links; a move
+	// to another category also copies the linked files there (the originals
+	// stay: other documents may link to them).
+	var attachments, copied []string
+	if folder != cur.Folder || cat.ID != cur.CategoryID {
+		var linked []string
+		in.Content, linked = RebaseAttachmentLinks(in.Content, cur.Folder, folder)
+		if err := s.checkContent(in.Content); err != nil {
+			return Document{}, err
+		}
+		data, hash = []byte(in.Content), hashContent([]byte(in.Content))
+		if cat.ID != cur.CategoryID && len(linked) > 0 {
+			oldCat, err := s.db.Read.GetCategory(ctx, cur.CategoryID)
+			if err != nil {
+				return Document{}, fmt.Errorf("update document: %w", err)
+			}
+			if attachments, copied, err = s.copyLinkedAttachments(ctx, oldCat, cat, linked); err != nil {
+				return Document{}, fmt.Errorf("update document: %w", err)
+			}
+		}
+	}
+
+	// Write the file first, then the row; undo the file on DB failure.
+	fi, err := s.store.WriteAtomic(rel, data)
+	if err != nil {
+		s.removeFiles(ctx, copied)
+		return Document{}, fmt.Errorf("update document: %w", err)
+	}
+	restore := func() {
+		s.removeFiles(ctx, copied)
+		var rerr error
+		switch {
+		case moved:
+			rerr = s.store.Remove(rel) // the old file is untouched
+			if rerr == nil {
+				s.pruneEmptyFolders(ctx, rel)
+			}
+		case cur.Missing:
+			rerr = s.store.Remove(rel)
+		default:
+			_, rerr = s.store.WriteAtomic(rel, []byte(cur.Content))
+		}
+		if rerr != nil {
+			s.logger.ErrorContext(ctx, "update document: restore file failed", "path", rel, "err", rerr)
+		}
+	}
+
+	now, uid := s.now().UnixMilli(), &userID
+	newVersion := cur.Version + 1
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
+			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
+			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
+			ID: id, ExpectedVersion: expectedVersion,
+		})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errStaleRow
+		}
+		for _, name := range attachments {
+			if err := q.CopyAttachmentToCategory(ctx, gen.CopyAttachmentToCategoryParams{
+				ToCategoryID: cat.ID, DocumentID: &id, Now: now, FromCategoryID: cur.CategoryID, StoredName: name,
+			}); err != nil {
+				return err
+			}
+		}
+		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave)
+	})
+	if err != nil {
+		restore()
+		if errors.Is(err, errStaleRow) {
+			if latest, lerr := s.loadDocument(ctx, s.db.Write, id); lerr == nil {
+				return Document{}, &ConflictError{Current: latest}
+			}
+			return Document{}, ErrNotFound
+		}
+		return Document{}, fmt.Errorf("update document: %w", err)
+	}
+	if moved {
+		if !cur.Missing {
+			if err := s.store.Remove(cur.Path); err != nil {
+				s.logger.WarnContext(ctx, "update document: remove old file", "path", cur.Path, "err", err)
+			}
+		}
+		s.pruneEmptyFolders(ctx, cur.Path)
+	}
+	return s.loadDocument(ctx, s.db.Write, id)
+}
+
+var errStaleRow = errors.New("document row changed concurrently")
+
+// snapshotVersion records a document_versions row per AGENTS.md: skip if the
+// content equals the newest version; on autosave also skip if the newest
+// version is younger than VersionInterval. Then prune to MaxVersionsPerDoc.
+func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool) error {
+	last, err := q.LatestDocumentVersion(ctx, docID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return err
+	default:
+		if last.ContentHash == hash {
+			return nil
+		}
+		if autosave && now-last.CreatedAt < s.opts.VersionInterval.Milliseconds() {
+			return nil
+		}
+	}
+	if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
+		DocumentID: docID, Version: version, Title: title, Content: content, ContentHash: hash, UserID: uid, Now: now,
+	}); err != nil {
+		return err
+	}
+	if s.opts.MaxVersionsPerDoc > 0 {
+		if _, err := q.PruneDocumentVersions(ctx, gen.PruneDocumentVersionsParams{
+			DocumentID: docID, Keep: int64(s.opts.MaxVersionsPerDoc),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ArchiveDocument moves an active document to
+// notes/.archive/<cat>/[<folder>/]<doc>.md and sets archived_at. The caller has checked write access.
+func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	row, err := s.db.Read.GetDocument(ctx, id)
+	if err != nil {
+		return notFound(err)
+	}
+	if row.ArchivedAt != nil {
+		return ErrNotFound
+	}
+	cat, err := s.db.Read.GetCategory(ctx, row.CategoryID)
+	if err != nil {
+		return fmt.Errorf("archive document: %w", err)
+	}
+	// Free archive path: .archive/<cat>/<folder>/<slug>.md, -2, -3, ... if taken.
+	var dest string
+	for n := 1; ; n++ {
+		if n >= maxSuffix {
+			return fmt.Errorf("archive document: no free archive path for %q", row.Slug)
+		}
+		cand, err := ArchiveRel(cat.Slug, row.Folder, withSuffix(row.Slug, n))
+		if err != nil {
+			return err
+		}
+		taken, err := s.db.Read.DocumentPathTaken(ctx, cand)
+		if err != nil {
+			return fmt.Errorf("archive document: %w", err)
+		}
+		if taken {
+			continue
+		}
+		ex, err := s.store.Exists(cand)
+		if err != nil {
+			return err
+		}
+		if !ex {
+			dest = cand
+			break
+		}
+	}
+
+	ex, err := s.store.Exists(row.Path)
+	if err != nil {
+		return err
+	}
+	if ex {
+		if err := s.store.Rename(row.Path, dest); err != nil {
+			return fmt.Errorf("archive document: %w", err)
+		}
+	}
+	n, err := s.db.Write.ArchiveDocument(ctx, gen.ArchiveDocumentParams{
+		Path: dest, Now: s.now().UnixMilli(), UserID: &userID, ID: id,
+	})
+	if err == nil && n != 1 {
+		err = errStaleRow
+	}
+	if err != nil {
+		if ex {
+			if rerr := s.store.Rename(dest, row.Path); rerr != nil {
+				s.logger.ErrorContext(ctx, "archive document: undo move failed", "from", dest, "to", row.Path, "err", rerr)
+			}
+		}
+		return fmt.Errorf("archive document: %w", err)
+	}
+	s.pruneEmptyFolders(ctx, row.Path)
+	return nil
+}

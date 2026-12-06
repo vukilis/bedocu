@@ -1,7 +1,7 @@
 # Secrets & runtime data
 .env
-data/
-notes/
+/data/
+/notes/
 
 # Toolchain / build output
 .go/
