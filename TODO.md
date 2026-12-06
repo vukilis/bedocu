@@ -96,11 +96,13 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] **Copy link**: copies `BEDOCU_BASE_URL/d/<doc-id>` to clipboard + toast (public link option comes in Phase 9)
 - [x] Footer: "Last modified — <date per user prefs> — by <username>"
 - [x] Image paste / drag-drop in editor → upload as attachment → insert a relative Markdown link (`../` per folder level of the document, see AGENTS.md)
-- [ ] Monaco chunk is ~3.1 MB min / ~800 KB gz (core + diff editor + find/folding/links/multicursor/lines ops). Lazy and cached immutably, but consider trimming features (folding, linesOperations) or measuring the cost of the diff editor
-- [ ] Attachment links are relative to the document's folder at upload time; moving a document to another folder/category does not rewrite them (and the file stays in the old category's `_attachments/`)
+- [x] Trim the Monaco chunk, keeping the diff editor (decided 2026-12-06). Measured per feature: the optional contributions are only ~3% of the chunk; folding and links were dropped (788 → ~775 KB gz). The rest is Monaco core (`editor.api` statically includes the diff editor, lists, quick input), so a real cut would mean replacing Monaco (a stack change)
+- [x] Rewrite attachment links when a document moves to another folder or category: the server rebases relative `_attachments/` links on save and, on a category move, copies the linked files and rows into the new category (decided 2026-12-06). The editor adopts the rebased content; the preview and uploads resolve against the saved location until the move is saved
+- [ ] Restoring a version written in another folder brings back links for that folder (versions don't record their folder); consider storing the folder per version and rebasing on restore
 - [ ] Syntax themes and fenced-code languages are a curated list (`features/editor/highlight.ts`: 20 themes, ~37 grammars); the Settings page (Phase 7) should offer exactly `SYNTAX_THEMES`, and the backend could validate `syntax_theme` against it
 - [ ] Synced scroll is ratio-based (editor scroll % → preview scroll %); a line-anchored sync would be more precise for documents with large images
-- [ ] Version history shows the restored/previous title in the dialog but there is no title diff; restoring also restores the version's title (renames the file)
+- [x] Restore brings back both content and title (renames the file). Decided 2026-12-06: keep it
+- [ ] Version history: show a title diff when the version's title differs from the current one
 
 ## Phase 6 — Roles & admin
 
@@ -111,6 +113,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Admin panel (`/admin`, lazy route chunk, "Admin" in the user menu for admins only): users list, create user (username, email, display name, generated temp password, roles), edit roles, disable/enable, reset password, delete. Disabling revokes the user's sessions in the same transaction; login answers `account_disabled`. Deleting moves owned categories to the first remaining admin (a name the admin already uses gets ` (<username>)` appended), documents/versions/attachments keep their rows with `created_by`/`updated_by` = NULL ("deleted user"). Admins can't disable or delete their own account from the panel
 - [x] Guard: last admin cannot be deleted / demoted / disabled (`409 last_admin`; counts only active admins; checked inside the write transaction)
 - [x] Admin can view and revoke any user's sessions (single + all; revoking your own "all" keeps the current session)
+- [x] Admin UI: binding the built-in `user` role asks for confirmation ("Share … with every user?") and its card shows a warning (decided 2026-12-06: allowed, with a warning)
 - [ ] Admin: edit a user's email / display name (create sets them; Phase 7 profile covers self-service)
 - [ ] Show "deleted user" for documents whose `created_by`/`updated_by` is NULL wherever authors are displayed (API already returns `null`; check the editor footer and version list once Phase 5 lands)
 
@@ -191,6 +194,14 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - **Backup:** includes attachments (`<category>/_attachments/...`) as well as `.md` files, so relative image links keep working after unzip.
 - **Category visibility:** every user can **create their own categories and documents** (owner = full access). Categories owned by others are **invisible** until an admin gives the user a role bound to them (`can_read` / `can_write`). Admins see everything.
 - **Search:** yes, full-text search with SQLite FTS5 → Phase 9.
+- **Explicit Save** (button / `Ctrl/Cmd+S`) records a version even when the content is unchanged, if autosave skipped one, so the user can mark a point in history while autosave is on.
+- **Version restore** restores both content and title.
+- **Attachment links** are rewritten when a document moves (folder or category) → Phase 5 follow-up.
+- **Monaco:** trim unused features, keep the diff editor → Phase 5 follow-up.
+- **Ownership transfer by an admin** to a user who already has a category with that name is refused (`409`); the admin renames first. Only user deletion auto-renames (`<name> (<username>)`).
+- **Default role:** a new user with no roles selected gets the built-in `user` role.
+- **Binding the `user` role** to a category is allowed (shares it with everyone), with a warning in the UI.
+- **Self-management:** admins can't disable or delete their own account from the admin panel; that goes through Settings → Delete account (Phase 7).
 
 ---
 

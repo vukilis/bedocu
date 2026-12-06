@@ -1,6 +1,9 @@
-// Self-hosted Monaco: the core API plus only the editor features we use,
-// the Markdown language and the generic editor worker. Imported only from the
-// lazily loaded editor components, so it never lands in the initial bundle.
+// Self-hosted Monaco: the core API plus only the editor features we use, the
+// Markdown language and the generic editor worker. Imported only from the lazily
+// loaded editor components, so it never lands in the initial bundle.
+// Folding and links are left out (~13 KB gz). Most of the ~775 KB gz chunk is
+// Monaco core, which statically includes the diff editor, lists and quick input,
+// so dropping more feature imports saves almost nothing (measured 2026-12-06).
 import { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
@@ -12,8 +15,6 @@ import "monaco-editor/features/cursorUndo/register";
 import "monaco-editor/features/diffEditor/register";
 import "monaco-editor/features/dnd/register";
 import "monaco-editor/features/find/register";
-import "monaco-editor/features/folding/register";
-import "monaco-editor/features/links/register";
 import "monaco-editor/features/linesOperations/register";
 import "monaco-editor/features/multicursor/register";
 import "monaco-editor/features/placeholderText/register";

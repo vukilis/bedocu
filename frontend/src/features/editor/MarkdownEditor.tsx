@@ -250,7 +250,7 @@ export default function MarkdownEditor({
         minimap: { enabled: false },
         lineNumbers: "off",
         glyphMargin: false,
-        folding: true,
+        folding: false,
         lineDecorationsWidth: 12,
         renderLineHighlight: "none",
         scrollBeyondLastLine: false,

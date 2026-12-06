@@ -9,6 +9,35 @@ import (
 	"context"
 )
 
+const copyAttachmentToCategory = `-- name: CopyAttachmentToCategory :exec
+INSERT INTO attachments (category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)
+SELECT ?1, ?2, a.stored_name, a.name, a.mime_type, a.size_bytes, a.uploaded_by, ?3
+FROM attachments a
+WHERE a.category_id = ?4 AND a.stored_name = ?5
+ON CONFLICT (category_id, stored_name) DO NOTHING
+`
+
+type CopyAttachmentToCategoryParams struct {
+	ToCategoryID   int64  `json:"to_category_id"`
+	DocumentID     *int64 `json:"document_id"`
+	Now            int64  `json:"now"`
+	FromCategoryID int64  `json:"from_category_id"`
+	StoredName     string `json:"stored_name"`
+}
+
+// Records a copy of an attachment in another category (a document moved
+// there and took its linked files along). An existing row is kept.
+func (q *Queries) CopyAttachmentToCategory(ctx context.Context, arg CopyAttachmentToCategoryParams) error {
+	_, err := q.db.ExecContext(ctx, copyAttachmentToCategory,
+		arg.ToCategoryID,
+		arg.DocumentID,
+		arg.Now,
+		arg.FromCategoryID,
+		arg.StoredName,
+	)
+	return err
+}
+
 const createAttachment = `-- name: CreateAttachment :one
 
 INSERT INTO attachments (category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)

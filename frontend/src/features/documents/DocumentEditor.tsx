@@ -30,7 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FormatAction } from "@/features/editor/format";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
-import { relativeFromFolder, uploadMarkdown } from "@/features/editor/links";
+import { rebaseAttachmentLinks, relativeFromFolder, uploadMarkdown } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
 import { loadMarkdownEditor } from "@/features/editor/preload";
 import { Toolbar } from "@/features/editor/Toolbar";
@@ -280,6 +280,12 @@ interface ShellProps {
   footer?: ReactNode;
   uploadFile: (file: File) => Promise<string | null>;
   onSave: () => void;
+  /**
+   * Where the content's relative attachment links point (the saved location).
+   * Defaults to the draft's; differs while a move to another folder or
+   * category is not saved yet (the server rebases the links on save).
+   */
+  linkBase?: { categoryId: number | null; folder: string };
 }
 
 /** Title / category / folder header, toolbar, Monaco + preview, footer. */
@@ -292,6 +298,7 @@ function EditorShell({
   footer,
   uploadFile,
   onSave,
+  linkBase,
 }: ShellProps) {
   const titleId = useId();
   const categoryId = useId();
@@ -404,8 +411,8 @@ function EditorShell({
             <Preview
               className={cn("min-h-0 min-w-0", showEditor && "border-l")}
               source={draft.content}
-              categoryId={draft.categoryId}
-              folder={draft.folder}
+              categoryId={(linkBase ?? draft).categoryId}
+              folder={(linkBase ?? draft).folder}
               syntaxTheme={ep.syntaxTheme}
               fontSize={ep.fontSize}
               scrollRef={showEditor ? previewScroll : undefined}
@@ -539,11 +546,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   const category = categories.data?.find((c) => c.id === doc.category_id);
   const readOnly = categories.isSuccess && !category?.can_write;
-  const uploadFile = useUploader(
-    draft,
-    draft.categoryId === doc.category_id ? doc.id : undefined,
-    config.data?.max_upload_mb,
-  );
+  // Uploads go to the saved location, like the links already in the content.
+  const uploadFile = useUploader(base.draft, doc.id, config.data?.max_upload_mb);
 
   useWarnOnUnload(dirty);
 
@@ -582,11 +586,19 @@ export function DocumentEditor({ doc }: { doc: Document }) {
       },
       {
         onSuccess: (saved) => {
-          const normalized = { title: saved.title, folder: saved.folder };
+          // The server normalizes the title (trim, "Untitled"), slugifies the
+          // folder and, on a move, rebases attachment links in the content.
+          const normalized = { title: saved.title, folder: saved.folder, content: saved.content };
           setBase({ version: saved.version, draft: { ...sent, ...normalized } });
-          // The server normalizes the title (trim, "Untitled") and slugifies the
-          // folder; keep later keystrokes.
-          setDraft((d) => (d === sent ? { ...d, ...normalized } : d));
+          setDraft((d) => {
+            if (d === sent) return { ...d, ...normalized };
+            // Keep edits made during the save; rebase their links like the server did.
+            if (saved.content === sent.content) return d;
+            return {
+              ...d,
+              content: rebaseAttachmentLinks(d.content, b.draft.folder, saved.folder),
+            };
+          });
           setFailed(null);
           unversioned.current = mode === "auto";
           void qc.invalidateQueries({ queryKey: queryKeys.versions(doc.id) });
@@ -667,6 +679,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         readOnly={readOnly}
         uploadFile={uploadFile}
         onSave={() => save("explicit")}
+        linkBase={base.draft}
         actions={
           <>
             {!readOnly && (

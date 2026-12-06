@@ -1,4 +1,4 @@
-import { PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { PencilIcon, PlusIcon, Trash2Icon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -62,6 +62,8 @@ import { apiErrorMessage } from "@/lib/api/errors";
 import type { Role, RoleBinding } from "@/lib/api/types";
 
 const ADMIN_ROLE_ID = 1;
+// Every user has the built-in user role, so binding it shares a category with everyone.
+const USER_ROLE_ID = 2;
 
 export function RolesPanel() {
   const roles = useAdminRoles();
@@ -180,67 +182,70 @@ function Bindings({ role }: { role: Role }) {
     <div className="flex flex-col gap-3">
       {role.bindings.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {role.id === 2
+          {role.id === USER_ROLE_ID
             ? "No categories. Binding the built-in user role shares a category with every user."
             : "No categories yet."}
         </p>
       ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Category</TableHead>
-                <TableHead className="w-20 text-center">Read</TableHead>
-                <TableHead className="w-20 text-center">Write</TableHead>
-                <TableHead className="w-10">
-                  <span className="sr-only">Remove</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {role.bindings.map((b) => (
-                <TableRow key={b.category_id}>
-                  <TableCell>
-                    {b.category_name}
-                    <span className="ml-1.5 text-muted-foreground text-xs">
-                      owner {b.owner_username || "—"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <Checkbox
-                      aria-label={`Read ${b.category_name}`}
-                      checked={b.can_read}
-                      // Write implies read: unticking read removes the binding.
-                      onCheckedChange={(c) => update(b, c === true, c === true && b.can_write)}
-                    />
-                  </TableCell>
-                  <TableCell className="text-center">
-                    <Checkbox
-                      aria-label={`Write ${b.category_name}`}
-                      checked={b.can_write}
-                      onCheckedChange={(c) => update(b, true, c === true)}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Remove ${b.category_name}`}
-                      onClick={() =>
-                        deleteBinding.mutate(
-                          { roleId: role.id, categoryId: b.category_id },
-                          { onError },
-                        )
-                      }
-                    >
-                      <XIcon />
-                    </Button>
-                  </TableCell>
+        <>
+          {role.id === USER_ROLE_ID && <EveryoneWarning />}
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Category</TableHead>
+                  <TableHead className="w-20 text-center">Read</TableHead>
+                  <TableHead className="w-20 text-center">Write</TableHead>
+                  <TableHead className="w-10">
+                    <span className="sr-only">Remove</span>
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+              </TableHeader>
+              <TableBody>
+                {role.bindings.map((b) => (
+                  <TableRow key={b.category_id}>
+                    <TableCell>
+                      {b.category_name}
+                      <span className="ml-1.5 text-muted-foreground text-xs">
+                        owner {b.owner_username || "—"}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Checkbox
+                        aria-label={`Read ${b.category_name}`}
+                        checked={b.can_read}
+                        // Write implies read: unticking read removes the binding.
+                        onCheckedChange={(c) => update(b, c === true, c === true && b.can_write)}
+                      />
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Checkbox
+                        aria-label={`Write ${b.category_name}`}
+                        checked={b.can_write}
+                        onCheckedChange={(c) => update(b, true, c === true)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Remove ${b.category_name}`}
+                        onClick={() =>
+                          deleteBinding.mutate(
+                            { roleId: role.id, categoryId: b.category_id },
+                            { onError },
+                          )
+                        }
+                      >
+                        <XIcon />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </>
       )}
       <AddBinding role={role} />
     </div>
@@ -252,24 +257,30 @@ function AddBinding({ role }: { role: Role }) {
   const setBinding = useSetBinding();
   const [categoryId, setCategoryId] = useState("");
   const [access, setAccess] = useState<"read" | "write">("read");
+  const [confirming, setConfirming] = useState(false);
   const bound = new Set(role.bindings.map((b) => b.category_id));
   const available = (categories.data ?? []).filter((c) => !bound.has(c.id));
   if (categories.isSuccess && available.length === 0) return null;
+  const selected = available.find((c) => String(c.id) === categoryId);
+
+  const add = () => {
+    if (!selected) return;
+    setBinding.mutate(
+      { roleId: role.id, categoryId: selected.id, canRead: true, canWrite: access === "write" },
+      {
+        onSuccess: () => setCategoryId(""),
+        onError: (err) => toast.error(apiErrorMessage(err, "Could not add the category.")),
+      },
+    );
+  };
 
   return (
     <form
       className="flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        const id = Number(categoryId);
-        if (!id) return;
-        setBinding.mutate(
-          { roleId: role.id, categoryId: id, canRead: true, canWrite: access === "write" },
-          {
-            onSuccess: () => setCategoryId(""),
-            onError: (err) => toast.error(apiErrorMessage(err, "Could not add the category.")),
-          },
-        );
+        if (role.id === USER_ROLE_ID) setConfirming(true);
+        else add();
       }}
     >
       <Select value={categoryId} onValueChange={setCategoryId}>
@@ -302,7 +313,32 @@ function AddBinding({ role }: { role: Role }) {
       >
         <PlusIcon /> Add
       </Button>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Share {selected?.name} with every user?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Every user has the built-in user role, so all of them will be able to{" "}
+              {access === "write" ? "read and edit" : "read"} this category and its documents,
+              including users created later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={add}>Share with everyone</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
+  );
+}
+
+function EveryoneWarning() {
+  return (
+    <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-sm dark:text-amber-200">
+      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      Every user can see the categories below: all users have the built-in user role.
+    </p>
   );
 }
 

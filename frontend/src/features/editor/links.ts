@@ -49,3 +49,71 @@ export function uploadMarkdown(name: string, mimeType: string, link: string): st
   const label = name.replace(/\.[^.]*$/, "").replace(/[[\]\\\n]/g, "") || "file";
   return mimeType.startsWith("image/") ? `![${label}](${link})` : `[${label}](${link})`;
 }
+
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g;
+const REF_DEF_RE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/;
+
+/** The stored name a link from `folder` points to in the category's _attachments/, or null. */
+function attachmentTarget(folder: string, target: string): { name: string; suffix: string } | null {
+  const cut = target.search(/[?#]/);
+  const path = cut >= 0 ? target.slice(0, cut) : target;
+  const suffix = cut >= 0 ? target.slice(cut) : "";
+  if (!path.includes("_attachments/") || path.startsWith("/") || path.includes(":")) return null;
+  let pathname: string;
+  try {
+    pathname = new URL(path, `http://x/c/${folder ? `${folder}/` : ""}`).pathname;
+  } catch {
+    return null;
+  }
+  if (!pathname.startsWith(ATTACHMENTS_PREFIX)) return null;
+  const name = pathname.slice(ATTACHMENTS_PREFIX.length);
+  return name === "" || name.includes("/") ? null : { name, suffix };
+}
+
+/**
+ * Rewrites the attachment links of a document that moves from folder `from`
+ * to folder `to`. Mirrors notes.RebaseAttachmentLinks on the server, which
+ * does the same on save; the client uses it for text typed while that save
+ * was in flight.
+ */
+export function rebaseAttachmentLinks(content: string, from: string, to: string): string {
+  if (from === to || !content.includes("_attachments/")) return content;
+  const swap = (target: string): string | null => {
+    const angled = target.startsWith("<");
+    const t = attachmentTarget(from, angled ? target.slice(1, -1) : target);
+    if (!t) return null;
+    const link = relativeFromFolder(to, `_attachments/${t.name}`) + t.suffix;
+    return angled ? `<${link}>` : link;
+  };
+  let fence = "";
+  return content
+    .split("\n")
+    .map((line) => {
+      const f = FENCE_RE.exec(line);
+      if (f) {
+        const marker = f[1] ?? "";
+        const char = marker.charAt(0);
+        if (fence === "") fence = marker;
+        else if (
+          char === fence.charAt(0) &&
+          marker.length >= fence.length &&
+          line.trim().replaceAll(char, "") === ""
+        ) {
+          fence = "";
+        }
+        return line;
+      }
+      if (fence !== "") return line;
+      return line
+        .replace(REF_DEF_RE, (m, lead: string, target: string) => {
+          const s = swap(target);
+          return s === null ? m : lead + s;
+        })
+        .replace(INLINE_LINK_RE, (m, lead: string, target: string) => {
+          const s = swap(target);
+          return s === null ? m : lead + s;
+        });
+    })
+    .join("\n");
+}
