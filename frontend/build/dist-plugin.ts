@@ -1,12 +1,14 @@
 // Build-time helpers for the embedded dist directory (no extra dependencies):
 //  - precompress text assets to .br and .gz so the Go server can serve them
 //    by Accept-Encoding without compressing at request time;
-//  - recreate dist/.gitkeep, which `emptyOutDir` deletes but go:embed needs.
+//  - recreate dist/.gitkeep, which `emptyOutDir` deletes but go:embed needs;
+//  - enforce the initial-JS budget (budget.ts): the build fails above it.
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 import type { Plugin } from "vite";
+import { checkBudget, INITIAL_JS_BUDGET, kb } from "./budget.ts";
 
 const brotli = promisify(brotliCompress);
 const gz = promisify(gzip);
@@ -57,6 +59,15 @@ export function distPlugin(): Plugin {
       }
       await Promise.all(jobs);
       await writeFile(join(outDir, ".gitkeep"), "");
+
+      const report = await checkBudget(outDir);
+      const top = report.chunks.slice(0, 5).map((c) => `${c.file} ${kb(c.gzip)}`);
+      this.info(
+        `initial JS ${kb(report.total)} gzipped of ${kb(INITIAL_JS_BUDGET)} budget (${top.join(", ")})`,
+      );
+      if (report.errors.length > 0) {
+        this.error(`bundle budget exceeded:\n  ${report.errors.join("\n  ")}`);
+      }
     },
   };
 }

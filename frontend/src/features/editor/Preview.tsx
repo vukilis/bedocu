@@ -6,6 +6,7 @@ import type { HighlighterCore } from "shiki/core";
 import { cn } from "@/lib/utils";
 import { getHighlighter, resolveLang, resolveTheme } from "./highlight";
 import { createMarkdown, type RenderEnv, renderMarkdown } from "./markdown";
+import { type Anchor, previewScrollTop, type ScrollPos } from "./scroll-sync";
 import "./preview.css";
 
 const DEBOUNCE_MS = 150;
@@ -18,10 +19,11 @@ export interface PreviewProps {
   /** px (note_text_size preference). */
   fontSize: number;
   /**
-   * Synced scroll: Preview puts a "scroll to ratio (0..1)" function here; the
-   * editor calls it on scroll (no React re-render per scroll event).
+   * Synced scroll: Preview puts a "scroll to the editor's position" function
+   * here; the editor calls it on scroll (no React re-render per scroll event).
+   * Blocks then carry data-line, and the scroll is line-anchored.
    */
-  scrollRef?: RefObject<((ratio: number) => void) | null>;
+  scrollRef?: RefObject<((pos: ScrollPos) => void) | null>;
   className?: string;
   /** Debounce in ms before re-rendering after `source` changes; 0 renders right away (read view). */
   delay?: number;
@@ -50,6 +52,10 @@ export default function Preview({
   const [html, setHtml] = useState("");
   const [loads, setLoads] = useState(0); // bumps when grammars arrive → re-render
   const ref = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Block positions for the synced scroll; null = measure again on the next scroll.
+  const anchors = useRef<Anchor[] | null>(null);
+  const sourceLines = scrollRef !== undefined;
   const hl = useRef<HighlightState>({
     h: null,
     theme: resolveTheme(syntaxTheme),
@@ -59,17 +65,23 @@ export default function Preview({
 
   const md = useMemo(
     () =>
-      createMarkdown((code, info) => {
-        const lang = resolveLang(info);
-        if (!lang) return null;
-        const s = hl.current;
-        if (!s.h?.getLoadedLanguages().includes(lang) || !s.h.getLoadedThemes().includes(s.theme)) {
-          s.missing.add(lang);
-          return null;
-        }
-        return s.h.codeToHtml(code, { lang, theme: s.theme });
-      }),
-    [],
+      createMarkdown(
+        (code, info) => {
+          const lang = resolveLang(info);
+          if (!lang) return null;
+          const s = hl.current;
+          if (
+            !s.h?.getLoadedLanguages().includes(lang) ||
+            !s.h.getLoadedThemes().includes(s.theme)
+          ) {
+            s.missing.add(lang);
+            return null;
+          }
+          return s.h.codeToHtml(code, { lang, theme: s.theme });
+        },
+        { sourceLines },
+      ),
+    [sourceLines],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: loads only triggers a re-render with the newly loaded grammars
@@ -98,11 +110,41 @@ export default function Preview({
     return () => window.clearTimeout(t);
   }, [md, source, categoryId, folder, attachmentBase, syntaxTheme, loads, delay]);
 
+  // New HTML, or a block changed size (an image loaded, the pane resized):
+  // the measured block positions are stale.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger
+  useEffect(() => {
+    anchors.current = null;
+  }, [html]);
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!sourceLines || !el) return;
+    const ro = new ResizeObserver(() => {
+      anchors.current = null;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [sourceLines]);
+
   useEffect(() => {
     if (!scrollRef) return;
-    scrollRef.current = (ratio) => {
+    scrollRef.current = (pos) => {
       const el = ref.current;
-      if (el) el.scrollTop = ratio * (el.scrollHeight - el.clientHeight);
+      const content = contentRef.current;
+      if (!el || !content) return;
+      if (!anchors.current) {
+        const base = content.getBoundingClientRect().top;
+        anchors.current = Array.from(content.querySelectorAll<HTMLElement>("[data-line]"), (b) => ({
+          line: Number(b.dataset.line),
+          top: b.getBoundingClientRect().top - base,
+        })).sort((a, b) => a.line - b.line);
+      }
+      el.scrollTop = previewScrollTop(
+        anchors.current,
+        pos,
+        content.offsetHeight,
+        el.scrollHeight - el.clientHeight,
+      );
     };
     return () => {
       scrollRef.current = null;
@@ -117,6 +159,7 @@ export default function Preview({
       aria-label="Preview"
     >
       <div
+        ref={contentRef}
         className="markdown-body mx-auto max-w-3xl px-6 py-4"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: markdown-it with html:false, then DOMPurify
         dangerouslySetInnerHTML={{ __html: html }}

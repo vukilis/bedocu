@@ -56,6 +56,12 @@ export interface User {
   avatar_url: string | null;
 }
 
+/** GET /api/v1/auth/session (Go: httpapi.AuthSessionResponse): the session probe. */
+export interface AuthSessionResponse {
+  /** null when logged out. */
+  user: User | null;
+}
+
 /** PATCH /api/v1/me body (Go: httpapi.ProfilePatch). Absent fields are kept. */
 export interface ProfilePatch {
   username?: string;

@@ -73,6 +73,9 @@ type Server struct {
 	// TrustedProxies are the networks whose X-Forwarded-For is honoured
 	// (BEDOCU_TRUSTED_PROXIES, comma-separated CIDRs or bare IPs).
 	TrustedProxies []netip.Prefix `yaml:"-"`
+	// Pprof exposes net/http/pprof under /api/v1/admin/debug/pprof/ to
+	// admins (BEDOCU_PPROF). Off by default; for profiling only.
+	Pprof bool `yaml:"-"`
 }
 
 // Paths holds runtime data locations.

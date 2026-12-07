@@ -1,6 +1,9 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { Slot } from "radix-ui";
+// Subpath import, not the "radix-ui" barrel: the login page uses this
+// component, and build/chunks.ts can only see through subpaths which
+// primitives a cold-loaded route needs.
+import * as Slot from "radix-ui/slot";
 import type * as React from "react";
 
 const buttonVariants = cva(

@@ -63,6 +63,10 @@ type Deps struct {
 //   - /api/v1/public/, /s/   public share API (no session, rate-limited) and its SPA page
 //   - everything else        SPA (static files, fallback to index.html)
 //
+// Every response carries the security headers from securityHeaders (CSP,
+// X-Frame-Options, Referrer-Policy, ...). With BEDOCU_PPROF, admins also get
+// /api/v1/admin/debug/pprof/.
+//
 // Register new API routes on `api` with method + path patterns, e.g.
 // api.HandleFunc("GET /api/v1/categories", ...), ideally from a
 // registerXxxRoutes(api, d) function in the feature's own file. Routes on
@@ -110,6 +114,9 @@ func NewRouter(d Deps) http.Handler {
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
 	}
+	if d.Config != nil && d.Config.Server.Pprof && d.Auth != nil {
+		registerPprofRoutes(api)
+	}
 	if d.Users != nil && d.Auth != nil {
 		registerAccountRoutes(api, d)
 	}
@@ -131,7 +138,7 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("/api/", protectAPI(api, d))
 
 	mux.Handle("/", spa)
-	return mux
+	return securityHeaders(mux)
 }
 
 func handleHealthz(w http.ResponseWriter, _ *http.Request) {

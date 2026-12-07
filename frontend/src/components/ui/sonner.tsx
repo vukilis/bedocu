@@ -1,10 +1,11 @@
-import {
-  CircleCheckIcon,
-  InfoIcon,
-  Loader2Icon,
-  OctagonXIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+// Per-icon imports, not the "lucide-react" barrel: the toaster is part of the
+// entry chunk, and build/chunks.ts sees through these which icons it needs
+// (the rest go to the lazy "icons" chunk).
+import CircleCheckIcon from "lucide-react/icons/circle-check";
+import InfoIcon from "lucide-react/icons/info";
+import Loader2Icon from "lucide-react/icons/loader-circle";
+import OctagonXIcon from "lucide-react/icons/octagon-x";
+import TriangleAlertIcon from "lucide-react/icons/triangle-alert";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { useTheme } from "@/features/theme/theme-provider";
 

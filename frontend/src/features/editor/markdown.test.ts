@@ -51,6 +51,15 @@ describe("createMarkdown", () => {
     expect(html).toContain("&lt;script&gt;");
   });
 
+  it("marks blocks with their source line only when asked", () => {
+    const src = "# Title\n\nText\n\n- one\n- two\n";
+    const lined = renderMarkdown(createMarkdown(undefined, { sourceLines: true }), src, env(""));
+    expect(lined).toContain('<h1 data-line="0">');
+    expect(lined).toContain('<p data-line="2">');
+    expect(lined).toContain('<li data-line="5">');
+    expect(renderMarkdown(md, src, env(""))).not.toContain("data-line");
+  });
+
   it("drops javascript: links", () => {
     expect(renderMarkdown(md, "[x](javascript:alert(1))", env(""))).not.toContain(
       'href="javascript',

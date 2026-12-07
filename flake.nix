@@ -57,7 +57,83 @@
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
 
-      # TODO(packaging): add packages.default (buildGoModule + pnpm deps) once
-      # backend/go.sum and frontend/pnpm-lock.yaml exist, so `nix build` yields the binary.
+      # `nix build` → ./result/bin/bedocu: the SPA built with pnpm (its own
+      # derivation, offline from fetchPnpmDeps), embedded into a static Go
+      # binary. After changing frontend/pnpm-lock.yaml or backend/go.sum, set
+      # the matching hash below to "" (lib.fakeHash) and copy the one Nix prints.
+      packages = forAllSystems (
+        pkgs:
+        let
+          inherit (pkgs) lib;
+          version = self.shortRev or self.dirtyShortRev or "dev";
+          frontendSrc = lib.fileset.toSource {
+            root = ./frontend;
+            fileset = lib.fileset.difference ./frontend (lib.fileset.maybeMissing ./frontend/node_modules);
+          };
+
+          frontend = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+            pname = "bedocu-frontend";
+            inherit version;
+            src = frontendSrc;
+            pnpmDeps = pkgs.fetchPnpmDeps {
+              inherit (finalAttrs) pname version src;
+              fetcherVersion = 5;
+              hash = "sha256-aQpH5VTlMkKCWkRqpSRUAt2HRs2pd9bCigOYVS6oRF4=";
+            };
+            nativeBuildInputs = [
+              pkgs.nodejs_24
+              pkgs.pnpm
+              pkgs.pnpmConfigHook
+            ];
+            # vite.config.ts writes into ../backend (for go:embed); here the
+            # output goes to dist/ and is copied into the Go source below.
+            # The build also precompresses assets and checks the JS budget.
+            buildPhase = ''
+              runHook preBuild
+              pnpm exec vite build --outDir dist --emptyOutDir
+              runHook postBuild
+            '';
+            installPhase = ''
+              runHook preInstall
+              cp -r dist $out
+              runHook postInstall
+            '';
+          });
+
+          bedocu = pkgs.buildGoModule {
+            pname = "bedocu";
+            inherit version;
+            src = lib.fileset.toSource {
+              root = ./backend;
+              fileset = lib.fileset.difference ./backend (lib.fileset.maybeMissing ./backend/internal/web/dist);
+            };
+            vendorHash = "sha256-IbLPptKvrtD+0GqiZCTOMdfelGtTOKyor62DGT6GxfE=";
+            subPackages = [ "cmd/bedocu" ];
+            env.CGO_ENABLED = 0;
+            ldflags = [
+              "-s"
+              "-w"
+              "-X main.version=${version}"
+              "-X main.buildDate=1970-01-01T00:00:00Z" # reproducible
+            ];
+            preBuild = ''
+              mkdir -p internal/web/dist
+              cp -r ${frontend}/. internal/web/dist/
+              touch internal/web/dist/.gitkeep
+            '';
+            # Tests need a writable notes/ tree and take a while; run `just test`.
+            doCheck = false;
+            passthru = { inherit frontend; };
+            meta = {
+              description = "Self-hosted Markdown documentation app";
+              mainProgram = "bedocu";
+            };
+          };
+        in
+        {
+          inherit bedocu frontend;
+          default = bedocu;
+        }
+      );
     };
 }

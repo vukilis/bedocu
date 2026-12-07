@@ -39,6 +39,7 @@ var envVars = []envVar{
 	{"BEDOCU_PASSWORD_MIN_LENGTH", intVar(func(c *Config) *int { return &c.Auth.PasswordMinLength })},
 	{"BEDOCU_LOGIN_MAX_ATTEMPTS", intVar(func(c *Config) *int { return &c.Auth.LoginMaxAttempts })},
 	{"BEDOCU_GEOIP_DB", func(c *Config, v string) error { c.Auth.GeoIPDB = v; return nil }},
+	{"BEDOCU_PPROF", boolVar(func(c *Config) *bool { return &c.Server.Pprof })},
 	{"BEDOCU_PUBLIC_SHARING", boolVar(func(c *Config) *bool { return &c.Sharing.PublicLinks })},
 
 	// Retention & limits.

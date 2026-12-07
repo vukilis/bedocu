@@ -61,13 +61,34 @@ type LoginRequest struct {
 
 // registerAuthRoutes registers the auth endpoints. Login and logout live on
 // the root mux because they must work without a session (CSRF still
-// applies); /me lives on the session-protected API mux.
+// applies), and so does the session probe; /me lives on the
+// session-protected API mux.
 func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
 	a := d.Auth
 	csrf := auth.CSRF(a.Options().BaseURL)
 	root.Handle("POST /api/v1/auth/login", csrf(a.LoadSession(handleLogin(d))))
 	root.Handle("POST /api/v1/auth/logout", csrf(a.LoadSession(handleLogout(d))))
+	root.Handle("GET /api/v1/auth/session", a.LoadSession(http.HandlerFunc(handleSession)))
 	api.HandleFunc("GET /api/v1/me", handleMe)
+}
+
+// AuthSessionResponse is the GET /api/v1/auth/session body.
+type AuthSessionResponse struct {
+	User *UserResponse `json:"user"` // null when logged out
+}
+
+// handleSession is the SPA's session probe: like /me, but logged out is a
+// normal answer (200, user null) instead of a 401, so loading the login page
+// logs no failed request. The session cookie is HttpOnly, so the client
+// cannot tell on its own whether it has one.
+func handleSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var body AuthSessionResponse
+	if u := auth.UserFromContext(r.Context()); u != nil {
+		res := userResponse(u)
+		body.User = &res
+	}
+	WriteJSON(w, http.StatusOK, body)
 }
 
 // protectAPI wraps the API mux: CSRF guard on mutating requests, session

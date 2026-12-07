@@ -4,8 +4,9 @@ import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useSearch } from "@/lib/api/search";
-import type { SearchHit } from "@/lib/api/types";
+import type { SearchHit, SnippetPart } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
+import { highlightTitle } from "./highlight";
 
 /** Delay between the last keystroke and the search request. */
 export const SEARCH_DEBOUNCE_MS = 200;
@@ -19,30 +20,29 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-/** Excerpt with the query hits highlighted (plain text parts, no HTML). */
-function Snippet({ hit }: { hit: SearchHit }) {
-  if (hit.snippet.length === 0) return null;
-  // Keys: each part's character offset in the excerpt (stable, unique).
+/** Text parts with the query hits highlighted (plain text, no HTML). */
+function Marked({ parts }: { parts: SnippetPart[] }) {
+  // Keys: each part's character offset in the text (stable, unique).
   let at = 0;
-  const parts = hit.snippet.map((p) => {
+  return parts.map((p) => {
     const key = at;
     at += p.text.length + 1;
-    return { ...p, key };
+    return p.match ? (
+      <mark key={key} className="rounded-xs bg-yellow-200/70 text-foreground dark:bg-yellow-500/30">
+        {p.text}
+      </mark>
+    ) : (
+      <span key={key}>{p.text}</span>
+    );
   });
+}
+
+/** Excerpt with the query hits highlighted by the server. */
+function Snippet({ hit }: { hit: SearchHit }) {
+  if (hit.snippet.length === 0) return null;
   return (
     <p className="line-clamp-2 text-muted-foreground text-xs">
-      {parts.map((p) =>
-        p.match ? (
-          <mark
-            key={p.key}
-            className="rounded-xs bg-yellow-200/70 text-foreground dark:bg-yellow-500/30"
-          >
-            {p.text}
-          </mark>
-        ) : (
-          <span key={p.key}>{p.text}</span>
-        ),
-      )}
+      <Marked parts={hit.snippet} />
     </p>
   );
 }
@@ -187,7 +187,13 @@ export function SearchPalette({
               >
                 <FileTextIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate font-medium text-sm">{hit.title || "Untitled"}</span>
+                  <span className="truncate font-medium text-sm">
+                    {hit.title ? (
+                      <Marked parts={highlightTitle(hit.title, debounced)} />
+                    ) : (
+                      "Untitled"
+                    )}
+                  </span>
                   <span className="truncate text-muted-foreground text-xs">
                     {[hit.category_name, ...(hit.folder ? hit.folder.split("/") : [])].join(" / ")}
                   </span>

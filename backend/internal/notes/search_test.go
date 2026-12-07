@@ -54,8 +54,11 @@ func TestSnippetHelpers(t *testing.T) {
 		t.Fatalf("not found: %q", got)
 	}
 
-	parts := splitSnippet("\x01a\n\n  b \x02hit\x03 c\x01")
+	parts := splitSnippet("  \x01a\n\n  b \x02hit\x03 c\x01 ")
 	want := []SnippetPart{{"…a b ", false}, {"hit", true}, {" c…", false}}
+	if p := splitSnippet(" \x02hit\x03 "); !slices.Equal(p, []SnippetPart{{"hit", true}}) {
+		t.Fatalf("trim: %+v", p)
+	}
 	if !slices.Equal(parts, want) {
 		t.Fatalf("splitSnippet = %+v", parts)
 	}
@@ -209,6 +212,44 @@ func TestSearch(t *testing.T) {
 	}
 	if got := ids(search("cevap")); len(got) != 0 || e.ftsRows(t) != 4 {
 		t.Fatalf("purged doc: %v", got)
+	}
+}
+
+func TestSearchPlainText(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cat, _ := e.svc.CreateCategory(ctx, e.user, "Docs")
+	d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Setup",
+		Content: "## Instalacija\n\nPogledaj **uputstvo** [ovde](https://hidden-host.example/path) i `između`.\n\n![shema](../_attachments/x-diagram.png)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := func(q string) []SearchHit {
+		t.Helper()
+		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, CategoryIDs: []int64{cat.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hits
+	}
+	// Link and image targets are not indexed; their text is.
+	for _, q := range []string{"hidden", "example", "diagram", "attachments"} {
+		if hits := search(q); len(hits) != 0 {
+			t.Errorf("%q matched a link target", q)
+		}
+	}
+	for _, q := range []string{"ovde", "shema", "uputstvo izmedu"} {
+		if hits := search(q); len(hits) != 1 || hits[0].ID != d.ID {
+			t.Errorf("%q → %v", q, titles(hits))
+		}
+	}
+	// The excerpt is readable text in the original spelling.
+	var b strings.Builder
+	for _, p := range search("uputstvo izmedu")[0].Snippet {
+		b.WriteString(p.Text)
+	}
+	if got := strings.TrimSpace(b.String()); got != "Instalacija Pogledaj uputstvo ovde i između . shema" {
+		t.Fatalf("snippet = %q", got)
 	}
 }
 

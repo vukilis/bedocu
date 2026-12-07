@@ -24,8 +24,18 @@ describe("fetchMe", () => {
       is_admin: true,
       avatar_url: null,
     };
-    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, user)));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { user }));
+    vi.stubGlobal("fetch", fetchMock);
     await expect(fetchMe()).resolves.toEqual(user);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/v1/auth/session");
+  });
+
+  it("returns null when logged out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { user: null })),
+    );
+    await expect(fetchMe()).resolves.toBeNull();
   });
 
   it("maps 401 to null", async () => {

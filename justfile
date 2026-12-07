@@ -53,3 +53,27 @@ build:
 # Build and start the container.
 up:
     docker compose up --build
+
+# Go benchmarks for the hot endpoints (document save, document and category lists).
+bench:
+    cd backend && go test ./internal/httpapi -run '^$' -bench . -benchmem
+
+# Load test: 50 editors autosaving at once. `just loadtest 200` for 200 saves each.
+loadtest saves="20":
+    cd backend && BEDOCU_LOAD_SAVES={{saves}} go test ./internal/httpapi -run TestLoadConcurrentAutosave -count=1 -v
+
+# Lighthouse audit (mobile profile) of a running instance: `just lighthouse http://localhost:8080/login`.
+# Pages behind the login need a session cookie value: `just lighthouse http://localhost:8080/ <session>`.
+# Lighthouse is not in nixpkgs; pnpm fetches the pinned version once, and Chrome
+# comes from the system (or CHROME_PATH). Reports go to tmp/lighthouse/.
+lighthouse url="http://localhost:8080/login" session="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p tmp/lighthouse
+    name=$(printf '%s' "{{url}}" | sed -E 's#^https?://[^/]+##; s#[^A-Za-z0-9]+#_#g; s#^_##; s#_$##'); name=${name:-root}
+    headers=()
+    if [ -n "{{session}}" ]; then headers=(--extra-headers "{\"Cookie\":\"bedocu_session={{session}}\"}"); fi
+    pnpm dlx lighthouse@13.7.0 "{{url}}" "${headers[@]}" --chrome-flags="--headless=new" \
+      --only-categories=performance,accessibility,best-practices,seo \
+      --output=json --output=html --output-path="tmp/lighthouse/$name" --quiet
+    node -e 'const r=require(process.argv[1]);const s=Object.values(r.categories).map(c=>`${c.title} ${Math.round(c.score*100)}`).join(", ");const a=r.audits;console.log(`${r.finalDisplayedUrl}: ${s}; FCP ${a["first-contentful-paint"].displayValue}, LCP ${a["largest-contentful-paint"].displayValue}, TBT ${a["total-blocking-time"].displayValue}, CLS ${a["cumulative-layout-shift"].displayValue}`)' "$PWD/tmp/lighthouse/$name.report.json"

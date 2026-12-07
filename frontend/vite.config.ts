@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { chunkGroupName } from "./build/chunks.ts";
 import { distPlugin } from "./build/dist-plugin.ts";
 
 const backend = "http://localhost:8080";
@@ -24,6 +25,17 @@ export default defineConfig({
     outDir: "../backend/internal/web/dist",
     emptyOutDir: true,
     target: "es2023",
+    rolldownOptions: {
+      // A few shared chunks for the app routes instead of one per icon/UI
+      // primitive; the entry and the cold routes (login, public page) stay
+      // lean. See build/chunks.ts.
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [{ name: chunkGroupName }],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

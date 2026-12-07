@@ -18,8 +18,8 @@ import (
 //
 // Invariant: documents_fts has a row (rowid = documents.id) for every active
 // document whose file is present, holding foldText(title) and
-// foldText(content). Writers keep it in sync in the same transaction as the
-// documents row (CreateDocument, UpdateDocument, ArchiveDocument, reconcile).
+// foldText(plainText(content)) (Markdown syntax blanked, see plaintext.go).
+// Writers keep it in sync in the same transaction as the documents row (CreateDocument, UpdateDocument, ArchiveDocument, reconcile).
 // Reconcile also repairs any drift at startup (syncFTS), and Search joins
 // documents and filters archived/missing rows, so a stale row is never shown.
 
@@ -59,7 +59,7 @@ func FTSIndex(ctx context.Context, ex Execer, id int64, title, content string) e
 		return fmt.Errorf("fts delete %d: %w", id, err)
 	}
 	if _, err := ex.ExecContext(ctx, `INSERT INTO documents_fts (rowid, title, content) VALUES (?, ?, ?)`,
-		id, foldText(title), foldText(content)); err != nil {
+		id, foldText(title), foldText(plainText(content))); err != nil {
 		return fmt.Errorf("fts insert %d: %w", id, err)
 	}
 	return nil

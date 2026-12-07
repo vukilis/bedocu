@@ -8,14 +8,21 @@ import {
 import { documentLink } from "@/features/documents/links";
 import { preloadEditor, preloadPreview } from "@/features/editor/preload";
 import { categoriesQueryOptions, useCategories, useCategoryDocuments } from "@/lib/api/categories";
-import { documentQueryOptions, useDocument, viewOnlyDocument } from "@/lib/api/documents";
+import { isApiError } from "@/lib/api/client";
+import {
+  documentQueryOptions,
+  useDocument,
+  useResolveDocumentPath,
+  viewOnlyDocument,
+} from "@/lib/api/documents";
 import { parseDocumentPath } from "@/lib/doc-path";
 
 // /docs/<category>/[<folder>/...]<doc>: an open note's URL (read view, or the
 // editor with ?edit=true). Links from the app carry the note's id in history
 // state; a pasted or reloaded URL without it is resolved on the client from
-// the categories and documents the user can see, so a path into a hidden
-// category is "not found", like /d/<id>. Once the note is known the URL
+// the categories and documents the user can see, then (an old path from
+// before a rename or move) by the server; a path into a hidden category is
+// "not found", like /d/<id>. Once the note is known the URL
 // follows it: a rename or move replaces the entry with the new path.
 
 interface DocumentSearch {
@@ -65,22 +72,34 @@ function DocumentPathPage() {
   return <ResolvePath splat={_splat} />;
 }
 
-/** No id in history state (pasted link, new tab): look the path up. */
+/**
+ * No id in history state (pasted link, new tab): look the path up in the
+ * visible categories and their documents; if no note is there now, ask the
+ * server, which also knows paths from before a rename or move.
+ */
 function ResolvePath({ splat }: { splat: string }) {
   const loc = parseDocumentPath(splat);
   const categories = useCategories();
   const category = loc ? categories.data?.find((c) => c.slug === loc.category) : undefined;
   const docs = useCategoryDocuments(category?.id ?? 0, { enabled: category !== undefined });
+  const doc = loc
+    ? docs.data?.find((d) => d.folder === loc.folder && d.slug === loc.slug)
+    : undefined;
+  const missing = loc !== null && categories.isSuccess && (!category || (docs.isSuccess && !doc));
+  const old = useResolveDocumentPath(splat, missing);
 
   if (!loc) return <DocumentNotFound />;
   if (categories.isPending) return <DocumentSkeleton />;
   if (categories.isError) return <DocumentNotFound error />;
-  if (!category) return <DocumentNotFound />;
-  if (docs.isPending) return <DocumentSkeleton />;
-  if (docs.isError) return <DocumentNotFound error />;
-  const doc = docs.data.find((d) => d.folder === loc.folder && d.slug === loc.slug);
-  if (!doc) return <DocumentNotFound />;
-  return <DocumentAt id={doc.id} splat={splat} />;
+  if (category && docs.isPending) return <DocumentSkeleton />;
+  if (category && docs.isError) return <DocumentNotFound error />;
+  if (doc) return <DocumentAt id={doc.id} splat={splat} />;
+  // An old path: the note is shown, then the URL follows it to its current path.
+  if (old.isPending) return <DocumentSkeleton />;
+  if (old.isError) {
+    return <DocumentNotFound error={!(isApiError(old.error) && old.error.status === 404)} />;
+  }
+  return <DocumentAt id={old.data.id} splat={splat} />;
 }
 
 function DocumentAt({ id, splat }: { id: number; splat: string }) {

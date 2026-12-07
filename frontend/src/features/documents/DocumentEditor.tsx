@@ -1,18 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useCanGoBack, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  ArchiveIcon,
   BookOpenIcon,
   ColumnsIcon,
   EyeIcon,
   HistoryIcon,
+  LinkIcon,
   Maximize2Icon,
   Minimize2Icon,
   PencilIcon,
   SaveIcon,
+  Share2Icon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -32,12 +35,13 @@ import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { rebaseAttachmentLinks, relativeFromFolder, uploadMarkdown } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
 import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
+import type { ScrollPos } from "@/features/editor/scroll-sync";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
-import { useCategories, useCategoryDocuments, writableCategories } from "@/lib/api/categories";
+import { useCategories, writableCategories } from "@/lib/api/categories";
 import { useClientConfig } from "@/lib/api/config";
 import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -45,12 +49,15 @@ import { queryKeys } from "@/lib/api/keys";
 import { usePreferences } from "@/lib/api/preferences";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
+import { documentPath } from "@/lib/doc-path";
 import { loadJSON, saveJSON } from "@/lib/storage";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictDialog } from "./ConflictDialog";
 import { ArchiveButton, IconButton } from "./DocumentActions";
+import { FolderInput } from "./FolderInput";
+import { LeaveGuard } from "./LeaveGuard";
 import { documentLink } from "./links";
 import { ShareMenu } from "./ShareMenu";
 
@@ -60,6 +67,9 @@ const Preview = lazy(loadPreview);
 
 const DEFAULT_AUTOSAVE_MS = 1000;
 const PREVIEW_KEY = "editor.preview";
+// Editor header fields: labelled rows on phones, one compact row from md up.
+const fieldRow = "flex w-full items-center gap-2 md:contents";
+const fieldLabel = "w-18 shrink-0 text-muted-foreground text-sm md:sr-only";
 
 interface Draft {
   title: string;
@@ -93,59 +103,6 @@ function useEditorPrefs() {
     autosave: prefs?.autosave ?? true,
     dark: resolvedTheme === "dark",
   };
-}
-
-/** Folder input with the category's existing folders as suggestions. */
-function FolderInput({
-  id,
-  categoryId,
-  value,
-  onChange,
-  readOnly,
-}: {
-  id: string;
-  categoryId: number | null;
-  value: string;
-  onChange: (v: string) => void;
-  readOnly?: boolean;
-}) {
-  const listId = useId();
-  const docs = useCategoryDocuments(categoryId ?? 0, { enabled: categoryId !== null });
-  const suggestions = useMemo(() => {
-    const all = new Set<string>();
-    for (const d of docs.data ?? []) {
-      const parts = d.folder ? d.folder.split("/") : [];
-      parts.forEach((_, i) => {
-        all.add(parts.slice(0, i + 1).join("/"));
-      });
-    }
-    return [...all].sort();
-  }, [docs.data]);
-  return (
-    <>
-      <label htmlFor={id} className="sr-only">
-        Folder
-      </label>
-      <Input
-        id={id}
-        list={listId}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Folder (optional)"
-        title="Folder inside the category, e.g. api/v2. Leave empty for the category root."
-        maxLength={1024}
-        readOnly={readOnly}
-        autoComplete="off"
-        spellCheck={false}
-        className="h-9 w-40"
-      />
-      <datalist id={listId}>
-        {suggestions.map((f) => (
-          <option key={f} value={f} />
-        ))}
-      </datalist>
-    </>
-  );
 }
 
 /**
@@ -292,7 +249,7 @@ function EditorShell({
   const view = useViewState(onClose);
   const wide = useMediaQuery(DESKTOP_QUERY);
   const handle = useRef<EditorHandle | null>(null);
-  const previewScroll = useRef<((ratio: number) => void) | null>(null);
+  const previewScroll = useRef<((pos: ScrollPos) => void) | null>(null);
   // Latest draft for the editor's onChange (Monaco calls it outside React's render).
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -311,34 +268,46 @@ function EditorShell({
       )}
     >
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 md:px-4">
-        <label htmlFor={titleId} className="sr-only">
-          Title
-        </label>
-        <Input
-          id={titleId}
-          value={draft.title}
-          onChange={(e) => onChange({ ...draftRef.current, title: e.target.value })}
-          placeholder="Untitled"
-          maxLength={200}
-          readOnly={readOnly}
-          className="h-9 min-w-40 flex-1 font-semibold text-base md:text-base"
-        />
-        <label htmlFor={categoryId} className="sr-only">
-          Category
-        </label>
-        <CategorySelect
-          id={categoryId}
-          value={draft.categoryId}
-          onChange={(id) => onChange({ ...draftRef.current, categoryId: id })}
-          disabled={readOnly}
-        />
-        <FolderInput
-          id={folderId}
-          categoryId={draft.categoryId}
-          value={draft.folder}
-          onChange={(folder) => onChange({ ...draftRef.current, folder })}
-          readOnly={readOnly}
-        />
+        {/* Phones: one row per field with a visible label; md+: one compact row. */}
+        <div className={fieldRow}>
+          <label htmlFor={categoryId} className={fieldLabel}>
+            Category
+          </label>
+          <CategorySelect
+            id={categoryId}
+            value={draft.categoryId}
+            onChange={(id) => onChange({ ...draftRef.current, categoryId: id })}
+            disabled={readOnly}
+            className="min-w-0 flex-1 md:w-48 md:flex-none"
+          />
+        </div>
+        <div className={fieldRow}>
+          <label htmlFor={folderId} className={fieldLabel}>
+            Folder
+          </label>
+          <FolderInput
+            id={folderId}
+            categoryId={draft.categoryId}
+            value={draft.folder}
+            onChange={(folder) => onChange({ ...draftRef.current, folder })}
+            readOnly={readOnly}
+            className="min-w-0 flex-1 md:w-40 md:flex-none"
+          />
+        </div>
+        <div className={fieldRow}>
+          <label htmlFor={titleId} className={fieldLabel}>
+            Title
+          </label>
+          <Input
+            id={titleId}
+            value={draft.title}
+            onChange={(e) => onChange({ ...draftRef.current, title: e.target.value })}
+            placeholder="Untitled"
+            maxLength={200}
+            readOnly={readOnly}
+            className="h-9 min-w-0 flex-1 font-semibold text-base md:min-w-40 md:text-base"
+          />
+        </div>
         <div className="flex items-center gap-1">{actions}</div>
       </div>
       {banner}
@@ -400,7 +369,7 @@ function EditorShell({
                 dark={ep.dark}
                 handleRef={handle}
                 uploadFile={readOnly ? undefined : uploadFile}
-                onScrollRatio={(r) => previewScroll.current?.(r)}
+                onScrollSync={(p) => previewScroll.current?.(p)}
                 onSave={onSave}
               />
             </Suspense>
@@ -429,7 +398,42 @@ function EditorShell({
   );
 }
 
-/** /new: an empty note. Saving creates it and opens it in the editor at its /docs/... path. */
+/** "Discard unsaved changes?" before Close leaves the editor. */
+function DiscardDialog({
+  open,
+  onOpenChange,
+  onDiscard,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDiscard: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The editor closes without saving. Changes not saved yet are lost.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDiscard}>
+            Discard
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * /new: an empty note, with the same header actions as the editor of a saved
+ * note. Save creates it and keeps editing it at its /docs/... path; Done
+ * creates it and opens its read view; Close (or Esc) goes back without saving.
+ * Share, history and archive need a saved note, so they stay disabled.
+ */
 export function NewDocumentEditor({
   defaultCategoryId,
   defaultFolder = "",
@@ -438,15 +442,21 @@ export function NewDocumentEditor({
   defaultFolder?: string;
 }) {
   const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const categories = useCategories();
   const create = useCreateDocument();
   const config = useClientConfig();
+  const ep = useEditorPrefs();
   const [draft, setDraft] = useState<Draft>({
     title: "",
     categoryId: null,
     folder: defaultFolder,
     content: "",
   });
+  // Which button started the save in flight ("Done" also leaves the editor).
+  const [pending, setPending] = useState<"save" | "done" | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   // Preselect ?category= (if writable), else the first writable category.
   const writable = writableCategories(categories.data);
@@ -460,60 +470,146 @@ export function NewDocumentEditor({
   const uploadFile = useUploader(effective, undefined, config.data?.max_upload_mb);
 
   useWarnOnUnload(dirty && !create.isSuccess);
+  // Set once the note is created (opening it isn't "leaving") or when Close
+  // discards it (already confirmed), so the LeaveGuard stays quiet.
+  const leaving = useRef(false);
+  // An edit React has not rendered yet (Monaco updates outside React events),
+  // so Esc right after typing still sees the change.
+  const unrendered = useRef<Draft | null>(null);
+  useEffect(() => {
+    if (unrendered.current === draft) unrendered.current = null;
+  }, [draft]);
+  const onDraftChange = (d: Draft) => {
+    unrendered.current = d;
+    setDraft(d);
+  };
 
   const latest = useRef(effective);
   latest.current = effective;
-  function save() {
+  function save(then: "save" | "done") {
     const d = latest.current;
     if (create.isPending) return;
     if (d.categoryId === null) {
       toast.error("Choose a category first (or create one).");
       return;
     }
+    setPending(then);
     create.mutate(
       { category_id: d.categoryId, folder: d.folder, title: d.title, content: d.content },
       {
         onSuccess: (doc) => {
+          leaving.current = true;
           toast.success("Saved");
+          const edit = then === "save";
           const category = categories.data?.find((c) => c.id === doc.category_id);
           void navigate(
             category
-              ? { ...documentLink(doc, category.slug, true), replace: true }
+              ? { ...documentLink(doc, category.slug, edit), replace: true }
               : {
                   to: "/d/$docId",
                   params: { docId: String(doc.id) },
-                  search: { edit: true },
+                  search: edit ? { edit: true } : {},
                   replace: true,
                 },
           );
         },
         onError: (err) => toast.error(apiErrorMessage(err, "Could not save the note.")),
+        onSettled: () => setPending(null),
       },
     );
   }
-  useSaveShortcut(save);
+  useSaveShortcut(() => save("save"));
+
+  // Close: back to where the user came from (home if /new was opened directly).
+  const discard = () => {
+    leaving.current = true;
+    if (canGoBack) router.history.back();
+    else void navigate({ to: "/", replace: true });
+  };
+  const close = () => {
+    const d = unrendered.current ?? latest.current;
+    if (d.title !== "" || d.content !== "") setConfirmClose(true);
+    else discard();
+  };
+
+  const noCategory = effective.categoryId === null;
+  const needsSave = "Save the note first";
 
   return (
     <>
       <PageTitle>{effective.title.trim() || "New note"}</PageTitle>
       <EditorShell
         draft={effective}
-        onChange={setDraft}
+        onChange={onDraftChange}
         uploadFile={uploadFile}
-        onSave={save}
+        onSave={() => save("save")}
+        onClose={close}
         actions={
-          <Button
-            type="button"
-            size="sm"
-            onClick={save}
-            disabled={effective.categoryId === null || create.isPending}
-          >
-            <SaveIcon />
-            {create.isPending ? "Saving…" : "Save"}
-          </Button>
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={close}
+              title="Close without saving (Esc)"
+            >
+              <XIcon />
+              Close
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => save("done")}
+              disabled={noCategory || create.isPending}
+              title="Save the note and open it for reading"
+            >
+              <BookOpenIcon />
+              {pending === "done" ? "Saving…" : "Done"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={ep.autosave ? "outline" : "default"}
+              onClick={() => save("save")}
+              disabled={noCategory || create.isPending}
+              title="Save and keep editing (Ctrl/Cmd+S)"
+            >
+              <SaveIcon />
+              {pending === "save" ? "Saving…" : "Save"}
+            </Button>
+            {config.data?.public_sharing ? (
+              <IconButton label={`Share — ${needsSave}`} onClick={() => {}} disabled>
+                <Share2Icon />
+              </IconButton>
+            ) : (
+              <IconButton label={`Copy link — ${needsSave}`} onClick={() => {}} disabled>
+                <LinkIcon />
+              </IconButton>
+            )}
+            <IconButton label={`Version history — ${needsSave}`} onClick={() => {}} disabled>
+              <HistoryIcon />
+            </IconButton>
+            <IconButton label={`Archive note — ${needsSave}`} onClick={() => {}} disabled>
+              <ArchiveIcon />
+            </IconButton>
+          </>
         }
-        footer={<span>New note — not saved yet</span>}
+        footer={
+          <>
+            <span>New note</span>
+            <span className="ml-auto" aria-live="polite">
+              {create.isPending ? "Saving…" : "Not saved yet"}
+            </span>
+          </>
+        }
       />
+      <LeaveGuard
+        shouldBlock={(next, current) =>
+          dirty && !leaving.current && !create.isPending && next !== current
+        }
+      />
+      <DiscardDialog open={confirmClose} onOpenChange={setConfirmClose} onDiscard={discard} />
     </>
   );
 }
@@ -571,6 +667,10 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   const category = categories.data?.find((c) => c.id === doc.category_id);
   const readOnly = categories.isSuccess && !category?.can_write;
+  // The /docs/... path of the saved note (the URL follows it after a save).
+  const herePath = category
+    ? documentPath({ category: category.slug, folder: doc.folder, slug: doc.slug })
+    : null;
   // Uploads go to the saved location, like the links already in the content.
   const uploadFile = useUploader(base.draft, doc.id, config.data?.max_upload_mb);
 
@@ -823,22 +923,17 @@ export function DocumentEditor({ doc }: { doc: Document }) {
           unversioned.current = false;
         }}
       />
-      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The editor closes without saving. Changes not saved yet are lost.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={discard}>
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <LeaveGuard
+        shouldBlock={(next, current) => {
+          // Autosave saves on the way out (unmount flush); Close/Esc asked already.
+          const { dirty: d, readOnly: ro } = latest.current;
+          if (autosaveRef.current || !d || ro || discarding.current || next === current)
+            return false;
+          // The URL following this note after a rename or move is not leaving it.
+          return next !== herePath;
+        }}
+      />
+      <DiscardDialog open={confirmClose} onOpenChange={setConfirmClose} onDiscard={discard} />
       <ConflictDialog
         current={conflict}
         mine={draft.content}

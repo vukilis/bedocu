@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,7 +90,7 @@ func (e *notesEnv) as(user, method, path, body string, opts ...reqOpt) *httptest
 
 func withHeader(k, v string) reqOpt { return func(r *http.Request) { r.Header.Set(k, v) } }
 
-func decodeBody[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+func decodeBody[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	var v T
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
@@ -98,7 +99,7 @@ func decodeBody[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
-func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+func wantStatus(t testing.TB, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	if rec.Code != status {
 		t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body.String())
@@ -487,4 +488,64 @@ func TestRenameFolderAPI(t *testing.T) {
 	e.as("alice", http.MethodPost, "/api/v1/documents",
 		fmt.Sprintf(`{"category_id":%d,"folder":"api/old","title":"Old","content":"o"}`, cat.ID))
 	wantStatus(t, rename("alice", "api/old", "v-3"), http.StatusConflict, CodeFolderTaken)
+}
+
+func TestResolveDocumentPathAPI(t *testing.T) {
+	e := newNotesEnv(t)
+	cat := e.createCategory(t, "alice", "Docs")
+	doc := e.createDocument(t, "alice", cat.ID, "Guide", "hello")
+	resolve := func(user, path string) *httptest.ResponseRecorder {
+		return e.as(user, http.MethodGet, "/api/v1/documents/resolve?path="+path, "")
+	}
+	wantID := func(user, path string, id int64) {
+		t.Helper()
+		rec := resolve(user, path)
+		wantStatus(t, rec, http.StatusOK, "")
+		if got := decodeBody[ResolvedDocumentResponse](t, rec).ID; got != id {
+			t.Fatalf("%s → %d, want %d", path, got, id)
+		}
+	}
+	docURL := fmt.Sprintf("/api/v1/documents/%d", doc.ID)
+	version := doc.Version
+	update := func(body string) {
+		t.Helper()
+		rec := e.as("alice", http.MethodPut, docURL, body, withHeader("If-Match", strconv.FormatInt(version, 10)))
+		wantStatus(t, rec, http.StatusOK, "")
+		version = decodeBody[DocumentResponse](t, rec).Version
+	}
+
+	wantID("alice", "docs/guide", doc.ID)
+	wantID("alice", "docs/guide.md", doc.ID)
+	for _, p := range []string{"", "docs", "docs/nope", "../etc/passwd", "Docs/Guide", "docs/a/b/c/d/e/f/g/h/i/guide"} {
+		wantStatus(t, resolve("alice", p), http.StatusNotFound, CodeNotFound)
+	}
+	// Hidden category: 404, as if the path didn't exist.
+	wantStatus(t, resolve("bob", "docs/guide"), http.StatusNotFound, CodeNotFound)
+
+	// Rename, then move into a folder: every old path still finds the note.
+	update(`{"title":"Handbook","content":"hello"}`)
+	update(`{"title":"Handbook","content":"hello","folder":"api/v2"}`)
+	for _, p := range []string{"docs/guide", "docs/handbook", "docs/api/v2/handbook"} {
+		wantID("alice", p, doc.ID)
+	}
+
+	// Folder and category renames (bulk path rewrites) are recorded too.
+	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/categories/%d/folders/rename", cat.ID),
+		`{"folder":"api/v2","name":"v3"}`), http.StatusOK, "")
+	wantStatus(t, e.as("alice", http.MethodPatch, fmt.Sprintf("/api/v1/categories/%d", cat.ID),
+		`{"name":"Manual"}`), http.StatusOK, "")
+	for _, p := range []string{"docs/guide", "docs/api/v2/handbook", "docs/api/v3/handbook", "manual/api/v3/handbook"} {
+		wantID("alice", p, doc.ID)
+	}
+
+	// A note created at an old path takes it over; view access is enough.
+	other := e.createDocument(t, "alice", cat.ID, "Guide", "new")
+	e.grantView(t, "bob", cat.ID)
+	wantID("bob", "manual/guide", other.ID)
+	wantID("bob", "docs/guide", doc.ID) // the old category slug is history only
+
+	// Archived: the links stop working.
+	wantStatus(t, e.as("alice", http.MethodDelete, docURL, ""), http.StatusNoContent, "")
+	wantStatus(t, resolve("alice", "docs/guide"), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, resolve("alice", "manual/api/v3/handbook"), http.StatusNotFound, CodeNotFound)
 }

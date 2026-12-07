@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import { CreateCategoryDialog } from "@/features/categories/CreateCategoryDialog";
 import { useCategories, writableCategories } from "@/lib/api/categories";
+import { cn } from "@/lib/utils";
 
 const NEW = "__new__";
 
@@ -23,8 +24,10 @@ export function CategorySelect({
   value,
   onChange,
   disabled,
+  className,
 }: {
   id?: string;
+  className?: string;
   value: number | null;
   onChange: (categoryId: number) => void;
   disabled?: boolean;
@@ -42,7 +45,7 @@ export function CategorySelect({
         onValueChange={(v) => (v === NEW ? setCreating(true) : onChange(Number(v)))}
         disabled={disabled || categories.isPending}
       >
-        <SelectTrigger id={id} className="w-48" aria-label="Category">
+        <SelectTrigger id={id} className={cn("w-48", className)} aria-label="Category">
           <SelectValue placeholder={categories.isPending ? "Loading…" : "Choose a category"} />
         </SelectTrigger>
         <SelectContent position="popper" align="start">

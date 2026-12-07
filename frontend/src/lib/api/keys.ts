@@ -13,6 +13,8 @@ export const queryKeys = {
   documentsAll: ["documents"] as const,
   /** GET /documents/{id}. */
   document: (id: number) => ["documents", id] as const,
+  /** GET /documents/resolve?path= (a /docs/... path → note id). */
+  documentPath: (splat: string) => ["documentPath", splat] as const,
   /** GET /documents/{id}/versions (all pages). */
   versions: (docId: number) => ["documents", docId, "versions"] as const,
   /** GET /documents/{id}/versions/{vid}. */

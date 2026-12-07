@@ -171,10 +171,10 @@ func (s *Service) searchRows(ctx context.Context, match, ids string, limit, offs
 }
 
 // unfoldSnippet maps a snippet of the folded index text back to the
-// document's original text (so "medu" shows as "među"). It reads the file
-// only when the excerpt could contain a folded letter; if the file changed
-// since it was indexed and the excerpt can't be found, the folded excerpt is
-// returned.
+// document's text as indexed (plainText of the file, so "medu" shows as
+// "među" and Markdown syntax stays blanked). It reads the file only when the
+// excerpt could contain a folded letter; if the file changed since it was
+// indexed and the excerpt can't be found, the folded excerpt is returned.
 func (s *Service) unfoldSnippet(snip, rel string) string {
 	if !strings.ContainsAny(snip, "dD") {
 		return snip
@@ -183,7 +183,7 @@ func (s *Service) unfoldSnippet(snip, rel string) string {
 	if err != nil {
 		return snip
 	}
-	return restoreSnippet(snip, string(b))
+	return restoreSnippet(snip, plainText(string(b)))
 }
 
 // restoreSnippet replaces the text of snip (folded text with marker
@@ -279,5 +279,16 @@ func splitSnippet(snip string) []SnippetPart {
 		space = false
 	}
 	flush()
+	// Blanked Markdown syntax can leave a space at either end.
+	if len(parts) > 0 && !parts[0].Match {
+		if parts[0].Text = strings.TrimLeft(parts[0].Text, " "); parts[0].Text == "" {
+			parts = parts[1:]
+		}
+	}
+	if n := len(parts); n > 0 && !parts[n-1].Match {
+		if parts[n-1].Text = strings.TrimRight(parts[n-1].Text, " "); parts[n-1].Text == "" {
+			parts = parts[:n-1]
+		}
+	}
 	return parts
 }

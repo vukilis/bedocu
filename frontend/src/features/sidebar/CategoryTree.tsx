@@ -4,8 +4,10 @@ import {
   EyeIcon,
   FileTextIcon,
   FolderIcon,
+  FolderInputIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  MoreHorizontalIcon,
   UsersIcon,
 } from "lucide-react";
 import {
@@ -19,9 +21,16 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CategoryActionsMenu } from "@/features/categories/CategoryActionsMenu";
 import { documentLink, useActiveDocumentId } from "@/features/documents/links";
+import { MoveDocumentDialog } from "@/features/documents/MoveDocumentDialog";
 import {
   useCategories,
   useCategoryDocuments,
@@ -440,18 +449,55 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
 }
 
 function DocumentItem({ doc, category }: { doc: DocumentSummary; category: CategoryCtx }) {
-  // Notes in writable categories can be dragged onto another category/folder.
+  // Notes in writable categories can be dragged onto another category/folder,
+  // or moved with "Move to…" (keyboard, touch screens).
   const drag = useDocumentDrag(doc, category.writable);
   return (
-    <li>
+    <li className="group/doc relative">
       <Link
         {...documentLink(doc, category.slug)}
         {...drag}
-        className="flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
+        className={cn(
+          "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground",
+          category.writable && "pr-8",
+        )}
       >
         <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{doc.title || "Untitled"}</span>
       </Link>
+      {category.writable && (
+        <div className="absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity group-hover/doc:opacity-100 group-focus-within/doc:opacity-100 group-has-data-[state=open]/doc:opacity-100 pointer-coarse:opacity-100">
+          <DocumentRowMenu doc={doc} />
+        </div>
+      )}
     </li>
+  );
+}
+
+/** "⋯" menu of a document row in a writable category: Move to… */
+function DocumentRowMenu({ doc }: { doc: DocumentSummary }) {
+  const [moving, setMoving] = useState(false);
+  const title = doc.title || "Untitled";
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground hover:bg-sidebar-border hover:text-sidebar-foreground data-[state=open]:bg-sidebar-border data-[state=open]:text-sidebar-foreground dark:hover:bg-sidebar-border"
+            aria-label={`Actions for ${title}`}
+          >
+            <MoreHorizontalIcon />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setMoving(true)}>
+            <FolderInputIcon /> Move to…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <MoveDocumentDialog doc={doc} open={moving} onOpenChange={setMoving} />
+    </>
   );
 }

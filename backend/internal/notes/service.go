@@ -493,6 +493,23 @@ func (s *Service) DocumentMeta(ctx context.Context, id int64) (gen.GetDocumentRo
 	return row, nil
 }
 
+// ResolvePath finds the active document a readable /docs/... link names:
+// the one at (catSlug, folder, docSlug) now, else the last one that lived
+// there before a rename or move (document_paths). It returns the document's
+// id and category for the caller's permission check; an invalid path is
+// ErrNotFound, like an unknown one.
+func (s *Service) ResolvePath(ctx context.Context, catSlug, folder, docSlug string) (id, categoryID int64, err error) {
+	rel, err := DocumentRel(catSlug, folder, docSlug)
+	if err != nil {
+		return 0, 0, ErrNotFound
+	}
+	row, err := s.db.Read.ResolveDocumentPath(ctx, rel)
+	if err != nil {
+		return 0, 0, notFound(err)
+	}
+	return row.ID, row.CategoryID, nil
+}
+
 // GetDocument returns an active document with its content.
 func (s *Service) GetDocument(ctx context.Context, id int64) (Document, error) {
 	s.mu.RLock()

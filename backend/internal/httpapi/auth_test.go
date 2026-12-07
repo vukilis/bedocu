@@ -82,7 +82,7 @@ func (e *authEnv) do(method, path, body string, opts ...reqOpt) *httptest.Respon
 	return rec
 }
 
-func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+func sessionCookie(t testing.TB, rec *httptest.ResponseRecorder) *http.Cookie {
 	t.Helper()
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == auth.CookieName {
@@ -92,7 +92,7 @@ func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+func errorCode(t testing.TB, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	var body ErrorBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -261,5 +261,27 @@ func TestLoginReplacesExistingSession(t *testing.T) {
 	}
 	if rec := e.do(http.MethodGet, "/api/v1/me", "", withCookie(second)); rec.Code != 200 {
 		t.Fatalf("new session: %d", rec.Code)
+	}
+}
+
+func TestSessionProbe(t *testing.T) {
+	e := newAuthEnv(t, false)
+	for _, tt := range []struct {
+		name string
+		opts []reqOpt
+	}{{"no cookie", nil}, {"dead cookie", []reqOpt{withCookie("bogus")}}} {
+		rec := e.do(http.MethodGet, "/api/v1/auth/session", "", tt.opts...)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"user":null}` {
+			t.Fatalf("%s: %d %s", tt.name, rec.Code, rec.Body.String())
+		}
+	}
+	tok := sessionCookie(t, e.do(http.MethodPost, "/api/v1/auth/login", goodLogin)).Value
+	rec := e.do(http.MethodGet, "/api/v1/auth/session", "", withCookie(tok))
+	var body AuthSessionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK || body.User == nil || body.User.Username != "admin" {
+		t.Fatalf("logged in: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("session probe must not be cached")
 	}
 }

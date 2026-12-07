@@ -72,8 +72,27 @@ function rewriteUrls(md: MD) {
   };
 }
 
+/**
+ * data-line="<first source line>" on every block that opens (headings,
+ * paragraphs, list items, quotes, tables, rows, code blocks, rules), for the
+ * editor's line-anchored synced scroll (see scroll-sync.ts). Highlighted
+ * fences render their own <pre> and get none; the scroll interpolates there.
+ */
+function sourceLines(md: MD) {
+  md.core.ruler.push("source_lines", (state) => {
+    for (const t of state.tokens) {
+      if (t.map && t.block && t.nesting >= 0) t.attrSet("data-line", String(t.map[0]));
+    }
+  });
+}
+
+export interface MarkdownOptions {
+  /** Mark blocks with their source line (editor preview with synced scroll). */
+  sourceLines?: boolean;
+}
+
 /** A markdown-it instance with raw HTML off, linkify, task lists and attachment links. */
-export function createMarkdown(highlight?: Highlight): MD {
+export function createMarkdown(highlight?: Highlight, opts: MarkdownOptions = {}): MD {
   const md = markdownit({
     html: false,
     linkify: true,
@@ -81,5 +100,6 @@ export function createMarkdown(highlight?: Highlight): MD {
     highlight: highlight ? (code, lang) => highlight(code, lang) ?? "" : undefined,
   });
   md.use(taskLists).use(rewriteUrls);
+  if (opts.sourceLines) md.use(sourceLines);
   return md;
 }

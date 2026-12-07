@@ -118,6 +118,7 @@ func writeDocument(w http.ResponseWriter, status int, doc notes.Document) {
 }
 
 func registerDocumentRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/documents/resolve", handleResolveDocumentPath(d))
 	api.HandleFunc("GET /api/v1/documents/{id}", handleGetDocument(d))
 	api.HandleFunc("POST /api/v1/documents", handleCreateDocument(d))
 	api.HandleFunc("PUT /api/v1/documents/{id}", handleUpdateDocument(d))
@@ -141,6 +142,37 @@ func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.
 		return 0, meta, false
 	}
 	return id, meta, true
+}
+
+// ResolvedDocumentResponse is the body of GET /documents/resolve.
+type ResolvedDocumentResponse struct {
+	ID int64 `json:"id"`
+}
+
+// GET /api/v1/documents/resolve?path=<category>/[<folder>/...]<doc>[.md]:
+// the note a readable /docs/... link names, also after it was renamed or
+// moved (the client then shows it at its current path). Needs view access;
+// a hidden or unknown path is 404.
+func handleResolveDocumentPath(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(strings.Trim(r.URL.Query().Get("path"), "/"), "/")
+		if len(parts) < 2 {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		docSlug := strings.TrimSuffix(parts[len(parts)-1], ".md")
+		folder := strings.Join(parts[1:len(parts)-1], "/")
+		id, categoryID, err := d.Notes.ResolvePath(r.Context(), parts[0], folder, docSlug)
+		if err != nil {
+			writeNotesError(w, r, d, "resolve document path", err)
+			return
+		}
+		if !authorize(w, r, d, rbac.View, categoryID) {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, ResolvedDocumentResponse{ID: id})
+	}
 }
 
 // GET /api/v1/documents/{id}. A view-only user gets 403 view_only with the

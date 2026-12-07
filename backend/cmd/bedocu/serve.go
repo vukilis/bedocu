@@ -101,7 +101,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return err
 	}
 	defer func() { _ = closeNotes() }()
-	attachmentsSvc, err := newAttachmentsService(cfg, database, notesSvc, logger)
+	attachmentsSvc, err := newAttachmentsService(ctx, cfg, database, notesSvc, logger)
 	if err != nil {
 		return err
 	}

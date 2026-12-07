@@ -64,6 +64,12 @@ type Document struct {
 	Folder      string `json:"folder"`
 }
 
+type DocumentPath struct {
+	Path       string `json:"path"`
+	DocumentID int64  `json:"document_id"`
+	CreatedAt  int64  `json:"created_at"`
+}
+
 type DocumentShare struct {
 	ID         int64  `json:"id"`
 	DocumentID int64  `json:"document_id"`

@@ -5,6 +5,7 @@ import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "reac
 import { applyFormat, type FormatAction } from "./format";
 import { appendBlock, isInlineUpload } from "./links";
 import { ensureMonacoTheme, monaco } from "./monaco";
+import { EDGE_PX, type ScrollPos } from "./scroll-sync";
 
 type CodeEditor = monaco.editor.IStandaloneCodeEditor;
 
@@ -32,8 +33,8 @@ export interface MarkdownEditorProps {
    * null on failure (the caller shows the error). Absent: files are ignored.
    */
   uploadFile?: (file: File) => Promise<string | null>;
-  /** Scroll position as a 0..1 ratio, for the preview's synced scroll. */
-  onScrollRatio?: (ratio: number) => void;
+  /** Scroll position (top source line + ratio), for the preview's synced scroll. */
+  onScrollSync?: (pos: ScrollPos) => void;
   onSave?: () => void;
 }
 
@@ -180,14 +181,14 @@ export default function MarkdownEditor({
   dark,
   handleRef,
   uploadFile,
-  onScrollRatio,
+  onScrollSync,
   onSave,
 }: MarkdownEditorProps) {
   const edRef = useRef<CodeEditor | null>(null);
   const [theme, setTheme] = useState(dark ? "vs-dark" : "vs");
   // Latest callbacks for the listeners registered once on mount.
-  const cb = useRef({ uploadFile, onScrollRatio, onSave });
-  cb.current = { uploadFile, onScrollRatio, onSave };
+  const cb = useRef({ uploadFile, onScrollSync, onSave });
+  cb.current = { uploadFile, onScrollSync, onSave };
 
   useImperativeHandle(handleRef, () => ({
     format: (action) => {
@@ -234,9 +235,24 @@ export default function MarkdownEditor({
       run: () => cb.current.onSave?.(),
     });
     ed.onDidScrollChange((e) => {
-      if (!e.scrollTopChanged) return;
+      const sync = cb.current.onScrollSync;
+      const model = ed.getModel();
+      if (!e.scrollTopChanged || !sync || !model) return;
+      const top = e.scrollTop;
       const max = e.scrollHeight - ed.getLayoutInfo().height;
-      cb.current.onScrollRatio?.(max > 0 ? e.scrollTop / max : 0);
+      let ratio = max > 0 ? top / max : 0;
+      if (top <= EDGE_PX) ratio = 0;
+      else if (top >= max - EDGE_PX) ratio = 1;
+      // The model line at the viewport's top, plus how far into it (a wrapped
+      // line spans several rows): getTopForLineNumber counts wrapping.
+      const count = model.getLineCount();
+      const first = ed.getVisibleRanges()[0]?.startLineNumber ?? 1;
+      let n = first;
+      while (n < count && ed.getTopForLineNumber(n + 1) <= top) n++;
+      const from = ed.getTopForLineNumber(n);
+      const to = n < count ? ed.getTopForLineNumber(n + 1) : from + 1;
+      const frac = to > from ? Math.min(Math.max((top - from) / (to - from), 0), 1) : 0;
+      sync({ line: n - 1 + frac, lineCount: count, ratio });
     });
 
     const node = ed.getContainerDomNode();

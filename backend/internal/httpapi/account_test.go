@@ -32,15 +32,23 @@ import (
 
 type accountEnv struct {
 	*notesEnv
-	audit *audit.Service
+	audit    *audit.Service
+	notesSvc *notes.Service
+	atts     *attachments.Service
 }
 
 // newAccountEnv: the full router (auth, notes, attachments, users with
 // avatars, prefs, audit log) with admin, alice and bob logged in.
 func newAccountEnv(t *testing.T) *accountEnv {
 	t.Helper()
+	return newAccountEnvAt(t, t.TempDir())
+}
+
+// newAccountEnvAt is newAccountEnv over dir (test.db and notes/ inside it),
+// which may already hold files, e.g. an unzipped backup.
+func newAccountEnvAt(t *testing.T, dir string) *accountEnv {
+	t.Helper()
 	ctx := context.Background()
-	dir := t.TempDir()
 	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +93,7 @@ func newAccountEnv(t *testing.T) *accountEnv {
 			authEnv: &authEnv{h: h, db: d, svc: svc},
 			root:    root, cookies: map[string]string{}, ids: map[string]int64{},
 		},
-		audit: auditLog,
+		audit: auditLog, notesSvc: ns, atts: atts,
 	}
 	hash, err := hasher.Hash(testPassword)
 	if err != nil {

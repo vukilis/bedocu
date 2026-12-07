@@ -60,7 +60,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Avatar image in the top nav once `GET /me` returns the avatar URL (Phase 7). `UserAvatar` already takes `src`
 - [x] Phase 5: if the editor binds Ctrl/Cmd+B to bold, call `preventDefault()` in that handler. The sidebar toggle skips events that were already handled
 - [x] Phase 7: extend `PATCH /api/v1/me/preferences` (today it accepts only `theme`) and use `useThemePreference` on the settings page
-- [ ] Phase 10 (CSP): `public/theme-init.js` is a blocking `<script src>`, so no `'unsafe-inline'` is needed for scripts
+- [x] Phase 10 (CSP): `public/theme-init.js` is a blocking `<script src>`, so no `'unsafe-inline'` is needed for scripts
 
 ## Phase 4 — Categories & documents (core)
 
@@ -82,7 +82,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [ ] Sidebar: "New note here" action on a folder row (links to `/new?category=&folder=`); folder move as a whole (to another parent or category)
 - [x] Inline rename in the sidebar (2026-12-07): a click on the name text of a category or folder row (or F2, or the category's ⋯ → Rename) swaps the name for an input; a click elsewhere on the row (chevron, icon, empty space) still toggles it; Enter or blur saves, Escape cancels, a failed Enter keeps the input open with a toast. Folders: `POST /api/v1/categories/{id}/folders/rename` (`{folder, name}` → `{folder}`, write access; `notes.RenameFolder` moves the directory and every active document in it or below, bumps their version, `409 folder_taken` if the target exists; archived notes keep their old folder; audit `category/folder_rename`). The expanded-folder state and an open note's URL follow the rename
 - [x] Sidebar drag and drop (2026-12-07): drag a note onto a category (→ its root) or a folder (the innermost one under the pointer wins); collapsed targets open after ~600 ms, read-only categories and the note's own place don't accept the drop. Native HTML5 DnD, no library (`features/sidebar/document-dnd.tsx`). `POST /api/v1/documents/{id}/move` (`{category_id, folder}` + `If-Match`) moves without sending content (`notes.MoveDocument`; a move alone doesn't force a version snapshot); a stale version is retried once on the client. An open read view/editor follows the move (URL, pickers)
-- [ ] Sidebar move without a mouse: HTML5 DnD doesn't work on touch screens or from the keyboard. Add a "Move to…" item (category + folder picker) to a document row menu; the editor's pickers are the only alternative today
+- [x] Sidebar move without a mouse (2026-12-07): document rows in writable categories have a "⋯" menu with **Move to…** (`MoveDocumentDialog`: category select + folder input with suggestions, `POST /documents/{id}/move`), so moving works on touch screens and from the keyboard. `FolderInput` moved out of the editor into `features/documents/FolderInput.tsx`
 - [ ] Files changed outside the app keep the previous `updated_by` (reconcile only bumps `updated_at`/version); consider an "edited outside bedocu" marker
 - [x] Max document size is configurable: `notes.max_document_mb` / `BEDOCU_MAX_DOCUMENT_MB` (default 5, 1–64); applies to API saves and to files indexed by reconcile
 - [ ] Phase 3 sidebar: visually verify the "shared" icon for role-granted categories and the empty state (checked here only: owned-first order, rename/delete menu, document links, via headless Chrome)
@@ -107,16 +107,17 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Rewrite attachment links when a document moves to another folder or category: the server rebases relative `_attachments/` links on save and, on a category move, copies the linked files and rows into the new category (decided 2026-12-06). The editor adopts the rebased content; the preview and uploads resolve against the saved location until the move is saved
 - [ ] Restoring a version written in another folder brings back links for that folder (versions don't record their folder); consider storing the folder per version and rebasing on restore
 - [x] Syntax themes and fenced-code languages are a curated list (`features/editor/highlight.ts`: 20 themes, ~37 grammars); the Settings page (Phase 7) should offer exactly `SYNTAX_THEMES`, and the backend could validate `syntax_theme` against it
-- [ ] Synced scroll is ratio-based (editor scroll % → preview scroll %); a line-anchored sync would be more precise for documents with large images
+- [x] Line-anchored synced scroll (2026-12-07): with a synced preview, markdown-it marks blocks with `data-line` (`createMarkdown(_, { sourceLines: true })`); the editor reports its top source line (with the fraction of a wrapped line) and the preview interpolates between the blocks around it (`features/editor/scroll-sync.ts`). Both ends follow the scroll ratio; block positions are re-measured after a render or resize (images loading). Highlighted fences have no anchor and are interpolated
 - [x] Restore brings back both content and title (renames the file). Decided 2026-12-06: keep it
-- [ ] Version history: show a title diff when the version's title differs from the current one
+- [x] Version history: show a title diff when the version's title differs from the current one
 - [x] Read view by default (decided 2026-12-06): `/d/<id>` shows the rendered note (no Monaco); **Edit** / `E` opens `/d/<id>?edit=true` for writers; **Done** saves pending changes and returns. Read-only users never get the editor
 - [x] **Copy link** gives the readable path `/docs/<category>/[<folder>/...]<doc>` (decided 2026-12-06); `/d/<id>` keeps working
 - [x] The address bar shows the full path `/docs/<category>/[<folder>/...]<doc>` for the open note, in the read view and the editor (decided 2026-12-07). The id rides in history state; a rename or move replaces the URL without remounting the editor; `/d/<id>` redirects to the path
 - [x] Fix: leaving an open note (logo, sidebar, any other page) bounced back to the note. The URL sync ran against the router's next location while the old match was still on screen; it now only follows the entry its own match renders (`useEntryDocId` in `routes/_app/docs/$.tsx`)
-- [ ] Readable `/docs/...` links break when a note or category is renamed or moved. Consider keeping old paths (a `document_paths` history table → redirect) or offering "Copy permanent link" (`/d/<id>`) as well
+- [x] Old readable `/docs/...` links keep working (2026-12-07): migration `00007` adds `document_paths` (old path → document) filled by the `documents_path_history` trigger on any path change of an active note (rename, move, folder or category rename). `GET /api/v1/documents/resolve?path=` (view access, else 404) prefers the note at the path now; the client asks it when a pasted path isn't found locally, then the URL follows the note to its current path. Archived notes don't resolve
 - [x] **Close** button and `Esc` leave the editor without saving (Esc exits fullscreen first; dialogs, menus and Monaco widgets keep their own Esc). Unsaved changes ask "Discard?" first, and autosave pauses while asking; what autosave already saved stays
-- [ ] With autosave off, leaving the editor through the sidebar or another link (not **Done**) drops unsaved changes without asking; add a "discard changes?" prompt (TanStack Router `useBlocker`)
+- [x] Leaving the editor with unsaved changes asks first (2026-12-07): `LeaveGuard` (TanStack Router `useBlocker`) shows "Discard unsaved changes?" on in-app navigation when autosave is off (autosave flushes on the way out), and on `/new` with unsaved text. The URL following the note after a save (rename/move) is not blocked
+- [x] `/new` has the same header actions as the editor of a saved note (2026-12-07): **Close** (or Esc) goes back without saving (asks first when there is text), **Done** creates the note and opens its read view, **Save** creates it and keeps editing; share, version history and archive show disabled until the first save
 
 ## Phase 6 — Roles & admin
 
@@ -130,7 +131,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Admin can view and revoke any user's sessions (single + all; revoking your own "all" keeps the current session)
 - [x] Admin UI: binding the built-in `user` role asks for confirmation ("Share … with every user?") and its card shows a warning (decided 2026-12-06: allowed, with a warning)
 - [ ] Admin: edit a user's email / display name (create sets them; Phase 7 profile covers self-service)
-- [ ] Show "deleted user" for documents whose `created_by`/`updated_by` is NULL wherever authors are displayed (API already returns `null`; check the editor footer and version list once Phase 5 lands)
+- [x] Show "deleted user" for documents whose `created_by`/`updated_by` is NULL wherever authors are displayed (API already returns `null`; check the editor footer and version list once Phase 5 lands)
 
 ## Phase 7 — Settings
 
@@ -192,8 +193,8 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Test Serbian Latin diacritics: `čćšžđ` ↔ `ccszd`. `đ` is folded explicitly at index and query time; snippets are mapped back to the original spelling
 - [x] UI: search field in the top nav bar plus a `Ctrl/Cmd+K` command palette. Debounce ~200 ms, keyboard navigation, result → open document, show the category and a snippet (inside the editor `Ctrl/Cmd+K` stays "insert link")
 - [x] Benchmark: under 50 ms for 10k documents (`BenchmarkSearch10k`: 0.07–5.3 ms per query on an i7-13700K, worst case a term in every document)
-- [ ] Snippets show raw Markdown syntax (`#`, ```` ``` ````, link URLs) and link targets are indexed; consider indexing a Markdown-stripped text (keep it rune-aligned with the original or store the plain text)
-- [ ] Search results don't show which words matched in the title; highlight title matches client-side if wanted
+- [x] Snippets show raw Markdown syntax (`#`, ```` ``` ````, link URLs) and link targets are indexed: the index now holds `foldText(plainText(content))` (`notes/plaintext.go` blanks syntax rune-for-rune, so snippets still map back to the original spelling); migration `00008_fts_plain_text.sql` empties the index so startup reconcile re-indexes everything
+- [x] Search results don't show which words matched in the title: highlighted client-side (`features/search/highlight.ts`, same folding and prefix rule as the backend)
 
 ### Public read-only links
 
@@ -212,13 +213,17 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 
 ## Phase 10 — Performance & hardening
 
-- [ ] Bundle budget check: initial JS (without Monaco) < 150 KB gzipped; Monaco chunk loaded only on editor route
-- [ ] Lighthouse / web-perf pass on login, sidebar, editor
-- [ ] Go benchmarks for document save + list endpoints; `pprof` behind admin-only flag
-- [ ] Security headers (CSP without `unsafe-inline` for scripts, `Referrer-Policy`, `X-Frame-Options: DENY`)
-- [ ] Load test: 50 concurrent editors autosaving
-- [ ] Backup/restore round-trip test (zip → fresh instance → reconcile; attachment links still resolve; search index rebuilt)
-- [ ] `packages.default` in `flake.nix` (`buildGoModule` + pnpm deps) so `nix build` produces the binary
+- [x] Bundle budget check: initial JS (without Monaco) < 150 KB gzipped; Monaco chunk loaded only on editor route (`build/budget.ts`, enforced by every `pnpm build`; now 118.9 KB)
+- [x] Lighthouse / web-perf pass on login, sidebar, editor (headless Chrome over CDP, slow 4G + 4× CPU: login cold FCP/LCP 1.46 s with 123 KB JS; app shell FCP 1.18 s; read view LCP 1.63 s without Monaco; editor ready 4.0 s; public page LCP 0.72 s without Monaco; no CSP violations or errors)
+- [x] Go benchmarks for document save + list endpoints (`just bench`); `pprof` behind admin-only flag (`BEDOCU_PPROF`)
+- [x] Security headers (CSP without `unsafe-inline` for scripts, `Referrer-Policy`, `X-Frame-Options: DENY`)
+- [x] Load test: 50 concurrent editors autosaving (`just loadtest`; 1000 saves in ~0.7 s, p99 ~60 ms, no errors)
+- [x] Backup/restore round-trip test (zip → fresh instance → reconcile; attachment links still resolve; search index rebuilt)
+  - [x] Startup reconcile indexes untracked `_attachments/` files (before, restored attachments answered 404)
+- [x] `packages.default` in `flake.nix` (`buildGoModule` + pnpm deps) so `nix build` produces the binary
+- [x] The first visit to the app shell fetches ~33 small route chunks (TanStack `autoCodeSplitting`); group the shared UI chunks or add modulepreload so slow links pay fewer round trips (`build/chunks.ts`: app shell 26 → 15 chunks, editor 36 → 19, initial JS 2 chunks; login and public page +0.5 KB. Measured: shell requests 33 → 22, FCP 1.18 → 0.92 s)
+- [x] The login page logs a `401 /api/v1/me` console error (the session probe); answer the anonymous probe without an error status, or skip it when no session cookie hint exists (`GET /api/v1/auth/session` → `{"user": null}`)
+- [ ] Run a real Lighthouse audit and record the scores here. `just lighthouse <url> [session]` is ready (Lighthouse 13.7.0 via `pnpm dlx`, since nixpkgs has no package for it; system Chrome); it still has to be run on login, app shell, read view, editor and `/s/<token>`
 
 ## Decisions (answered open questions, 2026-12-06)
 

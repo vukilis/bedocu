@@ -26,6 +26,22 @@ export function useDocument(id: number) {
   return useQuery(documentQueryOptions(id));
 }
 
+/**
+ * GET /documents/resolve?path=: the note a readable /docs/... path names,
+ * also an old path from before a rename or move. 404 if unknown or hidden.
+ */
+export function useResolveDocumentPath(splat: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.documentPath(splat),
+    queryFn: ({ signal }) =>
+      api.get<{ id: number }>(`documents/resolve?${new URLSearchParams({ path: splat })}`, {
+        signal,
+      }),
+    enabled,
+    retry: false,
+  });
+}
+
 function toSummary(d: Document): DocumentSummary {
   return {
     id: d.id,

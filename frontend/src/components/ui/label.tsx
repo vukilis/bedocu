@@ -1,5 +1,8 @@
 import { cn } from "cn";
-import { Label as LabelPrimitive } from "radix-ui";
+// Subpath import, not the "radix-ui" barrel: the login page uses this
+// component, and build/chunks.ts can only see through subpaths which
+// primitives a cold-loaded route needs.
+import * as LabelPrimitive from "radix-ui/label";
 import type * as React from "react";
 
 function Label({ className, ...props }: React.ComponentProps<typeof LabelPrimitive.Root>) {

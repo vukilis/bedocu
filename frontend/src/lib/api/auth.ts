@@ -1,12 +1,16 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, isApiError } from "./client";
 import { queryKeys } from "./keys";
-import type { LoginRequest, User } from "./types";
+import type { AuthSessionResponse, LoginRequest, User } from "./types";
 
-/** Fetches the current user. Resolves to null (not an error) when logged out. */
+/**
+ * Fetches the current user. Resolves to null (not an error) when logged out.
+ * Uses the session probe, which answers 200 with user null instead of a 401,
+ * so a logged-out visit logs no failed request.
+ */
 export async function fetchMe(signal?: AbortSignal): Promise<User | null> {
   try {
-    return await api.get<User>("me", { signal });
+    return (await api.get<AuthSessionResponse>("auth/session", { signal })).user;
   } catch (e) {
     if (isApiError(e) && e.status === 401) return null;
     throw e;
