@@ -16,6 +16,7 @@ export type ErrorCode =
   | "precondition_required"
   | "category_name_taken"
   | "category_not_empty"
+  | "folder_taken"
   | "version_conflict"
   | "too_large"
   | "unsupported_type"
@@ -24,7 +25,8 @@ export type ErrorCode =
   | "builtin_role"
   | "last_admin"
   | "wrong_password"
-  | "share_exists";
+  | "share_exists"
+  | "view_only";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -115,12 +117,20 @@ export interface Category {
   owned: boolean;
   /** Visible through a role, not owned. */
   shared: boolean;
+  /** Can read document content; false = view-only (titles, no content). */
+  can_read: boolean;
   /** Can create/edit documents in it. */
   can_write: boolean;
   /** Can rename/delete it (owner or admin). */
   can_manage: boolean;
   /** Non-archived documents. */
   document_count: number;
+}
+
+/** POST /api/v1/categories/{id}/folders/rename response (Go: httpapi.RenameFolderResponse). */
+export interface RenameFolderResponse {
+  /** The folder's new path, e.g. "api/v3". */
+  folder: string;
 }
 
 /** GET /api/v1/categories/{id}/documents item (Go: httpapi.DocumentSummary). Timestamps: unix ms. */
@@ -161,6 +171,21 @@ export interface UpdateDocumentRequest {
   /** Omitted: keep the current folder. "" moves the note to the category root. */
   folder?: string;
   content: string;
+}
+
+/** Body of POST /documents/{id}/move (Go: httpapi.MoveDocumentRequest); If-Match carries the version. */
+export interface MoveDocumentRequest {
+  category_id: number;
+  /** Target folder; "" = category root. */
+  folder: string;
+}
+
+/**
+ * 403 view_only body of GET /documents/{id} (Go: httpapi.ViewOnlyBody): the user
+ * sees the category (view-only role) but not the content; only the summary comes back.
+ */
+export interface ViewOnlyBody extends ErrorBody {
+  document: DocumentSummary;
 }
 
 /** 409 version_conflict body: the error envelope plus the server's current document. */
@@ -416,6 +441,8 @@ export interface RoleBinding {
   category_id: number;
   category_name: string;
   owner_username: string;
+  /** Always true: the binding itself grants view (titles, no content). */
+  can_view: boolean;
   can_read: boolean;
   can_write: boolean;
 }

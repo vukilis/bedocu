@@ -808,6 +808,30 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	return s.loadDocument(ctx, s.db.Write, id)
 }
 
+// MoveDocument moves a document at expectedVersion (otherwise *ConflictError)
+// to another category and/or folder, keeping its title and content (apart
+// from the rebased attachment links, see UpdateDocument). A move alone is not a
+// content edit, so the version snapshot follows the autosave rule. folder is
+// raw user input (see CleanFolder). A document whose file is missing can't be
+// moved. The caller has checked write access to both categories.
+func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion, categoryID int64, folder string) (Document, error) {
+	cur, err := s.GetDocument(ctx, id)
+	if err != nil {
+		return Document{}, err
+	}
+	if cur.Version != expectedVersion {
+		return Document{}, &ConflictError{Current: cur}
+	}
+	if cur.Missing {
+		return Document{}, invalid("the document's file is missing")
+	}
+	// UpdateDocument re-checks the version under the write lock, so a save
+	// between here and there is a conflict, never a lost edit.
+	return s.UpdateDocument(ctx, userID, id, expectedVersion, UpdateInput{
+		CategoryID: categoryID, Folder: &folder, Title: cur.Title, Content: cur.Content, Autosave: true,
+	})
+}
+
 var errStaleRow = errors.New("document row changed concurrently")
 
 // snapshotVersion records a document_versions row per AGENTS.md: skip if the

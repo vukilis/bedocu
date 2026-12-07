@@ -67,6 +67,7 @@ WHERE 0 = CAST(sqlc.arg(role_id) AS INTEGER) OR cp.role_id = sqlc.arg(role_id)
 ORDER BY cp.role_id, c.name, c.id;
 
 -- name: UpsertCategoryPermission :exec
+-- The row itself grants view; can_read = can_write = 0 is view-only.
 INSERT INTO category_permissions (role_id, category_id, can_read, can_write)
 VALUES (sqlc.arg(role_id), sqlc.arg(category_id), sqlc.arg(can_read), sqlc.arg(can_write))
 ON CONFLICT (role_id, category_id) DO UPDATE

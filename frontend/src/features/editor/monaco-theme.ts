@@ -69,8 +69,22 @@ function lookup(theme: ThemeRegistrationRaw, scope: string): TokenSetting | null
   return best;
 }
 
+/**
+ * A theme color as "#RRGGBB" / "#RRGGBBAA", or undefined if it is not hex.
+ * Monaco rejects the short forms ("#fff", "#fffa") for token colors, and it
+ * derives the default token colors from editor.foreground/background
+ * (github-light has background "#fff"), so every color is expanded.
+ */
+export function normalizeHex(c: string | undefined): string | undefined {
+  if (!c || !HEX.test(c)) return undefined;
+  const h = c.slice(1).toLowerCase();
+  if (h.length > 4) return `#${h}`;
+  return `#${[...h].map((d) => d + d).join("")}`;
+}
+
+/** A token color without the leading "#". */
 function hex(c: string | undefined): string | undefined {
-  return c && HEX.test(c) ? c.replace(/^#/, "") : undefined;
+  return normalizeHex(c)?.slice(1);
 }
 
 /** A Monaco theme (base vs / vs-dark plus the shiki theme's colors). */
@@ -78,13 +92,13 @@ export function monacoThemeFromShiki(theme: ThemeRegistrationRaw): editor.IStand
   const dark = theme.type !== "light";
   const colors: Record<string, string> = {};
   for (const k of COLOR_KEYS) {
-    const c = theme.colors?.[k];
-    if (c && HEX.test(c)) colors[k] = c;
+    const c = normalizeHex(theme.colors?.[k]);
+    if (c) colors[k] = c;
   }
-  const fg = theme.colors?.["editor.foreground"] ?? theme.fg;
-  if (!colors["editor.foreground"] && fg && HEX.test(fg)) colors["editor.foreground"] = fg;
-  const bg = theme.colors?.["editor.background"] ?? theme.bg;
-  if (!colors["editor.background"] && bg && HEX.test(bg)) colors["editor.background"] = bg;
+  const fg = normalizeHex(theme.colors?.["editor.foreground"] ?? theme.fg);
+  if (!colors["editor.foreground"] && fg) colors["editor.foreground"] = fg;
+  const bg = normalizeHex(theme.colors?.["editor.background"] ?? theme.bg);
+  if (!colors["editor.background"] && bg) colors["editor.background"] = bg;
 
   const rules: editor.ITokenThemeRule[] = [];
   if (colors["editor.foreground"]) {

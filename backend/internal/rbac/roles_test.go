@@ -91,7 +91,7 @@ func TestBindingsDriveCan(t *testing.T) {
 	}
 	check := func(step string, want map[Action]bool) {
 		t.Helper()
-		for _, act := range []Action{Read, Write, Manage} {
+		for _, act := range []Action{View, Read, Write, Manage} {
 			got, err := c.Can(ctx, f.stranger, act, f.otherCat)
 			if err != nil {
 				t.Fatal(err)
@@ -103,19 +103,27 @@ func TestBindingsDriveCan(t *testing.T) {
 	}
 
 	check("no binding", map[Action]bool{})
-	if err := m.SetBinding(ctx, role.ID, f.otherCat, true, false); err != nil {
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{View: true}); err != nil {
 		t.Fatal(err)
 	}
-	check("read", map[Action]bool{Read: true})
-	if err := m.SetBinding(ctx, role.ID, f.otherCat, false, true); err != nil { // write implies read
+	check("view", map[Action]bool{View: true})
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{Read: true}); err != nil { // read implies view
 		t.Fatal(err)
 	}
-	check("write", map[Action]bool{Read: true, Write: true})
-	if err := m.SetBinding(ctx, role.ID, f.otherCat, false, false); err != nil { // removes
+	check("read", map[Action]bool{View: true, Read: true})
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{Write: true}); err != nil { // write implies read
+		t.Fatal(err)
+	}
+	check("write", map[Action]bool{View: true, Read: true, Write: true})
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{View: true}); err != nil { // downgrade to view-only
+		t.Fatal(err)
+	}
+	check("back to view", map[Action]bool{View: true})
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{}); err != nil { // removes
 		t.Fatal(err)
 	}
 	check("cleared", map[Action]bool{})
-	if err := m.SetBinding(ctx, role.ID, f.otherCat, true, true); err != nil {
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{Read: true, Write: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.DeleteBinding(ctx, role.ID, f.otherCat); err != nil {
@@ -124,15 +132,15 @@ func TestBindingsDriveCan(t *testing.T) {
 	check("deleted binding", map[Action]bool{})
 
 	// Binding the built-in user role shares with every regular user.
-	if err := m.SetBinding(ctx, UserRoleID, f.otherCat, true, false); err != nil {
+	if err := m.SetBinding(ctx, UserRoleID, f.otherCat, Grant{Read: true}); err != nil {
 		t.Fatal(err)
 	}
-	check("user role read", map[Action]bool{Read: true})
+	check("user role read", map[Action]bool{View: true, Read: true})
 	// Deleting a role removes its grants.
-	if err := m.SetBinding(ctx, UserRoleID, f.otherCat, false, false); err != nil {
+	if err := m.SetBinding(ctx, UserRoleID, f.otherCat, Grant{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.SetBinding(ctx, role.ID, f.otherCat, true, true); err != nil {
+	if err := m.SetBinding(ctx, role.ID, f.otherCat, Grant{Read: true, Write: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.DeleteRole(ctx, role.ID); err != nil {
@@ -150,7 +158,7 @@ func TestBindingsDriveCan(t *testing.T) {
 		{"missing role", 999, f.otherCat, ErrRoleNotFound, true, false},
 		{"missing category", UserRoleID, 999, ErrCategoryNotFound, true, false},
 	} {
-		if err := m.SetBinding(ctx, tt.role, tt.cat, tt.read, tt.write); !errors.Is(err, tt.want) {
+		if err := m.SetBinding(ctx, tt.role, tt.cat, Grant{Read: tt.read, Write: tt.write}); !errors.Is(err, tt.want) {
 			t.Fatalf("%s: %v, want %v", tt.name, err, tt.want)
 		}
 	}

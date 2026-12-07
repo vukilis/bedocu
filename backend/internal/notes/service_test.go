@@ -398,3 +398,56 @@ func TestDocumentSizeLimit(t *testing.T) {
 		t.Errorf("default limit = %d, want %d", got, DefaultMaxContentBytes)
 	}
 }
+
+func TestMoveDocument(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cat, _ := e.svc.CreateCategory(ctx, e.user, "Ideas")
+	other, _ := e.svc.CreateCategory(ctx, e.user, "Other")
+	d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Plan", Content: "# Plan\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Into a folder: title and content stay, no new version snapshot.
+	e.tick(time.Second)
+	m, err := e.svc.MoveDocument(ctx, e.user, d.ID, 1, cat.ID, "API docs / v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Folder != "api-docs/v2" || m.Path != "ideas/api-docs/v2/plan.md" || m.Title != "Plan" || m.Content != "# Plan\n" || m.Version != 2 {
+		t.Fatalf("moved = %+v", m)
+	}
+	if c, ok := e.file(t, "ideas/api-docs/v2/plan.md"); !ok || c != "# Plan\n" {
+		t.Fatalf("file = %q %v", c, ok)
+	}
+	if _, ok := e.file(t, "ideas/plan.md"); ok {
+		t.Fatal("old file kept")
+	}
+	if e.versions(t, d.ID) != 1 {
+		t.Fatal("move recorded a version")
+	}
+
+	// Stale version → conflict; nothing moves.
+	var ce *ConflictError
+	if _, err := e.svc.MoveDocument(ctx, e.user, d.ID, 1, other.ID, ""); !errors.As(err, &ce) || ce.Current.Version != 2 {
+		t.Fatalf("stale move err = %v", err)
+	}
+
+	// To another category's root; the emptied folders are removed.
+	m, err = e.svc.MoveDocument(ctx, e.user, d.ID, 2, other.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.CategoryID != other.ID || m.Folder != "" || m.Path != "other/plan.md" || m.Version != 3 {
+		t.Fatalf("moved = %+v", m)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "ideas", "api-docs")); !os.IsNotExist(err) {
+		t.Fatalf("empty folder kept: %v", err)
+	}
+
+	// Bad folder input.
+	if _, err := e.svc.MoveDocument(ctx, e.user, d.ID, 3, other.ID, "a/b/c/d/e/f/g/h/i"); !errors.As(err, new(*InvalidError)) {
+		t.Fatalf("deep folder err = %v", err)
+	}
+}

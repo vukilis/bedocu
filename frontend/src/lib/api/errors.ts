@@ -8,6 +8,8 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "You already have a category with this name.";
     case "category_not_empty":
       return "The category still has documents (including archived ones). Move or delete them first.";
+    case "folder_taken":
+      return "A folder with this name already exists here.";
     case "version_conflict":
       return "Someone else saved this document in the meantime.";
     case "username_taken":

@@ -360,7 +360,7 @@ const backupFileDeadline = 2 * time.Minute
 func handleBackup(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
-		readable, err := d.RBAC.Readable(r.Context(), u)
+		readable, err := d.RBAC.Readable(r.Context(), u) // content only: view-only categories are left out
 		if err != nil {
 			internalError(w, r, d, "backup: readable categories", err)
 			return

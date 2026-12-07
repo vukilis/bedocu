@@ -29,6 +29,10 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+  interface HistoryState {
+    /** The note a /docs/... entry shows; survives renames and moves (see features/documents/links.ts). */
+    docId?: number;
+  }
 }
 
 const root = document.getElementById("root");

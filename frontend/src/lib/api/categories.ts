@@ -1,9 +1,13 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { renameFolderPath } from "@/lib/folders";
 import { api } from "./client";
 import { queryKeys } from "./keys";
-import type { Category, DocumentSummary, Page } from "./types";
+import type { Category, DocumentSummary, Page, RenameFolderResponse } from "./types";
 
-/** Readable categories: owned first, then by name (server order). */
+/**
+ * Visible categories: owned first, then by name (server order). Includes
+ * view-only ones (can_read false: titles, no content).
+ */
 export const categoriesQueryOptions = queryOptions({
   queryKey: queryKeys.categories,
   queryFn: async ({ signal }) =>
@@ -12,6 +16,11 @@ export const categoriesQueryOptions = queryOptions({
 
 export function useCategories() {
   return useQuery(categoriesQueryOptions);
+}
+
+/** Categories whose content the user can read (view-only ones left out). */
+export function readableCategories(categories: readonly Category[] | undefined): Category[] {
+  return (categories ?? []).filter((c) => c.can_read);
 }
 
 /** Categories the user can create/edit documents in (owned + role can_write). */
@@ -73,6 +82,37 @@ export function useRenameCategory() {
         old?.map((c) => (c.id === renamed.id ? renamed : c)),
       );
       return qc.invalidateQueries({ queryKey: queryKeys.categories });
+    },
+  });
+}
+
+export interface RenameFolderVars {
+  categoryId: number;
+  /** Current folder path, e.g. "api/v2". */
+  folder: string;
+  /** New last segment; the server slugifies it ("V 3" → "v-3"). */
+  name: string;
+}
+
+/**
+ * Renames a folder's last segment; its documents (and sub-folders) follow.
+ * The documents get a new version and a new path, so open notes refetch.
+ */
+export function useRenameFolder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ categoryId, ...body }: RenameFolderVars) =>
+      api.post<RenameFolderResponse>(`categories/${categoryId}/folders/rename`, body),
+    onSuccess: ({ folder }, { categoryId, folder: from }) => {
+      // Patch the list right away so the tree doesn't flash the old folder.
+      qc.setQueryData<DocumentSummary[]>(queryKeys.categoryDocuments(categoryId), (old) =>
+        old?.map((d) => {
+          const f = renameFolderPath(d.folder, from, folder);
+          return f === d.folder ? d : { ...d, folder: f, version: d.version + 1 };
+        }),
+      );
+      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(categoryId) });
+      return qc.invalidateQueries({ queryKey: queryKeys.documentsAll });
     },
   });
 }

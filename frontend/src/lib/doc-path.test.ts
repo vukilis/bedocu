@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentPath, parseDocumentPath } from "./doc-path";
+import { documentPath, documentSplat, parseDocumentPath } from "./doc-path";
 
 describe("documentPath", () => {
   it.each([
@@ -33,5 +33,6 @@ describe("parseDocumentPath", () => {
   it("round-trips", () => {
     const loc = { category: "c-2", folder: "a/b/c", slug: "x" };
     expect(parseDocumentPath(documentPath(loc).slice("/docs/".length))).toEqual(loc);
+    expect(parseDocumentPath(documentSplat(loc))).toEqual(loc);
   });
 });

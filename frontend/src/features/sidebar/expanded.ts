@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { renameFolderPath } from "@/lib/folders";
 import { loadJSON, saveJSON } from "@/lib/storage";
 
 const EXPANDED_KEY = "sidebar-expanded";
@@ -84,5 +85,13 @@ export function useExpandedFolders(categoryId: number) {
     });
   }, []);
 
-  return { expanded, toggle, expandAll, prune };
+  /** Follows a folder rename: `from` and the folders below it move to `to`. */
+  const rename = useCallback((from: string, to: string) => {
+    setExpanded((prev) => {
+      const next = new Set([...prev].map((p) => renameFolderPath(p, from, to)));
+      return [...prev].every((p) => next.has(p)) ? prev : next;
+    });
+  }, []);
+
+  return { expanded, toggle, expandAll, prune, rename };
 }

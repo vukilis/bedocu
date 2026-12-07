@@ -1,5 +1,5 @@
 import { MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -13,27 +13,29 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useDeleteCategory, useRenameCategory } from "@/lib/api/categories";
+import { useDeleteCategory } from "@/lib/api/categories";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { Category } from "@/lib/api/types";
 
-/** "⋯" menu with Rename / Delete for a category. Renders nothing unless the user can manage it. */
-export function CategoryActionsMenu({ category }: { category: Category }) {
-  const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+/**
+ * "⋯" menu with Rename / Delete for a category. Renders nothing unless the
+ * user can manage it. Rename is inline: onRename puts the row in edit mode.
+ */
+export function CategoryActionsMenu({
+  category,
+  onRename,
+}: {
+  category: Category;
+  onRename: () => void;
+}) {
+  const [dialog, setDialog] = useState<"delete" | null>(null);
+  // Set by Rename: the row switches to its input after the menu closes.
+  const renaming = useRef(false);
   if (!category.can_manage) return null;
 
   return (
@@ -42,15 +44,32 @@ export function CategoryActionsMenu({ category }: { category: Category }) {
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
+            // The row already uses the accent color on hover, so the button needs a
+            // stronger shade to stand out; keep it while the menu is open.
+            className="text-muted-foreground hover:bg-sidebar-border hover:text-sidebar-foreground data-[state=open]:bg-sidebar-border data-[state=open]:text-sidebar-foreground dark:hover:bg-sidebar-border"
             aria-label={`Actions for ${category.name}`}
             onClick={(e) => e.stopPropagation()}
           >
             <MoreHorizontalIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setDialog("rename")}>
+        <DropdownMenuContent
+          align="end"
+          // Start renaming only once the menu has let go of focus: an input
+          // focused while the menu still traps focus would lose it at once.
+          onCloseAutoFocus={(e) => {
+            if (!renaming.current) return;
+            renaming.current = false;
+            e.preventDefault();
+            onRename();
+          }}
+        >
+          <DropdownMenuItem
+            onSelect={() => {
+              renaming.current = true;
+            }}
+          >
             <PencilIcon /> Rename
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
@@ -59,64 +78,12 @@ export function CategoryActionsMenu({ category }: { category: Category }) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog open={dialog === "rename"} onOpenChange={(o) => setDialog(o ? "rename" : null)}>
-        <DialogContent className="sm:max-w-sm">
-          {dialog === "rename" && <RenameForm category={category} onDone={() => setDialog(null)} />}
-        </DialogContent>
-      </Dialog>
-
       <DeleteDialog
         category={category}
         open={dialog === "delete"}
         onOpenChange={(o) => setDialog(o ? "delete" : null)}
       />
     </>
-  );
-}
-
-function RenameForm({ category, onDone }: { category: Category; onDone: () => void }) {
-  const id = useId();
-  const [name, setName] = useState(category.name);
-  const rename = useRenameCategory();
-
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    e.stopPropagation();
-    const trimmed = name.trim();
-    if (!trimmed || trimmed === category.name) return onDone();
-    rename.mutate({ id: category.id, name: trimmed }, { onSuccess: onDone });
-  }
-
-  return (
-    <form className="flex flex-col gap-4" onSubmit={onSubmit}>
-      <DialogHeader>
-        <DialogTitle>Rename category</DialogTitle>
-      </DialogHeader>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={id}>Name</Label>
-        <Input
-          id={id}
-          value={name}
-          maxLength={100}
-          autoFocus
-          aria-invalid={rename.isError || undefined}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (rename.isError) rename.reset();
-          }}
-        />
-        {rename.isError && (
-          <p className="text-destructive text-sm" role="alert">
-            {apiErrorMessage(rename.error, "Could not rename the category.")}
-          </p>
-        )}
-      </div>
-      <DialogFooter>
-        <Button type="submit" disabled={!name.trim() || rename.isPending}>
-          {rename.isPending ? "Saving…" : "Rename"}
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }
 

@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  type BindingAccess,
   useAdminCategories,
   useAdminRoles,
   useCreateRole,
@@ -172,11 +173,10 @@ function Bindings({ role }: { role: Role }) {
   const setBinding = useSetBinding();
   const deleteBinding = useDeleteBinding();
   const onError = (e: unknown) => toast.error(apiErrorMessage(e, "Could not update the access."));
-  const update = (b: RoleBinding, canRead: boolean, canWrite: boolean) =>
-    setBinding.mutate(
-      { roleId: role.id, categoryId: b.category_id, canRead, canWrite },
-      { onError },
-    );
+  const update = (b: RoleBinding, access: BindingAccess) =>
+    setBinding.mutate({ roleId: role.id, categoryId: b.category_id, access }, { onError });
+  const remove = (b: RoleBinding) =>
+    deleteBinding.mutate({ roleId: role.id, categoryId: b.category_id }, { onError });
 
   return (
     <div className="flex flex-col gap-3">
@@ -194,8 +194,11 @@ function Bindings({ role }: { role: Role }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Category</TableHead>
-                  <TableHead className="w-20 text-center">Read</TableHead>
-                  <TableHead className="w-20 text-center">Write</TableHead>
+                  <TableHead className="w-16 text-center" title="Titles only, no content">
+                    View
+                  </TableHead>
+                  <TableHead className="w-16 text-center">Read</TableHead>
+                  <TableHead className="w-16 text-center">Write</TableHead>
                   <TableHead className="w-10">
                     <span className="sr-only">Remove</span>
                   </TableHead>
@@ -210,19 +213,28 @@ function Bindings({ role }: { role: Role }) {
                         owner {b.owner_username || "—"}
                       </span>
                     </TableCell>
+                    {/* Write → read → view: ticking a level ticks the ones before it,
+                        unticking one unticks the ones after it; unticking view
+                        removes the binding. */}
+                    <TableCell className="text-center">
+                      <Checkbox
+                        aria-label={`View ${b.category_name}`}
+                        checked={b.can_view}
+                        onCheckedChange={(c) => (c === true ? update(b, "view") : remove(b))}
+                      />
+                    </TableCell>
                     <TableCell className="text-center">
                       <Checkbox
                         aria-label={`Read ${b.category_name}`}
                         checked={b.can_read}
-                        // Write implies read: unticking read removes the binding.
-                        onCheckedChange={(c) => update(b, c === true, c === true && b.can_write)}
+                        onCheckedChange={(c) => update(b, c === true ? "read" : "view")}
                       />
                     </TableCell>
                     <TableCell className="text-center">
                       <Checkbox
                         aria-label={`Write ${b.category_name}`}
                         checked={b.can_write}
-                        onCheckedChange={(c) => update(b, true, c === true)}
+                        onCheckedChange={(c) => update(b, c === true ? "write" : "read")}
                       />
                     </TableCell>
                     <TableCell>
@@ -230,12 +242,7 @@ function Bindings({ role }: { role: Role }) {
                         variant="ghost"
                         size="icon-xs"
                         aria-label={`Remove ${b.category_name}`}
-                        onClick={() =>
-                          deleteBinding.mutate(
-                            { roleId: role.id, categoryId: b.category_id },
-                            { onError },
-                          )
-                        }
+                        onClick={() => remove(b)}
                       >
                         <XIcon />
                       </Button>
@@ -256,7 +263,7 @@ function AddBinding({ role }: { role: Role }) {
   const categories = useAdminCategories();
   const setBinding = useSetBinding();
   const [categoryId, setCategoryId] = useState("");
-  const [access, setAccess] = useState<"read" | "write">("read");
+  const [access, setAccess] = useState<BindingAccess>("read");
   const [confirming, setConfirming] = useState(false);
   const bound = new Set(role.bindings.map((b) => b.category_id));
   const available = (categories.data ?? []).filter((c) => !bound.has(c.id));
@@ -266,7 +273,7 @@ function AddBinding({ role }: { role: Role }) {
   const add = () => {
     if (!selected) return;
     setBinding.mutate(
-      { roleId: role.id, categoryId: selected.id, canRead: true, canWrite: access === "write" },
+      { roleId: role.id, categoryId: selected.id, access },
       {
         onSuccess: () => setCategoryId(""),
         onError: (err) => toast.error(apiErrorMessage(err, "Could not add the category.")),
@@ -296,11 +303,15 @@ function AddBinding({ role }: { role: Role }) {
           ))}
         </SelectContent>
       </Select>
-      <Select value={access} onValueChange={(v) => setAccess(v === "write" ? "write" : "read")}>
+      <Select
+        value={access}
+        onValueChange={(v) => setAccess(v === "write" || v === "view" ? v : "read")}
+      >
         <SelectTrigger size="sm" className="w-36" aria-label="Access">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
+          <SelectItem value="view">View (titles only)</SelectItem>
           <SelectItem value="read">Read</SelectItem>
           <SelectItem value="write">Read &amp; write</SelectItem>
         </SelectContent>
@@ -319,8 +330,12 @@ function AddBinding({ role }: { role: Role }) {
             <AlertDialogTitle>Share {selected?.name} with every user?</AlertDialogTitle>
             <AlertDialogDescription>
               Every user has the built-in user role, so all of them will be able to{" "}
-              {access === "write" ? "read and edit" : "read"} this category and its documents,
-              including users created later.
+              {access === "write"
+                ? "read and edit this category and its documents"
+                : access === "read"
+                  ? "read this category and its documents"
+                  : "see this category and its document titles (not their content)"}
+              , including users created later.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

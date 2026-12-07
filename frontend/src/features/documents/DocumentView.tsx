@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon, HistoryIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
+import { HistoryIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +13,8 @@ import { usePreferences } from "@/lib/api/preferences";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { ArchiveButton, IconButton } from "./DocumentActions";
+import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
+import { documentLink } from "./links";
 import { ShareMenu } from "./ShareMenu";
 
 const Preview = lazy(loadPreview);
@@ -54,8 +56,8 @@ function ContentSkeleton() {
 }
 
 /**
- * /d/<id>: the default, read-only view of a note: rendered Markdown, no Monaco.
- * "Edit" (or E) opens /d/<id>?edit=true for users who can write the category.
+ * /docs/<path>: the default, read-only view of a note: rendered Markdown, no Monaco.
+ * "Edit" (or E) opens /docs/<path>?edit=true for users who can write the category.
  */
 export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => void }) {
   const categories = useCategories();
@@ -67,7 +69,6 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const canWrite = category?.can_write ?? false;
   const syntaxTheme = prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME;
   const fontSize = prefs?.note_text_size ?? 16;
-  const folders = doc.folder ? doc.folder.split("/") : [];
 
   useEditShortcut(canWrite, onEdit);
 
@@ -77,27 +78,13 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 md:px-4">
           <div className="flex min-w-0 flex-1 flex-col">
-            <nav
-              aria-label="Location"
-              className="flex min-w-0 items-center gap-1 text-muted-foreground text-xs"
-            >
-              <span className="truncate">{category?.name ?? "…"}</span>
-              {folders.map((f, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: path segments, fixed order
-                <span key={i} className="flex min-w-0 items-center gap-1">
-                  <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{f}</span>
-                </span>
-              ))}
-            </nav>
+            <DocumentBreadcrumb categoryId={doc.category_id} folder={doc.folder} />
             <h1 className="truncate font-semibold text-lg leading-7">{doc.title || "Untitled"}</h1>
           </div>
           <div className="flex items-center gap-1">
-            {canWrite && (
+            {canWrite && category && (
               <Link
-                to="/d/$docId"
-                params={{ docId: String(doc.id) }}
-                search={{ edit: true }}
+                {...documentLink(doc, category.slug, true)}
                 replace
                 className={buttonVariants({ size: "sm" })}
                 title="Edit (E)"
@@ -125,11 +112,9 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
         {doc.content.trim() === "" && !doc.missing ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground text-sm">
             <p>This note is empty.</p>
-            {canWrite && (
+            {canWrite && category && (
               <Link
-                to="/d/$docId"
-                params={{ docId: String(doc.id) }}
-                search={{ edit: true }}
+                {...documentLink(doc, category.slug, true)}
                 replace
                 className="underline underline-offset-4"
               >

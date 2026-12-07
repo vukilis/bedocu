@@ -48,7 +48,7 @@ export function CategoriesPanel() {
   for (const r of roles.data ?? []) {
     for (const b of r.bindings) {
       const list = sharedVia.get(b.category_id) ?? [];
-      list.push(b.can_write ? `${r.name} (write)` : r.name);
+      list.push(b.can_write ? `${r.name} (write)` : b.can_read ? r.name : `${r.name} (view)`);
       sharedVia.set(b.category_id, list);
     }
   }

@@ -43,7 +43,7 @@ function PublicSharePage() {
 
   const title = doc.data?.title;
   useEffect(() => {
-    document.title = title ? `${title} · bedocu` : "bedocu";
+    document.title = title ? `${title} · BeDocu` : "BeDocu";
   }, [title]);
 
   return (

@@ -14,6 +14,7 @@ type BindingResponse struct {
 	CategoryID    int64  `json:"category_id"`
 	CategoryName  string `json:"category_name"`
 	OwnerUsername string `json:"owner_username"`
+	CanView       bool   `json:"can_view"` // always true: the binding itself grants view
 	CanRead       bool   `json:"can_read"`
 	CanWrite      bool   `json:"can_write"`
 }
@@ -38,6 +39,7 @@ type RoleRequest struct {
 
 // BindingRequest is the body of PUT /admin/roles/{id}/categories/{cid}.
 type BindingRequest struct {
+	CanView  bool `json:"can_view"`
 	CanRead  bool `json:"can_read"`
 	CanWrite bool `json:"can_write"`
 }
@@ -47,7 +49,7 @@ func roleResponse(r rbac.Role) RoleResponse {
 	for i, b := range r.Bindings {
 		bs[i] = BindingResponse{
 			CategoryID: b.CategoryID, CategoryName: b.CategoryName, OwnerUsername: b.OwnerUsername,
-			CanRead: b.CanRead, CanWrite: b.CanWrite,
+			CanView: b.View, CanRead: b.Read, CanWrite: b.Write,
 		}
 	}
 	return RoleResponse{
@@ -160,8 +162,9 @@ func bindingIDs(w http.ResponseWriter, r *http.Request) (roleID, catID int64, ok
 	return roleID, catID, true
 }
 
-// PUT /api/v1/admin/roles/{id}/categories/{cid} {"can_read":true,"can_write":false}
-// can_write implies can_read; both false removes the binding.
+// PUT /api/v1/admin/roles/{id}/categories/{cid} {"can_view":true,"can_read":false,"can_write":false}
+// can_write implies can_read, which implies can_view; all false removes the
+// binding. can_view alone is view-only: titles, no content.
 func handleAdminSetBinding(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		roleID, catID, ok := bindingIDs(w, r)
@@ -172,12 +175,13 @@ func handleAdminSetBinding(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 1<<10, &req) {
 			return
 		}
-		if err := d.Roles.SetBinding(r.Context(), roleID, catID, req.CanRead, req.CanWrite); err != nil {
+		g := rbac.Grant{View: req.CanView, Read: req.CanRead, Write: req.CanWrite}
+		if err := d.Roles.SetBinding(r.Context(), roleID, catID, g); err != nil {
 			writeAdminError(w, r, d, "set binding", err)
 			return
 		}
 		logAdmin(d, r, "binding_set", "role", roleID, map[string]any{
-			"category_id": catID, "can_read": req.CanRead || req.CanWrite, "can_write": req.CanWrite,
+			"category_id": catID, "can_view": g.View || g.Read || g.Write, "can_read": g.Read || g.Write, "can_write": g.Write,
 		})
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
@@ -204,7 +208,7 @@ func handleAdminDeleteBinding(d Deps) http.HandlerFunc {
 // categories).
 func handleAdminListCategories(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		list, err := d.RBAC.Readable(r.Context(), auth.UserFromContext(r.Context()))
+		list, err := d.RBAC.Visible(r.Context(), auth.UserFromContext(r.Context()))
 		if err != nil {
 			internalError(w, r, d, "list categories", err)
 			return

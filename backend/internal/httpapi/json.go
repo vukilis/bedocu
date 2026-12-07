@@ -23,6 +23,7 @@ const (
 	CodePreconditionRequired = "precondition_required" // 428: document save without If-Match
 	CodeCategoryNameTaken    = "category_name_taken"   // 409: owner already has a category with this name
 	CodeCategoryNotEmpty     = "category_not_empty"    // 409: delete of a category with documents
+	CodeFolderTaken          = "folder_taken"          // 409: folder rename onto an existing folder
 	CodeVersionConflict      = "version_conflict"      // 409: stale If-Match; body also has "current"
 
 	CodeTooLarge        = "too_large"        // 413: upload over uploads.max_upload_mb
@@ -36,6 +37,8 @@ const (
 	CodeWrongPassword = "wrong_password" // 400: current password check failed (password change, account delete)
 
 	CodeShareExists = "share_exists" // 409: the document already has a live public link
+
+	CodeViewOnly = "view_only" // 403: document content in a view-only category; body also has "document"
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

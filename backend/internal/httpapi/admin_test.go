@@ -131,9 +131,17 @@ func TestAdminShareFlow(t *testing.T) {
 	}
 
 	bind := fmt.Sprintf("/api/v1/admin/roles/%d/categories/%d", role.ID, cat.ID)
+	// View-only: the list works, the content does not.
+	rec = e.as("admin", http.MethodPut, bind, `{"can_view":true}`)
+	wantStatus(t, rec, http.StatusOK, "")
+	if r := decodeBody[RoleResponse](t, rec); len(r.Bindings) != 1 || !r.Bindings[0].CanView || r.Bindings[0].CanRead || r.Bindings[0].CanWrite {
+		t.Fatalf("view binding = %+v", r.Bindings)
+	}
+	wantStatus(t, e.as("bob", http.MethodGet, catPath, ""), http.StatusOK, "")
+
 	rec = e.as("admin", http.MethodPut, bind, `{"can_read":true,"can_write":false}`)
 	wantStatus(t, rec, http.StatusOK, "")
-	if r := decodeBody[RoleResponse](t, rec); len(r.Bindings) != 1 || r.Bindings[0].CategoryName != "Secret" || r.Bindings[0].OwnerUsername != "alice" {
+	if r := decodeBody[RoleResponse](t, rec); len(r.Bindings) != 1 || r.Bindings[0].CategoryName != "Secret" || r.Bindings[0].OwnerUsername != "alice" || !r.Bindings[0].CanView || !r.Bindings[0].CanRead {
 		t.Fatalf("bindings = %+v", r.Bindings)
 	}
 	// Read: list works, creating a document is forbidden (readable, so 403).

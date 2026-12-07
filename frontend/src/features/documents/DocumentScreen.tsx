@@ -4,9 +4,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PageTitle } from "@/features/topnav/slot";
 import { useCategories } from "@/lib/api/categories";
 import { isApiError } from "@/lib/api/client";
-import { useDocument } from "@/lib/api/documents";
+import { useDocument, viewOnlyDocument } from "@/lib/api/documents";
 import { DocumentEditor } from "./DocumentEditor";
 import { DocumentView } from "./DocumentView";
+import { DocumentViewOnly } from "./DocumentViewOnly";
 
 export function DocumentSkeleton() {
   return (
@@ -39,7 +40,8 @@ export function DocumentNotFound({ error = false }: { error?: boolean }) {
 
 /**
  * A note by id: the read view, or the editor when `edit` is set and the user
- * can write the category (read-only users always get the read view).
+ * can write the category (read-only users always get the read view). In a
+ * view-only category only the title and last change are shown.
  */
 export function DocumentScreen({
   id,
@@ -55,6 +57,8 @@ export function DocumentScreen({
 
   if (doc.isPending) return <DocumentSkeleton />;
   if (doc.isError) {
+    const viewOnly = viewOnlyDocument(doc.error);
+    if (viewOnly) return <DocumentViewOnly doc={viewOnly} />;
     return <DocumentNotFound error={!(isApiError(doc.error) && doc.error.status === 404)} />;
   }
   const category = categories.data?.find((c) => c.id === doc.data.category_id);

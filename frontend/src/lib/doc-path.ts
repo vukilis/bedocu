@@ -1,8 +1,8 @@
-// Readable note links: /docs/<category-slug>/[<folder>/...]<doc-slug>, the
+// Readable note URLs: /docs/<category-slug>/[<folder>/...]<doc-slug>, the
 // same path as the file under notes/ (without ".md"). Category slugs are
 // unique globally and a document slug is unique per (category, folder), so a
-// path names one note. Unlike /d/<id>, it changes when the note is renamed
-// or moved.
+// path names one note. It is what the address bar shows for an open note;
+// unlike /d/<id>, it changes when the note is renamed or moved.
 
 export const DOCS_PREFIX = "/docs/";
 
@@ -13,10 +13,18 @@ export interface DocumentLocation {
   slug: string;
 }
 
+function segments({ category, folder, slug }: DocumentLocation): string[] {
+  return [category, ...(folder ? folder.split("/") : []), slug];
+}
+
 /** "/docs/projekat/api/v2/plan-rada" for a note in folder "api/v2" of category "projekat". */
-export function documentPath({ category, folder, slug }: DocumentLocation): string {
-  const segments = [category, ...(folder ? folder.split("/") : []), slug];
-  return DOCS_PREFIX + segments.map(encodeURIComponent).join("/");
+export function documentPath(loc: DocumentLocation): string {
+  return DOCS_PREFIX + segments(loc).map(encodeURIComponent).join("/");
+}
+
+/** The /docs/$ route's splat param ("projekat/api/v2/plan-rada"); the router encodes it. */
+export function documentSplat(loc: DocumentLocation): string {
+  return segments(loc).join("/");
 }
 
 /**

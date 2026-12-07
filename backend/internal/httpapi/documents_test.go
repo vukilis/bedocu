@@ -137,8 +137,19 @@ func jsonString(s string) string {
 
 func (e *notesEnv) grant(t *testing.T, user string, catID int64, write bool) {
 	t.Helper()
+	e.bind(t, user, catID, true, write)
+}
+
+// grantView gives user a view-only binding on catID (titles, no content).
+func (e *notesEnv) grantView(t *testing.T, user string, catID int64) {
+	t.Helper()
+	e.bind(t, user, catID, false, false)
+}
+
+func (e *notesEnv) bind(t *testing.T, user string, catID int64, read, write bool) {
+	t.Helper()
 	ctx := context.Background()
-	role, err := e.db.Write.CreateRole(ctx, gen.CreateRoleParams{Name: fmt.Sprintf("r-%s-%d-%v", user, catID, write), CreatedAt: 1})
+	role, err := e.db.Write.CreateRole(ctx, gen.CreateRoleParams{Name: fmt.Sprintf("r-%s-%d-%v-%v", user, catID, read, write), CreatedAt: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,9 +157,71 @@ func (e *notesEnv) grant(t *testing.T, user string, catID int64, write bool) {
 		t.Fatal(err)
 	}
 	if _, err := e.db.WriteDB.ExecContext(ctx,
-		"INSERT INTO category_permissions (role_id, category_id, can_read, can_write) VALUES (?, ?, 1, ?)",
-		role.ID, catID, write); err != nil {
+		"INSERT INTO category_permissions (role_id, category_id, can_read, can_write) VALUES (?, ?, ?, ?)",
+		role.ID, catID, read, write); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A view-only binding shows the category and its document titles; content,
+// versions, search hits and edits stay off limits.
+func TestViewOnlyAccess(t *testing.T) {
+	e := newNotesEnv(t)
+	cat := e.createCategory(t, "alice", "Handbook")
+	doc := e.createDocument(t, "alice", cat.ID, "Onboarding", "secret onboarding steps")
+	docPath := fmt.Sprintf("/api/v1/documents/%d", doc.ID)
+	listPath := fmt.Sprintf("/api/v1/categories/%d/documents", cat.ID)
+
+	wantStatus(t, e.as("bob", http.MethodGet, listPath, ""), http.StatusNotFound, CodeNotFound)
+	e.grantView(t, "bob", cat.ID)
+
+	rec := e.as("bob", http.MethodGet, "/api/v1/categories", "")
+	wantStatus(t, rec, http.StatusOK, "")
+	cats := decodeBody[struct{ Items []CategoryResponse }](t, rec)
+	if len(cats.Items) != 1 || !cats.Items[0].Shared || cats.Items[0].CanRead || cats.Items[0].CanWrite || cats.Items[0].CanManage {
+		t.Fatalf("categories = %+v", cats.Items)
+	}
+
+	rec = e.as("bob", http.MethodGet, listPath, "")
+	wantStatus(t, rec, http.StatusOK, "")
+	if p := decodeBody[DocumentPage](t, rec); len(p.Items) != 1 || p.Items[0].Title != "Onboarding" {
+		t.Fatalf("documents = %+v", p.Items)
+	}
+
+	rec = e.as("bob", http.MethodGet, docPath, "")
+	wantStatus(t, rec, http.StatusForbidden, CodeViewOnly)
+	if strings.Contains(rec.Body.String(), "secret") {
+		t.Fatalf("view-only body leaks content: %s", rec.Body.String())
+	}
+	if b := decodeBody[ViewOnlyBody](t, rec); b.Document.ID != doc.ID || b.Document.Title != "Onboarding" || b.Document.CategoryID != cat.ID {
+		t.Fatalf("view-only body = %+v", b)
+	}
+
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, docPath + "/versions", ""},
+		{http.MethodPut, docPath, `{"title":"x","content":"y"}`},
+		{http.MethodDelete, docPath, ""},
+		{http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"x"}`, cat.ID)},
+		{http.MethodPatch, fmt.Sprintf("/api/v1/categories/%d", cat.ID), `{"name":"x"}`},
+	} {
+		rec := e.as("bob", c.method, c.path, c.body, withHeader("If-Match", fmt.Sprint(doc.Version)))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s: %d, want 403: %s", c.method, c.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	rec = e.as("bob", http.MethodGet, "/api/v1/search?q=onboarding", "")
+	wantStatus(t, rec, http.StatusOK, "")
+	if p := decodeBody[SearchPage](t, rec); len(p.Items) != 0 {
+		t.Fatalf("search leaks view-only documents: %+v", p.Items)
+	}
+
+	// A read grant on top lifts the restriction.
+	e.grant(t, "bob", cat.ID, false)
+	rec = e.as("bob", http.MethodGet, docPath, "")
+	wantStatus(t, rec, http.StatusOK, "")
+	if d := decodeBody[DocumentResponse](t, rec); d.Content != "secret onboarding steps" {
+		t.Fatalf("content = %q", d.Content)
 	}
 }
 
@@ -322,4 +395,96 @@ func TestDocumentsAPI(t *testing.T) {
 
 	// Anonymous: 401.
 	wantStatus(t, e.do(http.MethodGet, docURL, ""), http.StatusUnauthorized, CodeUnauthorized)
+}
+
+func TestMoveDocumentAPI(t *testing.T) {
+	e := newNotesEnv(t)
+	cat := e.createCategory(t, "alice", "Docs")
+	other := e.createCategory(t, "alice", "Other")
+	bobCat := e.createCategory(t, "bob", "Bob")
+	doc := e.createDocument(t, "alice", cat.ID, "Guide", "hello")
+	moveURL := fmt.Sprintf("/api/v1/documents/%d/move", doc.ID)
+	move := func(user string, catID int64, folder, version string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"category_id":%d,"folder":%s}`, catID, jsonString(folder))
+		return e.as(user, http.MethodPost, moveURL, body, withHeader("If-Match", version))
+	}
+
+	wantStatus(t, e.as("alice", http.MethodPost, moveURL, `{"folder":"x"}`), http.StatusPreconditionRequired, CodePreconditionRequired)
+	wantStatus(t, move("bob", cat.ID, "x", "1"), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, move("alice", bobCat.ID, "", "1"), http.StatusNotFound, CodeNotFound)
+
+	// Into a folder of the same category (category_id absent = keep).
+	rec := e.as("alice", http.MethodPost, moveURL, `{"folder":"API docs/v2"}`, withHeader("If-Match", "1"))
+	wantStatus(t, rec, http.StatusOK, "")
+	if m := decodeBody[DocumentResponse](t, rec); m.Folder != "api-docs/v2" || m.Version != 2 || m.Content != "hello" || m.Title != "Guide" {
+		t.Fatalf("moved = %+v", m)
+	}
+	if !e.exists("docs/api-docs/v2/guide.md") || e.exists("docs/guide.md") {
+		t.Fatal("file not moved into the folder")
+	}
+
+	// Stale version.
+	wantStatus(t, move("alice", other.ID, "", "1"), http.StatusConflict, CodeVersionConflict)
+
+	// To another category: read-only access there → 403; write → allowed.
+	e.grant(t, "bob", cat.ID, true)
+	e.grant(t, "bob", other.ID, false)
+	wantStatus(t, move("bob", other.ID, "", "2"), http.StatusForbidden, CodeForbidden)
+	e.grant(t, "bob", other.ID, true)
+	rec = move("bob", other.ID, "", "2")
+	wantStatus(t, rec, http.StatusOK, "")
+	if m := decodeBody[DocumentResponse](t, rec); m.CategoryID != other.ID || m.Folder != "" || m.UpdatedBy == nil || m.UpdatedBy.Username != "bob" {
+		t.Fatalf("moved = %+v", m)
+	}
+	if !e.exists("other/guide.md") || e.exists("docs/api-docs") {
+		t.Fatal("file not moved to the other category")
+	}
+
+	// Invalid folder.
+	wantStatus(t, move("alice", other.ID, "a/b/c/d/e/f/g/h/i", "3"), http.StatusBadRequest, CodeBadRequest)
+}
+
+func TestRenameFolderAPI(t *testing.T) {
+	e := newNotesEnv(t)
+	cat := e.createCategory(t, "alice", "Docs")
+	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
+		fmt.Sprintf(`{"category_id":%d,"folder":"api/v2","title":"Auth","content":"a"}`, cat.ID))
+	wantStatus(t, rec, http.StatusCreated, "")
+	doc := decodeBody[DocumentResponse](t, rec)
+	e.createDocument(t, "alice", cat.ID, "Root", "r")
+	url := fmt.Sprintf("/api/v1/categories/%d/folders/rename", cat.ID)
+	rename := func(user, folder, name string) *httptest.ResponseRecorder {
+		return e.as(user, http.MethodPost, url, fmt.Sprintf(`{"folder":%s,"name":%s}`, jsonString(folder), jsonString(name)))
+	}
+
+	// Hidden → 404, view-only and read-only → 403.
+	wantStatus(t, rename("bob", "api", "x"), http.StatusNotFound, CodeNotFound)
+	e.grantView(t, "bob", cat.ID)
+	wantStatus(t, rename("bob", "api", "x"), http.StatusForbidden, CodeForbidden)
+	e.grant(t, "bob", cat.ID, false)
+	wantStatus(t, rename("bob", "api", "x"), http.StatusForbidden, CodeForbidden)
+
+	wantStatus(t, rename("alice", "nope", "x"), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, rename("alice", "api", "a/b"), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, rename("alice", "", "x"), http.StatusBadRequest, CodeBadRequest)
+
+	// A writer may rename; the document follows with a new version.
+	e.grant(t, "bob", cat.ID, true)
+	rec = rename("bob", "api/v2", "V 3")
+	wantStatus(t, rec, http.StatusOK, "")
+	if got := decodeBody[RenameFolderResponse](t, rec); got.Folder != "api/v-3" {
+		t.Fatalf("folder = %q", got.Folder)
+	}
+	if !e.exists("docs/api/v-3/auth.md") || e.exists("docs/api/v2") {
+		t.Fatal("folder not renamed on disk")
+	}
+	rec = e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/documents/%d", doc.ID), "")
+	if d := decodeBody[DocumentResponse](t, rec); d.Folder != "api/v-3" || d.Version != doc.Version+1 {
+		t.Fatalf("document after rename = %q v%d", d.Folder, d.Version)
+	}
+
+	// Onto an existing folder → 409.
+	e.as("alice", http.MethodPost, "/api/v1/documents",
+		fmt.Sprintf(`{"category_id":%d,"folder":"api/old","title":"Old","content":"o"}`, cat.ID))
+	wantStatus(t, rename("alice", "api/old", "v-3"), http.StatusConflict, CodeFolderTaken)
 }

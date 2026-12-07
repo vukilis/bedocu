@@ -22,6 +22,7 @@ type CategoryResponse struct {
 	OwnerUsername string `json:"owner_username"`
 	Owned         bool   `json:"owned"`
 	Shared        bool   `json:"shared"`     // visible through a role, not owned
+	CanRead       bool   `json:"can_read"`   // read document content (false: view-only, titles only)
 	CanWrite      bool   `json:"can_write"`  // create/edit documents
 	CanManage     bool   `json:"can_manage"` // rename/delete: owner or admin
 	DocumentCount int64  `json:"document_count"`
@@ -32,10 +33,10 @@ type CategoryRequest struct {
 	Name string `json:"name"`
 }
 
-func categoryResponse(c rbac.ReadableCategory) CategoryResponse {
+func categoryResponse(c rbac.VisibleCategory) CategoryResponse {
 	return CategoryResponse{
 		ID: c.ID, Name: c.Name, Slug: c.Slug, OwnerID: c.OwnerID, OwnerUsername: c.OwnerUsername,
-		Owned: c.Owned, Shared: c.Shared, CanWrite: c.CanWrite, CanManage: c.CanManage, DocumentCount: c.DocumentCount,
+		Owned: c.Owned, Shared: c.Shared, CanRead: c.CanRead, CanWrite: c.CanWrite, CanManage: c.CanManage, DocumentCount: c.DocumentCount,
 	}
 }
 
@@ -45,6 +46,7 @@ func registerCategoryRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("PATCH /api/v1/categories/{id}", handleRenameCategory(d))
 	api.HandleFunc("DELETE /api/v1/categories/{id}", handleDeleteCategory(d))
 	api.HandleFunc("GET /api/v1/categories/{id}/documents", handleListCategoryDocuments(d))
+	api.HandleFunc("POST /api/v1/categories/{id}/folders/rename", handleRenameFolder(d))
 }
 
 // pathID parses the {id} path value; ok=false means a 404 was written.
@@ -80,7 +82,7 @@ func authorize(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, 
 	case err != nil:
 		internalError(w, r, d, "rbac", err)
 		return false
-	case !a.Read:
+	case !a.View:
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 		return false
 	case !a.Allows(act):
@@ -105,6 +107,8 @@ func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string
 		WriteError(w, http.StatusConflict, CodeCategoryNameTaken, "you already have a category with this name")
 	case errors.Is(err, notes.ErrNotEmpty):
 		WriteError(w, http.StatusConflict, CodeCategoryNotEmpty, "the category still has documents (including archived ones) or other files")
+	case errors.Is(err, notes.ErrFolderTaken):
+		WriteError(w, http.StatusConflict, CodeFolderTaken, "a folder with this name already exists here")
 	case errors.As(err, &inv):
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, inv.Msg)
 	default:
@@ -114,7 +118,7 @@ func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string
 
 // writeCategory answers with category id as the current user sees it.
 func writeCategory(w http.ResponseWriter, r *http.Request, d Deps, status int, id int64) {
-	c, ok, err := d.RBAC.ReadableOne(r.Context(), auth.UserFromContext(r.Context()), id)
+	c, ok, err := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
 	if err != nil {
 		internalError(w, r, d, "load category", err)
 		return
@@ -127,10 +131,10 @@ func writeCategory(w http.ResponseWriter, r *http.Request, d Deps, status int, i
 	WriteJSON(w, status, categoryResponse(c))
 }
 
-// GET /api/v1/categories: the readable set, owned first, then by name.
+// GET /api/v1/categories: the visible set, owned first, then by name.
 func handleListCategories(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		list, err := d.RBAC.Readable(r.Context(), auth.UserFromContext(r.Context()))
+		list, err := d.RBAC.Visible(r.Context(), auth.UserFromContext(r.Context()))
 		if err != nil {
 			internalError(w, r, d, "list categories", err)
 			return
@@ -179,7 +183,7 @@ func handleRenameCategory(d Deps) http.HandlerFunc {
 		if !authorize(w, r, d, rbac.Manage, id) {
 			return
 		}
-		old, _, _ := d.RBAC.ReadableOne(r.Context(), auth.UserFromContext(r.Context()), id)
+		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
 		c, err := d.Notes.RenameCategory(r.Context(), id, req.Name)
 		if err != nil {
 			writeNotesError(w, r, d, "rename category", err)
@@ -195,6 +199,51 @@ func handleRenameCategory(d Deps) http.HandlerFunc {
 	}
 }
 
+// RenameFolderRequest is the body of POST /categories/{id}/folders/rename.
+type RenameFolderRequest struct {
+	Folder string `json:"folder"` // current path, e.g. "api/v2"
+	Name   string `json:"name"`   // new last segment, slugified ("V 3" → "v-3")
+}
+
+// RenameFolderResponse carries the folder's new path.
+// Keep in sync with RenameFolderResponse in frontend/src/lib/api/types.ts.
+type RenameFolderResponse struct {
+	Folder string `json:"folder"`
+}
+
+// POST /api/v1/categories/{id}/folders/rename: rename a folder's last
+// segment; its documents follow (write access to the category).
+func handleRenameFolder(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var req RenameFolderRequest
+		if !decodeJSON(w, r, 4<<10, &req) {
+			return
+		}
+		if !authorize(w, r, d, rbac.Write, id) {
+			return
+		}
+		folder, n, err := d.Notes.RenameFolder(r.Context(), id, req.Folder, req.Name)
+		if err != nil {
+			writeNotesError(w, r, d, "rename folder", err)
+			return
+		}
+		if n > 0 {
+			c, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
+			old, _ := notes.CleanFolder(req.Folder)
+			record(d, r, audit.Entry{
+				Category: audit.CatCategory, Action: "folder_rename", TargetType: "category", TargetID: audit.ID(id),
+				Meta: map[string]any{"name": c.Name, "old_folder": old, "folder": folder, "documents": n},
+			})
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, RenameFolderResponse{Folder: folder})
+	}
+}
+
 // DELETE /api/v1/categories/{id}: delete if empty (owner or admin).
 func handleDeleteCategory(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +251,7 @@ func handleDeleteCategory(d Deps) http.HandlerFunc {
 		if !ok || !authorize(w, r, d, rbac.Manage, id) {
 			return
 		}
-		old, _, _ := d.RBAC.ReadableOne(r.Context(), auth.UserFromContext(r.Context()), id)
+		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
 		if err := d.Notes.DeleteCategory(r.Context(), id); err != nil {
 			writeNotesError(w, r, d, "delete category", err)
 			return
@@ -219,7 +268,8 @@ func handleDeleteCategory(d Deps) http.HandlerFunc {
 func handleListCategoryDocuments(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
-		if !ok || !authorize(w, r, d, rbac.Read, id) {
+		// View is enough: the list carries titles, never content.
+		if !ok || !authorize(w, r, d, rbac.View, id) {
 			return
 		}
 		limit := notes.MaxPageSize

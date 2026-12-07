@@ -10,9 +10,20 @@ import {
   PencilIcon,
   SaveIcon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictDialog } from "./ConflictDialog";
 import { ArchiveButton, IconButton } from "./DocumentActions";
+import { documentLink } from "./links";
 import { ShareMenu } from "./ShareMenu";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
@@ -169,24 +181,36 @@ function useWarnOnUnload(dirty: boolean) {
   }, [dirty]);
 }
 
-/** Fullscreen and preview toggles. Esc leaves fullscreen (unless a dialog or widget used it). */
-function useViewState() {
+/**
+ * Fullscreen and preview toggles. Esc leaves fullscreen, else calls onClose
+ * (if given); never when a dialog, menu or editor widget already used it.
+ */
+function useViewState(onClose?: () => void) {
   const [fullscreen, setFullscreen] = useState(false);
   const [preview, setPreviewState] = useState(() => loadJSON(PREVIEW_KEY) !== false);
   const setPreview = (on: boolean) => {
     saveJSON(PREVIEW_KEY, on);
     setPreviewState(on);
   };
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const fullscreenRef = useRef(fullscreen);
+  fullscreenRef.current = fullscreen;
   useEffect(() => {
-    if (!fullscreen) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       if (document.querySelector("[role=dialog], [role=alertdialog]")) return;
-      setFullscreen(false);
+      if (fullscreenRef.current) {
+        e.preventDefault();
+        setFullscreen(false);
+      } else if (closeRef.current) {
+        e.preventDefault();
+        closeRef.current();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen]);
+  }, []);
   return { fullscreen, setFullscreen, preview, setPreview };
 }
 
@@ -238,6 +262,8 @@ interface ShellProps {
   footer?: ReactNode;
   uploadFile: (file: File) => Promise<string | null>;
   onSave: () => void;
+  /** Esc (outside fullscreen, dialogs and editor widgets) calls this. */
+  onClose?: () => void;
   /**
    * Where the content's relative attachment links point (the saved location).
    * Defaults to the draft's; differs while a move to another folder or
@@ -256,13 +282,14 @@ function EditorShell({
   footer,
   uploadFile,
   onSave,
+  onClose,
   linkBase,
 }: ShellProps) {
   const titleId = useId();
   const categoryId = useId();
   const folderId = useId();
   const ep = useEditorPrefs();
-  const view = useViewState();
+  const view = useViewState(onClose);
   const wide = useMediaQuery(DESKTOP_QUERY);
   const handle = useRef<EditorHandle | null>(null);
   const previewScroll = useRef<((ratio: number) => void) | null>(null);
@@ -387,7 +414,7 @@ function EditorShell({
   );
 }
 
-/** /new: an empty note. Saving creates it and opens /d/<id>. */
+/** /new: an empty note. Saving creates it and opens it in the editor at its /docs/... path. */
 export function NewDocumentEditor({
   defaultCategoryId,
   defaultFolder = "",
@@ -433,12 +460,17 @@ export function NewDocumentEditor({
       {
         onSuccess: (doc) => {
           toast.success("Saved");
-          void navigate({
-            to: "/d/$docId",
-            params: { docId: String(doc.id) },
-            search: { edit: true },
-            replace: true,
-          });
+          const category = categories.data?.find((c) => c.id === doc.category_id);
+          void navigate(
+            category
+              ? { ...documentLink(doc, category.slug, true), replace: true }
+              : {
+                  to: "/d/$docId",
+                  params: { docId: String(doc.id) },
+                  search: { edit: true },
+                  replace: true,
+                },
+          );
         },
         onError: (err) => toast.error(apiErrorMessage(err, "Could not save the note.")),
       },
@@ -474,7 +506,7 @@ export function NewDocumentEditor({
 type SaveMode = "auto" | "explicit";
 
 /**
- * /d/<id>?edit=true: edit an existing note (/d/<id> alone is the read view). Saves send If-Match; a 409 opens the
+ * /docs/<path>?edit=true: edit an existing note (without it, the read view). Saves send If-Match; a 409 opens the
  * conflict dialog. Autosave (preference) saves ~1 s after the last change,
  * with at most one request in flight; Save / Ctrl+S always save explicitly
  * (which also records a version).
@@ -500,7 +532,21 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   // "Done" was pressed: back to the read view once everything is saved.
   const [exiting, setExiting] = useState(false);
+  // "Close" with unsaved changes: asking whether to discard them.
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Leaving without saving: the unmount flush below must not save.
+  const discarding = useRef(false);
+  // An edit React has not rendered yet (Monaco updates outside React events),
+  // so Esc right after typing still sees the change.
+  const unrendered = useRef<Draft | null>(null);
   const dirty = !sameDraft(draft, base.draft);
+  useEffect(() => {
+    if (unrendered.current === draft) unrendered.current = null;
+  }, [draft]);
+  const onDraftChange = (d: Draft) => {
+    unrendered.current = d;
+    setDraft(d);
+  };
 
   // A newer server version (refetch, another tab) replaces a clean draft.
   if (doc.version > base.version && !dirty) {
@@ -595,20 +641,22 @@ export function DocumentEditor({ doc }: { doc: Document }) {
     saveRef.current(mode);
   }, [saving]);
 
-  // Autosave: debounce after the last change; never while saving or in conflict.
+  // Autosave: debounce after the last change; never while saving, in
+  // conflict, or while asking whether to discard the changes.
   const debounce = config.data?.autosave_debounce_ms || DEFAULT_AUTOSAVE_MS;
   useEffect(() => {
-    if (!ep.autosave || !dirty || readOnly || saving || conflict || failed === draft) return;
+    if (!ep.autosave || !dirty || readOnly || saving || conflict || confirmClose) return;
+    if (failed === draft) return;
     const t = window.setTimeout(() => saveRef.current("auto"), debounce);
     return () => window.clearTimeout(t);
-  }, [ep.autosave, dirty, readOnly, saving, conflict, failed, draft, debounce]);
+  }, [ep.autosave, dirty, readOnly, saving, conflict, confirmClose, failed, draft, debounce]);
 
   // Leaving the note (SPA navigation) with a pending autosave: flush it.
   const autosaveRef = useRef(ep.autosave);
   autosaveRef.current = ep.autosave;
   useEffect(
     () => () => {
-      if (autosaveRef.current && latest.current.dirty && !inFlight.current) {
+      if (autosaveRef.current && latest.current.dirty && !inFlight.current && !discarding.current) {
         saveRef.current("auto");
       }
     },
@@ -621,7 +669,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   // flight; edits made meanwhile are saved too. A failed save or a conflict
   // cancels it, so nothing unsaved is left behind.
   const exitToView = () =>
-    void navigate({ to: "/d/$docId", params: { docId: String(doc.id) }, replace: true });
+    void navigate(
+      category
+        ? { ...documentLink(doc, category.slug), replace: true }
+        : { to: "/d/$docId", params: { docId: String(doc.id) }, replace: true },
+    );
   const exitRef = useRef(exitToView);
   exitRef.current = exitToView;
   useEffect(() => {
@@ -629,6 +681,19 @@ export function DocumentEditor({ doc }: { doc: Document }) {
     if (dirty && !readOnly) saveRef.current("explicit");
     else exitRef.current();
   }, [exiting, saving, dirty, readOnly]);
+
+  // Close (or Esc): back to the read view without saving. Changes autosave
+  // already sent stay saved; unsaved ones are dropped after a confirmation.
+  const discard = () => {
+    discarding.current = true;
+    queued.current = null;
+    exitToView();
+  };
+  const close = () => {
+    const { draft: d, base: b, readOnly: ro } = latest.current;
+    if (!ro && !sameDraft(unrendered.current ?? d, b.draft)) setConfirmClose(true);
+    else discard();
+  };
 
   let status: ReactNode;
   if (saving) status = "Saving…";
@@ -642,13 +707,24 @@ export function DocumentEditor({ doc }: { doc: Document }) {
       <PageTitle>{draft.title.trim() || "Untitled"}</PageTitle>
       <EditorShell
         draft={draft}
-        onChange={setDraft}
+        onChange={onDraftChange}
         readOnly={readOnly}
         uploadFile={uploadFile}
         onSave={() => save("explicit")}
+        onClose={close}
         linkBase={base.draft}
         actions={
           <>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={close}
+              title="Close without saving (Esc)"
+            >
+              <XIcon />
+              Close
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -732,6 +808,22 @@ export function DocumentEditor({ doc }: { doc: Document }) {
           unversioned.current = false;
         }}
       />
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The editor closes without saving. Changes not saved yet are lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={discard}>
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ConflictDialog
         current={conflict}
         mine={draft.content}

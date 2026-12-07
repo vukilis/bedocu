@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { FolderPlusIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { CreateCategoryDialog } from "@/features/categories/CreateCategoryDialog";
-import { documentQueryOptions } from "@/lib/api/documents";
+import { useActiveDocumentId } from "@/features/documents/links";
+import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
 import { CategoryTree } from "./CategoryTree";
 import { useExpandedCategories } from "./expanded";
 import { SIDEBAR_ID, useSidebar } from "./sidebar-context";
@@ -76,7 +77,7 @@ function SidebarBody() {
           className="flex min-w-0 flex-1 items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <Logo />
-          <span className="truncate">bedocu</span>
+          <span className="truncate">BeDocu</span>
         </Link>
         <Button
           variant="ghost"
@@ -121,10 +122,13 @@ function SidebarBody() {
  * fetching (enabled: false still receives cache updates).
  */
 function useExpandActiveCategory(expand: (id: number) => void) {
-  const { docId } = useParams({ strict: false });
-  const id = Number(docId);
-  const doc = useQuery({ ...documentQueryOptions(id), enabled: false });
-  const categoryId = Number.isSafeInteger(id) && id > 0 ? doc.data?.category_id : undefined;
+  const id = useActiveDocumentId();
+  const doc = useQuery({ ...documentQueryOptions(id ?? 0), enabled: false });
+  // A view-only note has no data, but its 403 body carries the category.
+  const categoryId =
+    id !== undefined
+      ? (doc.data?.category_id ?? viewOnlyDocument(doc.error)?.category_id)
+      : undefined;
   useEffect(() => {
     if (categoryId) expand(categoryId);
   }, [categoryId, expand]);

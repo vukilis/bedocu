@@ -1,13 +1,16 @@
 // Package rbac is the single place where category access is decided
 // (AGENTS.md "Permissions (RBAC)"). Handlers call Checker.Can before every
 // service call that touches a category or its documents, and list endpoints
-// use Checker.Readable for the permission-filtered category set.
+// use Checker.Visible (sidebar) or Checker.Readable (content) for the
+// permission-filtered category set.
 //
 // Access rule for a user U and a category C:
 //   - admin:  everything;
-//   - owner:  everything (read, write, manage = rename/delete);
-//   - a role of U with a category_permissions row for C: can_read → read,
-//     can_write → read + write. Manage stays with the owner and admins;
+//   - owner:  everything (view, read, write, manage = rename/delete);
+//   - a role of U with a category_permissions row for C: the row → view
+//     (the category and its document titles), can_read → view + read
+//     (content), can_write → view + read + write. Manage stays with the
+//     owner and admins;
 //   - nobody else has any access (the API answers 404, not 403).
 //
 // The SQL predicates live in internal/db/queries/permissions.sql. All
@@ -29,8 +32,10 @@ import (
 type Action int
 
 const (
-	// Read: see the category and its documents.
-	Read Action = iota + 1
+	// View: see the category and its documents' titles, not their content.
+	View Action = iota + 1
+	// Read: also read the documents' content, versions and attachments.
+	Read
 	// Write: create, edit, move and archive documents in the category.
 	Write
 	// Manage: rename or delete the category itself (owner or admin only).
@@ -39,6 +44,8 @@ const (
 
 func (a Action) String() string {
 	switch a {
+	case View:
+		return "view"
 	case Read:
 		return "read"
 	case Write:
@@ -60,13 +67,15 @@ func New(d *db.DB) *Checker { return &Checker{q: d.Read} }
 
 // Access is the access a user has to one category.
 type Access struct {
-	Read, Write, Manage bool
-	Owned               bool
+	View, Read, Write, Manage bool
+	Owned                     bool
 }
 
 // Allows reports whether the access level permits a.
 func (a Access) Allows(act Action) bool {
 	switch act {
+	case View:
+		return a.View
 	case Read:
 		return a.Read
 	case Write:
@@ -95,6 +104,7 @@ func (c *Checker) Access(ctx context.Context, u *auth.User, categoryID int64) (A
 	owned := row.Owned == 1
 	full := owned || u.IsAdmin()
 	return Access{
+		View:   full || row.RoleView == 1,
 		Read:   full || row.RoleRead == 1 || row.RoleWrite == 1,
 		Write:  full || row.RoleWrite == 1,
 		Manage: full,
@@ -112,8 +122,8 @@ func (c *Checker) Can(ctx context.Context, u *auth.User, act Action, categoryID 
 	return a.Allows(act), nil
 }
 
-// ReadableCategory is one entry of the readable set with u's flags.
-type ReadableCategory struct {
+// VisibleCategory is one entry of the visible set with u's flags.
+type VisibleCategory struct {
 	ID            int64
 	Name          string
 	Slug          string
@@ -121,15 +131,33 @@ type ReadableCategory struct {
 	OwnerUsername string
 	Owned         bool
 	Shared        bool // visible through a role grant and not owned
+	CanRead       bool // false: view-only (titles, no content)
 	CanWrite      bool
 	CanManage     bool
 	DocumentCount int64 // non-archived
 }
 
-// Readable returns the categories u can read (owned ∪ role-granted; admin:
-// all), owned first, then by name (case-insensitive).
-func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]ReadableCategory, error) {
-	return c.readable(ctx, u, 0)
+// Visible returns the categories u can see (owned ∪ role-granted, view-only
+// bindings included; admin: all), owned first, then by name
+// (case-insensitive). This is the sidebar set; use Readable for anything
+// that exposes document content.
+func (c *Checker) Visible(ctx context.Context, u *auth.User) ([]VisibleCategory, error) {
+	return c.visible(ctx, u, 0)
+}
+
+// Readable returns the visible categories whose content u can read.
+func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]VisibleCategory, error) {
+	all, err := c.Visible(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, vc := range all {
+		if vc.CanRead {
+			out = append(out, vc)
+		}
+	}
+	return out, nil
 }
 
 // ReadableIDs returns just the ids of u's readable set (sorted), for
@@ -145,13 +173,13 @@ func (c *Checker) ReadableIDs(ctx context.Context, u *auth.User) ([]int64, error
 	return ids, nil
 }
 
-// ReadableOne returns category id from u's readable set, or ok=false when it
+// VisibleOne returns category id from u's visible set, or ok=false when it
 // does not exist or is hidden from u.
-func (c *Checker) ReadableOne(ctx context.Context, u *auth.User, id int64) (rc ReadableCategory, ok bool, err error) {
+func (c *Checker) VisibleOne(ctx context.Context, u *auth.User, id int64) (rc VisibleCategory, ok bool, err error) {
 	if id <= 0 {
 		return rc, false, nil
 	}
-	list, err := c.readable(ctx, u, id)
+	list, err := c.visible(ctx, u, id)
 	if err != nil || len(list) == 0 {
 		return rc, false, err
 	}
@@ -159,8 +187,8 @@ func (c *Checker) ReadableOne(ctx context.Context, u *auth.User, id int64) (rc R
 }
 
 // Writable returns the categories u can create and edit documents in.
-func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]ReadableCategory, error) {
-	all, err := c.Readable(ctx, u)
+func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]VisibleCategory, error) {
+	all, err := c.Visible(ctx, u)
 	if err != nil {
 		return nil, err
 	}
@@ -173,23 +201,24 @@ func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]ReadableCategor
 	return out, nil
 }
 
-func (c *Checker) readable(ctx context.Context, u *auth.User, onlyID int64) ([]ReadableCategory, error) {
+func (c *Checker) visible(ctx context.Context, u *auth.User, onlyID int64) ([]VisibleCategory, error) {
 	if u == nil {
-		return []ReadableCategory{}, nil
+		return []VisibleCategory{}, nil
 	}
 	admin := u.IsAdmin()
-	rows, err := c.q.ListReadableCategories(ctx, gen.ListReadableCategoriesParams{
+	rows, err := c.q.ListVisibleCategories(ctx, gen.ListVisibleCategoriesParams{
 		UserID: u.ID, IsAdmin: boolInt(admin), OnlyID: onlyID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("rbac: readable categories: %w", err)
+		return nil, fmt.Errorf("rbac: visible categories: %w", err)
 	}
-	out := make([]ReadableCategory, len(rows))
+	out := make([]VisibleCategory, len(rows))
 	for i, r := range rows {
 		owned := r.Owned == 1
-		out[i] = ReadableCategory{
+		out[i] = VisibleCategory{
 			ID: r.ID, Name: r.Name, Slug: r.Slug, OwnerID: r.OwnerID, OwnerUsername: r.OwnerUsername,
-			Owned: owned, Shared: !owned && r.RoleRead == 1, CanWrite: r.CanWrite == 1, CanManage: owned || admin, DocumentCount: r.DocumentCount,
+			Owned: owned, Shared: !owned && r.RoleView == 1, CanRead: r.CanRead == 1, CanWrite: r.CanWrite == 1,
+			CanManage: owned || admin, DocumentCount: r.DocumentCount,
 		}
 	}
 	return out, nil

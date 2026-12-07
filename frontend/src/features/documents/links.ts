@@ -1,0 +1,40 @@
+import { useParams, useRouterState } from "@tanstack/react-router";
+import { DOCS_PREFIX, documentSplat } from "@/lib/doc-path";
+
+interface LinkableDocument {
+  id: number;
+  folder: string;
+  slug: string;
+}
+
+/**
+ * Router options for a note at its readable path
+ * (/docs/<category>/[<folder>/...]<doc>, `?edit=true` for the editor). The id
+ * rides along in history state, so the entry still opens the note after a
+ * rename or move, and the open page can follow it to the new path.
+ */
+export function documentLink(doc: LinkableDocument, categorySlug: string, edit = false) {
+  const search: { edit?: true } = edit ? { edit: true } : {};
+  return {
+    to: "/docs/$" as const,
+    params: {
+      _splat: documentSplat({ category: categorySlug, folder: doc.folder, slug: doc.slug }),
+    },
+    search,
+    state: { docId: doc.id },
+  };
+}
+
+/**
+ * The note on screen: the /d/<id> param, or the id a /docs/... entry carries
+ * in history state (set once the path is resolved).
+ */
+export function useActiveDocumentId(): number | undefined {
+  const { docId } = useParams({ strict: false });
+  const stateId = useRouterState({
+    select: (s) =>
+      s.location.pathname.startsWith(DOCS_PREFIX) ? s.location.state.docId : undefined,
+  });
+  const id = docId !== undefined ? Number(docId) : stateId;
+  return id !== undefined && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}

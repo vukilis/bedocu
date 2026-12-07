@@ -26,6 +26,7 @@ const LABELS: Record<string, string> = {
   "category/create": "Created a category",
   "category/rename": "Renamed a category",
   "category/delete": "Deleted a category",
+  "category/folder_rename": "Renamed a folder",
   "settings/profile_update": "Updated the profile",
   "settings/username_change": "Changed the username",
   "settings/password_change": "Changed the password",
@@ -84,6 +85,7 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
 
   if (!renamed("old_title", "title") && str(m.title)) parts.push(`“${str(m.title)}”`);
   if (!renamed("old_name", "name") && str(m.name)) parts.push(`“${str(m.name)}”`);
+  renamed("old_folder", "folder");
   if (!renamed("old_username", "new_username") && str(m.username))
     parts.push(`@${str(m.username)}`);
   const changed = list(m.changed) ?? (e.action === "username_change" ? undefined : list(m.fields));
@@ -103,7 +105,15 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     parts.push(`${plural(m.categories_transferred, "category", "categories")} transferred`);
   }
   if (typeof m.can_write === "boolean") {
-    parts.push(m.can_write ? "read & write" : m.can_read === false ? "no access" : "read only");
+    parts.push(
+      m.can_write
+        ? "read & write"
+        : m.can_read !== false
+          ? "read only"
+          : m.can_view === true
+            ? "view only"
+            : "no access",
+    );
   }
   if (typeof m.size_bytes === "number") parts.push(formatBytes(m.size_bytes));
   if (typeof m.error === "string") parts.push(m.error);

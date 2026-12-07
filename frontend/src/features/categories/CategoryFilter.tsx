@@ -7,11 +7,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useCategories } from "@/lib/api/categories";
+import { readableCategories, useCategories } from "@/lib/api/categories";
 
 const ALL = "0";
 
-/** "All categories" or one readable category (0 = all), for list filters. */
+/**
+ * "All categories" or one readable category (0 = all), for list filters.
+ * View-only categories are left out: their archive and attachments are hidden.
+ */
 export function CategoryFilter({
   id,
   value,
@@ -21,7 +24,7 @@ export function CategoryFilter({
   value: number;
   onChange: (categoryId: number) => void;
 }) {
-  const categories = useCategories();
+  const categories = readableCategories(useCategories().data);
   return (
     <Select value={String(value)} onValueChange={(v) => onChange(Number(v))}>
       <SelectTrigger id={id} className="w-48" aria-label="Category">
@@ -29,8 +32,8 @@ export function CategoryFilter({
       </SelectTrigger>
       <SelectContent position="popper" align="start">
         <SelectItem value={ALL}>All categories</SelectItem>
-        {categories.data && categories.data.length > 0 && <SelectSeparator />}
-        {categories.data?.map((c) => (
+        {categories.length > 0 && <SelectSeparator />}
+        {categories.map((c) => (
           <SelectItem key={c.id} value={String(c.id)}>
             {c.name}
             {c.shared && <UsersIcon aria-label="shared" className="text-muted-foreground" />}

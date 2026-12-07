@@ -55,6 +55,14 @@ type DocumentResponse struct {
 	Missing   bool     `json:"missing"` // the file is gone from disk (reconcile); content is ""
 }
 
+// ViewOnlyBody is the 403 body of GET /documents/{id} for a user who can see
+// the category (view-only role binding) but not read its content: the error
+// envelope plus the document's summary, so the client can show the title.
+type ViewOnlyBody struct {
+	Error    ErrorDetail     `json:"error"`
+	Document DocumentSummary `json:"document"`
+}
+
 // VersionConflictBody is the 409 body of a stale save: the error envelope
 // plus the server's current document.
 type VersionConflictBody struct {
@@ -76,6 +84,12 @@ type UpdateDocumentRequest struct {
 	Folder     *string `json:"folder"`      // absent/null: keep the current folder; "" = category root
 	Title      string  `json:"title"`
 	Content    string  `json:"content"`
+}
+
+// MoveDocumentRequest is the body of POST /api/v1/documents/{id}/move.
+type MoveDocumentRequest struct {
+	CategoryID int64  `json:"category_id"` // 0/absent: keep the current category
+	Folder     string `json:"folder"`      // target folder; "" = category root
 }
 
 // maxDocumentBody is the raw request body limit for document saves. JSON
@@ -107,6 +121,7 @@ func registerDocumentRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/documents/{id}", handleGetDocument(d))
 	api.HandleFunc("POST /api/v1/documents", handleCreateDocument(d))
 	api.HandleFunc("PUT /api/v1/documents/{id}", handleUpdateDocument(d))
+	api.HandleFunc("POST /api/v1/documents/{id}/move", handleMoveDocument(d))
 	api.HandleFunc("DELETE /api/v1/documents/{id}", handleArchiveDocument(d))
 }
 
@@ -128,11 +143,26 @@ func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.
 	return id, meta, true
 }
 
-// GET /api/v1/documents/{id}
+// GET /api/v1/documents/{id}. A view-only user gets 403 view_only with the
+// document's summary (title, folder, last change), never its content.
 func handleGetDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, _, ok := authorizeDocument(w, r, d, rbac.Read)
+		id, meta, ok := authorizeDocument(w, r, d, rbac.View)
 		if !ok {
+			return
+		}
+		if ok, err := d.RBAC.Can(r.Context(), auth.UserFromContext(r.Context()), rbac.Read, meta.CategoryID); err != nil {
+			internalError(w, r, d, "rbac", err)
+			return
+		} else if !ok {
+			w.Header().Set("Cache-Control", "no-store")
+			WriteJSON(w, http.StatusForbidden, ViewOnlyBody{
+				Error: ErrorDetail{Code: CodeViewOnly, Message: "you can see this document but not its content"},
+				Document: DocumentSummary{
+					ID: meta.ID, CategoryID: meta.CategoryID, Folder: meta.Folder, Title: meta.Title, Slug: meta.Slug,
+					Version: meta.Version, UpdatedAt: meta.UpdatedAt, UpdatedBy: userRef(meta.UpdatedBy, meta.UpdatedByUsername),
+				},
+			})
 			return
 		}
 		doc, err := d.Notes.GetDocument(r.Context(), id)
@@ -224,6 +254,45 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 			return
 		}
 		logDocumentUpdate(d, r, before, doc, isAutosave)
+		writeDocument(w, http.StatusOK, doc)
+	}
+}
+
+// POST /api/v1/documents/{id}/move with If-Match: <version>: moves the
+// document to another category and/or folder without sending its content
+// (sidebar drag and drop). Requires write on both categories.
+func handleMoveDocument(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		version, ok := requireIfMatch(w, r)
+		if !ok {
+			return
+		}
+		id, before, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		var req MoveDocumentRequest
+		if !decodeJSON(w, r, 16<<10, &req) {
+			return
+		}
+		if req.CategoryID <= 0 {
+			req.CategoryID = before.CategoryID
+		}
+		if req.CategoryID != before.CategoryID && !authorize(w, r, d, rbac.Write, req.CategoryID) {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, req.CategoryID, req.Folder)
+		var ce *notes.ConflictError
+		if errors.As(err, &ce) {
+			writeVersionConflict(w, ce)
+			return
+		}
+		if err != nil {
+			writeNotesError(w, r, d, "move document", err)
+			return
+		}
+		logDocumentUpdate(d, r, before, doc, false)
 		writeDocument(w, http.StatusOK, doc)
 	}
 }

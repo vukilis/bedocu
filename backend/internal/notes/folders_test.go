@@ -210,3 +210,119 @@ func TestReconcileFolders(t *testing.T) {
 		t.Fatalf("second run = %+v", st)
 	}
 }
+
+func TestRenameFolder(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cat, err := e.svc.CreateCategory(ctx, e.user, "Docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(folder, title string) Document {
+		t.Helper()
+		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Folder: folder, Title: title, Content: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	a := mk("api/v2", "Auth")
+	b := mk("api/v2/internal", "Keys")
+	c := mk("api", "Intro")
+	other := mk("api-old", "Legacy") // shares the "api" prefix, not the folder
+	gone := mk("api/v2", "Gone")
+	if err := e.svc.ArchiveDocument(ctx, e.user, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	mk("guides", "Start")
+
+	tests := []struct {
+		name, folder, newName string
+		want                  error // nil: success
+		wantInvalid           bool
+	}{
+		{name: "root", folder: "", newName: "x", wantInvalid: true},
+		{name: "slash in name", folder: "api", newName: "a/b", wantInvalid: true},
+		{name: "empty name", folder: "api", newName: " / ", wantInvalid: true},
+		{name: "unknown folder", folder: "nope", newName: "x", want: ErrNotFound},
+		{name: "onto sibling with documents", folder: "api", newName: "Guides", want: ErrFolderTaken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := e.svc.RenameFolder(ctx, cat.ID, tt.folder, tt.newName)
+			var inv *InvalidError
+			switch {
+			case tt.wantInvalid && !errors.As(err, &inv):
+				t.Fatalf("err = %v, want InvalidError", err)
+			case !tt.wantInvalid && !errors.Is(err, tt.want):
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+
+	// An untracked directory on disk blocks the target too.
+	if err := os.MkdirAll(filepath.Join(e.root, "docs", "api", "stray"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.RenameFolder(ctx, cat.ID, "api/v2", "stray"); !errors.Is(err, ErrFolderTaken) {
+		t.Fatalf("onto stray dir: err = %v", err)
+	}
+
+	// Renaming "api/v2" moves it and its sub-folder; siblings stay.
+	got, n, err := e.svc.RenameFolder(ctx, cat.ID, "api/v2", " Version 3 ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "api/version-3" || n != 2 {
+		t.Fatalf("RenameFolder = %q, %d", got, n)
+	}
+	for _, w := range []struct {
+		doc          Document
+		folder, path string
+		bumped       bool
+	}{
+		{a, "api/version-3", "docs/api/version-3/auth.md", true},
+		{b, "api/version-3/internal", "docs/api/version-3/internal/keys.md", true},
+		{c, "api", "docs/api/intro.md", false},
+		{other, "api-old", "docs/api-old/legacy.md", false},
+	} {
+		d, err := e.svc.GetDocument(ctx, w.doc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantV := w.doc.Version
+		if w.bumped {
+			wantV++
+		}
+		if d.Folder != w.folder || d.Path != w.path || d.Version != wantV || d.Missing || d.Content != w.doc.Title {
+			t.Errorf("%s: folder %q path %q v%d missing %v content %q", w.doc.Title, d.Folder, d.Path, d.Version, d.Missing, d.Content)
+		}
+	}
+	if e.exists(t, "docs/api/v2") {
+		t.Fatal("old directory still there")
+	}
+	// The archived note keeps its folder; restore recreates it.
+	restored, err := e.svc.RestoreDocument(ctx, e.user, gone.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Folder != "api/v2" || restored.Path != "docs/api/v2/gone.md" || restored.Missing {
+		t.Fatalf("restored = %q %q missing=%v", restored.Folder, restored.Path, restored.Missing)
+	}
+	if err := e.svc.ArchiveDocument(ctx, e.user, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same name again: no-op.
+	if got, n, err := e.svc.RenameFolder(ctx, cat.ID, "api/version-3", "Version 3"); err != nil || got != "api/version-3" || n != 0 {
+		t.Fatalf("no-op rename = %q, %d, %v", got, n, err)
+	}
+
+	// A top-level folder renames its whole subtree.
+	if got, n, err = e.svc.RenameFolder(ctx, cat.ID, "api", "reference"); err != nil || got != "reference" || n != 3 {
+		t.Fatalf("top-level rename = %q, %d, %v", got, n, err)
+	}
+	if d, _ := e.svc.GetDocument(ctx, b.ID); d.Path != "docs/reference/version-3/internal/keys.md" || d.Missing {
+		t.Fatalf("deep doc after top-level rename: %q missing=%v", d.Path, d.Missing)
+	}
+}

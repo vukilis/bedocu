@@ -16,6 +16,11 @@ SELECT
     CAST(EXISTS (
         SELECT 1 FROM category_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id
+    ) AS INTEGER) AS role_view,
+    CAST(EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
         WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
     ) AS INTEGER) AS role_read,
     CAST(EXISTS (
@@ -34,107 +39,38 @@ type CategoryAccessParams struct {
 
 type CategoryAccessRow struct {
 	Owned     int64 `json:"owned"`
+	RoleView  int64 `json:"role_view"`
 	RoleRead  int64 `json:"role_read"`
 	RoleWrite int64 `json:"role_write"`
 }
 
-// RBAC: the readable / writable category sets. These are the canonical
-// access predicates (see AGENTS.md "Permissions"); every list that must be
-// permission-filtered (sidebar, search, backup, archive, attachments) uses
-// this predicate on categories c, for a user U with admin flag A:
+// RBAC: the visible / readable / writable category sets. These are the
+// canonical access predicates (see AGENTS.md "Permissions"); every list that
+// must be permission-filtered uses one of them on categories c, for a user U
+// with admin flag A:
 //
+//	visible:   A OR c.owner_id = U OR <a role of U has any binding on c>
+//	           (the category and its document titles: sidebar, doc lists)
 //	readable:  A OR c.owner_id = U OR <a role of U grants can_read on c>
+//	           (document content: search, backup, archive, attachments)
 //	writable:  A OR c.owner_id = U OR <a role of U grants can_write on c>
 //	manage:    A OR c.owner_id = U
+//
+// A category_permissions row is itself the view grant: can_read = 0 with
+// can_write = 0 is a view-only binding (titles, no content).
 //
 // Go callers go through internal/rbac, never these queries directly.
 // Access flags of one category for one user (no row = category does not exist).
 func (q *Queries) CategoryAccess(ctx context.Context, arg CategoryAccessParams) (CategoryAccessRow, error) {
 	row := q.db.QueryRowContext(ctx, categoryAccess, arg.UserID, arg.CategoryID)
 	var i CategoryAccessRow
-	err := row.Scan(&i.Owned, &i.RoleRead, &i.RoleWrite)
+	err := row.Scan(
+		&i.Owned,
+		&i.RoleView,
+		&i.RoleRead,
+		&i.RoleWrite,
+	)
 	return i, err
-}
-
-const listReadableCategories = `-- name: ListReadableCategories :many
-SELECT
-    c.id, c.name, c.slug, c.owner_id,
-    CAST(COALESCE(u.username, '') AS TEXT) AS owner_username,
-    CAST(c.owner_id = ?1 AS INTEGER) AS owned,
-    CAST(EXISTS (
-        SELECT 1 FROM category_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
-    ) AS INTEGER) AS role_read,
-    CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
-    ) AS INTEGER) AS can_write,
-    (SELECT COUNT(*) FROM documents d WHERE d.category_id = c.id AND d.archived_at IS NULL) AS document_count
-FROM categories c
-LEFT JOIN users u ON u.id = c.owner_id
-WHERE (0 = CAST(?3 AS INTEGER) OR c.id = ?3)
-  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
-  ))
-ORDER BY owned DESC, c.name, c.id
-`
-
-type ListReadableCategoriesParams struct {
-	UserID  int64 `json:"user_id"`
-	IsAdmin int64 `json:"is_admin"`
-	OnlyID  int64 `json:"only_id"`
-}
-
-type ListReadableCategoriesRow struct {
-	ID            int64  `json:"id"`
-	Name          string `json:"name"`
-	Slug          string `json:"slug"`
-	OwnerID       int64  `json:"owner_id"`
-	OwnerUsername string `json:"owner_username"`
-	Owned         int64  `json:"owned"`
-	RoleRead      int64  `json:"role_read"`
-	CanWrite      int64  `json:"can_write"`
-	DocumentCount int64  `json:"document_count"`
-}
-
-// The readable set (owned + role-granted; admin: all) with the per-category
-// flags the sidebar needs. only_id (0 = all) restricts it to one category.
-// Sorted owned first, then by name (NOCASE column collation).
-func (q *Queries) ListReadableCategories(ctx context.Context, arg ListReadableCategoriesParams) ([]ListReadableCategoriesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listReadableCategories, arg.UserID, arg.IsAdmin, arg.OnlyID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListReadableCategoriesRow{}
-	for rows.Next() {
-		var i ListReadableCategoriesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Slug,
-			&i.OwnerID,
-			&i.OwnerUsername,
-			&i.Owned,
-			&i.RoleRead,
-			&i.CanWrite,
-			&i.DocumentCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listReadableCategoryIDs = `-- name: ListReadableCategoryIDs :many
@@ -153,8 +89,8 @@ type ListReadableCategoryIDsParams struct {
 	IsAdmin int64 `json:"is_admin"`
 }
 
-// Just the ids of the readable set (same predicate as ListReadableCategories),
-// for permission filters inside other queries (search).
+// Just the ids of the readable set (content access; view-only bindings are
+// left out), for permission filters inside other queries (search).
 func (q *Queries) ListReadableCategoryIDs(ctx context.Context, arg ListReadableCategoryIDsParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listReadableCategoryIDs, arg.UserID, arg.IsAdmin)
 	if err != nil {
@@ -168,6 +104,94 @@ func (q *Queries) ListReadableCategoryIDs(ctx context.Context, arg ListReadableC
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVisibleCategories = `-- name: ListVisibleCategories :many
+SELECT
+    c.id, c.name, c.slug, c.owner_id,
+    CAST(COALESCE(u.username, '') AS TEXT) AS owner_username,
+    CAST(c.owner_id = ?1 AS INTEGER) AS owned,
+    CAST(EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id
+    ) AS INTEGER) AS role_view,
+    CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+    ) AS INTEGER) AS can_read,
+    CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
+    ) AS INTEGER) AS can_write,
+    (SELECT COUNT(*) FROM documents d WHERE d.category_id = c.id AND d.archived_at IS NULL) AS document_count
+FROM categories c
+LEFT JOIN users u ON u.id = c.owner_id
+WHERE (0 = CAST(?3 AS INTEGER) OR c.id = ?3)
+  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id
+  ))
+ORDER BY owned DESC, c.name, c.id
+`
+
+type ListVisibleCategoriesParams struct {
+	UserID  int64 `json:"user_id"`
+	IsAdmin int64 `json:"is_admin"`
+	OnlyID  int64 `json:"only_id"`
+}
+
+type ListVisibleCategoriesRow struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	Slug          string `json:"slug"`
+	OwnerID       int64  `json:"owner_id"`
+	OwnerUsername string `json:"owner_username"`
+	Owned         int64  `json:"owned"`
+	RoleView      int64  `json:"role_view"`
+	CanRead       int64  `json:"can_read"`
+	CanWrite      int64  `json:"can_write"`
+	DocumentCount int64  `json:"document_count"`
+}
+
+// The visible set (owned + any role binding; admin: all) with the
+// per-category flags the sidebar needs. only_id (0 = all) restricts it to one
+// category. Sorted owned first, then by name (NOCASE column collation).
+func (q *Queries) ListVisibleCategories(ctx context.Context, arg ListVisibleCategoriesParams) ([]ListVisibleCategoriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listVisibleCategories, arg.UserID, arg.IsAdmin, arg.OnlyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVisibleCategoriesRow{}
+	for rows.Next() {
+		var i ListVisibleCategoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.OwnerID,
+			&i.OwnerUsername,
+			&i.Owned,
+			&i.RoleView,
+			&i.CanRead,
+			&i.CanWrite,
+			&i.DocumentCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

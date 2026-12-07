@@ -46,8 +46,22 @@ type Binding struct {
 	CategoryID    int64
 	CategoryName  string
 	OwnerUsername string
-	CanRead       bool
-	CanWrite      bool
+	Grant
+}
+
+// Grant is the access a role-category binding gives. Each level implies the
+// ones before it: Write → Read → View. The zero Grant means no binding.
+type Grant struct {
+	View  bool // the category and its document titles
+	Read  bool // document content, versions, attachments
+	Write bool // create, edit, move, archive documents
+}
+
+// normalized applies the implications (Write → Read → View).
+func (g Grant) normalized() Grant {
+	g.Read = g.Read || g.Write
+	g.View = g.View || g.Read
+	return g
 }
 
 // Role is a role with its member count and category bindings.
@@ -85,7 +99,7 @@ func (m *Manager) ListRoles(ctx context.Context) ([]Role, error) {
 	for _, b := range binds {
 		byRole[b.RoleID] = append(byRole[b.RoleID], Binding{
 			CategoryID: b.CategoryID, CategoryName: b.CategoryName, OwnerUsername: b.OwnerUsername,
-			CanRead: b.CanRead, CanWrite: b.CanWrite,
+			Grant: Grant{View: true, Read: b.CanRead, Write: b.CanWrite},
 		})
 	}
 	out := make([]Role, len(rows))
@@ -217,14 +231,12 @@ func requireCustomRole(ctx context.Context, q *gen.Queries, id int64) error {
 
 // SetBinding grants role roleID access to category categoryID (any category,
 // including one a user owns: this is how a private category gets shared).
-// canWrite implies canRead; canRead=false with canWrite=false removes the
+// g is normalized (Write → Read → View); the zero Grant removes the
 // binding. The built-in admin role already has full access and can't be
 // bound; binding the built-in user role shares the category with every
 // regular user. Errors: ErrRoleNotFound, ErrCategoryNotFound, ErrBuiltinRole.
-func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, canRead, canWrite bool) error {
-	if canWrite {
-		canRead = true
-	}
+func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, g Grant) error {
+	g = g.normalized()
 	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -241,12 +253,12 @@ func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, canR
 			}
 			return fmt.Errorf("get category: %w", err)
 		}
-		if !canRead {
+		if !g.View {
 			_, err := q.DeleteCategoryPermission(ctx, gen.DeleteCategoryPermissionParams{RoleID: roleID, CategoryID: categoryID})
 			return err
 		}
 		return q.UpsertCategoryPermission(ctx, gen.UpsertCategoryPermissionParams{
-			RoleID: roleID, CategoryID: categoryID, CanRead: canRead, CanWrite: canWrite,
+			RoleID: roleID, CategoryID: categoryID, CanRead: g.Read, CanWrite: g.Write,
 		})
 	})
 	if err != nil {

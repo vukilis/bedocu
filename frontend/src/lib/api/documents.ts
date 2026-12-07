@@ -11,6 +11,7 @@ import type {
   CreateDocumentRequest,
   Document,
   DocumentSummary,
+  MoveDocumentRequest,
   UpdateDocumentRequest,
 } from "./types";
 
@@ -89,6 +90,42 @@ export function useUpdateDocument() {
   });
 }
 
+export interface MoveDocumentVars extends MoveDocumentRequest {
+  id: number;
+  /** The version the move is based on (sent as If-Match). */
+  version: number;
+}
+
+/**
+ * Moves a document to another category/folder without sending its content
+ * (sidebar drag and drop). A stale version (e.g. an autosave landed after the
+ * list was fetched) is retried once at the current version: the move only
+ * changes the note's place, so it can't overwrite anyone's edit.
+ */
+export function useMoveDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version, ...body }: MoveDocumentVars) => {
+      const send = (v: number) =>
+        api.post<Document>(`documents/${id}/move`, body, {
+          headers: { "If-Match": String(v) },
+        });
+      try {
+        return await send(version);
+      } catch (err) {
+        const cur = conflictCurrent(err);
+        if (!cur) throw err;
+        return send(cur.version);
+      }
+    },
+    onSuccess: (doc) => {
+      qc.setQueryData(queryKeys.document(doc.id), doc);
+      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.categories }); // document_count
+    },
+  });
+}
+
 export function useArchiveDocument() {
   const qc = useQueryClient();
   return useMutation({
@@ -100,6 +137,16 @@ export function useArchiveDocument() {
       void qc.invalidateQueries({ queryKey: queryKeys.categories });
     },
   });
+}
+
+/** The document's summary from a 403 view_only error (view-only category), or null for any other error. */
+export function viewOnlyDocument(error: unknown): DocumentSummary | null {
+  if (!isApiError(error) || error.code !== "view_only") return null;
+  const body = error.body;
+  if (typeof body === "object" && body !== null && "document" in body) {
+    return body.document as DocumentSummary;
+  }
+  return null;
 }
 
 /** The server's current document from a 409 version_conflict error, or null for any other error. */

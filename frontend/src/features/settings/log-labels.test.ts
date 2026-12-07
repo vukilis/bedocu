@@ -17,6 +17,7 @@ describe("log labels", () => {
     expect(logLabel(entry("auth", "login"))).toBe("Signed in");
     expect(logLabel(entry("admin", "binding_set"))).toBe("Granted a role access to a category");
     expect(logLabel(entry("document", "share_create"))).toBe("Created a public link");
+    expect(logLabel(entry("category", "folder_rename"))).toBe("Renamed a folder");
     expect(logLabel(entry("document", "future_thing"))).toBe("Future thing");
   });
 
@@ -28,6 +29,15 @@ describe("log labels", () => {
     ],
     [entry("document", "update", { title: "B", from_folder: "", folder: "x" }), "“B” · moved"],
     [entry("category", "rename", { old_name: "Old", name: "New" }), "“Old” → “New”"],
+    [
+      entry("category", "folder_rename", {
+        name: "Docs",
+        old_folder: "api/v2",
+        folder: "api/v3",
+        documents: 2,
+      }),
+      "“Docs” · “api/v2” → “api/v3” · 2 documents",
+    ],
     [
       entry("settings", "username_change", {
         old_username: "ana",
@@ -52,6 +62,15 @@ describe("log labels", () => {
     [
       entry("admin", "binding_set", { category_id: 4, can_read: true, can_write: false }),
       "read only",
+    ],
+    [
+      entry("admin", "binding_set", {
+        category_id: 4,
+        can_view: true,
+        can_read: false,
+        can_write: false,
+      }),
+      "view only",
     ],
     [
       entry("admin", "user_delete", { username: "x", categories_transferred: 2 }),

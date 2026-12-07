@@ -101,3 +101,25 @@ WHERE id = sqlc.arg(id);
 SELECT id, path FROM documents
 WHERE category_id = ? AND archived_at IS NULL AND missing_at IS NULL
 ORDER BY path;
+
+-- name: CountFolderDocuments :one
+-- Active documents in folder (non-empty) or any folder below it.
+SELECT COUNT(*) FROM documents
+WHERE category_id = sqlc.arg(category_id) AND archived_at IS NULL
+  AND (folder = sqlc.arg(folder)
+       OR substr(folder, 1, length(CAST(sqlc.arg(folder) AS TEXT)) + 1) = sqlc.arg(folder) || '/');
+
+-- name: RenameFolder :execrows
+-- After a folder directory rename: move the active documents in old_folder
+-- and below it to new_folder (same depth), rewrite their paths
+-- (old_prefix/new_prefix: "<category-slug>/<folder>/") and bump their
+-- version, so an open editor's stale save conflicts instead of moving the
+-- note back. Archived documents keep their folder for restore.
+UPDATE documents
+SET folder  = sqlc.arg(new_folder) || substr(folder, length(CAST(sqlc.arg(old_folder) AS TEXT)) + 1),
+    path    = sqlc.arg(new_prefix) || substr(path, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1),
+    version = version + 1
+WHERE category_id = sqlc.arg(category_id) AND archived_at IS NULL
+  AND (folder = sqlc.arg(old_folder)
+       OR substr(folder, 1, length(CAST(sqlc.arg(old_folder) AS TEXT)) + 1) = sqlc.arg(old_folder) || '/')
+  AND substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT))) = sqlc.arg(old_prefix);

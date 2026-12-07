@@ -368,6 +368,7 @@ type UpsertCategoryPermissionParams struct {
 	CanWrite   bool  `json:"can_write"`
 }
 
+// The row itself grants view; can_read = can_write = 0 is view-only.
 func (q *Queries) UpsertCategoryPermission(ctx context.Context, arg UpsertCategoryPermissionParams) error {
 	_, err := q.db.ExecContext(ctx, upsertCategoryPermission,
 		arg.RoleID,

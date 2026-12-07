@@ -35,6 +35,26 @@ func (q *Queries) ArchiveDocument(ctx context.Context, arg ArchiveDocumentParams
 	return result.RowsAffected()
 }
 
+const countFolderDocuments = `-- name: CountFolderDocuments :one
+SELECT COUNT(*) FROM documents
+WHERE category_id = ?1 AND archived_at IS NULL
+  AND (folder = ?2
+       OR substr(folder, 1, length(CAST(?2 AS TEXT)) + 1) = ?2 || '/')
+`
+
+type CountFolderDocumentsParams struct {
+	CategoryID int64  `json:"category_id"`
+	Folder     string `json:"folder"`
+}
+
+// Active documents in folder (non-empty) or any folder below it.
+func (q *Queries) CountFolderDocuments(ctx context.Context, arg CountFolderDocumentsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFolderDocuments, arg.CategoryID, arg.Folder)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDocument = `-- name: CreateDocument :one
 INSERT INTO documents (category_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
                        content_hash, version, file_size, file_mtime)
@@ -390,6 +410,44 @@ type PruneDocumentVersionsParams struct {
 // Keep only the newest keep versions of a document.
 func (q *Queries) PruneDocumentVersions(ctx context.Context, arg PruneDocumentVersionsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneDocumentVersions, arg.DocumentID, arg.Keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameFolder = `-- name: RenameFolder :execrows
+UPDATE documents
+SET folder  = ?1 || substr(folder, length(CAST(?2 AS TEXT)) + 1),
+    path    = ?3 || substr(path, length(CAST(?4 AS TEXT)) + 1),
+    version = version + 1
+WHERE category_id = ?5 AND archived_at IS NULL
+  AND (folder = ?2
+       OR substr(folder, 1, length(CAST(?2 AS TEXT)) + 1) = ?2 || '/')
+  AND substr(path, 1, length(CAST(?4 AS TEXT))) = ?4
+`
+
+type RenameFolderParams struct {
+	NewFolder  string `json:"new_folder"`
+	OldFolder  string `json:"old_folder"`
+	NewPrefix  string `json:"new_prefix"`
+	OldPrefix  string `json:"old_prefix"`
+	CategoryID int64  `json:"category_id"`
+}
+
+// After a folder directory rename: move the active documents in old_folder
+// and below it to new_folder (same depth), rewrite their paths
+// (old_prefix/new_prefix: "<category-slug>/<folder>/") and bump their
+// version, so an open editor's stale save conflicts instead of moving the
+// note back. Archived documents keep their folder for restore.
+func (q *Queries) RenameFolder(ctx context.Context, arg RenameFolderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameFolder,
+		arg.NewFolder,
+		arg.OldFolder,
+		arg.NewPrefix,
+		arg.OldPrefix,
+		arg.CategoryID,
+	)
 	if err != nil {
 		return 0, err
 	}

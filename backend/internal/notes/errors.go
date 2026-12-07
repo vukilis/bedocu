@@ -14,6 +14,9 @@ var (
 	// ErrNotEmpty: the category still has documents (incl. archived),
 	// attachments, or files bedocu does not track.
 	ErrNotEmpty = errors.New("category not empty")
+	// ErrFolderTaken: the target folder of a folder rename already holds
+	// documents or exists on disk.
+	ErrFolderTaken = errors.New("folder name taken")
 )
 
 // InvalidError is a validation failure; Msg is safe to show to the user.

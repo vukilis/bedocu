@@ -9,6 +9,8 @@ export const queryKeys = {
   categoryDocumentsAll: ["categoryDocuments"] as const,
   /** GET /categories/{id}/documents (all pages). */
   categoryDocuments: (categoryId: number) => ["categoryDocuments", categoryId] as const,
+  /** Prefix of every per-document query (document, versions, shares). */
+  documentsAll: ["documents"] as const,
   /** GET /documents/{id}. */
   document: (id: number) => ["documents", id] as const,
   /** GET /documents/{id}/versions (all pages). */

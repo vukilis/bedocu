@@ -142,23 +142,25 @@ export function useDeleteRole() {
   return useAdminMutation((id: number) => api.delete<void>(`admin/roles/${id}`));
 }
 
-/** Upserts a role ↔ category binding; can_write implies can_read, both false removes it. */
+/** Access a role ↔ category binding gives: view (titles only) < read (content) < write. */
+export type BindingAccess = "view" | "read" | "write";
+
+/** Upserts a role ↔ category binding at the given access level. */
 export function useSetBinding() {
   return useAdminMutation(
     ({
       roleId,
       categoryId,
-      canRead,
-      canWrite,
+      access,
     }: {
       roleId: number;
       categoryId: number;
-      canRead: boolean;
-      canWrite: boolean;
+      access: BindingAccess;
     }) =>
       api.put<Role>(`admin/roles/${roleId}/categories/${categoryId}`, {
-        can_read: canRead,
-        can_write: canWrite,
+        can_view: true,
+        can_read: access !== "view",
+        can_write: access === "write",
       }),
   );
 }
