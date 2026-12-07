@@ -81,14 +81,16 @@ type DocumentShare struct {
 }
 
 type DocumentVersion struct {
-	ID          int64  `json:"id"`
-	DocumentID  int64  `json:"document_id"`
-	Version     int64  `json:"version"`
-	Title       string `json:"title"`
-	Content     string `json:"content"`
-	ContentHash string `json:"content_hash"`
-	CreatedBy   *int64 `json:"created_by"`
-	CreatedAt   int64  `json:"created_at"`
+	ID          int64   `json:"id"`
+	DocumentID  int64   `json:"document_id"`
+	Version     int64   `json:"version"`
+	Title       string  `json:"title"`
+	Content     string  `json:"content"`
+	ContentHash string  `json:"content_hash"`
+	CreatedBy   *int64  `json:"created_by"`
+	CreatedAt   int64   `json:"created_at"`
+	Folder      *string `json:"folder"`
+	CategoryID  *int64  `json:"category_id"`
 }
 
 type DocumentsFt struct {

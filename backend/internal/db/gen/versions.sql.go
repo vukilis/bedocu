@@ -11,6 +11,7 @@ import (
 
 const getDocumentVersion = `-- name: GetDocumentVersion :one
 SELECT v.id, v.document_id, v.version, v.title, v.content, v.content_hash, v.created_by, v.created_at,
+       v.category_id, v.folder,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username
 FROM document_versions v
 LEFT JOIN users u ON u.id = v.created_by
@@ -23,17 +24,20 @@ type GetDocumentVersionParams struct {
 }
 
 type GetDocumentVersionRow struct {
-	ID                int64  `json:"id"`
-	DocumentID        int64  `json:"document_id"`
-	Version           int64  `json:"version"`
-	Title             string `json:"title"`
-	Content           string `json:"content"`
-	ContentHash       string `json:"content_hash"`
-	CreatedBy         *int64 `json:"created_by"`
-	CreatedAt         int64  `json:"created_at"`
-	CreatedByUsername string `json:"created_by_username"`
+	ID                int64   `json:"id"`
+	DocumentID        int64   `json:"document_id"`
+	Version           int64   `json:"version"`
+	Title             string  `json:"title"`
+	Content           string  `json:"content"`
+	ContentHash       string  `json:"content_hash"`
+	CreatedBy         *int64  `json:"created_by"`
+	CreatedAt         int64   `json:"created_at"`
+	CategoryID        *int64  `json:"category_id"`
+	Folder            *string `json:"folder"`
+	CreatedByUsername string  `json:"created_by_username"`
 }
 
+// category_id/folder are NULL for versions written before migration 00009.
 func (q *Queries) GetDocumentVersion(ctx context.Context, arg GetDocumentVersionParams) (GetDocumentVersionRow, error) {
 	row := q.db.QueryRowContext(ctx, getDocumentVersion, arg.ID, arg.DocumentID)
 	var i GetDocumentVersionRow
@@ -46,6 +50,8 @@ func (q *Queries) GetDocumentVersion(ctx context.Context, arg GetDocumentVersion
 		&i.ContentHash,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.CategoryID,
+		&i.Folder,
 		&i.CreatedByUsername,
 	)
 	return i, err

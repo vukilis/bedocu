@@ -642,6 +642,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		}
 		if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
+			CategoryID: &cat.ID, Folder: &folder,
 		}); err != nil {
 			return err
 		}
@@ -667,6 +668,17 @@ type UpdateInput struct {
 	// Autosave: snapshot a version only if the newest one is older than
 	// Options.VersionInterval (explicit saves always snapshot changed content).
 	Autosave bool
+	// From is the location Content was written for (its relative attachment
+	// links resolve from there); nil means the document's current location.
+	// RestoreVersion sets it to the version's location.
+	From *Location
+}
+
+// Location is where a document's content lives: a category and a folder
+// inside it ("" = the category root).
+type Location struct {
+	CategoryID int64
+	Folder     string
 }
 
 // UpdateDocument saves a document if it is still at expectedVersion
@@ -674,7 +686,8 @@ type UpdateInput struct {
 // change moves it. A folder or category change also rebases the content's
 // relative attachment links, and a category change copies the linked
 // attachments into the new category (see RebaseAttachmentLinks), so the
-// returned content can differ from in.Content. The caller has checked write
+// returned content can differ from in.Content. "Change" is measured from
+// in.From when set, else from the document's current location. The caller has checked write
 // access to both categories.
 func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersion int64, in UpdateInput) (Document, error) {
 	title, err := cleanTitle(in.Title)
@@ -706,6 +719,20 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	if newFolder != nil {
 		folder = *newFolder
 	}
+	from := Location{CategoryID: cur.CategoryID, Folder: cur.Folder}
+	if in.From != nil {
+		from = *in.From
+	}
+	// Content written for another folder gets its relative attachment links
+	// rebased; for another category, the linked files are copied along below
+	// (the originals stay: other documents may link to them).
+	var linked []string
+	if folder != from.Folder || in.CategoryID != from.CategoryID {
+		in.Content, linked = RebaseAttachmentLinks(in.Content, from.Folder, folder)
+		if err := s.checkContent(in.Content); err != nil {
+			return Document{}, err
+		}
+	}
 	data := []byte(in.Content)
 	hash := hashContent(data)
 	if title == cur.Title && in.CategoryID == cur.CategoryID && folder == cur.Folder && hash == cur.ContentHash && !cur.Missing {
@@ -713,7 +740,8 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		// snapshot if autosaves skipped this content (snapshotVersion dedups).
 		if !in.Autosave {
 			err := s.db.WithTx(ctx, func(q *gen.Queries) error {
-				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false)
+				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false,
+					Location{CategoryID: cur.CategoryID, Folder: cur.Folder})
 			})
 			if err != nil {
 				return Document{}, fmt.Errorf("update document: snapshot: %w", err)
@@ -740,22 +768,15 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	}
 	moved := rel != cur.Path
 
-	// A move to another folder rebases the relative attachment links; a move
-	// to another category also copies the linked files there (the originals
-	// stay: other documents may link to them).
 	var attachments, copied []string
-	if folder != cur.Folder || cat.ID != cur.CategoryID {
-		var linked []string
-		in.Content, linked = RebaseAttachmentLinks(in.Content, cur.Folder, folder)
-		if err := s.checkContent(in.Content); err != nil {
-			return Document{}, err
-		}
-		data, hash = []byte(in.Content), hashContent([]byte(in.Content))
-		if cat.ID != cur.CategoryID && len(linked) > 0 {
-			oldCat, err := s.db.Read.GetCategory(ctx, cur.CategoryID)
-			if err != nil {
-				return Document{}, fmt.Errorf("update document: %w", err)
-			}
+	if cat.ID != from.CategoryID && len(linked) > 0 {
+		oldCat, err := s.db.Read.GetCategory(ctx, from.CategoryID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows) && in.From != nil:
+			// The version's category was deleted (it held no attachments then).
+		case err != nil:
+			return Document{}, fmt.Errorf("update document: %w", err)
+		default:
 			if attachments, copied, err = s.copyLinkedAttachments(ctx, oldCat, cat, linked); err != nil {
 				return Document{}, fmt.Errorf("update document: %w", err)
 			}
@@ -803,7 +824,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		}
 		for _, name := range attachments {
 			if err := q.CopyAttachmentToCategory(ctx, gen.CopyAttachmentToCategoryParams{
-				ToCategoryID: cat.ID, DocumentID: &id, Now: now, FromCategoryID: cur.CategoryID, StoredName: name,
+				ToCategoryID: cat.ID, DocumentID: &id, Now: now, FromCategoryID: from.CategoryID, StoredName: name,
 			}); err != nil {
 				return err
 			}
@@ -811,7 +832,8 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		if err := FTSIndex(ctx, tx, id, title, in.Content); err != nil {
 			return err
 		}
-		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave)
+		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave,
+			Location{CategoryID: cat.ID, Folder: folder})
 	})
 	if err != nil {
 		restore()
@@ -863,7 +885,8 @@ var errStaleRow = errors.New("document row changed concurrently")
 // snapshotVersion records a document_versions row per AGENTS.md: skip if the
 // content equals the newest version; on autosave also skip if the newest
 // version is younger than VersionInterval. Then prune to MaxVersionsPerDoc.
-func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool) error {
+// loc is where content was written, so a restore can rebase its links.
+func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, loc Location) error {
 	last, err := q.LatestDocumentVersion(ctx, docID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -879,6 +902,7 @@ func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, ve
 	}
 	if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 		DocumentID: docID, Version: version, Title: title, Content: content, ContentHash: hash, UserID: uid, Now: now,
+		CategoryID: &loc.CategoryID, Folder: &loc.Folder,
 	}); err != nil {
 		return err
 	}

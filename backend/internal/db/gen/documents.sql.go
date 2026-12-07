@@ -95,21 +95,24 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 }
 
 const createDocumentVersion = `-- name: CreateDocumentVersion :exec
-INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at)
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, category_id, folder)
 VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6, ?7)
+        ?6, ?7, ?8, ?9)
 `
 
 type CreateDocumentVersionParams struct {
-	DocumentID  int64  `json:"document_id"`
-	Version     int64  `json:"version"`
-	Title       string `json:"title"`
-	Content     string `json:"content"`
-	ContentHash string `json:"content_hash"`
-	UserID      *int64 `json:"user_id"`
-	Now         int64  `json:"now"`
+	DocumentID  int64   `json:"document_id"`
+	Version     int64   `json:"version"`
+	Title       string  `json:"title"`
+	Content     string  `json:"content"`
+	ContentHash string  `json:"content_hash"`
+	UserID      *int64  `json:"user_id"`
+	Now         int64   `json:"now"`
+	CategoryID  *int64  `json:"category_id"`
+	Folder      *string `json:"folder"`
 }
 
+// category_id and folder: where the content was written (its attachment links are relative to it).
 func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) error {
 	_, err := q.db.ExecContext(ctx, createDocumentVersion,
 		arg.DocumentID,
@@ -119,6 +122,8 @@ func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentV
 		arg.ContentHash,
 		arg.UserID,
 		arg.Now,
+		arg.CategoryID,
+		arg.Folder,
 	)
 	return err
 }

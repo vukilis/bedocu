@@ -66,9 +66,10 @@ ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
 -- name: CreateDocumentVersion :exec
-INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at)
+-- category_id and folder: where the content was written (its attachment links are relative to it).
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, category_id, folder)
 VALUES (sqlc.arg(document_id), sqlc.arg(version), sqlc.arg(title), sqlc.arg(content), sqlc.arg(content_hash),
-        sqlc.arg(user_id), sqlc.arg(now));
+        sqlc.arg(user_id), sqlc.arg(now), sqlc.arg(category_id), sqlc.arg(folder));
 
 -- name: PruneDocumentVersions :execrows
 -- Keep only the newest keep versions of a document.

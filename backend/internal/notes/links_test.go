@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
@@ -162,5 +163,109 @@ func TestMoveDocumentRebasesAttachments(t *testing.T) {
 	// Moving back reuses the existing files (no error, nothing overwritten).
 	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, moved2.Version, UpdateInput{CategoryID: src.ID, Title: "Doc", Content: body}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRestoreVersionRebasesAttachments(t *testing.T) {
+	e := newEnv(t)
+	e.svc.opts.MaxVersionsPerDoc = 0 // keep all
+	ctx := context.Background()
+	src, err := e.svc.CreateCategory(ctx, e.user, "Source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := e.svc.CreateCategory(ctx, e.user, "Target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.root, "source", AttachmentsDir)
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "1-a.png"), []byte("png"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.d.Write.CreateAttachment(ctx, gen.CreateAttachmentParams{
+		CategoryID: src.ID, StoredName: "1-a.png", Name: "a.png", MimeType: "image/png", SizeBytes: 3, UploadedBy: &e.user, Now: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// v1 links the attachment from the root of Source; v2 drops the link, so
+	// the move to Target/api below copies nothing.
+	body := "![a](_attachments/1-a.png)"
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: src.ID, Title: "Doc", Content: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := e.svc.ListVersions(ctx, doc.ID, "", 0)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("versions %v %v", rows, err)
+	}
+	v1 := rows[0].ID
+	if v, _ := e.svc.GetVersion(ctx, doc.ID, v1); v.CategoryID == nil || *v.CategoryID != src.ID || v.Folder == nil || *v.Folder != "" {
+		t.Fatalf("v1 location = %v %v", v.CategoryID, v.Folder)
+	}
+	e.tick(time.Second)
+	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{CategoryID: src.ID, Title: "Doc", Content: "no links"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick(time.Second)
+	if doc, err = e.svc.MoveDocument(ctx, e.user, doc.ID, doc.Version, dst.ID, "api"); err != nil {
+		t.Fatal(err)
+	}
+	if e.exists(t, "target/_attachments/1-a.png") {
+		t.Fatal("move copied an attachment the content doesn't link")
+	}
+
+	// Restoring v1 rebases its link to the folder and copies the file and row.
+	e.tick(time.Second)
+	restored, err := e.svc.RestoreVersion(ctx, e.user, doc.ID, v1, doc.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "![a](../_attachments/1-a.png)"
+	if restored.Content != want {
+		t.Fatalf("content = %q", restored.Content)
+	}
+	if c, ok := e.file(t, "target/_attachments/1-a.png"); !ok || c != "png" {
+		t.Fatalf("copied file = %q, %v", c, ok)
+	}
+	if _, err := e.d.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{CategoryID: dst.ID, StoredName: "1-a.png"}); err != nil {
+		t.Fatalf("copied row: %v", err)
+	}
+	rows, _, _ = e.svc.ListVersions(ctx, doc.ID, "", 1)
+	if v, _ := e.svc.GetVersion(ctx, doc.ID, rows[0].ID); v.Content != want || v.CategoryID == nil || *v.CategoryID != dst.ID || v.Folder == nil || *v.Folder != "api" {
+		t.Fatalf("restore snapshot = %q %v %v", v.Content, v.CategoryID, v.Folder)
+	}
+
+	// A version from before migration 00009 (no location) is restored as written.
+	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET folder = NULL, category_id = NULL WHERE id = ?", v1); err != nil {
+		t.Fatal(err)
+	}
+	e.tick(time.Second)
+	legacy, err := e.svc.RestoreVersion(ctx, e.user, doc.ID, v1, restored.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Content != body {
+		t.Fatalf("legacy content = %q", legacy.Content)
+	}
+
+	// A deleted version category: the folder is still rebased, nothing copied.
+	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET folder = '', category_id = NULL WHERE id = ?", v1); err != nil {
+		t.Fatal(err)
+	}
+	e.tick(time.Second)
+	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, legacy.Version, UpdateInput{CategoryID: dst.ID, Title: "Doc", Content: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.svc.RestoreVersion(ctx, e.user, doc.ID, v1, legacy.Version+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Content != want {
+		t.Fatalf("content = %q", again.Content)
 	}
 }
