@@ -13,6 +13,7 @@ import (
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
+	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/users"
 )
 
@@ -47,6 +48,11 @@ type Deps struct {
 	// Audit is the activity log. Nil disables logging (handlers call it
 	// through record, which is nil-safe) and the log routes.
 	Audit *audit.Service
+	// Build is the version info shown on the About page (GET /api/v1/about).
+	Build BuildInfo
+	// Shares manages public read-only links; nil (or Config.Sharing.PublicLinks
+	// off) disables the share routes and makes /api/v1/public/ and /s/ 404.
+	Shares *shares.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -54,6 +60,7 @@ type Deps struct {
 // Routing (stdlib ServeMux, Go 1.22+ patterns; the most specific pattern wins):
 //   - GET /healthz           liveness probe, used by `bedocu healthcheck`
 //   - /api/v1/...            JSON API; unknown API routes get a JSON 404, never the SPA
+//   - /api/v1/public/, /s/   public share API (no session, rate-limited) and its SPA page
 //   - everything else        SPA (static files, fallback to index.html)
 //
 // Register new API routes on `api` with method + path patterns, e.g.
@@ -91,6 +98,7 @@ func NewRouter(d Deps) http.Handler {
 		registerCategoryRoutes(api, d)
 		registerDocumentRoutes(api, d)
 		registerVersionRoutes(api, d)
+		registerArchiveRoutes(api, d)
 	}
 	if d.Notes != nil && d.RBAC != nil && d.Attachments != nil {
 		registerAttachmentRoutes(api, d)
@@ -98,6 +106,7 @@ func NewRouter(d Deps) http.Handler {
 	if d.Config != nil {
 		registerClientConfigRoutes(api, d)
 	}
+	registerAboutRoutes(api, d)
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
 	}
@@ -110,6 +119,14 @@ func NewRouter(d Deps) http.Handler {
 	if d.Audit != nil {
 		registerLogRoutes(api, d)
 	}
+	if d.Notes != nil && d.RBAC != nil {
+		registerSearchRoutes(api, d)
+	}
+	if d.Shares != nil && d.Notes != nil && d.RBAC != nil && publicSharingOn(d) {
+		registerShareRoutes(api, d)
+	}
+	// Unauthenticated: public share API + the /s/<token> page (404 when off).
+	registerPublicRoutes(mux, d, spa)
 
 	mux.Handle("/api/", protectAPI(api, d))
 

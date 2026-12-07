@@ -1,0 +1,177 @@
+import { Link } from "@tanstack/react-router";
+import { ChevronRightIcon, HistoryIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
+import { loadPreview, preloadEditor } from "@/features/editor/preload";
+import { VersionHistory } from "@/features/editor/VersionHistory";
+import { useTheme } from "@/features/theme/theme-provider";
+import { PageTitle } from "@/features/topnav/slot";
+import { useCategories } from "@/lib/api/categories";
+import { usePreferences } from "@/lib/api/preferences";
+import type { Document } from "@/lib/api/types";
+import { formatDateTime } from "@/lib/datetime";
+import { ArchiveButton, IconButton } from "./DocumentActions";
+import { ShareMenu } from "./ShareMenu";
+
+const Preview = lazy(loadPreview);
+
+/** True when the key event comes from a text field, where "e" is just a letter. */
+function isTyping(e: KeyboardEvent) {
+  const t = e.target;
+  return (
+    t instanceof HTMLElement &&
+    (t.isContentEditable || t.closest("input, textarea, select, [role=textbox]") !== null)
+  );
+}
+
+/** Opens the editor on "E" (no modifiers, not while typing or with a dialog open). */
+function useEditShortcut(enabled: boolean, onEdit: () => void) {
+  useEffect(() => {
+    if (!enabled) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== "e" && e.key !== "E") return;
+      if (isTyping(e) || document.querySelector("[role=dialog], [role=alertdialog]")) return;
+      e.preventDefault();
+      onEdit();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, onEdit]);
+}
+
+function ContentSkeleton() {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4">
+      <Skeleton className="h-6 w-1/2" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-5/6" />
+      <Skeleton className="h-4 w-2/3" />
+    </div>
+  );
+}
+
+/**
+ * /d/<id>: the default, read-only view of a note: rendered Markdown, no Monaco.
+ * "Edit" (or E) opens /d/<id>?edit=true for users who can write the category.
+ */
+export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => void }) {
+  const categories = useCategories();
+  const prefs = usePreferences().data;
+  const { resolvedTheme } = useTheme();
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const category = categories.data?.find((c) => c.id === doc.category_id);
+  const canWrite = category?.can_write ?? false;
+  const syntaxTheme = prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME;
+  const fontSize = prefs?.note_text_size ?? 16;
+  const folders = doc.folder ? doc.folder.split("/") : [];
+
+  useEditShortcut(canWrite, onEdit);
+
+  return (
+    <>
+      <PageTitle>{doc.title || "Untitled"}</PageTitle>
+      <div className="flex h-full min-h-0 flex-col bg-background">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 md:px-4">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <nav
+              aria-label="Location"
+              className="flex min-w-0 items-center gap-1 text-muted-foreground text-xs"
+            >
+              <span className="truncate">{category?.name ?? "…"}</span>
+              {folders.map((f, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: path segments, fixed order
+                <span key={i} className="flex min-w-0 items-center gap-1">
+                  <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{f}</span>
+                </span>
+              ))}
+            </nav>
+            <h1 className="truncate font-semibold text-lg leading-7">{doc.title || "Untitled"}</h1>
+          </div>
+          <div className="flex items-center gap-1">
+            {canWrite && (
+              <Link
+                to="/d/$docId"
+                params={{ docId: String(doc.id) }}
+                search={{ edit: true }}
+                replace
+                className={buttonVariants({ size: "sm" })}
+                title="Edit (E)"
+                onPointerEnter={preloadEditor}
+                onFocus={preloadEditor}
+              >
+                <PencilIcon />
+                Edit
+              </Link>
+            )}
+            <ShareMenu doc={doc} canWrite={canWrite} />
+            <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
+              <HistoryIcon />
+            </IconButton>
+            {canWrite && <ArchiveButton doc={doc} />}
+          </div>
+        </div>
+        {doc.missing && (
+          <p role="alert" className="flex items-center gap-2 border-b px-3 py-2 text-sm md:px-4">
+            <TriangleAlertIcon className="size-4 shrink-0 text-amber-500" />
+            The file of this note is missing on disk.
+            {canWrite && " Open the editor and save to write it again."}
+          </p>
+        )}
+        {doc.content.trim() === "" && !doc.missing ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground text-sm">
+            <p>This note is empty.</p>
+            {canWrite && (
+              <Link
+                to="/d/$docId"
+                params={{ docId: String(doc.id) }}
+                search={{ edit: true }}
+                replace
+                className="underline underline-offset-4"
+              >
+                Start writing
+              </Link>
+            )}
+          </div>
+        ) : (
+          <Suspense fallback={<ContentSkeleton />}>
+            <Preview
+              className="min-h-0 flex-1"
+              source={doc.content}
+              categoryId={doc.category_id}
+              folder={doc.folder}
+              syntaxTheme={syntaxTheme}
+              fontSize={fontSize}
+              delay={0}
+            />
+          </Suspense>
+        )}
+        <div className="flex min-h-8 flex-wrap items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
+          <span>
+            Last modified — {formatDateTime(doc.updated_at, prefs)} — by{" "}
+            {doc.updated_by?.username ?? "deleted user"}
+          </span>
+        </div>
+      </div>
+      <VersionHistory
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        doc={doc}
+        baseVersion={doc.version}
+        current={doc.content}
+        dirty={false}
+        readOnly={!canWrite}
+        prefs={prefs}
+        syntaxTheme={syntaxTheme}
+        fontSize={fontSize}
+        dark={resolvedTheme === "dark"}
+        // The restore mutation puts the restored note into the query cache.
+        onRestored={() => {}}
+      />
+    </>
+  );
+}

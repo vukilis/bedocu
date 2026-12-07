@@ -64,6 +64,16 @@ type Document struct {
 	Folder      string `json:"folder"`
 }
 
+type DocumentShare struct {
+	ID         int64  `json:"id"`
+	DocumentID int64  `json:"document_id"`
+	Token      string `json:"token"`
+	CreatedBy  *int64 `json:"created_by"`
+	CreatedAt  int64  `json:"created_at"`
+	ExpiresAt  *int64 `json:"expires_at"`
+	RevokedAt  *int64 `json:"revoked_at"`
+}
+
 type DocumentVersion struct {
 	ID          int64  `json:"id"`
 	DocumentID  int64  `json:"document_id"`
@@ -73,6 +83,11 @@ type DocumentVersion struct {
 	ContentHash string `json:"content_hash"`
 	CreatedBy   *int64 `json:"created_by"`
 	CreatedAt   int64  `json:"created_at"`
+}
+
+type DocumentsFt struct {
+	Title   string `json:"title"`
+	Content string `json:"content"`
 }
 
 type Role struct {

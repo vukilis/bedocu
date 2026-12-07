@@ -16,8 +16,13 @@ const LABELS: Record<string, string> = {
   "document/create": "Created a document",
   "document/update": "Saved a document",
   "document/archive": "Archived a document",
+  "document/restore": "Restored a document from the archive",
+  "document/delete": "Deleted a document permanently",
   "document/version_restore": "Restored a version",
   "document/backup_download": "Downloaded a backup",
+  "document/share_create": "Created a public link",
+  "document/share_revoke": "Revoked a public link",
+  "document/share_expire": "A public link expired",
   "category/create": "Created a category",
   "category/rename": "Renamed a category",
   "category/delete": "Deleted a category",
@@ -31,6 +36,7 @@ const LABELS: Record<string, string> = {
   "session/revoke": "Signed out a session",
   "session/revoke_others": "Signed out all other sessions",
   "attachment/upload": "Uploaded an attachment",
+  "attachment/delete": "Deleted an attachment",
   "admin/user_create": "Created a user",
   "admin/user_roles": "Changed a user's roles",
   "admin/user_disable": "Disabled a user",
@@ -45,6 +51,7 @@ const LABELS: Record<string, string> = {
   "admin/binding_set": "Granted a role access to a category",
   "admin/binding_delete": "Removed a role's access to a category",
   "admin/category_transfer": "Transferred a category",
+  "admin/share_revoke": "Revoked a public link",
 };
 
 /** "Signed in", "Saved a document", ...; unknown actions are de-snake-cased. */

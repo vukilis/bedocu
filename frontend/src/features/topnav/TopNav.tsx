@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MenuIcon, PanelLeftIcon } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
+import { SearchButton } from "@/features/search/SearchButton";
 import { SIDEBAR_ID, useSidebar } from "@/features/sidebar/sidebar-context";
 import type { User } from "@/lib/api/types";
 import { useTopNavSlotRef } from "./slot";
@@ -9,7 +10,7 @@ import { UserMenu } from "./UserMenu";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-/** Bar above the page: sidebar toggle, page title slot (search later), user menu. */
+/** Bar above the page: sidebar toggle, page title slot, search (Ctrl/Cmd+K), user menu. */
 export function TopNav({ user }: { user: User }) {
   const { isDesktop, open, toggle } = useSidebar();
   const slotRef = useTopNavSlotRef();
@@ -37,8 +38,9 @@ export function TopNav({ user }: { user: User }) {
           <Logo className="size-5" />
         </Link>
       )}
-      {/* Page title slot (see TopNavSlot); global search lands here later. */}
+      {/* Page title slot (see TopNavSlot). */}
       <div ref={slotRef} className="flex min-w-0 flex-1 items-center gap-2" />
+      <SearchButton />
       <UserMenu user={user} />
     </header>
   );

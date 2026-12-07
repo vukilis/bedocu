@@ -43,6 +43,8 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, l
 		"renamed", st.Renamed,
 		"folders_renamed", st.FoldersRenamed,
 		"skipped", st.Skipped,
+		"search_indexed", st.SearchIndexed,
+		"search_removed", st.SearchRemoved,
 	)
 	return svc, store.Close, nil
 }

@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -176,6 +178,105 @@ func (s *Service) Open(ctx context.Context, categoryID int64, storedName string)
 		return row, nil, err
 	}
 	return row, f, nil
+}
+
+// MaxPageSize is the largest page of List.
+const MaxPageSize = notes.MaxPageSize
+
+// ListFilter selects a page of the attachments list.
+type ListFilter struct {
+	UserID     int64
+	IsAdmin    bool
+	CategoryID int64  // 0 = every readable category
+	Cursor     string // "" = first page
+	Limit      int    // 1..MaxPageSize (other values: MaxPageSize)
+}
+
+// ErrInvalidCursor: the list cursor is malformed.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
+// List returns one page of the attachments in the user's readable categories,
+// newest first, and the next cursor ("" = last page). Permission filtering
+// happens inside the SQL query.
+func (s *Service) List(ctx context.Context, f ListFilter) ([]gen.ListAttachmentsRow, string, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > MaxPageSize {
+		limit = MaxPageSize
+	}
+	p := gen.ListAttachmentsParams{UserID: f.UserID, CategoryID: f.CategoryID, Lim: int64(limit) + 1}
+	if f.IsAdmin {
+		p.IsAdmin = 1
+	}
+	if f.Cursor != "" {
+		at, id, err := decodeCursor(f.Cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		p.BeforeAt, p.BeforeID = at, id
+	}
+	rows, err := s.db.Read.ListAttachments(ctx, p)
+	if err != nil {
+		return nil, "", fmt.Errorf("attachments: list: %w", err)
+	}
+	next := ""
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[limit-1]
+		next = encodeCursor(last.CreatedAt, last.ID)
+	}
+	return rows, next, nil
+}
+
+// Cursor of List: base64url("<created_at>:<id>") of the last row.
+func encodeCursor(createdAt, id int64) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(createdAt, 10) + ":" + strconv.FormatInt(id, 10)))
+}
+
+func decodeCursor(c string) (createdAt, id int64, err error) {
+	b, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return 0, 0, ErrInvalidCursor
+	}
+	atStr, idStr, ok := strings.Cut(string(b), ":")
+	createdAt, err1 := strconv.ParseInt(atStr, 10, 64)
+	id, err2 := strconv.ParseInt(idStr, 10, 64)
+	if !ok || err1 != nil || err2 != nil || id <= 0 {
+		return 0, 0, ErrInvalidCursor
+	}
+	return createdAt, id, nil
+}
+
+// Get returns attachment id's row (ErrNotFound if there is none).
+func (s *Service) Get(ctx context.Context, id int64) (gen.Attachment, error) {
+	row, err := s.db.Read.GetAttachment(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, ErrNotFound
+	}
+	if err != nil {
+		return row, fmt.Errorf("attachments: load: %w", err)
+	}
+	return row, nil
+}
+
+// Delete removes attachment row's DB row and its file. Documents that link to
+// it keep the (now broken) link; copies in other categories (made when a
+// document moved) are separate files and stay. The caller has checked write
+// access to the category.
+func (s *Service) Delete(ctx context.Context, row gen.Attachment) error {
+	err := s.notes.RemoveAttachment(ctx, row.CategoryID, row.StoredName, func() error {
+		n, err := s.db.Write.DeleteAttachment(ctx, row.ID)
+		if err == nil && n != 1 {
+			return ErrNotFound
+		}
+		return err
+	})
+	if errors.Is(err, notes.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("attachments: delete: %w", err)
+	}
+	return err
 }
 
 // sniff returns the content type of head without parameters.

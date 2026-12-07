@@ -20,6 +20,8 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "At least one active admin must remain. Make another user an admin first.";
     case "wrong_password":
       return "Wrong password.";
+    case "share_exists":
+      return "This note already has a public link.";
     case "too_many_requests":
       return "Too many attempts. Wait a few minutes and try again.";
     case "too_large":

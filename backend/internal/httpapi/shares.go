@@ -1,0 +1,350 @@
+package httpapi
+
+import (
+	"errors"
+	"math"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vukilis/bedocu/internal/attachments"
+	"github.com/vukilis/bedocu/internal/audit"
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/rbac"
+	"github.com/vukilis/bedocu/internal/shares"
+)
+
+// Public read-only links (AGENTS.md "Public share links"). Managing a
+// document's links needs write access to its category (admin, owner, role
+// can_write); admins also get a list of every live link. The public API
+// under /api/v1/public/ needs no session, is rate-limited per IP and is
+// switched off entirely (404) when sharing.public_links is false.
+
+// ShareResponse is a public link.
+// Keep in sync with Share in frontend/src/lib/api/types.ts.
+type ShareResponse struct {
+	ID         int64    `json:"id"`
+	DocumentID int64    `json:"document_id"`
+	Token      string   `json:"token"`
+	URL        string   `json:"url"` // BEDOCU_BASE_URL + "/s/" + token
+	CreatedAt  int64    `json:"created_at"`
+	ExpiresAt  *int64   `json:"expires_at"` // null = never
+	CreatedBy  *UserRef `json:"created_by"` // null = deleted user
+}
+
+// AdminShareResponse is a live link in the admin list.
+// Keep in sync with AdminShare in frontend/src/lib/api/types.ts.
+type AdminShareResponse struct {
+	ShareResponse
+	DocumentTitle string `json:"document_title"`
+	CategoryID    int64  `json:"category_id"`
+	CategoryName  string `json:"category_name"`
+}
+
+// CreateShareRequest is the body of POST /api/v1/documents/{id}/shares.
+type CreateShareRequest struct {
+	ExpiresInDays int `json:"expires_in_days"` // 0 (never), 1, 7 or 30
+}
+
+// PublicDocumentResponse is what /api/v1/public/shares/{token} returns.
+// Keep in sync with PublicDocument in frontend/src/lib/api/types.ts.
+type PublicDocumentResponse struct {
+	Title     string `json:"title"`
+	Content   string `json:"content"` // Markdown
+	Folder    string `json:"folder"`  // to resolve relative attachment links
+	UpdatedAt int64  `json:"updated_at"`
+	ExpiresAt *int64 `json:"expires_at"`
+}
+
+func publicSharingOn(d Deps) bool { return d.Config != nil && d.Config.Sharing.PublicLinks }
+
+func shareURL(d Deps, token string) string {
+	base := ""
+	if d.Config != nil {
+		base = strings.TrimRight(d.Config.Server.BaseURL, "/")
+	}
+	return base + "/s/" + token
+}
+
+func registerShareRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/documents/{id}/shares", handleListDocumentShares(d))
+	api.HandleFunc("POST /api/v1/documents/{id}/shares", handleCreateShare(d))
+	api.HandleFunc("DELETE /api/v1/documents/{id}/shares/{sid}", handleRevokeShare(d))
+	api.Handle("GET /api/v1/admin/shares", auth.RequireAdmin(handleAdminListShares(d)))
+	api.Handle("DELETE /api/v1/admin/shares/{sid}", auth.RequireAdmin(handleAdminRevokeShare(d)))
+}
+
+func writeShareError(w http.ResponseWriter, r *http.Request, d Deps, what string, err error) {
+	switch {
+	case errors.Is(err, shares.ErrNotFound):
+		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+	case errors.Is(err, shares.ErrExists):
+		WriteError(w, http.StatusConflict, CodeShareExists, "this note already has a public link")
+	case errors.Is(err, shares.ErrInvalid):
+		WriteError(w, http.StatusBadRequest, CodeBadRequest, strings.TrimPrefix(err.Error(), "shares: "))
+	default:
+		internalError(w, r, d, what, err)
+	}
+}
+
+func shareID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
+	if err != nil || id <= 0 {
+		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+		return 0, false
+	}
+	return id, true
+}
+
+// GET /api/v1/documents/{id}/shares: live links (write access required:
+// whoever may revoke a link may see it).
+func handleListDocumentShares(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		rows, err := d.Shares.ListLive(r.Context(), id)
+		if err != nil {
+			internalError(w, r, d, "list shares", err)
+			return
+		}
+		items := make([]ShareResponse, len(rows))
+		for i, s := range rows {
+			items[i] = ShareResponse{
+				ID: s.ID, DocumentID: s.DocumentID, Token: s.Token, URL: shareURL(d, s.Token),
+				CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, CreatedBy: userRef(s.CreatedBy, s.CreatedByUsername),
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	}
+}
+
+// POST /api/v1/documents/{id}/shares {"expires_in_days": 0|1|7|30}
+func handleCreateShare(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, meta, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		var req CreateShareRequest
+		if !decodeJSON(w, r, 1<<10, &req) {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		s, err := d.Shares.Create(r.Context(), u.ID, id, req.ExpiresInDays)
+		if err != nil {
+			writeShareError(w, r, d, "create share", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "share_create", TargetType: "document", TargetID: audit.ID(id),
+			Meta: map[string]any{"title": meta.Title, "share_id": s.ID, "expires_at": s.ExpiresAt},
+		})
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusCreated, ShareResponse{
+			ID: s.ID, DocumentID: s.DocumentID, Token: s.Token, URL: shareURL(d, s.Token),
+			CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, CreatedBy: &UserRef{ID: u.ID, Username: u.Username},
+		})
+	}
+}
+
+// DELETE /api/v1/documents/{id}/shares/{sid}
+func handleRevokeShare(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, meta, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		sid, ok := shareID(w, r)
+		if !ok {
+			return
+		}
+		s, err := d.Shares.Get(r.Context(), sid)
+		if err == nil && s.DocumentID != id {
+			err = shares.ErrNotFound
+		}
+		if err == nil {
+			err = d.Shares.Revoke(r.Context(), sid)
+		}
+		if err != nil {
+			writeShareError(w, r, d, "revoke share", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "share_revoke", TargetType: "document", TargetID: audit.ID(id),
+			Meta: map[string]any{"title": meta.Title, "share_id": sid},
+		})
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// GET /api/v1/admin/shares?cursor=&limit=: every live link, newest first.
+func handleAdminListShares(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit := shares.MaxPageSize
+		if s := q.Get("limit"); s != "" {
+			n, err := strconv.Atoi(s)
+			if err != nil || n < 1 {
+				WriteError(w, http.StatusBadRequest, CodeBadRequest, "limit must be a positive integer")
+				return
+			}
+			limit = min(n, shares.MaxPageSize)
+		}
+		rows, next, err := d.Shares.ListAll(r.Context(), q.Get("cursor"), limit)
+		if err != nil {
+			writeShareError(w, r, d, "list all shares", err)
+			return
+		}
+		items := make([]AdminShareResponse, len(rows))
+		for i, s := range rows {
+			items[i] = AdminShareResponse{
+				ShareResponse: ShareResponse{
+					ID: s.ID, DocumentID: s.DocumentID, Token: s.Token, URL: shareURL(d, s.Token),
+					CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, CreatedBy: userRef(s.CreatedBy, s.CreatedByUsername),
+				},
+				DocumentTitle: s.DocumentTitle, CategoryID: s.CategoryID, CategoryName: s.CategoryName,
+			}
+		}
+		var nextCursor *string
+		if next != "" {
+			nextCursor = &next
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
+	}
+}
+
+// DELETE /api/v1/admin/shares/{sid}
+func handleAdminRevokeShare(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sid, ok := shareID(w, r)
+		if !ok {
+			return
+		}
+		s, err := d.Shares.Get(r.Context(), sid)
+		if err == nil {
+			err = d.Shares.Revoke(r.Context(), sid)
+		}
+		if err != nil {
+			writeShareError(w, r, d, "admin revoke share", err)
+			return
+		}
+		logAdmin(d, r, "share_revoke", "document", s.DocumentID, map[string]any{"share_id": sid})
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// ------------------------------------------------------------------ public
+
+// registerPublicRoutes mounts the unauthenticated share API and the /s/ SPA
+// page on mux. With sharing off (or no share service) both answer 404.
+func registerPublicRoutes(mux *http.ServeMux, d Deps, spa http.Handler) {
+	if !publicSharingOn(d) || d.Shares == nil {
+		mux.HandleFunc("/api/v1/public/", func(w http.ResponseWriter, _ *http.Request) {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+		})
+		mux.HandleFunc("/s/", http.NotFound)
+		return
+	}
+	perMin := 60
+	if d.Config.Sharing.PublicRateLimitPerMin > 0 {
+		perMin = d.Config.Sharing.PublicRateLimitPerMin
+	}
+	lim := newIPLimiter(perMin, time.Minute, nil)
+	public := http.NewServeMux()
+	public.HandleFunc("GET /api/v1/public/shares/{token}", handlePublicShare(d))
+	public.HandleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", handlePublicAttachment(d))
+	public.HandleFunc("/api/v1/public/", func(w http.ResponseWriter, _ *http.Request) {
+		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
+	})
+	mux.Handle("/api/v1/public/", publicHeaders(rateLimited(d, lim, public)))
+	// The page itself is the SPA (the /s/$token route); only the headers differ.
+	mux.Handle("/s/", publicHeaders(spa))
+}
+
+// publicHeaders keeps public pages out of search engines and stops the
+// token from leaking through the Referer header.
+func publicHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Robots-Tag", "noindex, nofollow")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func rateLimited(d Deps, lim *ipLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ok, wait := lim.allow(clientIP(d, r)); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+			WriteError(w, http.StatusTooManyRequests, CodeTooManyRequests, "too many requests, try again later")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// GET /api/v1/public/shares/{token}
+func handlePublicShare(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		doc, err := d.Shares.Resolve(r.Context(), r.PathValue("token"))
+		if err != nil {
+			writeShareError(w, r, d, "public share", err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, PublicDocumentResponse{
+			Title: doc.Title, Content: doc.Content, Folder: doc.Folder, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
+		})
+	}
+}
+
+// GET /api/v1/public/shares/{token}/attachments/{name}: only attachments the
+// shared document links to (relative links into its category's
+// _attachments/), served like the authenticated attachment route.
+func handlePublicAttachment(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if d.Attachments == nil {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		doc, err := d.Shares.Resolve(r.Context(), r.PathValue("token"))
+		if err != nil {
+			writeShareError(w, r, d, "public share attachment", err)
+			return
+		}
+		name := r.PathValue("name")
+		if !doc.LinkedAttachment(name) {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		row, f, err := d.Attachments.Open(r.Context(), doc.CategoryID, name)
+		if errors.Is(err, attachments.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		if err != nil {
+			internalError(w, r, d, "open public attachment", err)
+			return
+		}
+		defer f.Close()
+
+		h := w.Header()
+		h.Set("Content-Type", row.MimeType)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		// The link can be revoked at any time: no shared caches, short reuse.
+		h.Set("Cache-Control", "private, max-age=300")
+		disposition := "attachment"
+		if attachments.IsImage(row.MimeType) {
+			disposition = "inline"
+		}
+		h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": row.Name}))
+		http.ServeContent(w, r, "", time.UnixMilli(row.CreatedAt), f)
+	}
+}

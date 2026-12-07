@@ -1,11 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  ArchiveIcon,
+  BookOpenIcon,
   ColumnsIcon,
   EyeIcon,
   HistoryIcon,
-  LinkIcon,
   Maximize2Icon,
   Minimize2Icon,
   PencilIcon,
@@ -14,17 +13,6 @@ import {
 } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,7 +20,7 @@ import type { FormatAction } from "@/features/editor/format";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { rebaseAttachmentLinks, relativeFromFolder, uploadMarkdown } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
-import { loadMarkdownEditor } from "@/features/editor/preload";
+import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
@@ -40,12 +28,7 @@ import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
 import { useCategories, useCategoryDocuments, writableCategories } from "@/lib/api/categories";
 import { useClientConfig } from "@/lib/api/config";
-import {
-  conflictCurrent,
-  useArchiveDocument,
-  useCreateDocument,
-  useUpdateDocument,
-} from "@/lib/api/documents";
+import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
 import { usePreferences } from "@/lib/api/preferences";
@@ -56,10 +39,12 @@ import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictDialog } from "./ConflictDialog";
+import { ArchiveButton, IconButton } from "./DocumentActions";
+import { ShareMenu } from "./ShareMenu";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
 const MarkdownEditor = lazy(loadMarkdownEditor);
-const Preview = lazy(() => import("@/features/editor/Preview"));
+const Preview = lazy(loadPreview);
 
 const DEFAULT_AUTOSAVE_MS = 1000;
 const PREVIEW_KEY = "editor.preview";
@@ -231,33 +216,6 @@ function useUploader(
       return null;
     }
   };
-}
-
-function IconButton({
-  label,
-  onClick,
-  children,
-  pressed,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-  pressed?: boolean;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={pressed ? "secondary" : "ghost"}
-      size="icon"
-      className="size-8"
-      title={label}
-      aria-label={label}
-      aria-pressed={pressed}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  );
 }
 
 function EditorSkeleton() {
@@ -475,7 +433,12 @@ export function NewDocumentEditor({
       {
         onSuccess: (doc) => {
           toast.success("Saved");
-          void navigate({ to: "/d/$docId", params: { docId: String(doc.id) }, replace: true });
+          void navigate({
+            to: "/d/$docId",
+            params: { docId: String(doc.id) },
+            search: { edit: true },
+            replace: true,
+          });
         },
         onError: (err) => toast.error(apiErrorMessage(err, "Could not save the note.")),
       },
@@ -511,7 +474,7 @@ export function NewDocumentEditor({
 type SaveMode = "auto" | "explicit";
 
 /**
- * /d/<id>: edit an existing note. Saves send If-Match; a 409 opens the
+ * /d/<id>?edit=true: edit an existing note (/d/<id> alone is the read view). Saves send If-Match; a 409 opens the
  * conflict dialog. Autosave (preference) saves ~1 s after the last change,
  * with at most one request in flight; Save / Ctrl+S always save explicitly
  * (which also records a version).
@@ -521,7 +484,6 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   const qc = useQueryClient();
   const categories = useCategories();
   const update = useUpdateDocument();
-  const archive = useArchiveDocument();
   const config = useClientConfig();
   const ep = useEditorPrefs();
 
@@ -536,6 +498,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   // The draft whose autosave failed: autosave pauses until the next edit.
   const [failed, setFailed] = useState<Draft | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // "Done" was pressed: back to the read view once everything is saved.
+  const [exiting, setExiting] = useState(false);
   const dirty = !sameDraft(draft, base.draft);
 
   // A newer server version (refetch, another tab) replaces a clean draft.
@@ -604,6 +568,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
           void qc.invalidateQueries({ queryKey: queryKeys.versions(doc.id) });
         },
         onError: (err) => {
+          setExiting(false); // stay in the editor so the changes aren't lost
           const current = conflictCurrent(err);
           if (current) {
             setConflict(current);
@@ -652,16 +617,18 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   useSaveShortcut(() => save("explicit"));
 
-  async function copyLink() {
-    const base = config.data?.base_url ?? window.location.origin;
-    const url = `${base}/d/${doc.id}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link copied", { description: url });
-    } catch {
-      toast.error("Could not access the clipboard.", { description: url });
-    }
-  }
+  // Done: save what's pending, then show the read view. Waits for a save in
+  // flight; edits made meanwhile are saved too. A failed save or a conflict
+  // cancels it, so nothing unsaved is left behind.
+  const exitToView = () =>
+    void navigate({ to: "/d/$docId", params: { docId: String(doc.id) }, replace: true });
+  const exitRef = useRef(exitToView);
+  exitRef.current = exitToView;
+  useEffect(() => {
+    if (!exiting || saving) return;
+    if (dirty && !readOnly) saveRef.current("explicit");
+    else exitRef.current();
+  }, [exiting, saving, dirty, readOnly]);
 
   let status: ReactNode;
   if (saving) status = "Saving…";
@@ -682,6 +649,17 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         linkBase={base.draft}
         actions={
           <>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setExiting(true)}
+              disabled={exiting}
+              title="Back to reading (saves pending changes)"
+            >
+              <BookOpenIcon />
+              {exiting ? "Saving…" : "Done"}
+            </Button>
             {!readOnly && (
               <Button
                 type="button"
@@ -697,53 +675,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
                 Save
               </Button>
             )}
-            <IconButton label="Copy link" onClick={copyLink}>
-              <LinkIcon />
-            </IconButton>
+            <ShareMenu doc={doc} canWrite={!readOnly} />
             <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
               <HistoryIcon />
             </IconButton>
-            {!readOnly && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8"
-                    title="Archive note"
-                    aria-label="Archive note"
-                  >
-                    <ArchiveIcon />
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Archive “{doc.title}”?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      The note moves to the archive. It can be restored from there.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={() =>
-                        archive.mutate(doc, {
-                          onSuccess: () => {
-                            toast.success(`Archived “${doc.title}”`);
-                            void navigate({ to: "/" });
-                          },
-                          onError: (err) =>
-                            toast.error(apiErrorMessage(err, "Could not archive the note.")),
-                        })
-                      }
-                    >
-                      Archive
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
+            {!readOnly && <ArchiveButton doc={doc} />}
           </>
         }
         banner={

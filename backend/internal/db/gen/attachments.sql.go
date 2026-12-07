@@ -84,6 +84,39 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 	return i, err
 }
 
+const deleteAttachment = `-- name: DeleteAttachment :execrows
+DELETE FROM attachments WHERE id = ?
+`
+
+func (q *Queries) DeleteAttachment(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAttachment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getAttachment = `-- name: GetAttachment :one
+SELECT id, category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at FROM attachments WHERE id = ?
+`
+
+func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, error) {
+	row := q.db.QueryRowContext(ctx, getAttachment, id)
+	var i Attachment
+	err := row.Scan(
+		&i.ID,
+		&i.CategoryID,
+		&i.DocumentID,
+		&i.StoredName,
+		&i.Name,
+		&i.MimeType,
+		&i.SizeBytes,
+		&i.UploadedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getAttachmentByName = `-- name: GetAttachmentByName :one
 SELECT id, category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at FROM attachments
 WHERE category_id = ?1 AND stored_name = ?2
@@ -109,6 +142,111 @@ func (q *Queries) GetAttachmentByName(ctx context.Context, arg GetAttachmentByNa
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAttachments = `-- name: ListAttachments :many
+SELECT a.id, a.category_id, a.document_id, a.stored_name, a.name, a.mime_type, a.size_bytes,
+       a.uploaded_by, a.created_at,
+       c.name AS category_name,
+       CAST(COALESCE(d.title, '') AS TEXT) AS document_title,
+       CAST(d.id IS NOT NULL AND d.archived_at IS NOT NULL AS INTEGER) AS document_archived,
+       CAST(COALESCE(u.username, '') AS TEXT) AS uploaded_by_username,
+       CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
+           SELECT 1 FROM category_permissions cp
+           JOIN user_roles ur ON ur.role_id = cp.role_id
+           WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
+       ) AS INTEGER) AS can_write
+FROM attachments a
+JOIN categories c ON c.id = a.category_id
+LEFT JOIN documents d ON d.id = a.document_id AND d.category_id = a.category_id
+LEFT JOIN users u ON u.id = a.uploaded_by
+WHERE (0 = CAST(?3 AS INTEGER) OR a.category_id = ?3)
+  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+  ))
+  AND (0 = CAST(?4 AS INTEGER)
+       OR a.created_at < ?5
+       OR (a.created_at = ?5 AND a.id < ?4))
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT ?6
+`
+
+type ListAttachmentsParams struct {
+	UserID     int64 `json:"user_id"`
+	IsAdmin    int64 `json:"is_admin"`
+	CategoryID int64 `json:"category_id"`
+	BeforeID   int64 `json:"before_id"`
+	BeforeAt   int64 `json:"before_at"`
+	Lim        int64 `json:"lim"`
+}
+
+type ListAttachmentsRow struct {
+	ID                 int64  `json:"id"`
+	CategoryID         int64  `json:"category_id"`
+	DocumentID         *int64 `json:"document_id"`
+	StoredName         string `json:"stored_name"`
+	Name               string `json:"name"`
+	MimeType           string `json:"mime_type"`
+	SizeBytes          int64  `json:"size_bytes"`
+	UploadedBy         *int64 `json:"uploaded_by"`
+	CreatedAt          int64  `json:"created_at"`
+	CategoryName       string `json:"category_name"`
+	DocumentTitle      string `json:"document_title"`
+	DocumentArchived   int64  `json:"document_archived"`
+	UploadedByUsername string `json:"uploaded_by_username"`
+	CanWrite           int64  `json:"can_write"`
+}
+
+// Attachments in the user's readable set (the predicate of permissions.sql),
+// newest first, keyset-paginated by (created_at, id). category_id = 0: every
+// readable category; before_id = 0: the first page. The document is joined
+// only while it is in the attachment's own category, so a document moved to
+// a category the user can't see never leaks its title.
+func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]ListAttachmentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAttachments,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.CategoryID,
+		arg.BeforeID,
+		arg.BeforeAt,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAttachmentsRow{}
+	for rows.Next() {
+		var i ListAttachmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CategoryID,
+			&i.DocumentID,
+			&i.StoredName,
+			&i.Name,
+			&i.MimeType,
+			&i.SizeBytes,
+			&i.UploadedBy,
+			&i.CreatedAt,
+			&i.CategoryName,
+			&i.DocumentTitle,
+			&i.DocumentArchived,
+			&i.UploadedByUsername,
+			&i.CanWrite,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCategoryAttachmentNames = `-- name: ListCategoryAttachmentNames :many

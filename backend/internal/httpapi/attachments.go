@@ -47,6 +47,104 @@ func attachmentResponse(a gen.Attachment) AttachmentResponse {
 func registerAttachmentRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("POST /api/v1/categories/{id}/attachments", handleUploadAttachment(d))
 	api.HandleFunc("GET /api/v1/categories/{id}/attachments/{name}", handleGetAttachment(d))
+	api.HandleFunc("GET /api/v1/attachments", handleListAttachments(d))
+	api.HandleFunc("DELETE /api/v1/attachments/{id}", handleDeleteAttachment(d))
+}
+
+// AttachmentListItem is one entry of the attachments list.
+// Keep in sync with AttachmentListItem in frontend/src/lib/api/types.ts.
+type AttachmentListItem struct {
+	AttachmentResponse
+	CategoryName string `json:"category_name"`
+	// Document is the document it was uploaded from, while that document is
+	// still in the same category; null otherwise.
+	Document   *AttachmentDocument `json:"document"`
+	UploadedBy *UserRef            `json:"uploaded_by"` // null = deleted user
+	// CanDelete: the user has write access to the category.
+	CanDelete bool `json:"can_delete"`
+}
+
+// AttachmentDocument names an attachment's document.
+type AttachmentDocument struct {
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Archived bool   `json:"archived"`
+}
+
+// GET /api/v1/attachments?category_id=&cursor=&limit=: attachments in the
+// readable categories, newest first.
+func handleListAttachments(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		catID, cursor, limit, ok := listQuery(w, r, d)
+		if !ok {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		rows, next, err := d.Attachments.List(r.Context(), attachments.ListFilter{
+			UserID: u.ID, IsAdmin: u.IsAdmin(), CategoryID: catID, Cursor: cursor, Limit: limit,
+		})
+		if errors.Is(err, attachments.ErrInvalidCursor) {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid cursor")
+			return
+		}
+		if err != nil {
+			internalError(w, r, d, "list attachments", err)
+			return
+		}
+		items := make([]AttachmentListItem, len(rows))
+		for i, a := range rows {
+			item := AttachmentListItem{
+				AttachmentResponse: attachmentResponse(gen.Attachment{
+					ID: a.ID, CategoryID: a.CategoryID, DocumentID: a.DocumentID, StoredName: a.StoredName, Name: a.Name,
+					MimeType: a.MimeType, SizeBytes: a.SizeBytes, UploadedBy: a.UploadedBy, CreatedAt: a.CreatedAt,
+				}),
+				CategoryName: a.CategoryName,
+				UploadedBy:   userRef(a.UploadedBy, a.UploadedByUsername),
+				CanDelete:    a.CanWrite == 1,
+			}
+			if a.DocumentID != nil && a.DocumentTitle != "" {
+				item.Document = &AttachmentDocument{ID: *a.DocumentID, Title: a.DocumentTitle, Archived: a.DocumentArchived == 1}
+			}
+			items[i] = item
+		}
+		writePage(w, items, next)
+	}
+}
+
+// DELETE /api/v1/attachments/{id}: requires write on the attachment's
+// category. Links to it in documents break; the UI warns before deleting.
+func handleDeleteAttachment(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		row, err := d.Attachments.Get(r.Context(), id)
+		if errors.Is(err, attachments.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		if err != nil {
+			internalError(w, r, d, "load attachment", err)
+			return
+		}
+		if !authorize(w, r, d, rbac.Write, row.CategoryID) {
+			return
+		}
+		if err := d.Attachments.Delete(r.Context(), row); err != nil {
+			if errors.Is(err, attachments.ErrNotFound) {
+				WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+				return
+			}
+			internalError(w, r, d, "delete attachment", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatAttachment, Action: "delete", TargetType: "attachment", TargetID: audit.ID(row.ID),
+			Meta: map[string]any{"name": row.Name, "size_bytes": row.SizeBytes, "category_id": row.CategoryID, "document_id": row.DocumentID},
+		})
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // POST /api/v1/categories/{id}/attachments[?document_id=N]: multipart/form-data

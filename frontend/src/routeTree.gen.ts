@@ -18,7 +18,9 @@ import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppAttachmentsRouteImport } from './routes/_app/attachments'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as AppDDocIdRouteImport } from './routes/_app/d/$docId'
+import { Route as AppDocsSplatRouteImport } from './routes/_app/docs/$'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -64,9 +66,19 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
+const STokenRoute = STokenRouteImport.update({
+  id: '/s/$token',
+  path: '/s/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppDDocIdRoute = AppDDocIdRouteImport.update({
   id: '/d/$docId',
   path: '/d/$docId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDocsSplatRoute = AppDocsSplatRouteImport.update({
+  id: '/docs/$',
+  path: '/docs/$',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -79,7 +91,9 @@ export interface FileRoutesByFullPath {
   '/attachments': typeof AppAttachmentsRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/s/$token': typeof STokenRoute
   '/d/$docId': typeof AppDDocIdRoute
+  '/docs/$': typeof AppDocsSplatRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -89,8 +103,10 @@ export interface FileRoutesByTo {
   '/attachments': typeof AppAttachmentsRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/s/$token': typeof STokenRoute
   '/': typeof AppIndexRoute
   '/d/$docId': typeof AppDDocIdRoute
+  '/docs/$': typeof AppDocsSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -102,8 +118,10 @@ export interface FileRoutesById {
   '/_app/attachments': typeof AppAttachmentsRoute
   '/_app/new': typeof AppNewRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/s/$token': typeof STokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/d/$docId': typeof AppDDocIdRoute
+  '/_app/docs/$': typeof AppDocsSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -116,7 +134,9 @@ export interface FileRouteTypes {
     | '/attachments'
     | '/new'
     | '/settings'
+    | '/s/$token'
     | '/d/$docId'
+    | '/docs/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -126,8 +146,10 @@ export interface FileRouteTypes {
     | '/attachments'
     | '/new'
     | '/settings'
+    | '/s/$token'
     | '/'
     | '/d/$docId'
+    | '/docs/$'
   id:
     | '__root__'
     | '/_app'
@@ -138,13 +160,16 @@ export interface FileRouteTypes {
     | '/_app/attachments'
     | '/_app/new'
     | '/_app/settings'
+    | '/s/$token'
     | '/_app/'
     | '/_app/d/$docId'
+    | '/_app/docs/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  STokenRoute: typeof STokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -212,11 +237,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/s/$token': {
+      id: '/s/$token'
+      path: '/s/$token'
+      fullPath: '/s/$token'
+      preLoaderRoute: typeof STokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/d/$docId': {
       id: '/_app/d/$docId'
       path: '/d/$docId'
       fullPath: '/d/$docId'
       preLoaderRoute: typeof AppDDocIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/docs/$': {
+      id: '/_app/docs/$'
+      path: '/docs/$'
+      fullPath: '/docs/$'
+      preLoaderRoute: typeof AppDocsSplatRouteImport
       parentRoute: typeof AppRoute
     }
   }
@@ -231,6 +270,7 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppDDocIdRoute: typeof AppDDocIdRoute
+  AppDocsSplatRoute: typeof AppDocsSplatRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -242,6 +282,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRoute,
   AppIndexRoute: AppIndexRoute,
   AppDDocIdRoute: AppDDocIdRoute,
+  AppDocsSplatRoute: AppDocsSplatRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -249,6 +290,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  STokenRoute: STokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

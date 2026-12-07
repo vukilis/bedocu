@@ -23,7 +23,8 @@ export type ErrorCode =
   | "role_name_taken"
   | "builtin_role"
   | "last_admin"
-  | "wrong_password";
+  | "wrong_password"
+  | "share_exists";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -199,6 +200,96 @@ export interface Attachment {
   path: string;
   /** Serves the file through the API (session + permission check). */
   url: string;
+}
+
+/** GET /api/v1/attachments item (Go: httpapi.AttachmentListItem). */
+export interface AttachmentListItem extends Attachment {
+  category_name: string;
+  /** The document it was uploaded from, while still in the same category. */
+  document: { id: number; title: string; archived: boolean } | null;
+  /** null = deleted user. */
+  uploaded_by: UserRef | null;
+  /** Write access to the category. */
+  can_delete: boolean;
+}
+
+/** GET /api/v1/archive item (Go: httpapi.ArchivedDocumentResponse). */
+export interface ArchivedDocument {
+  id: number;
+  category_id: number;
+  category_name: string;
+  folder: string;
+  title: string;
+  slug: string;
+  archived_at: number;
+  /** null = deleted user. */
+  archived_by: UserRef | null;
+  /** May restore and permanently delete it. */
+  can_write: boolean;
+}
+
+/** GET /api/v1/about (Go: httpapi.AboutResponse). */
+export interface About {
+  version: string;
+  /** RFC 3339 UTC, or "unknown" for dev builds. */
+  build_date: string;
+  go_version: string;
+  os: string;
+  arch: string;
+}
+
+/** A piece of a search excerpt; `match` marks the query hits (Go: notes.SnippetPart). */
+export interface SnippetPart {
+  text: string;
+  match: boolean;
+}
+
+/** GET /api/v1/search item (Go: httpapi.SearchHit). */
+export interface SearchHit {
+  id: number;
+  category_id: number;
+  category_name: string;
+  folder: string;
+  slug: string;
+  title: string;
+  updated_at: number;
+  snippet: SnippetPart[];
+}
+
+/** A public read-only link (Go: httpapi.ShareResponse). */
+export interface Share {
+  id: number;
+  document_id: number;
+  /** 32 random bytes, base64url. */
+  token: string;
+  /** BEDOCU_BASE_URL + "/s/" + token. */
+  url: string;
+  created_at: number;
+  /** null = never. */
+  expires_at: number | null;
+  /** null = deleted user. */
+  created_by: UserRef | null;
+}
+
+/** GET /api/v1/admin/shares item (Go: httpapi.AdminShareResponse). */
+export interface AdminShare extends Share {
+  document_title: string;
+  category_id: number;
+  category_name: string;
+}
+
+/** Expiry choices of a public link, in days (0 = never). */
+export type ShareExpiryDays = 0 | 1 | 7 | 30;
+
+/** GET /api/v1/public/shares/{token}: what a public link shows (Go: httpapi.PublicDocumentResponse). */
+export interface PublicDocument {
+  title: string;
+  /** Markdown. */
+  content: string;
+  /** Folder inside the category, to resolve relative attachment links. */
+  folder: string;
+  updated_at: number;
+  expires_at: number | null;
 }
 
 /** GET /api/v1/config: server settings the SPA needs (Go: httpapi.ClientConfig). */

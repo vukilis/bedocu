@@ -322,13 +322,14 @@ func (q *Queries) ListCategoryDocuments(ctx context.Context, arg ListCategoryDoc
 }
 
 const listDocumentsForReconcile = `-- name: ListDocumentsForReconcile :many
-SELECT id, category_id, path, archived_at, missing_at, content_hash, file_size, file_mtime
+SELECT id, category_id, title, path, archived_at, missing_at, content_hash, file_size, file_mtime
 FROM documents
 `
 
 type ListDocumentsForReconcileRow struct {
 	ID          int64  `json:"id"`
 	CategoryID  int64  `json:"category_id"`
+	Title       string `json:"title"`
 	Path        string `json:"path"`
 	ArchivedAt  *int64 `json:"archived_at"`
 	MissingAt   *int64 `json:"missing_at"`
@@ -349,6 +350,7 @@ func (q *Queries) ListDocumentsForReconcile(ctx context.Context) ([]ListDocument
 		if err := rows.Scan(
 			&i.ID,
 			&i.CategoryID,
+			&i.Title,
 			&i.Path,
 			&i.ArchivedAt,
 			&i.MissingAt,

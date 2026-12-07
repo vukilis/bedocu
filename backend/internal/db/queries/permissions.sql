@@ -54,3 +54,15 @@ WHERE (0 = CAST(sqlc.arg(only_id) AS INTEGER) OR c.id = sqlc.arg(only_id))
         WHERE ur.user_id = sqlc.arg(user_id) AND cp.category_id = c.id AND cp.can_read = 1
   ))
 ORDER BY owned DESC, c.name, c.id;
+
+-- name: ListReadableCategoryIDs :many
+-- Just the ids of the readable set (same predicate as ListReadableCategories),
+-- for permission filters inside other queries (search).
+SELECT c.id
+FROM categories c
+WHERE c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = sqlc.arg(user_id) AND cp.category_id = c.id AND cp.can_read = 1
+  )
+ORDER BY c.id;

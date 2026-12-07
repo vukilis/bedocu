@@ -16,7 +16,8 @@ describe("log labels", () => {
   it("names known and unknown actions", () => {
     expect(logLabel(entry("auth", "login"))).toBe("Signed in");
     expect(logLabel(entry("admin", "binding_set"))).toBe("Granted a role access to a category");
-    expect(logLabel(entry("document", "share_create"))).toBe("Share create");
+    expect(logLabel(entry("document", "share_create"))).toBe("Created a public link");
+    expect(logLabel(entry("document", "future_thing"))).toBe("Future thing");
   });
 
   it.each([

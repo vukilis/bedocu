@@ -605,7 +605,7 @@ func (s *Service) CreateDocument(ctx context.Context, userID int64, in CreateInp
 	}
 	hash, now, uid := hashContent(data), s.now().UnixMilli(), &userID
 	var id int64
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
 			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
@@ -614,9 +614,12 @@ func (s *Service) CreateDocument(ctx context.Context, userID int64, in CreateInp
 		if err != nil {
 			return err
 		}
-		return q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
+		if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
-		})
+		}); err != nil {
+			return err
+		}
+		return FTSIndex(ctx, tx, id, title, in.Content)
 	})
 	if err != nil {
 		if rerr := s.store.Remove(rel); rerr != nil {
@@ -760,7 +763,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 
 	now, uid := s.now().UnixMilli(), &userID
 	newVersion := cur.Version + 1
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
 			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
 			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
@@ -778,6 +781,9 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 			}); err != nil {
 				return err
 			}
+		}
+		if err := FTSIndex(ctx, tx, id, title, in.Content); err != nil {
+			return err
 		}
 		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave)
 	})
@@ -889,12 +895,24 @@ func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
 			return fmt.Errorf("archive document: %w", err)
 		}
 	}
-	n, err := s.db.Write.ArchiveDocument(ctx, gen.ArchiveDocumentParams{
-		Path: dest, Now: s.now().UnixMilli(), UserID: &userID, ID: id,
+	// Archived documents leave the search index and their public links stop
+	// working (revoked, so a restore does not re-publish them).
+	now := s.now().UnixMilli()
+	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+		n, err := q.ArchiveDocument(ctx, gen.ArchiveDocumentParams{
+			Path: dest, Now: now, UserID: &userID, ID: id,
+		})
+		if err == nil && n != 1 {
+			err = errStaleRow
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := q.RevokeAllDocumentShares(ctx, gen.RevokeAllDocumentSharesParams{Now: now, DocumentID: id}); err != nil {
+			return err
+		}
+		return FTSRemove(ctx, tx, id)
 	})
-	if err == nil && n != 1 {
-		err = errStaleRow
-	}
 	if err != nil {
 		if ex {
 			if rerr := s.store.Rename(dest, row.Path); rerr != nil {

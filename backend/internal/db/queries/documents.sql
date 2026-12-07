@@ -76,7 +76,7 @@ WHERE document_versions.document_id = sqlc.arg(document_id)
   );
 
 -- name: ListDocumentsForReconcile :many
-SELECT id, category_id, path, archived_at, missing_at, content_hash, file_size, file_mtime
+SELECT id, category_id, title, path, archived_at, missing_at, content_hash, file_size, file_mtime
 FROM documents;
 
 -- name: SetDocumentMissing :exec

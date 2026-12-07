@@ -23,6 +23,10 @@ export interface PreviewProps {
    */
   scrollRef?: RefObject<((ratio: number) => void) | null>;
   className?: string;
+  /** Debounce in ms before re-rendering after `source` changes; 0 renders right away (read view). */
+  delay?: number;
+  /** Serve attachments from this URL prefix instead of the category API (public share page). */
+  attachmentBase?: string;
 }
 
 interface HighlightState {
@@ -40,6 +44,8 @@ export default function Preview({
   fontSize,
   scrollRef,
   className,
+  delay = DEBOUNCE_MS,
+  attachmentBase,
 }: PreviewProps) {
   const [html, setHtml] = useState("");
   const [loads, setLoads] = useState(0); // bumps when grammars arrive → re-render
@@ -68,10 +74,10 @@ export default function Preview({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: loads only triggers a re-render with the newly loaded grammars
   useEffect(() => {
-    const t = window.setTimeout(() => {
+    const render = () => {
       const s = hl.current;
       s.missing.clear();
-      const env: RenderEnv = { categoryId, folder };
+      const env: RenderEnv = { categoryId, folder, attachmentBase };
       setHtml(DOMPurify.sanitize(renderMarkdown(md, source, env), { ADD_ATTR: ["target"] }));
       if (s.missing.size > 0) {
         const theme = s.theme;
@@ -83,9 +89,14 @@ export default function Preview({
           () => {}, // keep plain code blocks
         );
       }
-    }, DEBOUNCE_MS);
+    };
+    if (delay <= 0) {
+      render();
+      return;
+    }
+    const t = window.setTimeout(render, delay);
     return () => window.clearTimeout(t);
-  }, [md, source, categoryId, folder, syntaxTheme, loads]);
+  }, [md, source, categoryId, folder, attachmentBase, syntaxTheme, loads, delay]);
 
   useEffect(() => {
     if (!scrollRef) return;

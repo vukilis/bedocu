@@ -136,3 +136,44 @@ func (q *Queries) ListReadableCategories(ctx context.Context, arg ListReadableCa
 	}
 	return items, nil
 }
+
+const listReadableCategoryIDs = `-- name: ListReadableCategoryIDs :many
+SELECT c.id
+FROM categories c
+WHERE c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+  )
+ORDER BY c.id
+`
+
+type ListReadableCategoryIDsParams struct {
+	UserID  int64 `json:"user_id"`
+	IsAdmin int64 `json:"is_admin"`
+}
+
+// Just the ids of the readable set (same predicate as ListReadableCategories),
+// for permission filters inside other queries (search).
+func (q *Queries) ListReadableCategoryIDs(ctx context.Context, arg ListReadableCategoryIDsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listReadableCategoryIDs, arg.UserID, arg.IsAdmin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

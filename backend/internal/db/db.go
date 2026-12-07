@@ -97,11 +97,18 @@ func (d *DB) Close() error {
 // WithTx runs fn inside a write transaction (BEGIN IMMEDIATE) and commits if
 // fn returns nil, otherwise rolls back.
 func (d *DB) WithTx(ctx context.Context, fn func(q *gen.Queries) error) error {
+	return d.WithRawTx(ctx, func(_ *sql.Tx, q *gen.Queries) error { return fn(q) })
+}
+
+// WithRawTx is WithTx for code that also runs hand-written statements in the
+// same transaction (FTS5 statements, which sqlc cannot parse): fn gets the
+// *sql.Tx as well as the sqlc queries bound to it.
+func (d *DB) WithRawTx(ctx context.Context, fn func(tx *sql.Tx, q *gen.Queries) error) error {
 	tx, err := d.WriteDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("db: begin: %w", err)
 	}
-	if err := fn(gen.New(tx)); err != nil {
+	if err := fn(tx, gen.New(tx)); err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return errors.Join(err, fmt.Errorf("db: rollback: %w", rbErr))
 		}

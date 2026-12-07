@@ -103,6 +103,10 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [ ] Synced scroll is ratio-based (editor scroll % → preview scroll %); a line-anchored sync would be more precise for documents with large images
 - [x] Restore brings back both content and title (renames the file). Decided 2026-12-06: keep it
 - [ ] Version history: show a title diff when the version's title differs from the current one
+- [x] Read view by default (decided 2026-12-06): `/d/<id>` shows the rendered note (no Monaco); **Edit** / `E` opens `/d/<id>?edit=true` for writers; **Done** saves pending changes and returns. Read-only users never get the editor
+- [x] **Copy link** gives the readable path `/docs/<category>/[<folder>/...]<doc>` (decided 2026-12-06); `/d/<id>` keeps working
+- [ ] Readable `/docs/...` links break when a note or category is renamed or moved. Consider keeping old paths (a `document_paths` history table → redirect) or offering "Copy permanent link" (`/d/<id>`) as well
+- [ ] With autosave off, leaving the editor through the sidebar or another link (not **Done**) drops unsaved changes without asking; add a "discard changes?" prompt (TanStack Router `useBlocker`)
 
 ## Phase 6 — Roles & admin
 
@@ -156,36 +160,43 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 
 ## Phase 8 — Archive, Attachments, About
 
-- [ ] **Archive:** archived documents list, restore, permanent delete (admin or write permission)
-- [ ] **Attachments:** list of uploaded files (name, size, document, uploader, date), preview images, download, delete; size limit from config
-- [ ] Audit-log archive restore, permanent delete and attachment delete when those endpoints land (`record(d, r, audit.Entry{...})` in `internal/httpapi/audit.go`; categories `document` / `attachment`)
-- [ ] **About:** app version (injected via `-ldflags`), build date, Go version, links
+- [x] **Archive:** archived documents list, restore, permanent delete (admin or write permission)
+- [x] **Attachments:** list of uploaded files (name, size, document, uploader, date), preview images, download, delete; size limit from config
+- [x] Audit-log archive restore, permanent delete and attachment delete when those endpoints land (`record(d, r, audit.Entry{...})` in `internal/httpapi/audit.go`; categories `document` / `attachment`)
+- [x] **About:** app version (injected via `-ldflags`), build date, Go version, links
+- [ ] Attachments page: show which documents link to a file (scan document content for `_attachments/<stored_name>`) and warn before deleting one that is still linked; today the dialog only gives a generic broken-link warning
+- [ ] Archive: "Empty archive" / bulk permanent delete for a category (today one document at a time)
+- [ ] Attachments page: upload needs a specific writable category picked in the filter; consider an upload dialog with its own category picker
 
 ## Phase 9 — Search & public sharing
 
 ### Search (SQLite FTS5)
 
-- [ ] Migration: FTS5 table `documents_fts(title, content)` keyed by `documents.id` (rowid), tokenizer `unicode61 remove_diacritics 2`
-- [ ] Update the FTS row in the same transaction as the document's metadata on create, update and rename. Delete it on permanent delete. Exclude archived documents
-- [ ] Rebuild the index during startup reconcile (covers `.md` files edited outside the app)
-- [ ] `GET /api/v1/search?q=&category=&cursor=&limit=`: prefix matching (`term*`), ranked by `bm25()` with title weighted higher than content, `snippet()` with highlighted matches
-- [ ] Filter results with the RBAC readable-category set **in SQL**, not after the query, so pagination stays correct
-- [ ] Test Serbian Latin diacritics: `čćšžđ` ↔ `ccszd`. `đ` may need explicit folding at index and query time
-- [ ] UI: search field in the top nav bar plus a `Ctrl/Cmd+K` command palette. Debounce ~200 ms, keyboard navigation, result → open document, show the category and a snippet
-- [ ] Benchmark: under 50 ms for 10k documents
+- [x] Migration: FTS5 table `documents_fts(title, content)` keyed by `documents.id` (rowid), tokenizer `unicode61 remove_diacritics 2` (`00004_documents_fts.sql`, plus `prefix='2 3'` for short prefixes)
+- [x] Update the FTS row in the same transaction as the document's metadata on create, update and rename. Delete it on permanent delete. Exclude archived documents (archive removes the row, restore re-indexes; `notes.FTSIndex` / `notes.FTSRemove`)
+- [x] Rebuild the index during startup reconcile (covers `.md` files edited outside the app): new and changed files are indexed inline; a final pass (`syncFTS`) drops stale entries and indexes active documents without one (e.g. first start after the migration)
+- [x] `GET /api/v1/search?q=&category=&cursor=&limit=`: prefix matching (`term*`), ranked by `bm25()` with title weighted higher than content, `snippet()` with highlighted matches (returned as `[{text, match}]` parts; offset cursor because bm25 ranks can shift between pages)
+- [x] Filter results with the RBAC readable-category set **in SQL**, not after the query, so pagination stays correct (`rbac.ReadableIDs` → `json_each` inside the FTS query)
+- [x] Test Serbian Latin diacritics: `čćšžđ` ↔ `ccszd`. `đ` is folded explicitly at index and query time; snippets are mapped back to the original spelling
+- [x] UI: search field in the top nav bar plus a `Ctrl/Cmd+K` command palette. Debounce ~200 ms, keyboard navigation, result → open document, show the category and a snippet (inside the editor `Ctrl/Cmd+K` stays "insert link")
+- [x] Benchmark: under 50 ms for 10k documents (`BenchmarkSearch10k`: 0.07–5.3 ms per query on an i7-13700K, worst case a term in every document)
+- [ ] Snippets show raw Markdown syntax (`#`, ```` ``` ````, link URLs) and link targets are indexed; consider indexing a Markdown-stripped text (keep it rune-aligned with the original or store the plain text)
+- [ ] Search results don't show which words matched in the title; highlight title matches client-side if wanted
 
 ### Public read-only links
 
-- [ ] Migration: `document_shares(id, document_id, token, created_by, created_at, expires_at NULL, revoked_at NULL)`. Token is 32 random bytes, base64url
-- [ ] Global switch `BEDOCU_PUBLIC_SHARING=true|false`. When off, every `/s/*` returns 404 and the UI hides the option
-- [ ] Only the category owner, users with role `can_write` on it, or an admin can create or revoke a public link
-- [ ] Editor "Share" menu: **Copy internal link** (`/d/<id>`, needs login) and **Create / copy / revoke public link**, with optional expiry (never, 1 day, 7 days, 30 days)
-- [ ] `GET /api/v1/public/shares/{token}` (no auth): title, rendered-ready Markdown, last modified. Rate-limited per IP
-- [ ] Attachments of a shared document are reachable only through `/api/v1/public/shares/{token}/attachments/{id}`, never through the authenticated attachment URL
-- [ ] SPA route `/s/:token`: minimal read-only page with the same markdown-it, DOMPurify, and shiki pipeline. No sidebar and **no Monaco chunk**
-- [ ] Headers on public responses: `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`
-- [ ] Archiving or deleting a document disables its shares. Audit-log share create, revoke, and expiry
-- [ ] Admin view: list of all active public links, with revoke
+- [x] Migration: `document_shares(id, document_id, token, created_by, created_at, expires_at NULL, revoked_at NULL)`. Token is 32 random bytes, base64url (`00005_document_shares.sql`; the token is stored in clear so managers can copy the link again)
+- [x] Global switch `BEDOCU_PUBLIC_SHARING=true|false`. When off, every `/s/*` returns 404 and the UI hides the option (also `/api/v1/public/*` and the share management routes)
+- [x] Only the category owner, users with role `can_write` on it, or an admin can create or revoke a public link
+- [x] Editor "Share" menu: **Copy internal link** (`/d/<id>`, needs login) and **Create / copy / revoke public link**, with optional expiry (never, 1 day, 7 days, 30 days). In both the read view and the editor (`features/documents/ShareMenu.tsx`); the internal link is the readable `/docs/...` path. One live public link per note (`409 share_exists`)
+- [x] `GET /api/v1/public/shares/{token}` (no auth): title, rendered-ready Markdown, last modified. Rate-limited per IP (`sharing.public_rate_limit_per_min`)
+- [x] Attachments of a shared document are reachable only through `/api/v1/public/shares/{token}/attachments/{name}` (stored name, like the authenticated route), never through the authenticated attachment URL. Only attachments the document links to (outside fenced code) are served
+- [x] SPA route `/s/:token`: minimal read-only page with the same markdown-it, DOMPurify, and shiki pipeline. No sidebar and **no Monaco chunk** (checked in headless Chrome: no `/me` call, no Monaco request)
+- [x] Headers on public responses: `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` (API and the `/s/` page)
+- [x] Archiving or deleting a document disables its shares. Audit-log share create, revoke, and expiry (archive revokes in the same transaction, a restore does not re-publish; permanent delete cascades; a 10-minute sweep marks expired links and logs `share_expire`)
+- [x] Admin view: list of all active public links, with revoke (Admin → Public links)
+- [ ] The public page uses the default note text size and a light/dark GitHub syntax theme (no user preferences without a login); consider a server default
+- [ ] Rate limiter for the public API is in memory per process (fine for the single-container deploy)
 
 ## Phase 10 — Performance & hardening
 

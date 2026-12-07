@@ -10,7 +10,8 @@ A self-hosted web app for writing project documentation in Markdown.
 
 - Left: a collapsible sidebar with the logo, collapsible categories that hold documents, and a **New Note** button at the bottom.
 - Right: a top navigation bar with the user menu (avatar, username, arrow), which opens **Settings, Archive, Attachments, About, Logout**.
-- Below the nav bar: the main editor (Monaco, Markdown). It has a title and category picker, a Markdown toolbar, fullscreen, a live preview on the right, version history, a copy-share-link button, and a "Last modified — date — by user" footer.
+- Below the nav bar: opening a document shows its **read view** first (rendered Markdown with the category/folder path, copy-link, version history, archive and a "Last modified — date — by user" footer). Users who can write the category get an **Edit** button (or the `E` key) that opens the editor (decided 2026-12-06).
+- The editor (Monaco, Markdown) has a title, category and folder picker, a Markdown toolbar, fullscreen, a live preview on the right, version history, a copy-share-link button, and the same footer. **Done** saves pending changes and returns to the read view.
 - Users and roles: a bootstrap admin creates users. Built-in roles are `admin` and `user`. Every user can create their own categories and documents, which are private to them. Categories owned by others stay invisible until an admin assigns a custom role bound to them, which grants read or write access.
 - Documents are stored as plain `.md` files under `notes/` so they are easy to back up and move. Everything administrative (users, sessions, roles, logs, preferences, document metadata, versions) lives in SQLite.
 - Ships as one container from `docker compose`, listening on port **8080**.
@@ -60,6 +61,7 @@ bedocu/
 │       ├── users/              # admin user management + self-service profile, avatars, account delete
 │       ├── notes/              # filesystem store, versions, reconcile, backup zip
 │       ├── attachments/
+│       ├── shares/             # public read-only links (/s/<token>), expiry sweep
 │       ├── audit/              # user activity log (async batched writer, retention, filtered list)
 │       ├── prefs/              # user preferences
 │       ├── httpapi/            # handlers, router, JSON helpers, errors
@@ -105,6 +107,7 @@ Until the `justfile` exists, run the underlying commands directly.
 - **Paths:** never build a path from raw user input. Slugify (`[a-z0-9-]`), then `filepath.Join` and check that the result is still inside the notes root.
 - Renaming a document or category renames the file or directory on disk.
 - Archiving moves the file to `notes/.archive/<category-slug>/[<folder>/...]<doc-slug>.md` (the folder is kept for restore) and sets `archived_at`.
+  - **Restore and permanent delete (Phase 8):** both need write access to the category. Restore (`notes.RestoreDocument`) moves the file back to its folder; if the slug was taken meanwhile it gets a suffix (`-2`), and `version` is bumped. Only archived documents can be deleted permanently (`notes.PurgeDocument`): the row goes in one transaction (versions cascade, and anything else tied to a document must be deleted in that same transaction), then the file. Attachments stay, since other documents may link to them; their `document_id` becomes NULL.
 - Attachments go in `notes/<category-slug>/_attachments/<uuid>-<name>` and are referenced with relative Markdown links, so a copied category folder still renders. A document in a folder must link with the matching number of `../` (e.g. `../../_attachments/...` from `api/v2/`). Moving a document to another folder rebases those links on save (`notes.RebaseAttachmentLinks`; fenced code is left alone); moving it to another category also copies the linked files (and their rows) into the new category's `_attachments/`. The originals stay, since other documents may link to them.
 
 ### SQLite
@@ -174,20 +177,25 @@ Until the `justfile` exists, run the underlying commands directly.
 - SQLite FTS5 table `documents_fts(title, content)`, rowid = `documents.id`, tokenizer `unicode61 remove_diacritics 2`. Fold Serbian `đ`→`d` explicitly at both index and query time.
 - Keep the index in sync **in the same transaction** as document metadata writes. Startup reconcile rebuilds entries for files changed outside the app. Archived documents are not indexed.
 - Rank with `bm25()`, title weighted higher than content. Return `snippet()` excerpts. Apply the permission filter (readable category IDs) inside the SQL query, never after it.
+- **FTS statements are hand-written (decided 2026-12-07):** sqlc cannot parse FTS5 virtual tables, so they live in `internal/notes/fts.go` and `search.go`, not in `queries/`. Writers call `notes.FTSIndex` / `notes.FTSRemove` with the `*sql.Tx` from `db.WithRawTx` (same transaction as the row). Startup reconcile repairs drift (`syncFTS`), and search also filters archived/missing rows, so a stale entry is never shown.
+- Folding is rune-for-rune (`đ`→`d`, `Đ`→`D`), so a snippet of the folded index text is mapped back to the original file text before it is returned. Queries: every word becomes a quoted prefix term (`"word"*`), all must match; the cursor is an offset.
 
 ### Public share links
 
-- Two kinds of link: the **internal** `/d/<id>`, which needs a login and the normal RBAC check, and the **public read-only** `/s/<token>`, which needs neither.
+- Two kinds of link: the **internal** one, which needs a login and the normal RBAC check, and the **public read-only** `/s/<token>`, which needs neither. The internal link has two forms: `/d/<id>` (stable, what the app navigates with) and the readable `/docs/<category-slug>/[<folder>/...]<doc-slug>` that **Copy link** gives (decided 2026-12-06). The readable path mirrors the file under `notes/` (a trailing `.md` is accepted), is resolved on the client from the readable categories and their documents (`lib/doc-path.ts`, route `_app/docs/$`), and changes when the note is renamed or moved.
 - `document_shares(id, document_id, token, created_by, created_at, expires_at, revoked_at)`. The token is 32 random bytes, base64url. Only an admin, the category owner, or a user whose role grants `can_write` on the category can create or revoke a link.
 - The whole feature is gated by `BEDOCU_PUBLIC_SHARING`. When it is off, public routes return 404.
 - The public API lives under `/api/v1/public/...`. It is the **only** unauthenticated API besides login and `/healthz`. It is rate-limited per IP and sends `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`. Attachments of a shared document are served only through the share token's path.
 - Archiving or deleting a document makes its links stop working. The public page never loads Monaco or the app shell.
+  - Archiving **revokes** the links in the same transaction (a restore does not re-publish them); a permanent delete removes them (`ON DELETE CASCADE`). A note has at most one live link. The token is stored in clear so people who may manage the link can copy it again. Expired links stop working at once; a background sweep later sets `revoked_at = expires_at` and audit-logs `share_expire` once (decided 2026-12-07).
+  - Public attachments use the stored name (`/api/v1/public/shares/{token}/attachments/{name}`) and only those the document links to are served. Share events are audit-logged in category `document` (`share_create`, `share_revoke`, `share_expire`); the admin revoke is `admin/share_revoke`.
 - Static assets: Vite file names are hashed, so serve them with `Cache-Control: public, max-age=31536000, immutable`. Serve `index.html` with `no-cache`. Pre-compress assets at build time (gzip and brotli) and serve the right file by `Accept-Encoding`.
 - Health check: `GET /healthz`. The `bedocu healthcheck` subcommand calls it, which the distroless image needs because it has no curl.
 
 ### Frontend
 
 - Code-split by route. Monaco, shiki, and the settings pages load lazily.
+- Documents: `/d/<id>` (or the readable `/docs/...` path) is the read view and `/d/<id>?edit=true` the editor (`DocumentView` / `DocumentEditor` in `features/documents/`). The read view must not load Monaco: its loader preloads only the preview chunk, and the Edit button preloads Monaco on hover/focus. Read-only users always get the read view, even from an `?edit=true` link. A newly created note stays in the editor.
 - Load Monaco through `@monaco-editor/react` with `loader.config({ monaco })` pointing at the bundled package. Register only the Markdown language and the editor worker.
 - The live preview re-renders with a ~150 ms debounce. Move rendering to a Web Worker if large documents make typing lag.
 - Autosave (on by default) uses a ~1 s debounce, and only one save request may be in flight at a time. With autosave off, save on the Save button or `Ctrl/Cmd+S`.

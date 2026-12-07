@@ -1,5 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { rebaseAttachmentLinks } from "./links";
+import { rebaseAttachmentLinks, resolveAttachmentUrl } from "./links";
+
+describe("resolveAttachmentUrl", () => {
+  it.each([
+    [
+      "category API",
+      "../_attachments/1-a.png",
+      { categoryId: 4, folder: "x" },
+      "/api/v1/categories/4/attachments/1-a.png",
+    ],
+    [
+      "public share base",
+      "../../_attachments/1-a.png",
+      { categoryId: null, folder: "a/b", attachmentBase: "/api/v1/public/shares/T/attachments/" },
+      "/api/v1/public/shares/T/attachments/1-a.png",
+    ],
+    [
+      "no location",
+      "_attachments/1-a.png",
+      { categoryId: null, folder: "" },
+      "_attachments/1-a.png",
+    ],
+    ["outside _attachments", "../other.md", { categoryId: 4, folder: "x" }, "../other.md"],
+    [
+      "absolute",
+      "https://example.com/_attachments/a",
+      { categoryId: 4, folder: "" },
+      "https://example.com/_attachments/a",
+    ],
+  ])("%s", (_name, href, env, want) => {
+    expect(resolveAttachmentUrl(href, env)).toBe(want);
+  });
+});
 
 // Same cases as TestRebaseAttachmentLinks in backend/internal/notes/links_test.go.
 describe("rebaseAttachmentLinks", () => {

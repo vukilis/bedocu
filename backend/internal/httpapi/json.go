@@ -34,6 +34,8 @@ const (
 	CodeLastAdmin     = "last_admin"      // 409: would leave no active admin
 
 	CodeWrongPassword = "wrong_password" // 400: current password check failed (password change, account delete)
+
+	CodeShareExists = "share_exists" // 409: the document already has a live public link
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

@@ -19,6 +19,7 @@ import (
 	"github.com/vukilis/bedocu/internal/httpapi"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
+	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/web"
 )
 
@@ -30,6 +31,11 @@ const sessionCleanupInterval = 15 * time.Minute
 // auditRetentionInterval is how often audit log entries older than
 // logs.retention_days are deleted.
 const auditRetentionInterval = 24 * time.Hour
+
+// shareExpiryInterval is how often expired public links are marked ended
+// (and their expiry audit-logged). Expired links stop working right away
+// regardless; the sweep only records it.
+const shareExpiryInterval = 10 * time.Minute
 
 // shutdownHook runs after the HTTP server has stopped and before the
 // database is closed, e.g. to flush buffered writers into the DB.
@@ -112,6 +118,8 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	bg.Go(func() {
 		auditLog.RunRetention(bgCtx, time.Duration(cfg.Logs.RetentionDays)*24*time.Hour, auditRetentionInterval)
 	})
+	sharesSvc := shares.NewService(database, notesSvc, shares.Options{Logger: logger})
+	bg.Go(func() { sharesSvc.RunExpiry(bgCtx, shareExpiryInterval, logShareExpired(auditLog)) })
 	defer func() { stopBG(); bg.Wait() }()
 
 	spa, err := web.Handler()
@@ -133,6 +141,8 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Users:       usersSvc,
 		Roles:       rbac.NewManager(database),
 		Audit:       auditLog,
+		Shares:      sharesSvc,
+		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
 	addr := cfg.Server.Addr()
@@ -214,4 +224,19 @@ func logBootstrap(ctx context.Context, database *db.DB, log *audit.Service, user
 		UserID: uid, Category: audit.CatAuth, Action: "admin_bootstrap", TargetType: "user", TargetID: audit.ID(uid),
 		Meta: map[string]any{"username": strings.TrimSpace(username)},
 	})
+}
+
+// logShareExpired records a public link that reached its expiry (category
+// document, attributed to whoever created it).
+func logShareExpired(log *audit.Service) func(shares.Expired) {
+	return func(e shares.Expired) {
+		uid := audit.Anonymous
+		if e.CreatedBy != nil {
+			uid = *e.CreatedBy
+		}
+		log.Log(audit.Entry{
+			UserID: uid, Category: audit.CatDocument, Action: "share_expire", TargetType: "document",
+			TargetID: audit.ID(e.DocumentID), Meta: map[string]any{"share_id": e.ID},
+		})
+	}
 }

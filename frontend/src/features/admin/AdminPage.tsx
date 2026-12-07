@@ -1,15 +1,17 @@
-import { FolderIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { FolderIcon, GlobeIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageTitle } from "@/features/topnav/slot";
 import { CategoriesPanel } from "./CategoriesPanel";
 import { RolesPanel } from "./RolesPanel";
+import { SharesPanel } from "./SharesPanel";
 import { UsersPanel } from "./UsersPanel";
 
-type Tab = "users" | "roles" | "categories";
+type Tab = "users" | "roles" | "categories" | "shares";
 
-const isTab = (v: string): v is Tab => v === "users" || v === "roles" || v === "categories";
+const isTab = (v: string): v is Tab =>
+  v === "users" || v === "roles" || v === "categories" || v === "shares";
 
-/** Admin panel: users, roles (with category bindings) and all categories. */
+/** Admin panel: users, roles (with category bindings), all categories and public links. */
 export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab) => void }) {
   return (
     <>
@@ -31,6 +33,9 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
             <TabsTrigger value="categories">
               <FolderIcon /> Categories
             </TabsTrigger>
+            <TabsTrigger value="shares">
+              <GlobeIcon /> Public links
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="users" className="pt-2">
             <UsersPanel />
@@ -40,6 +45,9 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
           </TabsContent>
           <TabsContent value="categories" className="pt-2">
             <CategoriesPanel />
+          </TabsContent>
+          <TabsContent value="shares" className="pt-2">
+            <SharesPanel />
           </TabsContent>
         </Tabs>
       </div>

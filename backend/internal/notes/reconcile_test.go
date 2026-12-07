@@ -55,7 +55,8 @@ func TestReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReconcileStats{CategoriesCreated: 1, Indexed: 3, ChangedOnDisk: 1, MarkedMissing: 1, Renamed: 2, Skipped: 2}
+	// SearchRemoved: the missing file's index entry is dropped.
+	want := ReconcileStats{CategoriesCreated: 1, Indexed: 3, ChangedOnDisk: 1, MarkedMissing: 1, Renamed: 2, Skipped: 2, SearchRemoved: 1}
 	if st != want {
 		t.Fatalf("stats = %+v, want %+v", st, want)
 	}

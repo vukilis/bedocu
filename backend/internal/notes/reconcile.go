@@ -25,6 +25,8 @@ type ReconcileStats struct {
 	Renamed           int // directories/files renamed to their slug
 	Skipped           int // entries ignored (symlinks, no admin to own a category, errors)
 	Unchanged         int // files whose size and mtime matched (no read)
+	SearchIndexed     int // documents added to the search index by the final repair pass
+	SearchRemoved     int // stale search index entries dropped
 }
 
 // Reconcile brings the DB in line with the notes directory. It runs at
@@ -42,7 +44,8 @@ type ReconcileStats struct {
 //     content_hash/updated_at and bumps the version (open editors then get a
 //     409 instead of overwriting the outside edit). Unchanged stat = no read;
 //   - rows whose file is gone get missing_at; it is cleared when the file is
-//     back.
+//     back;
+//   - the search index (documents_fts) is repaired: see syncFTS.
 func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -149,6 +152,13 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 		default:
 			return st, fmt.Errorf("reconcile: stat %s: %w", d.Path, err)
 		}
+	}
+
+	// Search index: drop entries of archived/missing/deleted documents and
+	// index active ones that have none (e.g. the first start after the FTS
+	// migration).
+	if st.SearchIndexed, st.SearchRemoved, err = s.syncFTS(ctx); err != nil {
+		return st, fmt.Errorf("reconcile: %w", err)
 	}
 	return st, nil
 }
@@ -319,9 +329,18 @@ func (s *Service) reconcileKnown(ctx context.Context, row gen.ListDocumentsForRe
 		}
 		return nil
 	}
-	if err := s.db.Write.SetDocumentChangedOnDisk(ctx, gen.SetDocumentChangedOnDiskParams{
-		ContentHash: hash, FileSize: size, FileMtime: mtime, UpdatedAt: fi.ModTime().UnixMilli(), ID: row.ID,
-	}); err != nil {
+	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+		if err := q.SetDocumentChangedOnDisk(ctx, gen.SetDocumentChangedOnDiskParams{
+			ContentHash: hash, FileSize: size, FileMtime: mtime, UpdatedAt: fi.ModTime().UnixMilli(), ID: row.ID,
+		}); err != nil {
+			return err
+		}
+		if row.ArchivedAt != nil {
+			return nil
+		}
+		return FTSIndex(ctx, tx, row.ID, row.Title, string(b))
+	})
+	if err != nil {
 		return fmt.Errorf("reconcile: update changed file: %w", err)
 	}
 	st.ChangedOnDisk++
@@ -378,9 +397,15 @@ func (s *Service) indexFile(ctx context.Context, cat gen.Category, folder, name 
 	if title, err = cleanTitle(title); err != nil {
 		title = slug
 	}
-	_, err = s.db.Write.CreateDocument(ctx, gen.CreateDocumentParams{
-		CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, Now: fi.ModTime().UnixMilli(),
-		ContentHash: hashContent(b), FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
+	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+		id, err := q.CreateDocument(ctx, gen.CreateDocumentParams{
+			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, Now: fi.ModTime().UnixMilli(),
+			ContentHash: hashContent(b), FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
+		})
+		if err != nil {
+			return err
+		}
+		return FTSIndex(ctx, tx, id, title, string(b))
 	})
 	if err != nil {
 		return fmt.Errorf("insert: %w", err)

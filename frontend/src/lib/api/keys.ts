@@ -34,4 +34,22 @@ export const queryKeys = {
   adminRoles: ["admin", "roles"] as const,
   /** GET /admin/categories. */
   adminCategories: ["admin", "categories"] as const,
+  /** Prefix of every archive list. */
+  archiveAll: ["archive"] as const,
+  /** GET /archive?category_id= (all loaded pages; 0 = every category). */
+  archive: (categoryId: number) => ["archive", categoryId] as const,
+  /** Prefix of every attachments list. */
+  attachmentsAll: ["attachments"] as const,
+  /** GET /attachments?category_id= (all loaded pages; 0 = every category). */
+  attachments: (categoryId: number) => ["attachments", categoryId] as const,
+  /** GET /about. */
+  about: ["about"] as const,
+  /** GET /search?q=&category= (first page). */
+  search: (q: string, categoryId: number) => ["search", q, categoryId] as const,
+  /** GET /documents/{id}/shares (live public links). */
+  shares: (docId: number) => ["documents", docId, "shares"] as const,
+  /** GET /admin/shares (all loaded pages). */
+  adminShares: ["admin", "shares"] as const,
+  /** GET /public/shares/{token}. */
+  publicShare: (token: string) => ["publicShare", token] as const,
 };

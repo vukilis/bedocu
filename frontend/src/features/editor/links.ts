@@ -6,6 +6,11 @@ export interface RenderEnv {
   categoryId: number | null;
   /** Slug path inside the category ("" = root). */
   folder: string;
+  /**
+   * URL prefix that serves attachments by stored name instead of the
+   * category API (public share pages: /api/v1/public/shares/<token>/attachments/).
+   */
+  attachmentBase?: string;
 }
 
 /**
@@ -28,7 +33,12 @@ const ATTACHMENTS_PREFIX = "/c/_attachments/";
  * API URL that serves it; anything else is returned unchanged.
  */
 export function resolveAttachmentUrl(href: string, env: RenderEnv | undefined): string {
-  if (!env || env.categoryId === null || href === "" || /^[a-z][a-z0-9+.-]*:|^[/#?]/i.test(href)) {
+  if (
+    !env ||
+    (env.categoryId === null && !env.attachmentBase) ||
+    href === "" ||
+    /^[a-z][a-z0-9+.-]*:|^[/#?]/i.test(href)
+  ) {
     return href;
   }
   let url: URL;
@@ -41,6 +51,7 @@ export function resolveAttachmentUrl(href: string, env: RenderEnv | undefined): 
   if (!url.pathname.startsWith(ATTACHMENTS_PREFIX)) return href;
   const name = url.pathname.slice(ATTACHMENTS_PREFIX.length);
   if (name === "" || name.includes("/")) return href;
+  if (env.attachmentBase) return env.attachmentBase + name;
   return `/api/v1/categories/${env.categoryId}/attachments/${name}`;
 }
 

@@ -132,6 +132,19 @@ func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]ReadableCategor
 	return c.readable(ctx, u, 0)
 }
 
+// ReadableIDs returns just the ids of u's readable set (sorted), for
+// permission filters applied inside other SQL queries (search).
+func (c *Checker) ReadableIDs(ctx context.Context, u *auth.User) ([]int64, error) {
+	if u == nil {
+		return []int64{}, nil
+	}
+	ids, err := c.q.ListReadableCategoryIDs(ctx, gen.ListReadableCategoryIDsParams{UserID: u.ID, IsAdmin: boolInt(u.IsAdmin())})
+	if err != nil {
+		return nil, fmt.Errorf("rbac: readable category ids: %w", err)
+	}
+	return ids, nil
+}
+
 // ReadableOne returns category id from u's readable set, or ok=false when it
 // does not exist or is hidden from u.
 func (c *Checker) ReadableOne(ctx context.Context, u *auth.User, id int64) (rc ReadableCategory, ok bool, err error) {

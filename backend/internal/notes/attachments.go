@@ -238,3 +238,29 @@ func (s *Service) OpenAttachment(ctx context.Context, categoryID int64, storedNa
 	}
 	return f, nil
 }
+
+// RemoveAttachment calls remove (which deletes the DB row) and then deletes
+// notes/<category-slug>/_attachments/<storedName>, while holding the read
+// lock (a category rename takes the write lock, so the slug can't change
+// underneath). If remove fails the file stays. A file that is already gone is
+// not an error; a failed file removal is only logged, since the row is gone.
+func (s *Service) RemoveAttachment(ctx context.Context, categoryID int64, storedName string, remove func() error) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	cat, err := s.db.Read.GetCategory(ctx, categoryID)
+	if err != nil {
+		return notFound(err)
+	}
+	rel, err := AttachmentRel(cat.Slug, storedName)
+	if err != nil {
+		return err
+	}
+	if err := remove(); err != nil {
+		return err
+	}
+	if err := s.store.Remove(rel); err != nil {
+		s.logger.ErrorContext(ctx, "remove attachment file", "path", rel, "err", err)
+	}
+	return nil
+}
