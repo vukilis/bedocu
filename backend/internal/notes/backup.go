@@ -3,6 +3,7 @@ package notes
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 // BackupCategory is a category to include in a backup.
 type BackupCategory struct {
 	ID   int64
+	Name string
 	Slug string
 }
 
@@ -34,13 +36,17 @@ var storedExts = map[string]bool{
 // WriteBackup streams a zip of every active document and every attachment
 // of cats to w, using the on-disk layout (<category>/[<folder>/]<doc>.md,
 // <category>/_attachments/<stored-name>), so unzipping it into an empty
-// notes directory and restarting restores it. Nothing is buffered on disk.
+// notes directory and restarting restores it; ImportBackup reads it back.
+// ManifestName, written last, keeps category names and document titles.
+// Nothing is buffered on disk.
 // beforeFile (may be nil) runs before each file, e.g. to extend the
 // response's write deadline. The caller has filtered cats by read access.
 func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupCategory, beforeFile func()) (BackupStats, error) {
 	var st BackupStats
 	zw := zip.NewWriter(w)
+	man := backupManifest{Version: manifestVersion, Categories: map[string]string{}, Documents: map[string]string{}}
 	for _, c := range cats {
+		man.Categories[c.Slug] = c.Name
 		docs, err := s.db.Read.ListBackupDocuments(ctx, c.ID)
 		if err != nil {
 			return st, fmt.Errorf("backup: list documents: %w", err)
@@ -52,6 +58,7 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupCat
 			}
 			if ok {
 				st.Documents++
+				man.Documents[d.Path] = d.Title
 			} else {
 				st.Skipped++
 			}
@@ -76,6 +83,13 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupCat
 				st.Skipped++
 			}
 		}
+	}
+	mw, err := zw.Create(ManifestName)
+	if err != nil {
+		return st, fmt.Errorf("backup: add manifest: %w", err)
+	}
+	if err := json.NewEncoder(mw).Encode(man); err != nil {
+		return st, fmt.Errorf("backup: write manifest: %w", err)
 	}
 	if err := zw.Close(); err != nil {
 		return st, fmt.Errorf("backup: finish zip: %w", err)

@@ -14,6 +14,7 @@ type ClientConfig struct {
 	MaxDocumentMB      int      `json:"max_document_mb"`
 	AutosaveDebounceMS int      `json:"autosave_debounce_ms"`
 	MaxAvatarKB        int      `json:"max_avatar_kb"`
+	MaxImportMB        int      `json:"max_import_mb"`
 	PasswordMinLength  int      `json:"password_min_length"`
 }
 
@@ -32,6 +33,7 @@ func handleClientConfig(d Deps) http.HandlerFunc {
 		MaxDocumentMB:      c.Notes.MaxDocumentMB,
 		AutosaveDebounceMS: c.Notes.AutosaveDebounceMS,
 		MaxAvatarKB:        c.Uploads.MaxAvatarKB,
+		MaxImportMB:        c.Uploads.MaxImportMB,
 		PasswordMinLength:  c.Auth.PasswordMinLength,
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {

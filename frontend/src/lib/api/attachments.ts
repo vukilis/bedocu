@@ -9,7 +9,7 @@ import { api } from "./client";
 import { queryKeys } from "./keys";
 import type { Attachment, AttachmentListItem, Page } from "./types";
 
-/** Uploads one file into a category's _attachments/ (optionally linked to a document). */
+/** Uploads one file into a category's _attachments/ (from the editor; linked to the document once it exists). */
 export function uploadAttachment(
   categoryId: number,
   file: File,
@@ -38,16 +38,6 @@ export function attachmentsQueryOptions(categoryId: number) {
 /** Attachments in the readable categories, newest first (0 = all categories). */
 export function useAttachments(categoryId: number) {
   return useInfiniteQuery(attachmentsQueryOptions(categoryId));
-}
-
-/** Uploads a file from the Attachments page (no document link). */
-export function useUploadAttachment() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ categoryId, file }: { categoryId: number; file: File }) =>
-      uploadAttachment(categoryId, file),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.attachmentsAll }),
-  });
 }
 
 /** Deletes an attachment's file and row. Links to it in documents break. */

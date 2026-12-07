@@ -327,7 +327,27 @@ export interface ClientConfig {
   max_document_mb: number;
   autosave_debounce_ms: number;
   max_avatar_kb: number;
+  /** Size limit of a backup zip upload (Settings → Import backup). */
+  max_import_mb: number;
   password_min_length: number;
+}
+
+/** What a backup import does with a note that already exists at the same path. */
+export type ImportConflict = "skip" | "overwrite" | "copy";
+
+/** POST /api/v1/me/backup/import result (Go: httpapi.ImportResponse). */
+export interface ImportResult {
+  categories_created: number;
+  categories_matched: number;
+  documents_created: number;
+  documents_updated: number;
+  documents_unchanged: number;
+  documents_skipped: number;
+  attachments_created: number;
+  attachments_skipped: number;
+  /** Files not imported; issues lists at most the first 200. */
+  failed: number;
+  issues: { path: string; reason: string }[];
 }
 
 /** GET /api/v1/me/sessions and /admin/users/{id}/sessions item (Go: httpapi.SessionResponse). */

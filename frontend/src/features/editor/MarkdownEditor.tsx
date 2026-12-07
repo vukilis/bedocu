@@ -3,6 +3,7 @@
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { applyFormat, type FormatAction } from "./format";
+import { appendBlock, isInlineUpload } from "./links";
 import { ensureMonacoTheme, monaco } from "./monaco";
 
 type CodeEditor = monaco.editor.IStandaloneCodeEditor;
@@ -11,6 +12,8 @@ type CodeEditor = monaco.editor.IStandaloneCodeEditor;
 export interface EditorHandle {
   format(action: FormatAction): void;
   focus(): void;
+  /** Uploads files (toolbar button): images at the caret, other files at the end. */
+  upload(files: File[]): void;
 }
 
 export interface MarkdownEditorProps {
@@ -93,7 +96,11 @@ function format(ed: CodeEditor, action: FormatAction) {
 
 let uploadSeq = 0;
 
-/** Inserts a placeholder per file at the caret, uploads, then swaps in the real link. */
+/**
+ * Uploads files into the note: images are embedded at the caret (replacing
+ * the selection), other files are linked at the end of the note. A
+ * placeholder marks each upload until its link is known.
+ */
 async function insertUploads(
   ed: CodeEditor,
   files: File[],
@@ -102,20 +109,60 @@ async function insertUploads(
   const model = ed.getModel();
   if (!model) return;
   const jobs = files.map((f) => {
-    const placeholder = `![Uploading ${f.name.replace(/[[\]\n]/g, "")} #${++uploadSeq}…]()`;
-    return { f, placeholder };
+    const inline = isInlineUpload(f.type);
+    const placeholder = `${inline ? "!" : ""}[Uploading ${f.name.replace(/[[\]\n]/g, "")} #${++uploadSeq}…]()`;
+    return { f, inline, placeholder };
   });
-  const sel = ed.getSelection() ?? new monaco.Selection(1, 1, 1, 1);
-  ed.executeEdits("upload", [
-    { range: sel, text: jobs.map((j) => j.placeholder).join("\n"), forceMoveMarkers: true },
-  ]);
+  const images = jobs.filter((j) => j.inline).map((j) => j.placeholder);
+  const others = jobs.filter((j) => !j.inline).map((j) => j.placeholder);
+
+  ed.pushUndoStop();
+  if (images.length > 0) {
+    const sel = ed.getSelection() ?? new monaco.Selection(1, 1, 1, 1);
+    ed.executeEdits("upload", [{ range: sel, text: images.join("\n"), forceMoveMarkers: true }]);
+  }
+  if (others.length > 0) {
+    const end = model.getFullModelRange().getEndPosition();
+    const keep = ed.getSelections();
+    ed.executeEdits(
+      "upload",
+      [
+        {
+          range: monaco.Range.fromPositions(end, end),
+          text: appendBlock(model.getValue(), others.join("\n\n")),
+        },
+      ],
+      // The caret stays where the user was typing.
+      () => keep,
+    );
+    if (images.length === 0) ed.revealLineInCenterIfOutsideViewport(model.getLineCount());
+  }
+  ed.pushUndoStop();
+
   await Promise.all(
     jobs.map(async ({ f, placeholder }) => {
       const md = await upload(f);
       const m = model.isDisposed()
         ? null
         : model.findMatches(placeholder, false, false, true, null, false)[0];
-      if (m) ed.executeEdits("upload", [{ range: m.range, text: md ?? "" }]);
+      if (!m) return;
+      let range: monaco.IRange = m.range;
+      // A failed upload alone on its line takes the line with it.
+      const line = m.range.startLineNumber;
+      if (md === null && model.getLineContent(line) === placeholder) {
+        range =
+          line < model.getLineCount()
+            ? new monaco.Range(line, 1, line + 1, 1)
+            : line > 1
+              ? new monaco.Range(
+                  line - 1,
+                  model.getLineMaxColumn(line - 1),
+                  line,
+                  m.range.endColumn,
+                )
+              : m.range;
+      }
+      ed.executeEdits("upload", [{ range, text: md ?? "" }]);
     }),
   );
 }
@@ -147,6 +194,14 @@ export default function MarkdownEditor({
       if (edRef.current) format(edRef.current, action);
     },
     focus: () => edRef.current?.focus(),
+    upload: (files) => {
+      const ed = edRef.current;
+      const fn = cb.current.uploadFile;
+      if (ed && fn && files.length > 0 && !ed.getOption(monaco.editor.EditorOption.readOnly)) {
+        void insertUploads(ed, files, fn);
+        ed.focus();
+      }
+    },
   }));
 
   useEffect(() => {

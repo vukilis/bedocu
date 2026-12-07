@@ -61,6 +61,20 @@ export function uploadMarkdown(name: string, mimeType: string, link: string): st
   return mimeType.startsWith("image/") ? `![${label}](${link})` : `[${label}](${link})`;
 }
 
+/** Whether an upload is embedded at the caret (images) or appended to the end of the note (other files). */
+export function isInlineUpload(mimeType: string): boolean {
+  return mimeType.startsWith("image/");
+}
+
+/**
+ * The text to append to `text` so that `block` ends up as a paragraph of its
+ * own at the end of the note, followed by a newline.
+ */
+export function appendBlock(text: string, block: string): string {
+  const sep = text === "" || text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return `${sep}${block}\n`;
+}
+
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g;
 const REF_DEF_RE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/;

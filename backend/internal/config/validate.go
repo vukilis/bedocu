@@ -74,6 +74,7 @@ func (c *Config) validate() []string {
 	// Uploads.
 	positive("uploads.max_upload_mb / BEDOCU_MAX_UPLOAD_MB", c.Uploads.MaxUploadMB)
 	positive("uploads.max_avatar_kb / BEDOCU_MAX_AVATAR_KB", c.Uploads.MaxAvatarKB)
+	positive("uploads.max_import_mb / BEDOCU_MAX_IMPORT_MB", c.Uploads.MaxImportMB)
 	if len(c.Uploads.AllowedTypes) == 0 {
 		add("uploads.allowed_types must list at least one MIME type")
 	}

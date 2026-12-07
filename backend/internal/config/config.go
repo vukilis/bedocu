@@ -107,6 +107,7 @@ type Search struct {
 type Uploads struct {
 	MaxUploadMB  int      `yaml:"max_upload_mb"` // BEDOCU_MAX_UPLOAD_MB
 	MaxAvatarKB  int      `yaml:"max_avatar_kb"` // BEDOCU_MAX_AVATAR_KB
+	MaxImportMB  int      `yaml:"max_import_mb"` // BEDOCU_MAX_IMPORT_MB; backup zip upload limit
 	AllowedTypes []string `yaml:"allowed_types"` // MIME types accepted for attachments
 }
 
@@ -165,6 +166,7 @@ func Default() Config {
 		Uploads: Uploads{
 			MaxUploadMB: 25,
 			MaxAvatarKB: 1024,
+			MaxImportMB: 512,
 			AllowedTypes: []string{
 				"image/png", "image/jpeg", "image/webp", "image/gif",
 				"application/pdf", "text/plain", "application/zip",
@@ -263,3 +265,6 @@ func (u Uploads) MaxUploadBytes() int64 { return int64(u.MaxUploadMB) << 20 }
 
 // MaxAvatarBytes is the avatar size limit in bytes.
 func (u Uploads) MaxAvatarBytes() int64 { return int64(u.MaxAvatarKB) << 10 }
+
+// MaxImportBytes is the size limit of an uploaded backup zip in bytes.
+func (u Uploads) MaxImportBytes() int64 { return int64(u.MaxImportMB) << 20 }

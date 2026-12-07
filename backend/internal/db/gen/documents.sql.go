@@ -155,6 +155,40 @@ func (q *Queries) DocumentSlugTaken(ctx context.Context, arg DocumentSlugTakenPa
 	return taken, err
 }
 
+const getActiveDocumentBySlug = `-- name: GetActiveDocumentBySlug :one
+SELECT id, title, version, content_hash, missing_at FROM documents
+WHERE category_id = ?1 AND folder = ?2 AND slug = ?3
+  AND archived_at IS NULL
+`
+
+type GetActiveDocumentBySlugParams struct {
+	CategoryID int64  `json:"category_id"`
+	Folder     string `json:"folder"`
+	Slug       string `json:"slug"`
+}
+
+type GetActiveDocumentBySlugRow struct {
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Version     int64  `json:"version"`
+	ContentHash string `json:"content_hash"`
+	MissingAt   *int64 `json:"missing_at"`
+}
+
+// The active document at (category, folder, slug), for backup import.
+func (q *Queries) GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocumentBySlugParams) (GetActiveDocumentBySlugRow, error) {
+	row := q.db.QueryRowContext(ctx, getActiveDocumentBySlug, arg.CategoryID, arg.Folder, arg.Slug)
+	var i GetActiveDocumentBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Version,
+		&i.ContentHash,
+		&i.MissingAt,
+	)
+	return i, err
+}
+
 const getDocument = `-- name: GetDocument :one
 
 SELECT d.id, d.category_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder,
@@ -234,14 +268,15 @@ func (q *Queries) LatestDocumentVersion(ctx context.Context, documentID int64) (
 }
 
 const listBackupDocuments = `-- name: ListBackupDocuments :many
-SELECT id, path FROM documents
+SELECT id, path, title FROM documents
 WHERE category_id = ? AND archived_at IS NULL AND missing_at IS NULL
 ORDER BY path
 `
 
 type ListBackupDocumentsRow struct {
-	ID   int64  `json:"id"`
-	Path string `json:"path"`
+	ID    int64  `json:"id"`
+	Path  string `json:"path"`
+	Title string `json:"title"`
 }
 
 // Active documents of a category whose file is present, for the backup zip.
@@ -255,7 +290,7 @@ func (q *Queries) ListBackupDocuments(ctx context.Context, categoryID int64) ([]
 	items := []ListBackupDocumentsRow{}
 	for rows.Next() {
 		var i ListBackupDocumentsRow
-		if err := rows.Scan(&i.ID, &i.Path); err != nil {
+		if err := rows.Scan(&i.ID, &i.Path, &i.Title); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

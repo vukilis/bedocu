@@ -12,6 +12,7 @@ import {
   ListTodoIcon,
   type LucideIcon,
   MinusIcon,
+  PaperclipIcon,
   SquareCodeIcon,
   StrikethroughIcon,
   TableIcon,
@@ -53,13 +54,18 @@ const GROUPS: [FormatAction, string, LucideIcon, string?][][] = [
   ],
 ];
 
-/** Markdown formatting buttons; `end` holds view toggles on the right. */
+/**
+ * Markdown formatting buttons, plus an attach button when `onAttach` is set;
+ * `end` holds view toggles on the right.
+ */
 export function Toolbar({
   onAction,
+  onAttach,
   disabled,
   end,
 }: {
   onAction: (action: FormatAction) => void;
+  onAttach?: () => void;
   disabled?: boolean;
   end?: ReactNode;
 }) {
@@ -91,6 +97,24 @@ export function Toolbar({
           ))}
         </div>
       ))}
+      {onAttach && (
+        <div className="flex items-center gap-0.5">
+          <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            disabled={disabled}
+            title="Attach files (images at the cursor, other files at the end)"
+            aria-label="Attach files"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onAttach}
+          >
+            <PaperclipIcon />
+          </Button>
+        </div>
+      )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2">{end}</div>
     </div>
   );

@@ -47,6 +47,7 @@ var envVars = []envVar{
 	{"BEDOCU_MAX_DOCUMENT_MB", intVar(func(c *Config) *int { return &c.Notes.MaxDocumentMB })},
 	{"BEDOCU_MAX_UPLOAD_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxUploadMB })},
 	{"BEDOCU_MAX_AVATAR_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxAvatarKB })},
+	{"BEDOCU_MAX_IMPORT_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxImportMB })},
 
 	// Default user preferences.
 	{"BEDOCU_DEFAULT_THEME", func(c *Config, v string) error { c.Defaults.Theme = v; return nil }},

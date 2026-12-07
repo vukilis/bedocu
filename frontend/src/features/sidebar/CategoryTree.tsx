@@ -110,9 +110,8 @@ export function CategoryTree({ expanded, onToggle, onPrune, onCreateCategory }: 
 const dropOverClass = "rounded-md bg-sidebar-accent/60 ring-2 ring-sidebar-ring/60";
 
 /**
- * Inline rename of a sidebar row: double-click or F2 on the row starts it.
- * The row button keeps its single-click toggle. A double-click undoes the
- * toggle of its first click (the second is ignored), so it only edits.
+ * Inline rename of a sidebar row: a click on the name text (or F2 on the
+ * row) starts it; a click anywhere else on the row toggles it as before.
  */
 function useRowRename(enabled: boolean) {
   const [editing, setEditing] = useState(false);
@@ -127,19 +126,10 @@ function useRowRename(enabled: boolean) {
       setEditing(false);
       if (byKeyboard) requestAnimationFrame(() => rowRef.current?.focus());
     },
-    /** Wraps the row's click handler and adds double-click / F2. */
+    /** The row button's props: its toggle plus F2. */
     rowProps: (onClick: () => void) => ({
       ref: rowRef,
-      onClick: (e: MouseEvent) => {
-        if (enabled && e.detail > 1) return;
-        onClick();
-      },
-      onDoubleClick: enabled
-        ? () => {
-            onClick();
-            start();
-          }
-        : undefined,
+      onClick,
       onKeyDown: enabled
         ? (e: KeyboardEvent) => {
             if (e.key === "F2") {
@@ -149,6 +139,17 @@ function useRowRename(enabled: boolean) {
           }
         : undefined,
     }),
+    /** Props of the name <span>: a click on it edits instead of toggling. */
+    nameProps: enabled
+      ? {
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation();
+            start();
+          },
+          title: "Click to rename (F2)",
+          className: "cursor-text",
+        }
+      : {},
   };
 }
 
@@ -224,11 +225,12 @@ function CategoryItem({
             aria-expanded={open}
             aria-controls={listId}
             {...rename.rowProps(onToggle)}
-            title={manage ? "Double-click or F2 to rename" : undefined}
             className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 text-left font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             {chevron}
-            <span className="truncate">{category.name}</span>
+            <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
+              {category.name}
+            </span>
             {category.shared && (
               <span title={`Shared by ${category.owner_username}`} className="shrink-0">
                 <UsersIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -419,11 +421,13 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
           aria-expanded={open}
           aria-controls={listId}
           {...rename.rowProps(() => onToggle(node.path))}
-          title={category.writable ? `${node.path} (double-click or F2 to rename)` : node.path}
+          title={node.path}
           className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           {icons}
-          <span className="truncate">{node.name}</span>
+          <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
+            {node.name}
+          </span>
         </button>
       )}
       {open && (

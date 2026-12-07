@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -112,33 +113,47 @@ type UploadInput struct {
 // caller has checked write access to the category (and that DocumentID, if
 // set, belongs to it).
 func (s *Service) Upload(ctx context.Context, in UploadInput) (gen.Attachment, error) {
+	staged, size, mimeType, err := s.stage(in.Body)
+	if err != nil {
+		return gen.Attachment{}, err
+	}
+	name := displayName(in.Name)
+	stored := newUUID() + "-" + storedSuffix(name, mimeType)
+	return s.commit(ctx, in, staged, stored, name, mimeType, size)
+}
+
+// stage sniffs body, checks its type against Options.AllowedTypes and
+// streams it to a staged upload within Options.MaxBytes.
+func (s *Service) stage(body io.Reader) (staged string, size int64, mimeType string, err error) {
 	head := make([]byte, sniffLen)
-	n, err := io.ReadFull(in.Body, head)
+	n, err := io.ReadFull(body, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return gen.Attachment{}, fmt.Errorf("attachments: read upload: %w", err)
+		return "", 0, "", fmt.Errorf("attachments: read upload: %w", err)
 	}
 	head = head[:n]
 	if n == 0 {
-		return gen.Attachment{}, ErrEmpty
+		return "", 0, "", ErrEmpty
 	}
-	mimeType := sniff(head)
+	mimeType = sniff(head)
 	if !slices.Contains(s.opts.AllowedTypes, mimeType) {
-		return gen.Attachment{}, fmt.Errorf("%w: %s", ErrTypeNotAllowed, mimeType)
+		return "", 0, "", fmt.Errorf("%w: %s", ErrTypeNotAllowed, mimeType)
 	}
-
-	store := s.notes.Store()
-	staged, size, err := store.StageUpload(io.MultiReader(bytes.NewReader(head), in.Body), s.opts.MaxBytes)
+	staged, size, err = s.notes.Store().StageUpload(io.MultiReader(bytes.NewReader(head), body), s.opts.MaxBytes)
 	if errors.Is(err, notes.ErrTooLarge) {
-		return gen.Attachment{}, ErrTooLarge
+		return "", 0, "", ErrTooLarge
 	}
 	if err != nil {
-		return gen.Attachment{}, fmt.Errorf("attachments: %w", err)
+		return "", 0, "", fmt.Errorf("attachments: %w", err)
 	}
+	return staged, size, mimeType, nil
+}
 
-	name := displayName(in.Name)
-	stored := newUUID() + "-" + storedSuffix(name, mimeType)
+// commit moves a staged upload to <category>/_attachments/<stored> and
+// records its row; on failure the staged file is removed.
+func (s *Service) commit(ctx context.Context, in UploadInput, staged, stored, name, mimeType string, size int64) (gen.Attachment, error) {
+	store := s.notes.Store()
 	var row gen.Attachment
-	err = s.notes.CommitAttachment(ctx, in.CategoryID, staged, stored, func(gen.Category) error {
+	err := s.notes.CommitAttachment(ctx, in.CategoryID, staged, stored, func(gen.Category) error {
 		uid := in.UserID
 		var err error
 		row, err = s.db.Write.CreateAttachment(ctx, gen.CreateAttachmentParams{
@@ -157,6 +172,85 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (gen.Attachment, e
 		return gen.Attachment{}, fmt.Errorf("attachments: store: %w", err)
 	}
 	return row, nil
+}
+
+// maxStoredNameLen bounds an imported stored name (bytes).
+const maxStoredNameLen = 200
+
+// validStoredName reports whether an imported file name can be kept as the
+// stored name: [A-Za-z0-9._-] only, not starting with a dot. Documents link
+// to attachments by this name, so it is kept exactly or not imported.
+func validStoredName(n string) bool {
+	if n == "" || len(n) > maxStoredNameLen || n[0] == '.' {
+		return false
+	}
+	for _, r := range n {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// importedDisplayName is the display name of an imported file: its stored
+// name without the "<uuid>-" prefix uploads get.
+func importedDisplayName(stored string) string {
+	if len(stored) > 37 && stored[36] == '-' && uuidLike(stored[:36]) {
+		return stored[37:]
+	}
+	return stored
+}
+
+func uuidLike(s string) bool {
+	for i, r := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if r != '-' {
+				return false
+			}
+		default:
+			if hex := r >= '0' && r <= '9' || r >= 'a' && r <= 'f'; !hex {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Import stores a file from a backup under its original stored name in cat,
+// so the documents' relative links keep working, and reports whether it was
+// created: a name the category already has is left alone (false, nil). The
+// same checks as Upload apply (type, size). Failures the user should see
+// are *notes.InvalidError. The caller has checked write access.
+func (s *Service) Import(ctx context.Context, cat gen.Category, userID int64, storedName string, body io.Reader) (bool, error) {
+	if !validStoredName(storedName) {
+		return false, &notes.InvalidError{Msg: "unsupported attachment file name (use letters, digits, '.', '_' and '-')"}
+	}
+	_, err := s.db.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{CategoryID: cat.ID, StoredName: storedName})
+	if err == nil {
+		return false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("attachments: import: %w", err)
+	}
+	staged, size, mimeType, err := s.stage(body)
+	switch {
+	case errors.Is(err, ErrEmpty):
+		return false, &notes.InvalidError{Msg: "empty file"}
+	case errors.Is(err, ErrTooLarge):
+		return false, &notes.InvalidError{Msg: fmt.Sprintf("larger than the upload limit (%d MB)", s.opts.MaxBytes>>20)}
+	case errors.Is(err, ErrTypeNotAllowed):
+		return false, &notes.InvalidError{Msg: strings.TrimPrefix(err.Error(), "attachment ")}
+	case err != nil:
+		return false, err
+	}
+	_, err = s.commit(ctx, UploadInput{CategoryID: cat.ID, UserID: userID}, staged, storedName, importedDisplayName(storedName), mimeType, size)
+	if errors.Is(err, fs.ErrExist) {
+		// An untracked file already has the name: keep it.
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Open returns an attachment's row and its open file. The caller closes the file.

@@ -214,7 +214,7 @@ function useViewState(onClose?: () => void) {
   return { fullscreen, setFullscreen, preview, setPreview };
 }
 
-/** Uploads a pasted/dropped file into the draft's category and returns its relative Markdown link. */
+/** Uploads a pasted, dropped or picked file into the draft's category and returns its relative Markdown link. */
 function useUploader(
   draft: Draft,
   documentId: number | undefined,
@@ -300,6 +300,8 @@ function EditorShell({
   const showPreview = view.preview;
   const showEditor = !showPreview || wide;
   const format = (a: FormatAction) => handle.current?.format(a);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const accept = useClientConfig().data?.allowed_upload_types.join(",");
 
   return (
     <div
@@ -340,8 +342,21 @@ function EditorShell({
         <div className="flex items-center gap-1">{actions}</div>
       </div>
       {banner}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        accept={accept}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = ""; // the same file can be picked again
+          handle.current?.upload(files);
+        }}
+      />
       <Toolbar
         onAction={format}
+        onAttach={readOnly ? undefined : () => fileInput.current?.click()}
         disabled={readOnly || !showEditor}
         end={
           <>

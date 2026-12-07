@@ -349,6 +349,7 @@ func handleRevokeMySession(d Deps) http.HandlerFunc {
 
 func registerBackupRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/me/backup", handleBackup(d))
+	api.HandleFunc("POST /api/v1/me/backup/import", handleBackupImport(d))
 }
 
 // backupFileDeadline is how long writing one file of the backup may take;
@@ -367,7 +368,7 @@ func handleBackup(d Deps) http.HandlerFunc {
 		}
 		cats := make([]notes.BackupCategory, len(readable))
 		for i, c := range readable {
-			cats[i] = notes.BackupCategory{ID: c.ID, Slug: c.Slug}
+			cats[i] = notes.BackupCategory{ID: c.ID, Name: c.Name, Slug: c.Slug}
 		}
 		h := w.Header()
 		h.Set("Content-Type", "application/zip")

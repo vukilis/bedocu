@@ -60,6 +60,17 @@ describe("log labels", () => {
       "3 documents · 1 attachment",
     ],
     [
+      entry("document", "backup_import", {
+        conflict: "skip",
+        categories_created: 1,
+        documents_created: 3,
+        documents_updated: 0,
+        attachments_created: 1,
+        failed: 2,
+      }),
+      "3 documents created · 1 attachment · 2 failed",
+    ],
+    [
       entry("admin", "binding_set", { category_id: 4, can_read: true, can_write: false }),
       "read only",
     ],

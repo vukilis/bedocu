@@ -8,6 +8,8 @@ import {
 import { api } from "./client";
 import { queryKeys } from "./keys";
 import type {
+  ImportConflict,
+  ImportResult,
   LogEntry,
   LogFilter,
   Page,
@@ -22,6 +24,28 @@ import type {
 
 /** Streams a zip of every readable document and its attachments (GET, so a plain link works). */
 export const BACKUP_URL = "/api/v1/me/backup";
+
+/**
+ * Imports a backup zip (as BACKUP_URL makes it). Folders become categories:
+ * an existing one you can write when the slug matches, otherwise a new one.
+ */
+export function useImportBackup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, conflict }: { file: File; conflict: ImportConflict }) =>
+      api.post<ImportResult>(`me/backup/import?conflict=${conflict}`, file),
+    onSettled: () =>
+      Promise.all(
+        [
+          queryKeys.categories,
+          queryKeys.documentsAll,
+          queryKeys.attachmentsAll,
+          ["search"],
+          queryKeys.logsAll,
+        ].map((queryKey) => qc.invalidateQueries({ queryKey })),
+      ),
+  });
+}
 
 /** Mutations that answer with the new /me replace the cached user. */
 function useMeMutation<TVars>(fn: (vars: TVars) => Promise<User>) {

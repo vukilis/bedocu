@@ -20,6 +20,7 @@ const LABELS: Record<string, string> = {
   "document/delete": "Deleted a document permanently",
   "document/version_restore": "Restored a version",
   "document/backup_download": "Downloaded a backup",
+  "document/backup_import": "Imported a backup",
   "document/share_create": "Created a public link",
   "document/share_revoke": "Revoked a public link",
   "document/share_expire": "A public link expired",
@@ -97,6 +98,16 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     parts.push("moved");
   if (m.autosave === true) parts.push("autosave");
   if (typeof m.count === "number") parts.push(plural(m.count, "session"));
+  if (typeof m.documents_created === "number") {
+    parts.push(`${plural(m.documents_created, "document")} created`);
+    if (typeof m.documents_updated === "number" && m.documents_updated > 0) {
+      parts.push(`${m.documents_updated} updated`);
+    }
+    if (typeof m.attachments_created === "number" && m.attachments_created > 0) {
+      parts.push(plural(m.attachments_created, "attachment"));
+    }
+    if (typeof m.failed === "number" && m.failed > 0) parts.push(`${m.failed} failed`);
+  }
   if (typeof m.documents === "number") {
     parts.push(plural(m.documents, "document"));
     if (typeof m.attachments === "number") parts.push(plural(m.attachments, "attachment"));

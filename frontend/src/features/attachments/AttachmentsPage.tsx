@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { DownloadIcon, FileIcon, PaperclipIcon, Trash2Icon, UploadIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { DownloadIcon, FileIcon, PaperclipIcon, Trash2Icon } from "lucide-react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -27,9 +27,7 @@ import {
 import { CategoryFilter } from "@/features/categories/CategoryFilter";
 import { formatBytes } from "@/features/settings/log-labels";
 import { PageTitle } from "@/features/topnav/slot";
-import { useAttachments, useDeleteAttachment, useUploadAttachment } from "@/lib/api/attachments";
-import { useCategories } from "@/lib/api/categories";
-import { useClientConfig } from "@/lib/api/config";
+import { useAttachments, useDeleteAttachment } from "@/lib/api/attachments";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import type { AttachmentListItem } from "@/lib/api/types";
@@ -37,14 +35,12 @@ import { formatDateTime } from "@/lib/datetime";
 
 const isImage = (a: AttachmentListItem) => a.mime_type.startsWith("image/");
 
-/** Every attachment in the readable categories: preview, download, delete, upload. */
+/** Every attachment in the readable categories: preview, download, delete. Uploads happen in the editor. */
 export function AttachmentsPage() {
   const id = useId();
   const [categoryId, setCategoryId] = useState(0);
   const list = useAttachments(categoryId);
   const prefs = usePreferences().data;
-  const config = useClientConfig().data;
-  const category = useCategories().data?.find((c) => c.id === categoryId);
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   // Kept after closing so the dialog contents survive their close animations.
   const [preview, setPreview] = useState<AttachmentListItem | null>(null);
@@ -58,8 +54,8 @@ export function AttachmentsPage() {
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <p className="max-w-prose text-muted-foreground text-sm">
-            Files uploaded to the categories you can read.
-            {config && ` Uploads can be up to ${config.max_upload_mb} MB.`}
+            Files attached to notes in the categories you can read. To add one, open a note in the
+            editor and use the paperclip button, or paste or drop the file into it.
           </p>
           <div className="flex items-end gap-2">
             <div className="flex flex-col gap-1.5">
@@ -68,11 +64,6 @@ export function AttachmentsPage() {
               </Label>
               <CategoryFilter id={`${id}-category`} value={categoryId} onChange={setCategoryId} />
             </div>
-            <UploadButton
-              categoryId={category?.can_write ? category.id : 0}
-              maxUploadMB={config?.max_upload_mb}
-              accept={config?.allowed_upload_types.join(",")}
-            />
           </div>
         </div>
 
@@ -235,57 +226,6 @@ export function AttachmentsPage() {
         </DialogContent>
       </Dialog>
       <DeleteDialog attachment={deleting} open={deleteOpen} onOpenChange={setDeleteOpen} />
-    </>
-  );
-}
-
-/** Uploads into the selected category (0: none selected or read-only → disabled). */
-function UploadButton({
-  categoryId,
-  maxUploadMB,
-  accept,
-}: {
-  categoryId: number;
-  maxUploadMB: number | undefined;
-  accept: string | undefined;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  const upload = useUploadAttachment();
-  return (
-    <>
-      <Button
-        variant="outline"
-        disabled={categoryId === 0 || upload.isPending}
-        title={categoryId === 0 ? "Choose a category you can edit to upload into" : undefined}
-        onClick={() => input.current?.click()}
-      >
-        <UploadIcon /> {upload.isPending ? "Uploading…" : "Upload"}
-      </Button>
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        accept={accept}
-        onChange={(e) => {
-          const files = [...(e.target.files ?? [])];
-          e.target.value = ""; // the same file can be picked again
-          for (const file of files) {
-            if (maxUploadMB && file.size > maxUploadMB * 1024 * 1024) {
-              toast.error(`${file.name} is larger than ${maxUploadMB} MB.`);
-              continue;
-            }
-            upload.mutate(
-              { categoryId, file },
-              {
-                onSuccess: (a) => toast.success(`Uploaded ${a.name}`),
-                onError: (err) =>
-                  toast.error(apiErrorMessage(err, `Could not upload ${file.name}.`)),
-              },
-            );
-          }
-        }}
-      />
     </>
   );
 }

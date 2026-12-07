@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -377,8 +378,18 @@ func TestBackupAPI(t *testing.T) {
 	if att == "" {
 		t.Errorf("attachment missing in %v", names)
 	}
-	if len(names) != 3 {
-		t.Errorf("zip has %v, want exactly the 2 readable documents and 1 attachment", names)
+	if len(names) != 4 || names[3] != notes.ManifestName {
+		t.Errorf("zip has %v, want exactly the 2 readable documents, 1 attachment and the manifest", names)
+	}
+	var man struct {
+		Categories map[string]string `json:"categories"`
+		Documents  map[string]string `json:"documents"`
+	}
+	if err := json.Unmarshal([]byte(contents[notes.ManifestName]), &man); err != nil {
+		t.Fatal(err)
+	}
+	if man.Categories[aliceCat.Slug] != "Alice" || man.Documents[shared.Slug+"/shared-doc.md"] != "Shared doc" {
+		t.Errorf("manifest = %+v", man)
 	}
 	if contents[aliceCat.Slug+"/plan.md"] != "# Plan" {
 		t.Errorf("plan.md = %q", contents[aliceCat.Slug+"/plan.md"])

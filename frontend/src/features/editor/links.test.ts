@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rebaseAttachmentLinks, resolveAttachmentUrl } from "./links";
+import { appendBlock, isInlineUpload, rebaseAttachmentLinks, resolveAttachmentUrl } from "./links";
 
 describe("resolveAttachmentUrl", () => {
   it.each([
@@ -80,5 +80,24 @@ describe("rebaseAttachmentLinks", () => {
     ],
   ])("%s", (_, input, from, to, want) => {
     expect(rebaseAttachmentLinks(input, from, to)).toBe(want);
+  });
+});
+
+describe("appendBlock", () => {
+  it.each([
+    ["", "[a](x)\n"],
+    ["text", "\n\n[a](x)\n"],
+    ["text\n", "\n[a](x)\n"],
+    ["text\n\n", "[a](x)\n"],
+  ])("appends after %j", (text, want) => {
+    expect(appendBlock(text, "[a](x)")).toBe(want);
+  });
+});
+
+describe("isInlineUpload", () => {
+  it("inlines images only", () => {
+    expect(isInlineUpload("image/png")).toBe(true);
+    expect(isInlineUpload("application/pdf")).toBe(false);
+    expect(isInlineUpload("")).toBe(false);
   });
 });

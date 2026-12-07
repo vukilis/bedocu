@@ -572,6 +572,12 @@ type CreateInput struct {
 // CreateDocument writes a new document file and its row (version 1, with a
 // first version snapshot). The caller has checked write access.
 func (s *Service) CreateDocument(ctx context.Context, userID int64, in CreateInput) (Document, error) {
+	return s.createDocument(ctx, userID, in, "")
+}
+
+// createDocument is CreateDocument with the file name's slug base given
+// (slugBase, "" = slugified title), so an imported file keeps its name.
+func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInput, slugBase string) (Document, error) {
 	title, err := cleanTitle(in.Title)
 	if err != nil {
 		return Document{}, err
@@ -590,7 +596,10 @@ func (s *Service) CreateDocument(ctx context.Context, userID int64, in CreateInp
 	if err != nil {
 		return Document{}, notFound(err)
 	}
-	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, Slugify(title, "untitled"), "")
+	if slugBase == "" {
+		slugBase = Slugify(title, "untitled")
+	}
+	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, slugBase, "")
 	if err != nil {
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}

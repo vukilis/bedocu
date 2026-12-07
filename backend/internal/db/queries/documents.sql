@@ -30,6 +30,12 @@ SELECT EXISTS (
       AND archived_at IS NULL
 ) AS taken;
 
+-- name: GetActiveDocumentBySlug :one
+-- The active document at (category, folder, slug), for backup import.
+SELECT id, title, version, content_hash, missing_at FROM documents
+WHERE category_id = sqlc.arg(category_id) AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
+  AND archived_at IS NULL;
+
 -- name: DocumentPathTaken :one
 SELECT EXISTS (SELECT 1 FROM documents WHERE path = ?) AS taken;
 
@@ -98,7 +104,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListBackupDocuments :many
 -- Active documents of a category whose file is present, for the backup zip.
 -- path is relative to the notes root (<category>/[<folder>/]<doc>.md).
-SELECT id, path FROM documents
+SELECT id, path, title FROM documents
 WHERE category_id = ? AND archived_at IS NULL AND missing_at IS NULL
 ORDER BY path;
 
