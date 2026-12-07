@@ -26,6 +26,7 @@ import {
 import { CategoryFilter } from "@/features/categories/CategoryFilter";
 import { PageTitle } from "@/features/topnav/slot";
 import { useArchive, usePurgeDocument, useRestoreDocument } from "@/lib/api/archive";
+import { useClientConfig } from "@/lib/api/config";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import type { ArchivedDocument } from "@/lib/api/types";
@@ -37,6 +38,7 @@ export function ArchivePage() {
   const [categoryId, setCategoryId] = useState(0);
   const archive = useArchive(categoryId);
   const prefs = usePreferences().data;
+  const retentionDays = useClientConfig().data?.archive_retention_days ?? 0;
   const restore = useRestoreDocument();
   const navigate = useNavigate();
   // Kept after closing so the dialog text survives its close animation.
@@ -64,6 +66,8 @@ export function ArchivePage() {
           <p className="max-w-prose text-muted-foreground text-sm">
             Archived documents are hidden from the sidebar and search. Restore one to put it back
             where it was, or delete it for good together with its version history.
+            {retentionDays > 0 &&
+              ` Documents are deleted automatically ${retentionDays} ${retentionDays === 1 ? "day" : "days"} after they were archived.`}
           </p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-category`} className="text-xs">
@@ -118,6 +122,8 @@ export function ArchivePage() {
                             <span className="md:hidden">
                               {" · "}
                               {formatDateTime(doc.archived_at, prefs)}
+                              {retentionDays > 0 &&
+                                ` · ${expiryLabel(doc.archived_at, retentionDays)}`}
                             </span>
                           </span>
                         </div>
@@ -130,6 +136,11 @@ export function ArchivePage() {
                           <span className="text-xs">
                             by {doc.archived_by?.username ?? "deleted user"}
                           </span>
+                          {retentionDays > 0 && (
+                            <span className="text-xs">
+                              {expiryLabel(doc.archived_at, retentionDays)}
+                            </span>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -184,6 +195,16 @@ export function ArchivePage() {
       <PurgeDialog doc={purging} open={purgeOpen} onOpenChange={setPurgeOpen} />
     </>
   );
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When the retention job deletes an archived document (it runs hourly). */
+function expiryLabel(archivedAt: number, retentionDays: number): string {
+  const left = archivedAt + retentionDays * DAY_MS - Date.now();
+  if (left <= DAY_MS) return "Deleted within a day";
+  const days = Math.floor(left / DAY_MS);
+  return `Deleted in ${days} ${days === 1 ? "day" : "days"}`;
 }
 
 function PurgeDialog({

@@ -46,6 +46,7 @@ import { useClientConfig } from "@/lib/api/config";
 import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
+import { lockHolder } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
@@ -56,8 +57,10 @@ import { cn } from "@/lib/utils";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictDialog } from "./ConflictDialog";
 import { ArchiveButton, IconButton } from "./DocumentActions";
+import { useEditLock } from "./edit-lock";
 import { FolderInput } from "./FolderInput";
 import { LeaveGuard } from "./LeaveGuard";
+import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
 import { ShareMenu } from "./ShareMenu";
 
@@ -385,6 +388,7 @@ function EditorShell({
               syntaxTheme={ep.syntaxTheme}
               fontSize={ep.fontSize}
               scrollRef={showEditor ? previewScroll : undefined}
+              onScrollSync={showEditor ? (p) => handle.current?.scrollTo(p) : undefined}
             />
           </Suspense>
         )}
@@ -620,7 +624,8 @@ type SaveMode = "auto" | "explicit";
  * /docs/<path>?edit=true: edit an existing note (without it, the read view). Saves send If-Match; a 409 opens the
  * conflict dialog. Autosave (preference) saves ~1 s after the last change,
  * with at most one request in flight; Save / Ctrl+S always save explicitly
- * (which also records a version).
+ * (which also records a version). An edit lock (useEditLock) keeps a second
+ * editor of the note read-only until the first one closes or is taken over.
  */
 export function DocumentEditor({ doc }: { doc: Document }) {
   const navigate = useNavigate();
@@ -667,6 +672,9 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   const category = categories.data?.find((c) => c.id === doc.category_id);
   const readOnly = categories.isSuccess && !category?.can_write;
+  const lock = useEditLock(doc.id, !readOnly);
+  // Another editor holds the lock: no edits or saves here until it is ours.
+  const locked = lock.state.status === "blocked";
   // The /docs/... path of the saved note (the URL follows it after a save).
   const herePath = category
     ? documentPath({ category: category.slug, folder: doc.folder, slug: doc.slug })
@@ -678,16 +686,23 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   // Save logic reads the latest state through refs: it runs from timers,
   // shortcuts and Monaco callbacks.
-  const latest = useRef({ draft, base, dirty, readOnly, missing: doc.missing });
-  latest.current = { draft, base, dirty, readOnly, missing: doc.missing };
+  const latest = useRef({ draft, base, dirty, readOnly, locked, missing: doc.missing });
+  latest.current = { draft, base, dirty, readOnly, locked, missing: doc.missing };
   const inFlight = useRef(false);
   const queued = useRef<SaveMode | null>(null);
   // Content was saved by autosave, which may have skipped the version snapshot.
   const unversioned = useRef(false);
 
   function save(mode: SaveMode, version?: number) {
-    const { draft: sent, base: b, dirty: isDirty, readOnly: ro, missing } = latest.current;
-    if (ro) return;
+    const {
+      draft: sent,
+      base: b,
+      dirty: isDirty,
+      readOnly: ro,
+      locked: lk,
+      missing,
+    } = latest.current;
+    if (ro || lk) return;
     if (inFlight.current) {
       if (mode === "explicit" || queued.current === null) queued.current = mode;
       return;
@@ -708,6 +723,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         folder: sent.folder,
         content: sent.content,
         autosave: mode === "auto",
+        lockToken: lock.token,
       },
       {
         onSuccess: (saved) => {
@@ -731,8 +747,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         onError: (err) => {
           setExiting(false); // stay in the editor so the changes aren't lost
           const current = conflictCurrent(err);
+          const holder = lockHolder(err);
           if (current) {
             setConflict(current);
+          } else if (holder) {
+            lock.lost(holder); // the banner explains; edits stay here
           } else {
             toast.error(apiErrorMessage(err, "Could not save the note."));
             if (mode === "auto") setFailed(sent);
@@ -757,14 +776,25 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   }, [saving]);
 
   // Autosave: debounce after the last change; never while saving, in
-  // conflict, or while asking whether to discard the changes.
+  // conflict, locked, or while asking whether to discard the changes.
   const debounce = config.data?.autosave_debounce_ms || DEFAULT_AUTOSAVE_MS;
   useEffect(() => {
-    if (!ep.autosave || !dirty || readOnly || saving || conflict || confirmClose) return;
+    if (!ep.autosave || !dirty || readOnly || locked || saving || conflict || confirmClose) return;
     if (failed === draft) return;
     const t = window.setTimeout(() => saveRef.current("auto"), debounce);
     return () => window.clearTimeout(t);
-  }, [ep.autosave, dirty, readOnly, saving, conflict, confirmClose, failed, draft, debounce]);
+  }, [
+    ep.autosave,
+    dirty,
+    readOnly,
+    locked,
+    saving,
+    conflict,
+    confirmClose,
+    failed,
+    draft,
+    debounce,
+  ]);
 
   // Leaving the note (SPA navigation) with a pending autosave: flush it.
   const autosaveRef = useRef(ep.autosave);
@@ -793,9 +823,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   exitRef.current = exitToView;
   useEffect(() => {
     if (!exiting || saving) return;
-    if (dirty && !readOnly) saveRef.current("explicit");
+    if (locked)
+      setExiting(false); // nothing can be saved; Done now asks like Close
+    else if (dirty && !readOnly) saveRef.current("explicit");
     else exitRef.current();
-  }, [exiting, saving, dirty, readOnly]);
+  }, [exiting, saving, dirty, readOnly, locked]);
 
   // Close (or Esc): back to the read view without saving. Changes autosave
   // already sent stay saved; unsaved ones are dropped after a confirmation.
@@ -812,6 +844,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   let status: ReactNode;
   if (saving) status = "Saving…";
+  else if (locked) status = dirty ? <span className="text-destructive">Not saved</span> : "Locked";
   else if (conflict) status = <span className="text-destructive">Conflict</span>;
   else if (failed && failed === draft) status = <span className="text-destructive">Not saved</span>;
   else if (dirty) status = ep.autosave ? "Unsaved changes…" : "Unsaved changes";
@@ -823,7 +856,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
       <EditorShell
         draft={draft}
         onChange={onDraftChange}
-        readOnly={readOnly}
+        readOnly={readOnly || locked}
         uploadFile={uploadFile}
         onSave={() => save("explicit")}
         onClose={close}
@@ -844,7 +877,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => setExiting(true)}
+              // Locked: nothing can be saved, so Done is Close (asks about unsaved changes).
+              onClick={() => (locked ? close() : setExiting(true))}
               disabled={exiting}
               title="Back to reading (saves pending changes)"
             >
@@ -857,7 +891,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
                 size="sm"
                 variant={ep.autosave ? "outline" : "default"}
                 onClick={() => save("explicit")}
-                disabled={saving && !ep.autosave}
+                disabled={locked || (saving && !ep.autosave)}
                 title={
                   ep.autosave ? "Save now and record a version (Ctrl/Cmd+S)" : "Save (Ctrl/Cmd+S)"
                 }
@@ -870,25 +904,36 @@ export function DocumentEditor({ doc }: { doc: Document }) {
             <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
               <HistoryIcon />
             </IconButton>
-            {!readOnly && <ArchiveButton doc={doc} />}
+            {!readOnly && !locked && <ArchiveButton doc={doc} />}
           </>
         }
         banner={
-          (doc.missing || readOnly) && (
-            <div className="flex flex-col gap-2 border-b px-3 py-2 md:px-4">
-              {doc.missing && (
-                <p role="alert" className="flex items-center gap-2 text-sm">
-                  <TriangleAlertIcon className="size-4 shrink-0 text-amber-500" />
-                  The file of this note is missing on disk. Saving writes it again.
-                </p>
-              )}
-              {readOnly && (
-                <p className="text-muted-foreground text-sm">
-                  Read-only: you can view this category but not edit it.
-                </p>
-              )}
-            </div>
-          )
+          <>
+            {lock.state.status === "blocked" && (
+              <LockBanner
+                holder={lock.state.holder}
+                lost={lock.state.lost}
+                dirty={dirty}
+                prefs={ep.prefs}
+                onTakeOver={lock.takeOver}
+              />
+            )}
+            {(doc.missing || readOnly) && (
+              <div className="flex flex-col gap-2 border-b px-3 py-2 md:px-4">
+                {doc.missing && (
+                  <p role="alert" className="flex items-center gap-2 text-sm">
+                    <TriangleAlertIcon className="size-4 shrink-0 text-amber-500" />
+                    The file of this note is missing on disk. Saving writes it again.
+                  </p>
+                )}
+                {readOnly && (
+                  <p className="text-muted-foreground text-sm">
+                    Read-only: you can view this category but not edit it.
+                  </p>
+                )}
+              </div>
+            )}
+          </>
         }
         footer={
           <>
@@ -911,7 +956,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         baseVersion={base.version}
         current={draft.content}
         dirty={dirty}
-        readOnly={readOnly}
+        readOnly={readOnly || locked}
         prefs={ep.prefs}
         syntaxTheme={ep.syntaxTheme}
         fontSize={ep.fontSize}
@@ -925,10 +970,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
       />
       <LeaveGuard
         shouldBlock={(next, current) => {
-          // Autosave saves on the way out (unmount flush); Close/Esc asked already.
-          const { dirty: d, readOnly: ro } = latest.current;
-          if (autosaveRef.current || !d || ro || discarding.current || next === current)
-            return false;
+          // Autosave saves on the way out (unmount flush), unless locked;
+          // Close/Esc asked already.
+          const { dirty: d, readOnly: ro, locked: lk } = latest.current;
+          if (!d || ro || discarding.current || next === current) return false;
+          if (autosaveRef.current && !lk) return false;
           // The URL following this note after a rename or move is not leaving it.
           return next !== herePath;
         }}

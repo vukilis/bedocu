@@ -80,6 +80,11 @@ func TestPatchPreferences(t *testing.T) {
 		{"empty", `{}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"dark", `{"theme":"dark"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "dark"},
 		{"light", `{"theme":"light"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "light"},
+		// Keys in other cases are rewritten to snake_case before the strict decode.
+		{"camelCase key", `{"syntaxTheme":"nord","theme":"dark"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "dark"},
+		{"PascalCase key", `{"NoteTextSize":18,"Theme":"light"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "light"},
+		{"kebab-case key", `{"first-day-of-week":"sunday","theme":"dark"}`, []reqOpt{withCookie(cookie)}, http.StatusOK, "dark"},
+		{"unknown camelCase field", `{"fontColor":"red"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,0 +1,144 @@
+package locks
+
+import (
+	"testing"
+	"time"
+)
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func newTest() (*Manager, *clock) {
+	c := &clock{t: time.UnixMilli(1_700_000_000_000)}
+	return NewWithClock(c.now), c
+}
+
+var (
+	ana1 = Owner{Token: "ana-tab-1-aaaaaaaaaa", UserID: 1, Username: "ana"}
+	ana2 = Owner{Token: "ana-tab-2-bbbbbbbbbb", UserID: 1, Username: "ana"}
+	bob  = Owner{Token: "bob-tab-1-cccccccccc", UserID: 2, Username: "bob"}
+)
+
+func TestAcquire(t *testing.T) {
+	m, c := newTest()
+	l, prev, ok := m.Acquire(7, ana1, false)
+	if !ok || prev != nil || l.Username != "ana" {
+		t.Fatalf("first acquire: %+v %v %v", l, prev, ok)
+	}
+	since := l.Since
+
+	// Renewal keeps Since and extends Expires.
+	c.t = c.t.Add(time.Minute)
+	l, _, ok = m.Acquire(7, ana1, false)
+	if !ok || !l.Since.Equal(since) || !l.Expires.Equal(c.t.Add(TTL)) {
+		t.Fatalf("renew: %+v %v", l, ok)
+	}
+
+	// Another tab of the same user and another user are refused.
+	for _, o := range []Owner{ana2, bob} {
+		if l, _, ok := m.Acquire(7, o, false); ok || l.Token != ana1.Token {
+			t.Fatalf("%s acquire: got %+v ok=%v", o.Token, l, ok)
+		}
+	}
+	// A matching token of another user doesn't count as the holder.
+	if _, _, ok := m.Acquire(7, Owner{Token: ana1.Token, UserID: 2}, false); ok {
+		t.Fatal("token of another user accepted")
+	}
+
+	// Takeover.
+	l, prev, ok = m.Acquire(7, bob, true)
+	if !ok || prev == nil || prev.Username != "ana" || l.Username != "bob" || !l.Since.Equal(c.t) {
+		t.Fatalf("takeover: %+v %+v %v", l, prev, ok)
+	}
+
+	// Lapse: after TTL without a heartbeat anyone may take it.
+	c.t = c.t.Add(TTL)
+	if _, ok := m.Get(7); ok {
+		t.Fatal("lock still live after TTL")
+	}
+	if _, prev, ok := m.Acquire(7, ana1, false); !ok || prev != nil {
+		t.Fatalf("acquire after lapse: %v %v", prev, ok)
+	}
+}
+
+func TestReleaseAndDrop(t *testing.T) {
+	m, _ := newTest()
+	m.Acquire(1, ana1, false)
+	m.Release(1, bob) // not the holder: no-op
+	if _, ok := m.Get(1); !ok {
+		t.Fatal("released by someone else")
+	}
+	m.Release(1, ana1)
+	if _, ok := m.Get(1); ok {
+		t.Fatal("not released")
+	}
+	m.Acquire(1, ana1, false)
+	m.Drop(1)
+	if _, ok := m.Get(1); ok {
+		t.Fatal("not dropped")
+	}
+}
+
+func TestCheck(t *testing.T) {
+	m, c := newTest()
+	tests := []struct {
+		name string
+		o    Owner
+		want bool
+	}{
+		{"holder", ana1, true},
+		{"same user, other tab", ana2, false},
+		{"same user, no editor", Owner{UserID: 1}, true},
+		{"other user", bob, false},
+		{"other user, no editor", Owner{UserID: 2}, false},
+	}
+	m.Acquire(3, ana1, false)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, ok := m.Check(3, tt.o)
+			if ok != tt.want {
+				t.Fatalf("Check = %v, want %v", ok, tt.want)
+			}
+			if !ok && l.Username != "ana" {
+				t.Fatalf("holder = %+v", l)
+			}
+		})
+	}
+	if _, ok := m.Check(99, bob); !ok {
+		t.Fatal("unlocked document refused")
+	}
+
+	// The holder's save renews the lock.
+	c.t = c.t.Add(TTL - time.Second)
+	m.Check(3, ana1)
+	c.t = c.t.Add(time.Minute)
+	if _, ok := m.Get(3); !ok {
+		t.Fatal("save did not renew the lock")
+	}
+}
+
+func TestSweep(t *testing.T) {
+	m, c := newTest()
+	m.Acquire(1, ana1, false)
+	m.Acquire(2, bob, false)
+	c.t = c.t.Add(2 * TTL)
+	m.Acquire(3, ana1, false)
+	if n := len(m.held); n != 1 {
+		t.Fatalf("held after sweep = %d, want 1", n)
+	}
+}
+
+func TestValidToken(t *testing.T) {
+	for tok, want := range map[string]bool{
+		"0123456789abcdef0123456789abcdef": true,
+		"short":                            false,
+		"has space 0123456789abcdef":       false,
+		"Ab-_0123456789xyz":                true,
+		string(make([]byte, 65)):           false,
+	} {
+		if got := ValidToken(tok); got != want {
+			t.Errorf("ValidToken(%q) = %v, want %v", tok, got, want)
+		}
+	}
+}

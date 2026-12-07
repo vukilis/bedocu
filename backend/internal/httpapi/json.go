@@ -39,6 +39,8 @@ const (
 	CodeShareExists = "share_exists" // 409: the document already has a live public link
 
 	CodeViewOnly = "view_only" // 403: document content in a view-only category; body also has "document"
+
+	CodeDocumentLocked = "document_locked" // 423: another editor holds the edit lock; body also has "lock"
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

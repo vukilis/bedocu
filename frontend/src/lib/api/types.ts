@@ -26,7 +26,8 @@ export type ErrorCode =
   | "last_admin"
   | "wrong_password"
   | "share_exists"
-  | "view_only";
+  | "view_only"
+  | "document_locked";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -140,6 +141,17 @@ export interface RenameFolderResponse {
 }
 
 /** GET /api/v1/categories/{id}/documents item (Go: httpapi.DocumentSummary). Timestamps: unix ms. */
+/**
+ * Who holds a document's edit lock (Go: httpapi.LockInfo). Timestamps are
+ * unix ms. GET/PUT /documents/{id}/lock answer {lock: LockInfo | null}; a 423
+ * document_locked error body carries the holder's lock.
+ */
+export interface LockInfo {
+  user: UserRef;
+  since: number;
+  expires_at: number;
+}
+
 export interface DocumentSummary {
   id: number;
   category_id: number;
@@ -150,6 +162,8 @@ export interface DocumentSummary {
   version: number;
   updated_at: number;
   updated_by: UserRef | null;
+  /** Who holds the edit lock (category document lists only; absent when nobody is editing). */
+  editing?: UserRef;
 }
 
 /** GET /api/v1/documents/{id} (Go: httpapi.DocumentResponse). */
@@ -336,6 +350,8 @@ export interface ClientConfig {
   /** Size limit of a backup zip upload (Settings → Import backup). */
   max_import_mb: number;
   password_min_length: number;
+  /** Archived documents are deleted for good this many days after archiving; 0 = kept forever. */
+  archive_retention_days: number;
 }
 
 /** What a backup import does with a note that already exists at the same path. */

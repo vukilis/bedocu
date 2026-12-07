@@ -58,3 +58,32 @@ export function previewScrollTop(
   const top = prev.top + t * (next.top - prev.top);
   return Math.min(Math.max(top, 0), maxScroll);
 }
+
+/**
+ * The inverse of previewScrollTop, for scrolling the preview: the source line
+ * at the preview's scrollTop, interpolated between the blocks around it (by
+ * their offset; for equal offsets the first wins). Before the first block it
+ * runs from line 0 at the top, after the last one to lineCount at contentHeight.
+ */
+export function editorLineAt(
+  anchors: readonly Anchor[],
+  scrollTop: number,
+  contentHeight: number,
+  lineCount: number,
+): number {
+  let prev: Anchor = { line: 0, top: 0 };
+  let next: Anchor = { line: Math.max(lineCount, 1), top: Math.max(contentHeight, scrollTop) };
+  let found = false;
+  for (const a of anchors) {
+    if (a.top <= scrollTop) {
+      if (!found || a.top > prev.top) prev = a;
+      found = true;
+    } else if (a.top < next.top) {
+      next = a;
+    }
+  }
+  const span = next.top - prev.top;
+  const t = span > 0 ? Math.min(Math.max((scrollTop - prev.top) / span, 0), 1) : 0;
+  const line = prev.line + t * (next.line - prev.line);
+  return Math.min(Math.max(line, 0), Math.max(lineCount, 1));
+}

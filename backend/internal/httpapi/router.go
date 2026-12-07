@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -53,6 +54,9 @@ type Deps struct {
 	// Shares manages public read-only links; nil (or Config.Sharing.PublicLinks
 	// off) disables the share routes and makes /api/v1/public/ and /s/ 404.
 	Shares *shares.Service
+	// Locks holds the documents' edit locks; nil disables the lock routes and
+	// the lock check on saves.
+	Locks *locks.Manager
 }
 
 // NewRouter returns the application's root handler.
@@ -103,6 +107,9 @@ func NewRouter(d Deps) http.Handler {
 		registerDocumentRoutes(api, d)
 		registerVersionRoutes(api, d)
 		registerArchiveRoutes(api, d)
+		if d.Locks != nil {
+			registerLockRoutes(api, d)
+		}
 	}
 	if d.Notes != nil && d.RBAC != nil && d.Attachments != nil {
 		registerAttachmentRoutes(api, d)

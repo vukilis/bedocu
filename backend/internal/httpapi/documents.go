@@ -37,6 +37,9 @@ type DocumentSummary struct {
 	Version    int64    `json:"version"`
 	UpdatedAt  int64    `json:"updated_at"`
 	UpdatedBy  *UserRef `json:"updated_by"`
+	// Editing is who holds the note's edit lock; set only in category
+	// document lists (the sidebar), omitted when nobody is editing.
+	Editing *UserRef `json:"editing,omitempty"`
 }
 
 // DocumentPage is the cursor-paginated document list.
@@ -269,6 +272,9 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		if req.CategoryID != fromCategory && !authorize(w, r, d, rbac.Write, req.CategoryID) {
 			return
 		}
+		if !checkLock(w, r, d, id) {
+			return
+		}
 		u := auth.UserFromContext(r.Context())
 		autosave := r.URL.Query().Get("autosave")
 		isAutosave := autosave == "1" || autosave == "true"
@@ -313,6 +319,9 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 		if req.CategoryID != before.CategoryID && !authorize(w, r, d, rbac.Write, req.CategoryID) {
 			return
 		}
+		if !checkLock(w, r, d, id) {
+			return
+		}
 		u := auth.UserFromContext(r.Context())
 		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, req.CategoryID, req.Folder)
 		var ce *notes.ConflictError
@@ -333,13 +342,16 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 func handleArchiveDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, meta, ok := authorizeDocument(w, r, d, rbac.Write)
-		if !ok {
+		if !ok || !checkLock(w, r, d, id) {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
 		if err := d.Notes.ArchiveDocument(r.Context(), u.ID, id); err != nil {
 			writeNotesError(w, r, d, "archive document", err)
 			return
+		}
+		if d.Locks != nil {
+			d.Locks.Drop(id)
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "archive", TargetType: "document", TargetID: audit.ID(id),

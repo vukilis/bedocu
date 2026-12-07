@@ -43,3 +43,11 @@ WHERE id = sqlc.arg(id) AND archived_at IS NOT NULL;
 -- Permanent delete. document_versions rows cascade; attachments keep their
 -- files and rows (document_id becomes NULL).
 DELETE FROM documents WHERE id = ? AND archived_at IS NOT NULL;
+
+-- name: ListExpiredArchivedDocuments :many
+-- Archived documents archived before the cutoff, oldest first (index
+-- documents_archived), for the archive retention job.
+SELECT id FROM documents
+WHERE archived_at IS NOT NULL AND archived_at < CAST(sqlc.arg(before) AS INTEGER)
+ORDER BY archived_at, id
+LIMIT sqlc.arg(lim);

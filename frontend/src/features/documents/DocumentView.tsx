@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { HistoryIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
+import { HistoryIcon, LockIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,7 +8,9 @@ import { loadPreview, preloadEditor } from "@/features/editor/preload";
 import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
+import { useMe } from "@/lib/api/auth";
 import { useCategories } from "@/lib/api/categories";
+import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
@@ -71,6 +73,11 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const fontSize = prefs?.note_text_size ?? 16;
 
   useEditShortcut(canWrite, onEdit);
+  // Who is editing the note (writers only: it tells them Edit would be read-only).
+  const lock = useDocumentLock(doc.id, canWrite).data;
+  const me = useMe().data;
+  // Archiving a note someone else is editing is refused (423), so hide it.
+  const editor = useOtherEditor(lock?.user);
 
   return (
     <>
@@ -82,6 +89,17 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
             <h1 className="truncate font-semibold text-lg leading-7">{doc.title || "Untitled"}</h1>
           </div>
           <div className="flex items-center gap-1">
+            {lock && (
+              <span
+                className="mr-1 flex items-center gap-1 text-muted-foreground text-xs"
+                title={`Editing since ${formatDateTime(lock.since, prefs)}`}
+              >
+                <LockIcon className="size-3.5 text-amber-600" aria-hidden="true" />
+                {lock.user.id === me?.id
+                  ? "You are editing in another tab"
+                  : `${lock.user.username} is editing`}
+              </span>
+            )}
             {canWrite && category && (
               <Link
                 {...documentLink(doc, category.slug, true)}
@@ -99,7 +117,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
             <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
               <HistoryIcon />
             </IconButton>
-            {canWrite && <ArchiveButton doc={doc} />}
+            {canWrite && !editor && <ArchiveButton doc={doc} />}
           </div>
         </div>
         {doc.missing && (

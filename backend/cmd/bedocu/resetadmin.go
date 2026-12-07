@@ -27,7 +27,7 @@ import (
 // list and shell history): it comes from BEDOCU_ADMIN_PASSWORD or, with
 // -password-stdin, from the first line of stdin.
 func runResetAdmin(ctx context.Context, args []string, stdout io.Writer, logger *slog.Logger) error {
-	return resetAdmin(ctx, args, os.Stdin, stdout, os.LookupEnv, logger)
+	return resetAdmin(ctx, args, os.Stdin, stdout, config.EnvLookup(os.Environ()), logger)
 }
 
 func resetAdmin(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, lookup config.LookupFunc, _ *slog.Logger) error {

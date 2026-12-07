@@ -6,7 +6,13 @@ import type { HighlighterCore } from "shiki/core";
 import { cn } from "@/lib/utils";
 import { getHighlighter, resolveLang, resolveTheme } from "./highlight";
 import { createMarkdown, type RenderEnv, renderMarkdown } from "./markdown";
-import { type Anchor, previewScrollTop, type ScrollPos } from "./scroll-sync";
+import {
+  type Anchor,
+  EDGE_PX,
+  editorLineAt,
+  previewScrollTop,
+  type ScrollPos,
+} from "./scroll-sync";
 import "./preview.css";
 
 const DEBOUNCE_MS = 150;
@@ -24,6 +30,8 @@ export interface PreviewProps {
    * Blocks then carry data-line, and the scroll is line-anchored.
    */
   scrollRef?: RefObject<((pos: ScrollPos) => void) | null>;
+  /** Synced scroll the other way: the source position at the preview's top when the user scrolls it. */
+  onScrollSync?: (pos: ScrollPos) => void;
   className?: string;
   /** Debounce in ms before re-rendering after `source` changes; 0 renders right away (read view). */
   delay?: number;
@@ -45,6 +53,7 @@ export default function Preview({
   syntaxTheme,
   fontSize,
   scrollRef,
+  onScrollSync,
   className,
   delay = DEBOUNCE_MS,
   attachmentBase,
@@ -56,6 +65,10 @@ export default function Preview({
   // Block positions for the synced scroll; null = measure again on the next scroll.
   const anchors = useRef<Anchor[] | null>(null);
   const sourceLines = scrollRef !== undefined;
+  // scrollTop the editor last set: its scroll event is not echoed back.
+  const applied = useRef<number | null>(null);
+  const sync = useRef({ onScrollSync, lineCount: 1 });
+  sync.current.onScrollSync = onScrollSync;
   const hl = useRef<HighlightState>({
     h: null,
     theme: resolveTheme(syntaxTheme),
@@ -126,25 +139,59 @@ export default function Preview({
     return () => ro.disconnect();
   }, [sourceLines]);
 
+  // Source lines of the rendered HTML (the anchors were measured from it).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger
+  useEffect(() => {
+    let n = 1;
+    for (let i = source.indexOf("\n"); i !== -1; i = source.indexOf("\n", i + 1)) n++;
+    sync.current.lineCount = n;
+  }, [html]);
+
+  const measure = (content: HTMLElement): Anchor[] => {
+    if (!anchors.current) {
+      const base = content.getBoundingClientRect().top;
+      anchors.current = Array.from(content.querySelectorAll<HTMLElement>("[data-line]"), (b) => ({
+        line: Number(b.dataset.line),
+        top: b.getBoundingClientRect().top - base,
+      })).sort((a, b) => a.line - b.line);
+    }
+    return anchors.current;
+  };
+
+  const onScroll = () => {
+    const el = ref.current;
+    const content = contentRef.current;
+    const fn = sync.current.onScrollSync;
+    if (!el || !content || !fn) return;
+    const top = el.scrollTop;
+    if (applied.current !== null && Math.abs(top - applied.current) < 1) {
+      applied.current = null;
+      return;
+    }
+    applied.current = null;
+    const max = el.scrollHeight - el.clientHeight;
+    let ratio = max > 0 ? top / max : 0;
+    if (top <= EDGE_PX) ratio = 0;
+    else if (top >= max - EDGE_PX) ratio = 1;
+    const lineCount = sync.current.lineCount;
+    const line = editorLineAt(measure(content), top, content.offsetHeight, lineCount);
+    fn({ line, lineCount, ratio });
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure reads only refs
   useEffect(() => {
     if (!scrollRef) return;
     scrollRef.current = (pos) => {
       const el = ref.current;
       const content = contentRef.current;
       if (!el || !content) return;
-      if (!anchors.current) {
-        const base = content.getBoundingClientRect().top;
-        anchors.current = Array.from(content.querySelectorAll<HTMLElement>("[data-line]"), (b) => ({
-          line: Number(b.dataset.line),
-          top: b.getBoundingClientRect().top - base,
-        })).sort((a, b) => a.line - b.line);
-      }
       el.scrollTop = previewScrollTop(
-        anchors.current,
+        measure(content),
         pos,
         content.offsetHeight,
         el.scrollHeight - el.clientHeight,
       );
+      applied.current = el.scrollTop;
     };
     return () => {
       scrollRef.current = null;
@@ -157,6 +204,7 @@ export default function Preview({
       className={cn("overflow-y-auto", className)}
       style={{ fontSize }}
       aria-label="Preview"
+      onScroll={onScrollSync ? onScroll : undefined}
     >
       <div
         ref={contentRef}

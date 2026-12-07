@@ -62,6 +62,9 @@ func (c *Config) validate() []string {
 	}
 	positive("notes.max_versions_per_doc / BEDOCU_MAX_VERSIONS_PER_DOC", c.Notes.MaxVersionsPerDoc)
 	positive("notes.autosave_debounce_ms", c.Notes.AutosaveDebounceMS)
+	if c.Notes.ArchiveRetentionDays < 0 {
+		add("notes.archive_retention_days / BEDOCU_ARCHIVE_RETENTION_DAYS must not be negative (got %d); 0 keeps archived documents forever", c.Notes.ArchiveRetentionDays)
+	}
 	positive("notes.max_document_mb / BEDOCU_MAX_DOCUMENT_MB", c.Notes.MaxDocumentMB)
 	if c.Notes.MaxDocumentMB > 64 {
 		add("notes.max_document_mb / BEDOCU_MAX_DOCUMENT_MB must be at most 64 (got %d): documents are read whole into memory", c.Notes.MaxDocumentMB)

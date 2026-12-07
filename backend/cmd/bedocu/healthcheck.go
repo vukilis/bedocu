@@ -19,7 +19,7 @@ const healthcheckTimeout = 3 * time.Second
 // works as the distroless container's HEALTHCHECK. The port comes from the
 // same config loader as serve (defaults < config.yaml < BEDOCU_* env).
 func runHealthcheck(ctx context.Context, _ []string, stdout io.Writer) error {
-	url, err := healthcheckURL(os.LookupEnv)
+	url, err := healthcheckURL(config.EnvLookup(os.Environ()))
 	if err != nil {
 		return err
 	}

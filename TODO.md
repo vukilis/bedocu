@@ -72,6 +72,9 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Startup reconcile: index untracked `.md` files, flag missing files
 - [x] Migration `00002`: `documents` has no column for the "file missing" flag yet. Add one (e.g. `missing_at INTEGER`) for reconcile
 - [x] Optimistic concurrency: `If-Match: <version>` → `409` on conflict; UI conflict dialog
+- [x] Edit locks (2026-12-07): in-memory lease per open editor (`internal/locks`, 2 min TTL, 30 s heartbeat, token per editor/tab); `GET/PUT/DELETE /api/v1/documents/{id}/lock`, `423 document_locked` on saves/moves/archive/restore while another editor holds it; editor banner with **Take over** (audit `document/lock_takeover`), "<user> is editing" in the read view. Tests: `locks` unit tests, `TestDocumentLocks`, `TestDocumentLockAccess`, `lib/api/locks.test.ts`; verified in the browser with two users
+- [x] Edit locks in the sidebar and read view (2026-12-07): category document lists carry `editing` (lock holder); a note another user is editing shows a lock icon, can't be dragged, and its **Move to…** is disabled; the Move dialog checks the lock when it opens; the read view hides Archive. A stale list still gets the 423 toast, after which the list is refetched
+- [ ] Edit locks: the sidebar learns about a new lock only when its document lists refetch (window focus, any move); consider a cheap poll if users hit the 423 toast often
 - [x] Sidebar shows only readable categories = **owned ∪ role-granted** (admin: all). Owned categories come first. Role-granted ones get a small "shared" icon. A new user sees an empty state with a **Create category** button
 - [x] Inaccessible categories and documents return `404` (not `403`)
 - [x] **New Note** is always enabled. The category select lists writable categories (owned plus role `can_write`) and ends with a "+ New category…" option, so a user with no categories can create one inline
@@ -108,6 +111,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [ ] Restoring a version written in another folder brings back links for that folder (versions don't record their folder); consider storing the folder per version and rebasing on restore
 - [x] Syntax themes and fenced-code languages are a curated list (`features/editor/highlight.ts`: 20 themes, ~37 grammars); the Settings page (Phase 7) should offer exactly `SYNTAX_THEMES`, and the backend could validate `syntax_theme` against it
 - [x] Line-anchored synced scroll (2026-12-07): with a synced preview, markdown-it marks blocks with `data-line` (`createMarkdown(_, { sourceLines: true })`); the editor reports its top source line (with the fraction of a wrapped line) and the preview interpolates between the blocks around it (`features/editor/scroll-sync.ts`). Both ends follow the scroll ratio; block positions are re-measured after a render or resize (images loading). Highlighted fences have no anchor and are interpolated
+- [x] Two-way synced scroll (2026-12-07): scrolling the preview scrolls the editor too. `editorLineAt` (`scroll-sync.ts`) inverts `previewScrollTop` by block offset, Preview reports it through `onScrollSync`, and the editor applies it with `EditorHandle.scrollTo`. A scroll one side sets programmatically is not echoed back (the editor skips its own `setScrollTop`, the preview skips the scrollTop it was set to).
 - [x] Restore brings back both content and title (renames the file). Decided 2026-12-06: keep it
 - [x] Version history: show a title diff when the version's title differs from the current one
 - [x] Read view by default (decided 2026-12-06): `/d/<id>` shows the rendered note (no Monaco); **Edit** / `E` opens `/d/<id>?edit=true` for writers; **Done** saves pending changes and returns. Read-only users never get the editor
@@ -178,6 +182,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Audit-log archive restore, permanent delete and attachment delete when those endpoints land (`record(d, r, audit.Entry{...})` in `internal/httpapi/audit.go`; categories `document` / `attachment`)
 - [x] **About:** app version (injected via `-ldflags`), build date, Go version, links
 - [ ] Attachments page: show which documents link to a file (scan document content for `_attachments/<stored_name>`) and warn before deleting one that is still linked; today the dialog only gives a generic broken-link warning
+- [x] Archive retention (2026-12-07): archived documents are deleted for good after `notes.archive_retention_days` (`BEDOCU_ARCHIVE_RETENTION_DAYS`, default 30, 0 = keep forever); hourly job `notes.RunArchiveRetention`, audit `document/archive_expire`, the Archive page shows "Deleted in N days". Test: `TestPurgeExpired`
 - [ ] Archive: "Empty archive" / bulk permanent delete for a category (today one document at a time)
 - [x] ~~Attachments page: upload needs a specific writable category picked in the filter~~ Obsolete (decided 2026-12-07): uploads happen only in the editor; the Attachments page lists, previews, downloads and deletes
 
@@ -223,6 +228,8 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] `packages.default` in `flake.nix` (`buildGoModule` + pnpm deps) so `nix build` produces the binary
 - [x] The first visit to the app shell fetches ~33 small route chunks (TanStack `autoCodeSplitting`); group the shared UI chunks or add modulepreload so slow links pay fewer round trips (`build/chunks.ts`: app shell 26 → 15 chunks, editor 36 → 19, initial JS 2 chunks; login and public page +0.5 KB. Measured: shell requests 33 → 22, FCP 1.18 → 0.92 s)
 - [x] The login page logs a `401 /api/v1/me` console error (the session probe); answer the anonymous probe without an error status, or skip it when no session cookie hint exists (`GET /api/v1/auth/session` → `{"user": null}`)
+- [x] Optional camelCase support for API request bodies: keys in camelCase, PascalCase, kebab-case or UPPER_SNAKE are rewritten to snake_case before decoding (`internal/httpapi/jsonkeys.go`; 0 allocs for snake_case bodies)
+  - [x] Same for `config.yaml` keys and `BEDOCU_*` env names: other spellings of a known name are matched case-insensitively with `_`/`-` ignored (`internal/config/casing.go`); YAML error line numbers are kept
 - [ ] Run a real Lighthouse audit and record the scores here. `just lighthouse <url> [session]` is ready (Lighthouse 13.7.0 via `pnpm dlx`, since nixpkgs has no package for it; system Chrome); it still has to be run on login, app shell, read view, editor and `/s/<token>`
 
 ## Decisions (answered open questions, 2026-12-06)

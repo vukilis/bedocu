@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Anchor, previewScrollTop } from "./scroll-sync";
+import { type Anchor, editorLineAt, previewScrollTop } from "./scroll-sync";
 
 // Blocks at lines 0, 10 (a list item and its paragraph share the line) and 20.
 const anchors: Anchor[] = [
@@ -34,5 +34,29 @@ describe("previewScrollTop", () => {
   it("clamps to the scrollable range", () => {
     expect(previewScrollTop(anchors, pos(25), 1200, 600)).toBe(600);
     expect(previewScrollTop(anchors, pos(10), 1200, 0)).toBe(0);
+  });
+});
+
+describe("editorLineAt", () => {
+  it("lands on the line of the block at the preview's top", () => {
+    expect(editorLineAt(anchors, 100, 1200, 30)).toBe(10);
+    expect(editorLineAt(anchors, 900, 1200, 30)).toBe(20);
+  });
+
+  it("interpolates between blocks", () => {
+    expect(editorLineAt(anchors, 502, 1200, 30)).toBe(15);
+    expect(editorLineAt(anchors, 58, 1200, 30)).toBe(5);
+    expect(editorLineAt(anchors, 1050, 1200, 30)).toBe(25);
+  });
+
+  it("inverts previewScrollTop", () => {
+    for (const line of [3, 7.5, 12, 18, 22, 27]) {
+      const top = previewScrollTop(anchors, pos(line), 1200, 2000);
+      expect(editorLineAt(anchors, top, 1200, 30)).toBeCloseTo(line, 0);
+    }
+  });
+
+  it("runs on the content height without anchors", () => {
+    expect(editorLineAt([], 600, 1200, 30)).toBe(15);
   });
 });

@@ -34,6 +34,8 @@ export interface RequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** Let the request outlive the page (e.g. releasing a lock on pagehide). */
+  keepalive?: boolean;
 }
 
 function isErrorBody(v: unknown): v is ErrorBody {
@@ -92,6 +94,7 @@ export async function request<T>(
       body,
       credentials: "same-origin",
       signal: opts.signal,
+      keepalive: opts.keepalive,
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;

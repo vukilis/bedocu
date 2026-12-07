@@ -7,6 +7,7 @@ import {
   FolderInputIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  LockIcon,
   MoreHorizontalIcon,
   UsersIcon,
 } from "lucide-react";
@@ -37,7 +38,8 @@ import {
   useRenameCategory,
   useRenameFolder,
 } from "@/lib/api/categories";
-import type { Category, DocumentSummary } from "@/lib/api/types";
+import { useOtherEditor } from "@/lib/api/locks";
+import type { Category, DocumentSummary, UserRef } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { DocumentDndProvider, useDocumentDrag, useDropTarget } from "./document-dnd";
 import { useExpandedFolders } from "./expanded";
@@ -450,8 +452,10 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
 
 function DocumentItem({ doc, category }: { doc: DocumentSummary; category: CategoryCtx }) {
   // Notes in writable categories can be dragged onto another category/folder,
-  // or moved with "Move to…" (keyboard, touch screens).
-  const drag = useDocumentDrag(doc, category.writable);
+  // or moved with "Move to…" (keyboard, touch screens); not while someone
+  // else is editing them (the server would refuse with 423).
+  const editor = useOtherEditor(doc.editing);
+  const drag = useDocumentDrag(doc, category.writable && !editor);
   return (
     <li className="group/doc relative">
       <Link
@@ -464,10 +468,16 @@ function DocumentItem({ doc, category }: { doc: DocumentSummary; category: Categ
       >
         <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{doc.title || "Untitled"}</span>
+        {editor && (
+          <span className="ml-auto shrink-0" title={`${editor.username} is editing`}>
+            <LockIcon className="size-3 text-amber-600" aria-hidden="true" />
+            <span className="sr-only">{editor.username} is editing</span>
+          </span>
+        )}
       </Link>
       {category.writable && (
         <div className="absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity group-hover/doc:opacity-100 group-focus-within/doc:opacity-100 group-has-data-[state=open]/doc:opacity-100 pointer-coarse:opacity-100">
-          <DocumentRowMenu doc={doc} />
+          <DocumentRowMenu doc={doc} editor={editor} />
         </div>
       )}
     </li>
@@ -475,7 +485,7 @@ function DocumentItem({ doc, category }: { doc: DocumentSummary; category: Categ
 }
 
 /** "⋯" menu of a document row in a writable category: Move to… */
-function DocumentRowMenu({ doc }: { doc: DocumentSummary }) {
+function DocumentRowMenu({ doc, editor }: { doc: DocumentSummary; editor: UserRef | null }) {
   const [moving, setMoving] = useState(false);
   const title = doc.title || "Untitled";
   return (
@@ -492,8 +502,8 @@ function DocumentRowMenu({ doc }: { doc: DocumentSummary }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setMoving(true)}>
-            <FolderInputIcon /> Move to…
+          <DropdownMenuItem onSelect={() => setMoving(true)} disabled={!!editor}>
+            <FolderInputIcon /> {editor ? `Move to… (${editor.username} is editing)` : "Move to…"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

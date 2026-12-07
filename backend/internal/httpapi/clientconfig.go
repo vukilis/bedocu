@@ -16,6 +16,9 @@ type ClientConfig struct {
 	MaxAvatarKB        int      `json:"max_avatar_kb"`
 	MaxImportMB        int      `json:"max_import_mb"`
 	PasswordMinLength  int      `json:"password_min_length"`
+	// ArchiveRetentionDays: archived documents are deleted for good this many
+	// days after archiving; 0 = kept forever.
+	ArchiveRetentionDays int `json:"archive_retention_days"`
 }
 
 func registerClientConfigRoutes(api *http.ServeMux, d Deps) {
@@ -35,6 +38,8 @@ func handleClientConfig(d Deps) http.HandlerFunc {
 		MaxAvatarKB:        c.Uploads.MaxAvatarKB,
 		MaxImportMB:        c.Uploads.MaxImportMB,
 		PasswordMinLength:  c.Auth.PasswordMinLength,
+
+		ArchiveRetentionDays: c.Notes.ArchiveRetentionDays,
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

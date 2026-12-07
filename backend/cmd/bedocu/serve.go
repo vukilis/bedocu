@@ -16,7 +16,9 @@ import (
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/httpapi"
+	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -31,6 +33,10 @@ const sessionCleanupInterval = 15 * time.Minute
 // auditRetentionInterval is how often audit log entries older than
 // logs.retention_days are deleted.
 const auditRetentionInterval = 24 * time.Hour
+
+// archiveRetentionInterval is how often archived documents older than
+// notes.archive_retention_days are deleted for good.
+const archiveRetentionInterval = time.Hour
 
 // shareExpiryInterval is how often expired public links are marked ended
 // (and their expiry audit-logged). Expired links stop working right away
@@ -49,7 +55,7 @@ type shutdownHook struct {
 // The logger is rebuilt with the configured level (BEDOCU_LOG_LEVEL), so the
 // default one from main is not used.
 func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
-	cfg, err := config.Load(os.LookupEnv)
+	cfg, err := config.Load(config.EnvLookup(os.Environ()))
 	if err != nil {
 		return err // already lists every problem
 	}
@@ -120,6 +126,11 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	})
 	sharesSvc := shares.NewService(database, notesSvc, shares.Options{Logger: logger})
 	bg.Go(func() { sharesSvc.RunExpiry(bgCtx, shareExpiryInterval, logShareExpired(auditLog)) })
+	if days := cfg.Notes.ArchiveRetentionDays; days > 0 {
+		bg.Go(func() {
+			notesSvc.RunArchiveRetention(bgCtx, time.Duration(days)*24*time.Hour, archiveRetentionInterval, logArchiveExpired(auditLog, days))
+		})
+	}
 	defer func() { stopBG(); bg.Wait() }()
 
 	spa, err := web.Handler()
@@ -142,6 +153,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Roles:       rbac.NewManager(database),
 		Audit:       auditLog,
 		Shares:      sharesSvc,
+		Locks:       locks.New(),
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
@@ -237,6 +249,18 @@ func logShareExpired(log *audit.Service) func(shares.Expired) {
 		log.Log(audit.Entry{
 			UserID: uid, Category: audit.CatDocument, Action: "share_expire", TargetType: "document",
 			TargetID: audit.ID(e.DocumentID), Meta: map[string]any{"share_id": e.ID},
+		})
+	}
+}
+
+// logArchiveExpired records an archived document deleted by the retention
+// job (category document, no user: the system did it).
+func logArchiveExpired(log *audit.Service, days int) func(gen.GetDocumentRow) {
+	return func(row gen.GetDocumentRow) {
+		log.Log(audit.Entry{
+			UserID: audit.Anonymous, Category: audit.CatDocument, Action: "archive_expire", TargetType: "document",
+			TargetID: audit.ID(row.ID),
+			Meta:     map[string]any{"title": row.Title, "category_id": row.CategoryID, "folder": row.Folder, "retention_days": days},
 		})
 	}
 }

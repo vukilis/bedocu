@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { useCategories } from "@/lib/api/categories";
 import { useMoveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
+import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import type { DocumentSummary } from "@/lib/api/types";
 import { CategorySelect } from "./CategorySelect";
 import { FolderInput } from "./FolderInput";
@@ -50,6 +51,8 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
   const [folder, setFolder] = useState(doc.folder);
   const categories = useCategories();
   const move = useMoveDocument();
+  // Moving a note someone else is editing is refused (423): ask up front.
+  const editor = useOtherEditor(useDocumentLock(doc.id, true).data?.user);
   const title = doc.title || "Untitled";
   const target = categories.data?.find((c) => c.id === category);
   // The server slugifies the folder; compare loosely so an unchanged place is caught.
@@ -58,7 +61,7 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (unchanged || !target?.can_write) return;
+    if (unchanged || !target?.can_write || editor) return;
     move.mutate(
       { id: doc.id, version: doc.version, category_id: category, folder: folder.trim() },
       {
@@ -102,7 +105,12 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
           className="w-full"
         />
       </div>
-      {move.isError && (
+      {editor && (
+        <p className="text-muted-foreground text-sm" role="status">
+          {editor.username} is editing this note. Move it when they are done.
+        </p>
+      )}
+      {move.isError && !editor && (
         <p className="text-destructive text-sm" role="alert">
           {apiErrorMessage(move.error, `Could not move “${title}”.`)}
         </p>
@@ -111,7 +119,10 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={unchanged || !target?.can_write || move.isPending}>
+        <Button
+          type="submit"
+          disabled={unchanged || !target?.can_write || !!editor || move.isPending}
+        >
           {move.isPending ? "Moving…" : "Move"}
         </Button>
       </DialogFooter>

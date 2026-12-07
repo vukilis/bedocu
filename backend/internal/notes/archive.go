@@ -3,7 +3,9 @@ package notes
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
@@ -183,6 +185,73 @@ func (s *Service) PurgeDocument(ctx context.Context, id int64) (gen.GetDocumentR
 	}
 	s.pruneEmptyFolders(ctx, row.Path)
 	return row, nil
+}
+
+// purgeExpiredChunk bounds how many expired documents one query lists.
+const purgeExpiredChunk = 100
+
+// PurgeExpired permanently deletes every archived document archived before
+// cutoff (PurgeDocument each) and calls onPurged with each deleted row, for
+// the audit log. One failed document is logged and skipped; the next run
+// tries it again.
+func (s *Service) PurgeExpired(ctx context.Context, cutoff time.Time, onPurged func(gen.GetDocumentRow)) (int, error) {
+	total := 0
+	failed := map[int64]bool{}
+	for {
+		ids, err := s.db.Read.ListExpiredArchivedDocuments(ctx, gen.ListExpiredArchivedDocumentsParams{
+			Before: cutoff.UnixMilli(), Lim: int64(purgeExpiredChunk + len(failed)),
+		})
+		if err != nil {
+			return total, fmt.Errorf("purge expired archive: %w", err)
+		}
+		progressed := false
+		for _, id := range ids {
+			if failed[id] {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return total, err
+			}
+			row, err := s.PurgeDocument(ctx, id)
+			switch {
+			case err == nil:
+				total++
+				progressed = true
+				if onPurged != nil {
+					onPurged(row)
+				}
+			case errors.Is(err, ErrNotFound): // restored or deleted meanwhile
+				progressed = true
+			default:
+				failed[id] = true
+				s.logger.ErrorContext(ctx, "purge expired archive", "document_id", id, "err", err)
+			}
+		}
+		if !progressed || len(ids) < purgeExpiredChunk+len(failed) {
+			return total, nil
+		}
+	}
+}
+
+// RunArchiveRetention deletes archived documents older than retention right
+// away and then every interval until ctx is done.
+func (s *Service) RunArchiveRetention(ctx context.Context, retention, interval time.Duration, onPurged func(gen.GetDocumentRow)) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		n, err := s.PurgeExpired(ctx, s.now().Add(-retention), onPurged)
+		if err != nil && ctx.Err() == nil {
+			s.logger.ErrorContext(ctx, "archive retention", "err", err)
+		}
+		if n > 0 {
+			s.logger.InfoContext(ctx, "archive retention: deleted expired documents", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func boolInt(b bool) int64 {

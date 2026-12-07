@@ -39,6 +39,9 @@ var (
 	MinPasswordLen = 8
 )
 
+// envConfigPath names the config file to load.
+const envConfigPath = "BEDOCU_CONFIG"
+
 // DefaultConfigPath is used when BEDOCU_CONFIG is not set.
 const DefaultConfigPath = "./config.yaml"
 
@@ -90,6 +93,9 @@ type Notes struct {
 	MaxVersionsPerDoc  int           `yaml:"max_versions_per_doc"` // BEDOCU_MAX_VERSIONS_PER_DOC
 	AutosaveDebounceMS int           `yaml:"autosave_debounce_ms"`
 	MaxDocumentMB      int           `yaml:"max_document_mb"` // BEDOCU_MAX_DOCUMENT_MB; size limit of one Markdown document
+	// ArchiveRetentionDays: archived documents older than this are deleted
+	// for good (BEDOCU_ARCHIVE_RETENTION_DAYS); 0 keeps them forever.
+	ArchiveRetentionDays int `yaml:"archive_retention_days"`
 }
 
 // MaxDocumentBytes is the size limit of one Markdown document in bytes.
@@ -163,6 +169,8 @@ func Default() Config {
 			MaxVersionsPerDoc:  50,
 			AutosaveDebounceMS: 1000,
 			MaxDocumentMB:      5,
+
+			ArchiveRetentionDays: 30,
 		},
 		Sharing: Sharing{PublicLinks: true, PublicRateLimitPerMin: 60},
 		Search:  Search{MaxResults: 50},
@@ -197,8 +205,8 @@ func Default() Config {
 	}
 }
 
-// LookupFunc looks up an environment variable; os.LookupEnv in production,
-// a map in tests.
+// LookupFunc looks up an environment variable; EnvLookup(os.Environ()) in
+// production, a map in tests.
 type LookupFunc func(key string) (string, bool)
 
 // Load builds the configuration from defaults, the YAML file named by
@@ -211,7 +219,7 @@ func Load(lookup LookupFunc) (*Config, error) {
 	}
 	cfg := Default()
 
-	path, explicit := lookup("BEDOCU_CONFIG")
+	path, explicit := lookup(envConfigPath)
 	if !explicit || path == "" {
 		path, explicit = DefaultConfigPath, false
 	}
@@ -237,6 +245,7 @@ func Load(lookup LookupFunc) (*Config, error) {
 }
 
 func decodeYAML(data []byte, cfg *Config) error {
+	data = normalizeYAMLKeys(data, cfg) // camelCase, kebab-case, ... → snake_case
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // typos in keys are errors, not silent no-ops
 	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {

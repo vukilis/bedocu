@@ -16,6 +16,7 @@ import (
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
@@ -52,7 +53,7 @@ func newNotesEnv(t *testing.T) *notesEnv {
 
 	e := &notesEnv{
 		authEnv: &authEnv{
-			h:  NewRouter(Deps{Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d)}),
+			h:  NewRouter(Deps{Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d), Locks: locks.New()}),
 			db: d, svc: svc,
 		},
 		root: root, cookies: map[string]string{}, ids: map[string]int64{},

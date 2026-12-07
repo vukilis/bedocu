@@ -15,6 +15,8 @@ export const queryKeys = {
   document: (id: number) => ["documents", id] as const,
   /** GET /documents/resolve?path= (a /docs/... path → note id). */
   documentPath: (splat: string) => ["documentPath", splat] as const,
+  /** GET /documents/{id}/lock (who is editing the note). */
+  documentLock: (id: number) => ["documents", id, "lock"] as const,
   /** GET /documents/{id}/versions (all pages). */
   versions: (docId: number) => ["documents", docId, "versions"] as const,
   /** GET /documents/{id}/versions/{vid}. */

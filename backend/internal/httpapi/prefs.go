@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -40,7 +41,11 @@ func handlePatchPrefs(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
 		var req PreferencesPatch
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		data, ok := readJSONBody(w, r, 4<<10)
+		if !ok {
+			return
+		}
+		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body or unknown preference")

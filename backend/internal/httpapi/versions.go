@@ -117,7 +117,7 @@ func handleRestoreVersion(d Deps) http.HandlerFunc {
 			return
 		}
 		id, _, ok := authorizeDocument(w, r, d, rbac.Write)
-		if !ok {
+		if !ok || !checkLock(w, r, d, id) {
 			return
 		}
 		vid, ok := versionID(w, r)

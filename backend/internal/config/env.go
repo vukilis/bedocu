@@ -45,6 +45,7 @@ var envVars = []envVar{
 	// Retention & limits.
 	{"BEDOCU_LOG_RETENTION_DAYS", intVar(func(c *Config) *int { return &c.Logs.RetentionDays })},
 	{"BEDOCU_MAX_VERSIONS_PER_DOC", intVar(func(c *Config) *int { return &c.Notes.MaxVersionsPerDoc })},
+	{"BEDOCU_ARCHIVE_RETENTION_DAYS", intVar(func(c *Config) *int { return &c.Notes.ArchiveRetentionDays })},
 	{"BEDOCU_MAX_DOCUMENT_MB", intVar(func(c *Config) *int { return &c.Notes.MaxDocumentMB })},
 	{"BEDOCU_MAX_UPLOAD_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxUploadMB })},
 	{"BEDOCU_MAX_AVATAR_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxAvatarKB })},

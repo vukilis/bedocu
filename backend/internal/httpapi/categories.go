@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -59,14 +60,15 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// decodeJSON decodes a JSON body of at most limit bytes; on failure it writes 400.
+// decodeJSON decodes a JSON body of at most limit bytes. Object keys may be
+// camelCase, PascalCase or kebab-case as well as snake_case (readJSONBody).
+// On failure it writes 413 or 400.
 func decodeJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			WriteError(w, http.StatusRequestEntityTooLarge, CodeBadRequest, "request body too large")
-			return false
-		}
+	data, ok := readJSONBody(w, r, limit)
+	if !ok {
+		return false
+	}
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(v); err != nil {
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body")
 		return false
 	}
@@ -291,6 +293,11 @@ func handleListCategoryDocuments(d Deps) http.HandlerFunc {
 			items[i] = DocumentSummary{
 				ID: row.ID, CategoryID: row.CategoryID, Folder: row.Folder, Title: row.Title, Slug: row.Slug,
 				Version: row.Version, UpdatedAt: row.UpdatedAt, UpdatedBy: userRef(row.UpdatedBy, row.UpdatedByUsername),
+			}
+			if d.Locks != nil {
+				if l, held := d.Locks.Get(row.ID); held {
+					items[i].Editing = &UserRef{ID: l.UserID, Username: l.Username}
+				}
 			}
 		}
 		var nextCursor *string

@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { api, isApiError } from "./client";
 import { queryKeys } from "./keys";
+import { LOCK_TOKEN_HEADER, lockHolder } from "./locks";
 import type {
   CreateDocumentRequest,
   Document,
@@ -80,14 +81,19 @@ export interface UpdateDocumentVars extends UpdateDocumentRequest {
   version: number;
   /** Autosave: the server only snapshots a version if the last one is older than notes.version_interval. */
   autosave?: boolean;
+  /** The editor's edit-lock token (X-Lock-Token); a save while another editor holds the lock is 423. */
+  lockToken?: string;
 }
 
 export function useUpdateDocument() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, version, autosave, ...body }: UpdateDocumentVars) =>
+    mutationFn: ({ id, version, autosave, lockToken, ...body }: UpdateDocumentVars) =>
       api.put<Document>(`documents/${id}${autosave ? "?autosave=1" : ""}`, body, {
-        headers: { "If-Match": String(version) },
+        headers: {
+          "If-Match": String(version),
+          ...(lockToken ? { [LOCK_TOKEN_HEADER]: lockToken } : {}),
+        },
       }),
     onSuccess: (doc) => {
       const prev = qc.getQueryData<Document>(queryKeys.document(doc.id));
@@ -138,6 +144,14 @@ export function useMoveDocument() {
       qc.setQueryData(queryKeys.document(doc.id), doc);
       void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
       void qc.invalidateQueries({ queryKey: queryKeys.categories }); // document_count
+    },
+    onError: (err, vars) => {
+      // Someone is editing it (423): the sidebar list learns who, and locks the row.
+      const holder = lockHolder(err);
+      if (holder) {
+        void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
+        qc.setQueryData(queryKeys.documentLock(vars.id), { lock: holder });
+      }
     },
   });
 }

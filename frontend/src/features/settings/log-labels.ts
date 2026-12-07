@@ -18,7 +18,9 @@ const LABELS: Record<string, string> = {
   "document/archive": "Archived a document",
   "document/restore": "Restored a document from the archive",
   "document/delete": "Deleted a document permanently",
+  "document/archive_expire": "An archived document was deleted after the retention period",
   "document/version_restore": "Restored a version",
+  "document/lock_takeover": "Took over editing a note",
   "document/backup_download": "Downloaded a backup",
   "document/backup_import": "Imported a backup",
   "document/share_create": "Created a public link",
@@ -97,6 +99,7 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
   if (typeof m.from_folder === "string" || typeof m.from_category_id === "number")
     parts.push("moved");
   if (m.autosave === true) parts.push("autosave");
+  if (e.action === "lock_takeover" && str(m.from)) parts.push(`from @${str(m.from)}`);
   if (typeof m.count === "number") parts.push(plural(m.count, "session"));
   if (typeof m.documents_created === "number") {
     parts.push(`${plural(m.documents_created, "document")} created`);

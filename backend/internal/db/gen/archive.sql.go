@@ -120,6 +120,43 @@ func (q *Queries) ListArchivedDocuments(ctx context.Context, arg ListArchivedDoc
 	return items, nil
 }
 
+const listExpiredArchivedDocuments = `-- name: ListExpiredArchivedDocuments :many
+SELECT id FROM documents
+WHERE archived_at IS NOT NULL AND archived_at < CAST(?1 AS INTEGER)
+ORDER BY archived_at, id
+LIMIT ?2
+`
+
+type ListExpiredArchivedDocumentsParams struct {
+	Before int64 `json:"before"`
+	Lim    int64 `json:"lim"`
+}
+
+// Archived documents archived before the cutoff, oldest first (index
+// documents_archived), for the archive retention job.
+func (q *Queries) ListExpiredArchivedDocuments(ctx context.Context, arg ListExpiredArchivedDocumentsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredArchivedDocuments, arg.Before, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const restoreArchivedDocument = `-- name: RestoreArchivedDocument :execrows
 UPDATE documents
 SET slug = ?1, path = ?2, archived_at = NULL,

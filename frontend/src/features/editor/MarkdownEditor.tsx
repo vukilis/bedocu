@@ -15,6 +15,8 @@ export interface EditorHandle {
   focus(): void;
   /** Uploads files (toolbar button): images at the caret, other files at the end. */
   upload(files: File[]): void;
+  /** Scrolls to a source position (synced scroll from the preview); fires no onScrollSync. */
+  scrollTo(pos: ScrollPos): void;
 }
 
 export interface MarkdownEditorProps {
@@ -188,6 +190,8 @@ export default function MarkdownEditor({
   const [theme, setTheme] = useState(dark ? "vs-dark" : "vs");
   // Latest callbacks for the listeners registered once on mount.
   const cb = useRef({ uploadFile, onScrollSync, onSave });
+  // Set while scrollTo moves the editor, so the scroll is not echoed back.
+  const syncing = useRef(false);
   cb.current = { uploadFile, onScrollSync, onSave };
 
   useImperativeHandle(handleRef, () => ({
@@ -201,6 +205,32 @@ export default function MarkdownEditor({
       if (ed && fn && files.length > 0 && !ed.getOption(monaco.editor.EditorOption.readOnly)) {
         void insertUploads(ed, files, fn);
         ed.focus();
+      }
+    },
+    scrollTo: (pos) => {
+      const ed = edRef.current;
+      const model = ed?.getModel();
+      if (!ed || !model) return;
+      const max = ed.getScrollHeight() - ed.getLayoutInfo().height;
+      let top: number;
+      if (pos.ratio <= 0) top = 0;
+      else if (pos.ratio >= 1) top = max;
+      else {
+        // Inverse of onDidScrollChange below: line n plus a fraction of its rows.
+        const count = model.getLineCount();
+        const n = Math.min(Math.max(Math.floor(pos.line) + 1, 1), count);
+        const from = ed.getTopForLineNumber(n);
+        const to =
+          n < count
+            ? ed.getTopForLineNumber(n + 1)
+            : from + ed.getOption(monaco.editor.EditorOption.lineHeight);
+        top = from + Math.min(Math.max(pos.line - (n - 1), 0), 1) * (to - from);
+      }
+      syncing.current = true;
+      try {
+        ed.setScrollTop(Math.min(Math.max(top, 0), Math.max(max, 0)));
+      } finally {
+        syncing.current = false;
       }
     },
   }));
@@ -237,7 +267,7 @@ export default function MarkdownEditor({
     ed.onDidScrollChange((e) => {
       const sync = cb.current.onScrollSync;
       const model = ed.getModel();
-      if (!e.scrollTopChanged || !sync || !model) return;
+      if (!e.scrollTopChanged || !sync || !model || syncing.current) return;
       const top = e.scrollTop;
       const max = e.scrollHeight - ed.getLayoutInfo().height;
       let ratio = max > 0 ? top / max : 0;

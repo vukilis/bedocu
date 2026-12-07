@@ -1,6 +1,7 @@
 # bedocu application defaults (committed).
 # Precedence: code defaults < this file < BEDOCU_* environment variables (.env).
 # Override the file location with BEDOCU_CONFIG. Unknown keys are rejected.
+# Keys may also be written as camelCase, PascalCase or kebab-case (maxUploadMb).
 # Durations use Go syntax: 90s, 10m, 720h.
 
 server:
@@ -14,6 +15,7 @@ notes:
   max_versions_per_doc: 50 # env: BEDOCU_MAX_VERSIONS_PER_DOC; older versions are pruned
   autosave_debounce_ms: 1000 # editor autosave debounce
   max_document_mb: 5      # env: BEDOCU_MAX_DOCUMENT_MB; size limit of one Markdown document (1-64)
+  archive_retention_days: 30 # env: BEDOCU_ARCHIVE_RETENTION_DAYS; archived documents older than this are deleted for good (0 = keep forever)
 sharing:
   public_links: true      # allow public read-only links (/s/<token>); env: BEDOCU_PUBLIC_SHARING
   public_rate_limit_per_min: 60 # requests per minute per IP on the public API
