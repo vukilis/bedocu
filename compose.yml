@@ -10,8 +10,12 @@
 #   mkdir -p notes data && sudo chown -R 65532:65532 notes data
 # Or run as your own user instead: uncomment `user:` below and set UID/GID in
 # .env (compose reads .env for ${...} interpolation; bash doesn't export UID).
+# Fixed names, independent of the directory this file sits in (compose would
+# otherwise call the container <directory>-bedocu-1).
+name: bedocu
 services:
   bedocu:
+    container_name: bedocu
     # Pin a release (e.g. ghcr.io/vukilis/bedocu:0.9.0) for predictable updates.
     # Docker Hub: BEDOCU_IMAGE=docker.io/vukilis/bedocu:latest
     image: ${BEDOCU_IMAGE:-ghcr.io/vukilis/bedocu:latest}

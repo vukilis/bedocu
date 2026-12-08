@@ -30,6 +30,8 @@ Tag `v0.9.0`
   `ghcr.io/vukilis/bedocu:latest`) and needs only `.env` next to it; mounting
   `config.yaml` is now optional. Building from a checkout moved to the
   `compose.build.yml` override (`just up` uses it).
+- `compose.yml` sets the project and container name to `bedocu`, so the
+  container is no longer named after the directory (`<dir>-bedocu-1`).
 - The Dockerfile cross-compiles: the frontend and Go stages run on the build
   host's platform, so multi-arch builds need no emulation.
 
