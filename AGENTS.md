@@ -44,7 +44,9 @@ bedocu/
 ├── AGENTS.md / CLAUDE.md / TODO.md
 ├── flake.nix, flake.lock       # dev toolchain
 ├── justfile                    # task runner
-├── compose.yml, Dockerfile
+├── compose.yml, Dockerfile     # compose.yml pulls the published image
+├── compose.build.yml           # override: build the image from the checkout
+├── .github/workflows/docker.yml  # multi-arch image → ghcr.io + Docker Hub
 ├── .env.example                # copy to .env; admin bootstrap + key settings
 ├── config.yaml                 # default app settings (committed)
 ├── notes/                      # RUNTIME DATA: <category-slug>/<doc-slug>.md (gitignored)
@@ -88,7 +90,8 @@ just build        # pnpm build → backend/internal/web/dist, then go build → 
 just bench        # Go benchmarks: document save, document and category lists
 just loadtest     # 50 editors autosaving at once (`just loadtest 200` = 200 saves each)
 just lighthouse   # Lighthouse report of a running instance (`just lighthouse <url> [session-cookie]`)
-just up           # docker compose up --build
+just up           # docker compose (compose.yml + compose.build.yml) up --build
+just image        # BuildKit image → local Docker as bedocu:<version> (`just image linux/arm64` cross-builds)
 nix build         # ./result/bin/bedocu (frontend via fetchPnpmDeps + buildGoModule)
 ```
 
@@ -235,7 +238,9 @@ Precedence: **code defaults < `config.yaml` < environment (`.env`)**.
 
 ## Deployment
 
-- `cp .env.example .env`, edit it, then `docker compose up -d --build`. The image runs as distroless `nonroot` (**UID/GID 65532**), with the binary at `/app/bedocu`, data in `/app/notes` and `/app/data`.
+- **Published image (decided 2026-12-08):** `.github/workflows/docker.yml` builds `linux/amd64` + `linux/arm64` and pushes to `ghcr.io/vukilis/bedocu` and Docker Hub (`DOCKERHUB_IMAGE`, default `<owner>/bedocu`). A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y`, `X` (from 1.0) and `latest`; `main` publishes `edge` and `sha-<commit>`; PRs only build. The Dockerfile's frontend and Go stages run on `$BUILDPLATFORM` and Go cross-compiles (`TARGETOS`/`TARGETARCH`), so no stage runs under QEMU; keep it that way (no `RUN` in the runtime stage, no cgo). The Dockerfile needs BuildKit (cache mounts, `--platform`).
+- `compose.yml` runs the published image (`BEDOCU_IMAGE`, default `ghcr.io/vukilis/bedocu:latest`) and needs only `.env` next to it; the image ships `config.yaml`, so mounting one is optional. `compose.build.yml` is the override that builds from the checkout.
+- `cp .env.example .env`, edit it, then `docker compose up -d`. The image runs as distroless `nonroot` (**UID/GID 65532**), with the binary at `/app/bedocu`, data in `/app/notes` and `/app/data`.
 - Bind mounts must be writable by that user: `mkdir -p notes data && sudo chown -R 65532:65532 notes data`. Or uncomment `user: "${UID:-65532}:${GID:-65532}"` in `compose.yml` and set `UID`/`GID` in `.env`.
 - Startup fails fast with a clear message if the config is invalid or `notes/`/`data/` aren't writable. SIGTERM stops HTTP, runs shutdown hooks (audit flush), then closes the DB.
 

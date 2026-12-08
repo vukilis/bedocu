@@ -1,0 +1,15 @@
+# Build the image from this checkout instead of pulling it:
+#   docker compose -f compose.yml -f compose.build.yml up -d --build
+# Stamp a version (shown on the About page) with BEDOCU_VERSION / BEDOCU_BUILD_DATE.
+services:
+  bedocu:
+    build:
+      context: .
+      args:
+        VERSION: ${BEDOCU_VERSION:-dev}
+        BUILD_DATE: ${BEDOCU_BUILD_DATE:-unknown}
+        VCS_REF: ${BEDOCU_VCS_REF:-unknown}
+    image: bedocu:local
+    pull_policy: build
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro

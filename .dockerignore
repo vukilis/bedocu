@@ -18,6 +18,8 @@ flake.nix
 flake.lock
 justfile
 compose.yml
+compose.*.yml
+.github
 Dockerfile
 .dockerignore
 .DS_Store

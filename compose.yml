@@ -1,4 +1,9 @@
-# bedocu: `cp .env.example .env`, edit it, then `docker compose up -d --build`.
+# bedocu with the prebuilt image (ghcr.io or Docker Hub). Needs only this file
+# and a .env next to it:
+#   cp .env.example .env   # edit it
+#   docker compose up -d
+# To build the image from this checkout instead:
+#   docker compose -f compose.yml -f compose.build.yml up -d --build
 #
 # Bind-mount ownership: the image runs as the distroless "nonroot" user
 # (UID/GID 65532), so ./notes and ./data must be writable by it:
@@ -7,12 +12,9 @@
 # .env (compose reads .env for ${...} interpolation; bash doesn't export UID).
 services:
   bedocu:
-    build:
-      context: .
-      args:
-        VERSION: ${BEDOCU_VERSION:-dev}
-        BUILD_DATE: ${BEDOCU_BUILD_DATE:-unknown}
-    image: bedocu:latest
+    # Pin a release (e.g. ghcr.io/vukilis/bedocu:0.9.0) for predictable updates.
+    # Docker Hub: BEDOCU_IMAGE=docker.io/vukilis/bedocu:latest
+    image: ${BEDOCU_IMAGE:-ghcr.io/vukilis/bedocu:latest}
     # user: "${UID:-65532}:${GID:-65532}"
     ports:
       - "8080:8080"
@@ -20,7 +22,9 @@ services:
     volumes:
       - ./notes:/app/notes
       - ./data:/app/data
-      - ./config.yaml:/app/config.yaml:ro
+      # The image ships the default config.yaml; mount your own to change defaults
+      # (the file must exist, or Docker creates a directory in its place).
+      # - ./config.yaml:/app/config.yaml:ro
     healthcheck:
       test: ["CMD", "/app/bedocu", "healthcheck"]
       interval: 30s

@@ -34,6 +34,9 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Document bind-mount ownership (distroless nonroot = UID 65532) or make UID configurable via `user:` in compose
 - [x] Graceful shutdown (SIGTERM): stop HTTP, flush audit log buffer, close DB
 - [ ] Verify `docker compose build` on a host with BuildKit/buildx (cache mounts). Checked here only with the classic builder and the `--mount` flags stripped: build OK, image 26.9 MB, runs as 65532, healthcheck OK
+- [x] Publish the image (2026-12-08): multi-arch Dockerfile (`$BUILDPLATFORM` stages, Go cross-compile, OCI labels), `.github/workflows/docker.yml` → ghcr.io + Docker Hub (semver/`latest`/`edge` tags, SBOM, provenance), `compose.yml` pulls the image and `compose.build.yml` builds from source, `just image`, `docker-buildx` in the dev shell. Checked locally with buildx 0.38: amd64 image builds (12.3 MB compressed), arm64 cross-build gives an aarch64 static binary, compose with only `compose.yml` + `.env` comes up healthy
+- [ ] First release run of `docker.yml`: add `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets, push a `v*` tag, make the GHCR package public, check `docker pull` of both registries on amd64 and arm64
+- [x] LICENSE: MIT (2026-12-08), `org.opencontainers.image.licenses=MIT` label
 
 ## Phase 2 — Auth, users, sessions
 

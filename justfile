@@ -50,9 +50,25 @@ build:
     pnpm -C frontend build
     cd backend && go build -trimpath -ldflags="-s -w -X main.version={{version}} -X main.buildDate={{build_date}}" -o ../bin/bedocu ./cmd/bedocu
 
-# Build and start the container.
+# Build the container image from this checkout and start it.
 up:
-    docker compose up --build
+    docker compose -f compose.yml -f compose.build.yml up --build
+
+# Publishing (multi-arch, ghcr.io + Docker Hub) is done by .github/workflows/docker.yml on a v* tag.
+# `just image linux/arm64` cross-builds another platform (written to tmp/image-<arch>.tar).
+# Build the image with BuildKit and load it into the local Docker as bedocu:<version>.
+image platform="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bx=(docker buildx); docker buildx version >/dev/null 2>&1 || bx=(docker-buildx)
+    args=(--build-arg VERSION={{version}} --build-arg BUILD_DATE={{build_date}} --build-arg VCS_REF=$(git rev-parse HEAD))
+    if [ -z "{{platform}}" ]; then
+      "${bx[@]}" build "${args[@]}" --load -t bedocu:{{version}} -t bedocu:local .
+    else
+      mkdir -p tmp; arch=$(basename "{{platform}}")
+      "${bx[@]}" build "${args[@]}" --platform {{platform}} -o type=docker,dest=tmp/image-$arch.tar -t bedocu:{{version}}-$arch .
+      echo "docker load -i tmp/image-$arch.tar"
+    fi
 
 # Go benchmarks for the hot endpoints (document save, document and category lists).
 bench:

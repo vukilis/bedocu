@@ -1,0 +1,265 @@
+# Changelog
+
+All notable changes to BeDocu are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
+version may contain breaking changes).
+
+Versions below were assigned retroactively, one per commit, starting at v0.1.0.
+Database migrations are forward-only and applied automatically on startup.
+
+## [Unreleased]
+
+## [0.9.0]
+
+Tag `v0.9.0`
+
+### Added
+
+- MIT `LICENSE`.
+- Prebuilt container images: `.github/workflows/docker.yml` builds `linux/amd64`
+  and `linux/arm64` and publishes them to `ghcr.io/vukilis/bedocu` and Docker Hub
+  (`X.Y.Z`, `X.Y`, `latest` on release tags, `edge` from `main`), with an SBOM and
+  a build provenance attestation.
+- OCI image labels (version, revision, source); `just image` builds the image
+  locally with BuildKit (`docker-buildx` is now in the Nix dev shell).
+
+### Changed
+
+- `compose.yml` runs the published image (`BEDOCU_IMAGE`, default
+  `ghcr.io/vukilis/bedocu:latest`) and needs only `.env` next to it; mounting
+  `config.yaml` is now optional. Building from a checkout moved to the
+  `compose.build.yml` override (`just up` uses it).
+- The Dockerfile cross-compiles: the frontend and Go stages run on the build
+  host's platform, so multi-arch builds need no emulation.
+
+## [0.8.1]
+
+Commit [`07f9297`](https://github.com/vukilis/bedocu/commit/07f9297)
+
+### Fixed
+
+- Restoring a version written in another folder or category now rebases its
+  relative `_attachments/` links to the note's current location and, across
+  categories, copies the linked attachments as a move does.
+
+### Added
+
+- Migration `00009`: `document_versions.category_id` / `folder` record where each
+  version was written (NULL for older versions, which restore as before).
+- Tests for version restore across folders and categories.
+
+## [0.8.0]
+
+Commit [`9139b5b`](https://github.com/vukilis/bedocu/commit/9139b5b)
+
+### Added
+
+- **Edit locks:** an in-memory lease per open editor (2 min TTL, 30 s heartbeat,
+  one token per editor tab). `GET/PUT/DELETE /api/v1/documents/{id}/lock`;
+  saves, moves, archive and restore answer `423 document_locked` while another
+  editor holds it. The editor shows a banner with **Take over** (audit
+  `document/lock_takeover`), the read view shows "<user> is editing", and the
+  sidebar locks the row (no drag, no **Move to…**).
+- **Archive retention:** archived documents are deleted for good after
+  `notes.archive_retention_days` (`BEDOCU_ARCHIVE_RETENTION_DAYS`, default 30,
+  `0` = keep forever) by an hourly job (audit `document/archive_expire`). The
+  Archive page shows "Deleted in N days".
+- **Two-way synced scroll:** scrolling the preview also scrolls the editor,
+  without echo loops.
+- **Key casing:** API request bodies accept camelCase, PascalCase, kebab-case and
+  UPPER_SNAKE keys (rewritten to snake_case, no allocations when already
+  snake_case). `config.yaml` keys and `BEDOCU_*` env names accept other
+  spellings of known names.
+
+## [0.7.0]
+
+Commit [`96de54e`](https://github.com/vukilis/bedocu/commit/96de54e)
+
+### Added
+
+- Security headers on every response: CSP without inline scripts,
+  `X-Frame-Options: DENY`, `nosniff`, COOP/CORP, `Permissions-Policy`.
+- Admin-only pprof at `/api/v1/admin/debug/pprof/` behind `BEDOCU_PPROF=true`.
+- Frontend bundle budget (150 KB gzipped initial graph, no Monaco in it) and
+  chunk groups in the Vite build.
+- `just bench`, `just loadtest`, `just lighthouse`; a backup → restore round-trip
+  test; `nix build` package.
+- Startup reconcile indexes untracked files in `_attachments/`, so an unzipped
+  backup restores fully.
+- Path history (migration `00007`): old `/docs/...` links keep resolving after a
+  rename or move.
+- Session probe `GET /api/v1/auth/session` (no `401` noise on the login page).
+- Editor: line-anchored synced scroll, leave guard for unsaved changes, header
+  actions on `/new`, title diff in version history.
+- Sidebar: **Move to…** dialog for keyboard and touch users.
+
+### Changed
+
+- Full-text search indexes Markdown-stripped text (migration `00008`), so link
+  URLs are not searchable and snippets read as text; title matches are
+  highlighted.
+
+## [0.6.0]
+
+Commit [`846ad5e`](https://github.com/vukilis/bedocu/commit/846ad5e)
+
+### Added
+
+- **Backup import:** `POST /api/v1/me/backup/import?conflict=skip|overwrite|copy`
+  (Settings → Account → Import backup). The zip is staged under `notes/.uploads/`
+  and imported file by file with a per-file report; size limit
+  `uploads.max_import_mb`, unpacked size at most 4×. Audit
+  `document/backup_import`.
+- Backup zips end with a `.bedocu.json` manifest (category names, note titles)
+  so names survive a round trip.
+- Editor toolbar paperclip attaches several files at once: images are embedded at
+  the caret, other files linked at the end of the note.
+
+### Changed
+
+- Sidebar: a click on a category or folder name (or F2) renames it inline; a
+  click elsewhere on the row toggles it.
+- The Attachments page no longer uploads; attachments are added from the editor.
+
+## [0.5.0]
+
+Commit [`841c82b`](https://github.com/vukilis/bedocu/commit/841c82b)
+
+### Added
+
+- **View access level:** a role binding without read or write shows only the
+  category and its document titles. Opening a note answers `403 view_only` and
+  the client shows a lock screen. The admin roles table has View / Read / Write
+  columns.
+- Read view breadcrumb: category and folder segments open a popover tree.
+- Sidebar drag and drop moves a note to a category root or folder
+  (`POST /api/v1/documents/{id}/move`, no content sent).
+- Inline rename of categories and folders
+  (`POST /api/v1/categories/{id}/folders/rename`, `409 folder_taken`).
+- Editor **Close** button and `Esc` leave without saving, asking before
+  discarding changes.
+
+### Changed
+
+- The address bar always shows the readable `/docs/<category>/[<folder>/...]<doc>`
+  path; `/d/<id>` redirects there. A rename or move updates the URL without
+  remounting the editor.
+
+### Fixed
+
+- Leaving an open note no longer bounces back to it.
+
+## [0.4.0]
+
+Commit [`abaa0cb`](https://github.com/vukilis/bedocu/commit/abaa0cb)
+
+### Added
+
+- **Read view** by default: a note opens rendered, without Monaco; **Edit** (or
+  `E`) opens the editor for writers and **Done** saves and returns. Copy link
+  gives the readable `/docs/...` path.
+- **Archive** page: list, restore (slug suffix on collision) and permanent
+  delete, both audit-logged.
+- **Attachments** page: list, image preview, download, delete, category filter.
+- **About** page: version and build date (via `-ldflags`), Go version, links.
+- **Search:** SQLite FTS5 with diacritic folding (incl. `đ`), kept in sync in the
+  same transaction as document writes, permission filter inside the SQL, bm25
+  ranking with a title weight, snippets. Search field in the top nav and a
+  `Ctrl/Cmd+K` palette.
+- **Public read-only links** (`/s/<token>`) behind `BEDOCU_PUBLIC_SHARING`:
+  optional expiry, per-IP rate-limited public API, `noindex` / `no-referrer`,
+  attachments only through the token path, revoked on archive, expiry sweep,
+  admin list with revoke.
+- Migrations `00004`–`00006` (FTS, document shares, list indexes).
+
+### Changed
+
+- Default attachment upload limit lowered to 5 MB.
+
+## [0.3.0]
+
+Commit [`bf7acea`](https://github.com/vukilis/bedocu/commit/bf7acea)
+
+### Added
+
+- **Audit log:** asynchronous batched writer with a retention job; auth,
+  document, category, attachment, settings and admin actions are logged.
+- **Settings page:** profile (avatar upload, display name, email, username,
+  password), active sessions with revoke, user logs with filters and cursor
+  pagination (admins can filter by user), preferences, account deletion and
+  backup zip download.
+- `PATCH /api/v1/me/preferences` covers every preference; `syntax_theme` is
+  validated against the curated theme list.
+- The avatar image is shown in the top nav.
+
+## [0.2.1]
+
+Commit [`6515dc5`](https://github.com/vukilis/bedocu/commit/6515dc5)
+
+### Fixed
+
+- `backend/internal/notes/` was never committed because the `notes/` and `data/`
+  ignore patterns matched at any depth, so a fresh clone did not build. The
+  patterns are now anchored to the repository root.
+
+## [0.2.0]
+
+Commit [`87cb455`](https://github.com/vukilis/bedocu/commit/87cb455)
+
+### Added
+
+- Moving a document to another folder rebases its relative `_attachments/` links
+  on save; moving it to another category also copies the linked files there.
+- Admin: binding the built-in `user` role to a category asks for confirmation,
+  and the role card warns that every user can see it.
+
+### Changed
+
+- Monaco: dropped the folding and links contributions (~13 KB gzipped smaller).
+
+## [0.1.1]
+
+Commit [`4afdd0d`](https://github.com/vukilis/bedocu/commit/4afdd0d)
+
+### Changed
+
+- `.vscode/` is no longer tracked and is ignored.
+
+## [0.1.0]
+
+Commit [`3bba86e`](https://github.com/vukilis/bedocu/commit/3bba86e)
+
+First version (roadmap phases 0–6).
+
+### Added
+
+- Project skeleton: Go backend (stdlib `net/http`), React + TypeScript + Vite
+  frontend embedded into one static binary, Nix flake, `justfile`.
+- Configuration (code defaults < `config.yaml` < `BEDOCU_*` env), SQLite with WAL
+  and separate read/write pools, embedded goose migrations `00001`–`00003`,
+  multi-stage Dockerfile on distroless and `compose.yml`.
+- Auth: argon2id passwords, server-side sessions, CSRF checks, login rate
+  limiting, admin bootstrap from env, `bedocu reset-admin`.
+- Layout: collapsible sidebar with categories and documents, top nav with the
+  user menu.
+- Categories and documents stored as plain Markdown files under `notes/`, with
+  nested folders, atomic writes and a startup reconcile of files added by hand.
+- Markdown editor: self-hosted Monaco, live preview (markdown-it + DOMPurify +
+  shiki), autosave, version history, attachments.
+- Roles and admin panel: users, custom roles bound to categories with read/write
+  access.
+
+[Unreleased]: https://github.com/vukilis/bedocu/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0
+[0.8.1]: https://github.com/vukilis/bedocu/compare/9139b5b...07f9297
+[0.8.0]: https://github.com/vukilis/bedocu/compare/96de54e...9139b5b
+[0.7.0]: https://github.com/vukilis/bedocu/compare/846ad5e...96de54e
+[0.6.0]: https://github.com/vukilis/bedocu/compare/841c82b...846ad5e
+[0.5.0]: https://github.com/vukilis/bedocu/compare/abaa0cb...841c82b
+[0.4.0]: https://github.com/vukilis/bedocu/compare/bf7acea...abaa0cb
+[0.3.0]: https://github.com/vukilis/bedocu/compare/6515dc5...bf7acea
+[0.2.1]: https://github.com/vukilis/bedocu/compare/87cb455...6515dc5
+[0.2.0]: https://github.com/vukilis/bedocu/compare/4afdd0d...87cb455
+[0.1.1]: https://github.com/vukilis/bedocu/compare/3bba86e...4afdd0d
+[0.1.0]: https://github.com/vukilis/bedocu/commit/3bba86e
