@@ -42,6 +42,8 @@ The frontend is built into `backend/internal/web/dist` and embedded into the Go 
 ```text
 bedocu/
 ├── AGENTS.md / CLAUDE.md / TODO.md
+├── README.md                   # pitch + quick start (also the Docker Hub description)
+├── DOCUMENTATION.md            # operations: config, proxy, backup, update, dev, publishing
 ├── flake.nix, flake.lock       # dev toolchain
 ├── justfile                    # task runner
 ├── compose.yml, Dockerfile     # compose.yml pulls the published image

@@ -5,7 +5,7 @@
 #   push to main       -> :edge and :sha-<short>
 #   pull request       -> build only, nothing is pushed
 #
-# One-time setup (see README "Publishing the image"):
+# One-time setup (see DOCUMENTATION.md "Publishing the image"):
 #   - repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub
 #     personal access token, scope Read, Write, Delete: the description update
 #     needs Delete). GHCR uses the built-in GITHUB_TOKEN.
