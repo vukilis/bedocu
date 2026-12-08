@@ -18,7 +18,7 @@ Tag `v0.9.0`
 
 - MIT `LICENSE`.
 - Prebuilt container images: `.github/workflows/docker.yml` builds `linux/amd64`
-  and `linux/arm64` and publishes them to `ghcr.io/vukilis/bedocu` and Docker Hub
+  and `linux/arm64` and publishes them to `ghcr.io/vukilis/bedocu` and Docker Hub (`vukilis97/bedocu`)
   (`X.Y.Z`, `X.Y`, `latest` on release tags, `edge` from `main`), with an SBOM and
   a build provenance attestation.
 - OCI image labels (version, revision, source); `just image` builds the image

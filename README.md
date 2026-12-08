@@ -21,7 +21,7 @@ Requirements: Docker with the Compose plugin. Prebuilt multi-arch images
 | Registry | Image |
 | --- | --- |
 | GitHub Container Registry | `ghcr.io/vukilis/bedocu` |
-| Docker Hub | `docker.io/vukilis/bedocu` |
+| Docker Hub | `docker.io/vukilis97/bedocu` |
 
 Tags: `latest` (newest release), `X.Y.Z` (one release), `X.Y` (newest patch of a
 minor version), `edge` (the `main` branch, not a release).
@@ -48,7 +48,7 @@ Edit `.env`. At minimum, set:
 | `BEDOCU_BASE_URL` | The URL users open, e.g. `https://docs.example.com`. Used for share links and the CSRF origin check. |
 | `BEDOCU_COOKIE_SECURE` | `true` when the instance is served over HTTPS. |
 | `TZ` | Time zone for server logs, e.g. `Europe/Belgrade`. |
-| `BEDOCU_IMAGE` | Optional. The image to run; default `ghcr.io/vukilis/bedocu:latest`. Pin a release (`ghcr.io/vukilis/bedocu:0.9.0`) or use Docker Hub (`docker.io/vukilis/bedocu:latest`). |
+| `BEDOCU_IMAGE` | Optional. The image to run; default `ghcr.io/vukilis/bedocu:latest`. Pin a release (`ghcr.io/vukilis/bedocu:0.9.0`) or use Docker Hub (`docker.io/vukilis97/bedocu:latest`). |
 
 The admin is created only on the first start, when the database has no users.
 Changing these variables later does not change an existing admin (see
@@ -253,13 +253,14 @@ with an SBOM and a build provenance attestation.
 
 One-time setup:
 
-1. On Docker Hub, create the repository `vukilis/bedocu` and a personal access token
+1. On Docker Hub, create the repository `vukilis97/bedocu` and a personal access token
    with **Read, Write, Delete** scope (Delete is needed to update the repository
    description from this README).
 2. In the GitHub repository, under **Settings → Secrets and variables → Actions**,
-   add the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. If the Docker Hub
-   namespace is not the GitHub owner, add the variable `DOCKERHUB_IMAGE`
-   (e.g. `myname/bedocu`). GHCR uses the built-in `GITHUB_TOKEN`.
+   add the **repository secrets** `DOCKERHUB_USERNAME` (`vukilis97`) and
+   `DOCKERHUB_TOKEN`. To publish to another Docker Hub repository, add the
+   repository variable `DOCKERHUB_IMAGE` (e.g. `myname/bedocu`). GHCR uses the
+   built-in `GITHUB_TOKEN`.
 3. After the first push, open the package on GitHub (**Packages → bedocu →
    Package settings**) and set its visibility to **Public**, so `docker pull`
    works without a login.

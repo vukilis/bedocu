@@ -9,8 +9,8 @@
 #   - repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub
 #     personal access token, scope Read, Write, Delete: the description update
 #     needs Delete). GHCR uses the built-in GITHUB_TOKEN.
-#   - optional repository variable DOCKERHUB_IMAGE, if the Docker Hub
-#     namespace differs from the GitHub owner (default <owner>/bedocu).
+#   - optional repository variable DOCKERHUB_IMAGE to publish elsewhere on
+#     Docker Hub (default vukilis97/bedocu).
 name: docker
 
 on:
@@ -39,7 +39,7 @@ jobs:
       attestations: write
     env:
       GHCR_IMAGE: ghcr.io/${{ github.repository }}
-      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE || format('{0}/bedocu', github.repository_owner) }}
+      DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'vukilis97/bedocu' }}
       PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
