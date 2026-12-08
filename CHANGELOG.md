@@ -8,8 +8,6 @@ version may contain breaking changes).
 Versions below were assigned retroactively, one per commit, starting at v0.1.0.
 Database migrations are forward-only and applied automatically on startup.
 
-## [Unreleased]
-
 ## [0.9.0]
 
 Tag `v0.9.0`
@@ -32,6 +30,9 @@ Tag `v0.9.0`
   `compose.build.yml` override (`just up` uses it).
 - `compose.yml` sets the project and container name to `bedocu`, so the
   container is no longer named after the directory (`<dir>-bedocu-1`).
+- `compose.yml` runs the container as `UID`/`GID` from `.env` (default
+  `65532:65532`), so `./notes` and `./data` can belong to the host user; create
+  them before the first `docker compose up`, or Docker makes them as root.
 - The Dockerfile cross-compiles: the frontend and Go stages run on the build
   host's platform, so multi-arch builds need no emulation.
 
@@ -252,7 +253,6 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
-[Unreleased]: https://github.com/vukilis/bedocu/compare/v0.9.0...HEAD
 [0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0
 [0.8.1]: https://github.com/vukilis/bedocu/compare/9139b5b...07f9297
 [0.8.0]: https://github.com/vukilis/bedocu/compare/96de54e...9139b5b

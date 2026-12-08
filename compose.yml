@@ -5,11 +5,14 @@
 # To build the image from this checkout instead:
 #   docker compose -f compose.yml -f compose.build.yml up -d --build
 #
-# Bind-mount ownership: the image runs as the distroless "nonroot" user
-# (UID/GID 65532), so ./notes and ./data must be writable by it:
+# Bind-mount ownership: Docker creates a missing ./notes or ./data as root, so
+# create them yourself first. To own them (and every file bedocu writes) as
+# your own user, set UID/GID in .env (`id -u`, `id -g`; shells don't export
+# UID, compose reads .env for ${...} interpolation):
+#   mkdir -p notes data && docker compose up -d
+# Without UID/GID the container runs as the distroless "nonroot" user
+# (65532:65532), and the directories must belong to it:
 #   mkdir -p notes data && sudo chown -R 65532:65532 notes data
-# Or run as your own user instead: uncomment `user:` below and set UID/GID in
-# .env (compose reads .env for ${...} interpolation; bash doesn't export UID).
 # Fixed names, independent of the directory this file sits in (compose would
 # otherwise call the container <directory>-bedocu-1).
 name: bedocu
@@ -19,7 +22,7 @@ services:
     # Pin a release (e.g. ghcr.io/vukilis/bedocu:0.9.0) for predictable updates.
     # Docker Hub: BEDOCU_IMAGE=docker.io/vukilis97/bedocu:latest
     image: ${BEDOCU_IMAGE:-ghcr.io/vukilis/bedocu:latest}
-    # user: "${UID:-65532}:${GID:-65532}"
+    user: "${UID:-65532}:${GID:-65532}"
     ports:
       - "8080:8080"
     env_file: .env
