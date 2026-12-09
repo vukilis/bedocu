@@ -5,7 +5,8 @@ root = "backend"
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -C backend -o tmp/bedocu ./cmd/bedocu"
+  # Stamp the latest release tag (shown on the About page), as `just build` and CI do.
+  cmd = '''go build -C backend -ldflags "-X main.version=$(git describe --tags --abbrev=0 --match "v*.*.*" 2>/dev/null || echo dev)" -o tmp/bedocu ./cmd/bedocu'''
   entrypoint = ["tmp/bedocu", "serve"] # relative to root
   include_ext = ["go", "sql"]
   exclude_dir = ["tmp", ".go", "internal/web/dist"]

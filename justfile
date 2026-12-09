@@ -52,7 +52,7 @@ build:
 
 # Build the container image from this checkout and start it.
 up:
-    docker compose -f compose.yml -f compose.build.yml up --build
+    BEDOCU_VERSION={{version}} BEDOCU_BUILD_DATE={{build_date}} BEDOCU_VCS_REF=$(git rev-parse HEAD) docker compose -f compose.yml -f compose.build.yml up --build
 
 # Publishing (multi-arch, ghcr.io + Docker Hub) is done by .github/workflows/docker.yml on a v* tag.
 # `just image linux/arm64` cross-builds another platform (written to tmp/image-<arch>.tar).
