@@ -69,7 +69,7 @@ export function ArchivePage() {
             {retentionDays > 0 &&
               ` Documents are deleted automatically ${retentionDays} ${retentionDays === 1 ? "day" : "days"} after they were archived.`}
           </p>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto">
             <Label htmlFor={`${id}-category`} className="text-xs">
               Category
             </Label>

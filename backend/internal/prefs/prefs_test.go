@@ -43,12 +43,13 @@ func TestGet(t *testing.T) {
 			&gen.UserPreference{
 				Theme: ptr("dark"), DateFormat: ptr("YYYY-MM-DD"), TimeFormat: ptr("12h"),
 				FirstDayOfWeek: ptr("sunday"), Autosave: ptr(false), NoteTextSize: ptr[int64](20),
-				SyntaxTheme: ptr("nord"),
+				SyntaxTheme: ptr("nord"), ViewerInsights: ptr(false), SilentNotifications: ptr(true),
 			},
 			func(p *Preferences) {
 				*p = Preferences{
 					Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h",
 					FirstDayOfWeek: "sunday", Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
+					ViewerInsights: false, SilentNotifications: true,
 				}
 			},
 		},
@@ -65,8 +66,8 @@ func TestGet(t *testing.T) {
 			if r := tt.row; r != nil {
 				_, err := s.db.WriteDB.ExecContext(ctx,
 					`INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week,
-					 autosave, note_text_size, syntax_theme, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-					uid, r.Theme, r.DateFormat, r.TimeFormat, r.FirstDayOfWeek, r.Autosave, r.NoteTextSize, r.SyntaxTheme)
+					 autosave, note_text_size, syntax_theme, viewer_insights, silent_notifications, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+					uid, r.Theme, r.DateFormat, r.TimeFormat, r.FirstDayOfWeek, r.Autosave, r.NoteTextSize, r.SyntaxTheme, r.ViewerInsights, r.SilentNotifications)
 				if err != nil {
 					t.Fatal(err)
 				}

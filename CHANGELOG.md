@@ -8,7 +8,45 @@ version may contain breaking changes).
 Versions below were assigned retroactively, one per commit, starting at v0.1.0.
 Database migrations are forward-only and applied automatically on startup.
 
-## [0.9.0]
+## [v1.0.0]
+
+Tag `v1.0.0`
+
+### Added
+
+- `@` in the editor suggests users and notes: picking a user writes `@username`,
+  picking a note writes a relative Markdown link to its file (`[Plan](../api/plan.md)`),
+  so notes stay portable. In the preview, note links open the note in the app and
+  `@username` of anyone who can read the note shows as a chip.
+- Links between notes follow renames and moves of notes, folders and categories:
+  the linking files are rewritten on disk, and a save heals links to a path a note
+  has left.
+- **Linked from** in the read view: the notes that link to the open one.
+- Notifications: a bell in the top bar lists who @mentioned you and where (only
+  for notes you can read). Opening the note marks them read; a mention removed
+  before you saw it takes its notification along. Kept 90 days. A red badge on
+  the bell counts new notifications and clears when the panel opens; × removes a
+  notification from the panel (migration `00012`).
+- Migration `00011` (`document_links`, `document_mentions`, `notifications`); the
+  first start indexes the links and mentions of existing notes without notifying.
+- **Follow a note** (bell button in the read view): when someone else changes its
+  content or title, you get a notification ("alice edited Plan"). An editing
+  session of autosaves is one notification; it lights the bell again only after
+  10 minutes without edits or once you have opened the note. Migration `00013`
+  (`document_subscriptions`; rebuilds `notifications` to allow the new kind).
+- **Silent mode** for notifications (Settings → Preferences → Notifications):
+  notifications still arrive in the bell's list, but without the red badge; the
+  bell is shown crossed out. What arrived while silent stays quiet after it is
+  turned off. Server default `defaults.silent_notifications`
+  (`BEDOCU_DEFAULT_SILENT_NOTIFICATIONS`, off). Migration `00014`.
+
+### Changed
+
+- User menu order: Settings, Admin, Archive, Attachments, About.
+- The note footer fits small screens: below 640 px it shows "date · user" and
+  "N chars · N min" on one line; the full text is in the tooltip.
+
+## [v0.9.0]
 
 Tag `v0.9.0`
 
@@ -36,7 +74,7 @@ Tag `v0.9.0`
 - The Dockerfile cross-compiles: the frontend and Go stages run on the build
   host's platform, so multi-arch builds need no emulation.
 
-## [0.8.1]
+## [v0.8.1]
 
 Commit [`07f9297`](https://github.com/vukilis/bedocu/commit/07f9297)
 
@@ -52,7 +90,7 @@ Commit [`07f9297`](https://github.com/vukilis/bedocu/commit/07f9297)
   version was written (NULL for older versions, which restore as before).
 - Tests for version restore across folders and categories.
 
-## [0.8.0]
+## [v0.8.0]
 
 Commit [`9139b5b`](https://github.com/vukilis/bedocu/commit/9139b5b)
 
@@ -75,7 +113,7 @@ Commit [`9139b5b`](https://github.com/vukilis/bedocu/commit/9139b5b)
   snake_case). `config.yaml` keys and `BEDOCU_*` env names accept other
   spellings of known names.
 
-## [0.7.0]
+## [v0.7.0]
 
 Commit [`96de54e`](https://github.com/vukilis/bedocu/commit/96de54e)
 
@@ -103,7 +141,7 @@ Commit [`96de54e`](https://github.com/vukilis/bedocu/commit/96de54e)
   URLs are not searchable and snippets read as text; title matches are
   highlighted.
 
-## [0.6.0]
+## [v0.6.0]
 
 Commit [`846ad5e`](https://github.com/vukilis/bedocu/commit/846ad5e)
 
@@ -125,7 +163,7 @@ Commit [`846ad5e`](https://github.com/vukilis/bedocu/commit/846ad5e)
   click elsewhere on the row toggles it.
 - The Attachments page no longer uploads; attachments are added from the editor.
 
-## [0.5.0]
+## [v0.5.0]
 
 Commit [`841c82b`](https://github.com/vukilis/bedocu/commit/841c82b)
 
@@ -153,7 +191,7 @@ Commit [`841c82b`](https://github.com/vukilis/bedocu/commit/841c82b)
 
 - Leaving an open note no longer bounces back to it.
 
-## [0.4.0]
+## [v0.4.0]
 
 Commit [`abaa0cb`](https://github.com/vukilis/bedocu/commit/abaa0cb)
 
@@ -180,7 +218,7 @@ Commit [`abaa0cb`](https://github.com/vukilis/bedocu/commit/abaa0cb)
 
 - Default attachment upload limit lowered to 5 MB.
 
-## [0.3.0]
+## [v0.3.0]
 
 Commit [`bf7acea`](https://github.com/vukilis/bedocu/commit/bf7acea)
 
@@ -196,7 +234,7 @@ Commit [`bf7acea`](https://github.com/vukilis/bedocu/commit/bf7acea)
   validated against the curated theme list.
 - The avatar image is shown in the top nav.
 
-## [0.2.1]
+## [v0.2.1]
 
 Commit [`6515dc5`](https://github.com/vukilis/bedocu/commit/6515dc5)
 
@@ -206,7 +244,7 @@ Commit [`6515dc5`](https://github.com/vukilis/bedocu/commit/6515dc5)
   ignore patterns matched at any depth, so a fresh clone did not build. The
   patterns are now anchored to the repository root.
 
-## [0.2.0]
+## [v0.2.0]
 
 Commit [`87cb455`](https://github.com/vukilis/bedocu/commit/87cb455)
 
@@ -221,7 +259,7 @@ Commit [`87cb455`](https://github.com/vukilis/bedocu/commit/87cb455)
 
 - Monaco: dropped the folding and links contributions (~13 KB gzipped smaller).
 
-## [0.1.1]
+## [v0.1.1]
 
 Commit [`4afdd0d`](https://github.com/vukilis/bedocu/commit/4afdd0d)
 
@@ -229,7 +267,7 @@ Commit [`4afdd0d`](https://github.com/vukilis/bedocu/commit/4afdd0d)
 
 - `.vscode/` is no longer tracked and is ignored.
 
-## [0.1.0]
+## [v0.1.0]
 
 Commit [`3bba86e`](https://github.com/vukilis/bedocu/commit/3bba86e)
 
@@ -253,15 +291,16 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
-[0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0
-[0.8.1]: https://github.com/vukilis/bedocu/compare/9139b5b...07f9297
-[0.8.0]: https://github.com/vukilis/bedocu/compare/96de54e...9139b5b
-[0.7.0]: https://github.com/vukilis/bedocu/compare/846ad5e...96de54e
-[0.6.0]: https://github.com/vukilis/bedocu/compare/841c82b...846ad5e
-[0.5.0]: https://github.com/vukilis/bedocu/compare/abaa0cb...841c82b
-[0.4.0]: https://github.com/vukilis/bedocu/compare/bf7acea...abaa0cb
-[0.3.0]: https://github.com/vukilis/bedocu/compare/6515dc5...bf7acea
-[0.2.1]: https://github.com/vukilis/bedocu/compare/87cb455...6515dc5
-[0.2.0]: https://github.com/vukilis/bedocu/compare/4afdd0d...87cb455
-[0.1.1]: https://github.com/vukilis/bedocu/compare/3bba86e...4afdd0d
-[0.1.0]: https://github.com/vukilis/bedocu/commit/3bba86e
+[v1.0.0]: https://github.com/vukilis/bedocu/compare/v0.9.0...v1.0.0
+[v0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0
+[v0.8.1]: https://github.com/vukilis/bedocu/compare/9139b5b...07f9297
+[v0.8.0]: https://github.com/vukilis/bedocu/compare/96de54e...9139b5b
+[v0.7.0]: https://github.com/vukilis/bedocu/compare/846ad5e...96de54e
+[v0.6.0]: https://github.com/vukilis/bedocu/compare/841c82b...846ad5e
+[v0.5.0]: https://github.com/vukilis/bedocu/compare/abaa0cb...841c82b
+[v0.4.0]: https://github.com/vukilis/bedocu/compare/bf7acea...abaa0cb
+[v0.3.0]: https://github.com/vukilis/bedocu/compare/6515dc5...bf7acea
+[v0.2.1]: https://github.com/vukilis/bedocu/compare/87cb455...6515dc5
+[v0.2.0]: https://github.com/vukilis/bedocu/compare/4afdd0d...87cb455
+[v0.1.1]: https://github.com/vukilis/bedocu/compare/3bba86e...4afdd0d
+[v0.1.0]: https://github.com/vukilis/bedocu/commit/3bba86e

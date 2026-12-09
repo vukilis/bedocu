@@ -57,6 +57,8 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_TIME_FORMAT", func(c *Config, v string) error { c.Defaults.TimeFormat = v; return nil }},
 	{"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK", func(c *Config, v string) error { c.Defaults.FirstDayOfWeek = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_AUTOSAVE", boolVar(func(c *Config) *bool { return &c.Defaults.Autosave })},
+	{"BEDOCU_DEFAULT_VIEWER_INSIGHTS", boolVar(func(c *Config) *bool { return &c.Defaults.ViewerInsights })},
+	{"BEDOCU_DEFAULT_SILENT_NOTIFICATIONS", boolVar(func(c *Config) *bool { return &c.Defaults.SilentNotifications })},
 	{"BEDOCU_DEFAULT_NOTE_TEXT_SIZE", intVar(func(c *Config) *int { return &c.Defaults.NoteTextSize })},
 	{"BEDOCU_DEFAULT_SYNTAX_THEME", func(c *Config, v string) error { c.Defaults.SyntaxTheme = v; return nil }},
 }

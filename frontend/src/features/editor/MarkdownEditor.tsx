@@ -4,6 +4,7 @@ import Editor, { type OnMount } from "@monaco-editor/react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { applyFormat, type FormatAction } from "./format";
 import { appendBlock, isInlineUpload } from "./links";
+import { type MentionSuggestion, mentionQueryAt } from "./mentions";
 import { ensureMonacoTheme, monaco } from "./monaco";
 import { EDGE_PX, type ScrollPos } from "./scroll-sync";
 
@@ -38,6 +39,8 @@ export interface MarkdownEditorProps {
   /** Scroll position (top source line + ratio), for the preview's synced scroll. */
   onScrollSync?: (pos: ScrollPos) => void;
   onSave?: () => void;
+  /** Items for the "@" autocomplete (users and notes); absent: no autocomplete. */
+  mentionSuggestions?: () => Promise<MentionSuggestion[]>;
 }
 
 const { KeyMod, KeyCode } = monaco;
@@ -170,6 +173,47 @@ async function insertUploads(
   );
 }
 
+/**
+ * The "@" autocomplete of one editor: users ("@name ") and notes
+ * ("[Title](relative.md)"). Monaco providers are global per language, so it
+ * answers only for this editor's model.
+ */
+function registerMentions(
+  ed: CodeEditor,
+  source: () => (() => Promise<MentionSuggestion[]>) | undefined,
+): monaco.IDisposable {
+  const { CompletionItemKind } = monaco.languages;
+  return monaco.languages.registerCompletionItemProvider("markdown", {
+    triggerCharacters: ["@"],
+    provideCompletionItems: async (model, position) => {
+      const load = source();
+      if (!load || model !== ed.getModel() || ed.getOption(monaco.editor.EditorOption.readOnly)) {
+        return { suggestions: [] };
+      }
+      const before = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+      const at = mentionQueryAt(before);
+      if (!at) return { suggestions: [] };
+      const range = new monaco.Range(
+        position.lineNumber,
+        at.start + 1,
+        position.lineNumber,
+        position.column,
+      );
+      const items = await load();
+      return {
+        suggestions: items.map((s) => ({
+          label: { label: s.label, description: s.detail },
+          kind: s.kind === "user" ? CompletionItemKind.User : CompletionItemKind.File,
+          filterText: s.filterText,
+          insertText: s.insertText,
+          sortText: s.sortText,
+          range,
+        })),
+      };
+    },
+  });
+}
+
 function hasFiles(dt: DataTransfer | null): dt is DataTransfer {
   return !!dt && Array.from(dt.types).includes("Files");
 }
@@ -185,14 +229,16 @@ export default function MarkdownEditor({
   uploadFile,
   onScrollSync,
   onSave,
+  mentionSuggestions,
 }: MarkdownEditorProps) {
   const edRef = useRef<CodeEditor | null>(null);
   const [theme, setTheme] = useState(dark ? "vs-dark" : "vs");
   // Latest callbacks for the listeners registered once on mount.
-  const cb = useRef({ uploadFile, onScrollSync, onSave });
+  const cb = useRef({ uploadFile, onScrollSync, onSave, mentionSuggestions });
   // Set while scrollTo moves the editor, so the scroll is not echoed back.
   const syncing = useRef(false);
-  cb.current = { uploadFile, onScrollSync, onSave };
+  cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions };
+  const completion = useRef<monaco.IDisposable | null>(null);
 
   useImperativeHandle(handleRef, () => ({
     format: (action) => {
@@ -248,6 +294,7 @@ export default function MarkdownEditor({
 
   const onMount: OnMount = (ed) => {
     edRef.current = ed;
+    completion.current = registerMentions(ed, () => cb.current.mentionSuggestions);
     for (const [action, label, key] of SHORTCUTS) {
       ed.addAction({
         id: `bedocu.${action}`,
@@ -329,6 +376,7 @@ export default function MarkdownEditor({
   useEffect(
     () => () => {
       edRef.current = null;
+      completion.current?.dispose();
     },
     [],
   );
@@ -361,7 +409,7 @@ export default function MarkdownEditor({
         hideCursorInOverviewRuler: true,
         scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
         quickSuggestions: false,
-        suggestOnTriggerCharacters: false,
+        suggestOnTriggerCharacters: true,
         wordBasedSuggestions: "off",
         occurrencesHighlight: "off",
         selectionHighlight: false,

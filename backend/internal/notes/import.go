@@ -412,7 +412,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Ca
 	case exists && in.Conflict == ImportSkip:
 		st.DocumentsSkipped++
 	case !exists || in.Conflict == ImportCopy:
-		_, err = s.createDocument(ctx, in.UserID, CreateInput{CategoryID: cat.ID, Folder: folder, Title: title, Content: content}, slug)
+		_, err = s.createDocument(ctx, in.UserID, CreateInput{CategoryID: cat.ID, Folder: folder, Title: title, Content: content, Quiet: true}, slug)
 		if err == nil {
 			st.DocumentsCreated++
 		}
@@ -420,7 +420,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Ca
 		if manTitle == "" {
 			title = cur.Title
 		}
-		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{CategoryID: cat.ID, Title: title, Content: content})
+		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{CategoryID: cat.ID, Title: title, Content: content, Quiet: true})
 		if err == nil {
 			st.DocumentsUpdated++
 		}

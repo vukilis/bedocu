@@ -57,8 +57,8 @@ export function AttachmentsPage() {
             Files attached to notes in the categories you can read. To add one, open a note in the
             editor and use the paperclip button, or paste or drop the file into it.
           </p>
-          <div className="flex items-end gap-2">
-            <div className="flex flex-col gap-1.5">
+          <div className="flex w-full items-end gap-2 sm:w-auto">
+            <div className="flex w-full flex-col gap-1.5 sm:w-auto">
               <Label htmlFor={`${id}-category`} className="text-xs">
                 Category
               </Label>
@@ -92,7 +92,7 @@ export function AttachmentsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-16">
+                    <TableHead className="w-14 sm:w-16">
                       <span className="sr-only">Preview</span>
                     </TableHead>
                     <TableHead>File</TableHead>
@@ -134,9 +134,30 @@ export function AttachmentsPage() {
                       <TableCell className="whitespace-normal">
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="break-all font-medium">{a.name}</span>
-                          <span className="text-muted-foreground text-xs">
+                          <span className="break-words text-muted-foreground text-xs">
                             {formatBytes(a.size_bytes)} · {a.category_name}
+                            {/* Hidden columns below md / lg: the upload date and the document. */}
+                            <span className="md:hidden">
+                              {" · "}
+                              {formatDateTime(a.created_at, prefs)}
+                            </span>
                           </span>
+                          {a.document && (
+                            <span className="break-words text-muted-foreground text-xs lg:hidden">
+                              in{" "}
+                              {a.document.archived ? (
+                                `${a.document.title} (archived)`
+                              ) : (
+                                <Link
+                                  to="/d/$docId"
+                                  params={{ docId: String(a.document.id) }}
+                                  className="underline underline-offset-4"
+                                >
+                                  {a.document.title}
+                                </Link>
+                              )}
+                            </span>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell className="hidden whitespace-normal lg:table-cell">

@@ -92,10 +92,12 @@ export function CategoriesPanel() {
             <TableBody>
               {sorted.map((c) => (
                 <TableRow key={c.id}>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <div className="flex flex-col">
-                      <span className="font-medium">{c.name}</span>
-                      <span className="text-muted-foreground text-xs">notes/{c.slug}</span>
+                      <span className="break-words font-medium">{c.name}</span>
+                      <span className="break-all text-muted-foreground text-xs">
+                        notes/{c.slug}
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell>{c.owner_username || "—"}</TableCell>

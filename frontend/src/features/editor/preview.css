@@ -114,3 +114,17 @@
   height: auto;
   border-radius: var(--radius-sm);
 }
+
+/* @mentions of users who can read the note. */
+.markdown-body .mention {
+  border-radius: var(--radius-sm);
+  padding: 0 0.2em;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.markdown-body .mention-me {
+  background: color-mix(in oklab, var(--primary) 24%, transparent);
+}

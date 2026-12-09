@@ -75,4 +75,16 @@ function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPr
   );
 }
 
-export { Tabs, TabsContent, TabsList, TabsTrigger, tabsListVariants };
+/**
+ * Page-level tab strips (Settings, Admin): scroll instead of overflowing, and start-aligned
+ * so the first tab is never clipped.
+ */
+const TAB_LIST = "max-w-full justify-start overflow-x-auto overflow-y-hidden";
+
+/**
+ * A trigger's label in a page-level strip: below `sm` only the active tab shows its label,
+ * the others show their icon (the label stays for screen readers).
+ */
+const TAB_LABEL = "max-sm:in-data-[state=inactive]:sr-only";
+
+export { TAB_LABEL, TAB_LIST, Tabs, TabsContent, TabsList, TabsTrigger, tabsListVariants };

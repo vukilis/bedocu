@@ -11,7 +11,7 @@ import (
 
 const getUserPreferences = `-- name: GetUserPreferences :one
 
-SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at FROM user_preferences WHERE user_id = ?
+SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications FROM user_preferences WHERE user_id = ?
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
@@ -29,16 +29,18 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 		&i.NoteTextSize,
 		&i.SyntaxTheme,
 		&i.UpdatedAt,
+		&i.ViewerInsights,
+		&i.SilentNotifications,
 	)
 	return i, err
 }
 
 const updateUserPreferences = `-- name: UpdateUserPreferences :exec
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
-                              note_text_size, syntax_theme, updated_at)
+                              note_text_size, syntax_theme, viewer_insights, silent_notifications, updated_at)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?6, ?7, ?8,
-        ?9)
+        ?9, ?10, ?11)
 ON CONFLICT (user_id) DO UPDATE SET
     theme             = COALESCE(excluded.theme, user_preferences.theme),
     date_format       = COALESCE(excluded.date_format, user_preferences.date_format),
@@ -47,19 +49,23 @@ ON CONFLICT (user_id) DO UPDATE SET
     autosave          = COALESCE(excluded.autosave, user_preferences.autosave),
     note_text_size    = COALESCE(excluded.note_text_size, user_preferences.note_text_size),
     syntax_theme      = COALESCE(excluded.syntax_theme, user_preferences.syntax_theme),
+    viewer_insights   = COALESCE(excluded.viewer_insights, user_preferences.viewer_insights),
+    silent_notifications = COALESCE(excluded.silent_notifications, user_preferences.silent_notifications),
     updated_at        = excluded.updated_at
 `
 
 type UpdateUserPreferencesParams struct {
-	UserID         int64   `json:"user_id"`
-	Theme          *string `json:"theme"`
-	DateFormat     *string `json:"date_format"`
-	TimeFormat     *string `json:"time_format"`
-	FirstDayOfWeek *string `json:"first_day_of_week"`
-	Autosave       *bool   `json:"autosave"`
-	NoteTextSize   *int64  `json:"note_text_size"`
-	SyntaxTheme    *string `json:"syntax_theme"`
-	Now            int64   `json:"now"`
+	UserID              int64   `json:"user_id"`
+	Theme               *string `json:"theme"`
+	DateFormat          *string `json:"date_format"`
+	TimeFormat          *string `json:"time_format"`
+	FirstDayOfWeek      *string `json:"first_day_of_week"`
+	Autosave            *bool   `json:"autosave"`
+	NoteTextSize        *int64  `json:"note_text_size"`
+	SyntaxTheme         *string `json:"syntax_theme"`
+	ViewerInsights      *bool   `json:"viewer_insights"`
+	SilentNotifications *bool   `json:"silent_notifications"`
+	Now                 int64   `json:"now"`
 }
 
 // Sets the non-NULL arguments and keeps the other columns (PATCH semantics).
@@ -73,6 +79,8 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		arg.Autosave,
 		arg.NoteTextSize,
 		arg.SyntaxTheme,
+		arg.ViewerInsights,
+		arg.SilentNotifications,
 		arg.Now,
 	)
 	return err

@@ -30,13 +30,14 @@ export function SessionsPanel() {
 
   return (
     <Card>
-      <CardHeader>
+      {/* Below sm the action drops under the description instead of squeezing it. */}
+      <CardHeader className="max-sm:grid-cols-1!">
         <CardTitle>Active sessions</CardTitle>
         <CardDescription>
           Browsers and devices signed in to your account. Signing out a session takes effect on its
           next request.
         </CardDescription>
-        <CardAction>
+        <CardAction className="max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:justify-self-start">
           <Button
             variant="outline"
             disabled={others === 0 || revokeOthers.isPending}

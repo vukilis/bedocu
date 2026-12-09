@@ -1,5 +1,12 @@
 import { FolderIcon, GlobeIcon, ShieldIcon, UsersIcon } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  TAB_LABEL,
+  TAB_LIST,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
 import { PageTitle } from "@/features/topnav/slot";
 import { CategoriesPanel } from "./CategoriesPanel";
 import { RolesPanel } from "./RolesPanel";
@@ -23,18 +30,18 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
             if (isTab(v)) onTabChange(v);
           }}
         >
-          <TabsList>
-            <TabsTrigger value="users">
-              <UsersIcon /> Users
+          <TabsList className={TAB_LIST}>
+            <TabsTrigger value="users" title="Users">
+              <UsersIcon /> <span className={TAB_LABEL}>Users</span>
             </TabsTrigger>
-            <TabsTrigger value="roles">
-              <ShieldIcon /> Roles
+            <TabsTrigger value="roles" title="Roles">
+              <ShieldIcon /> <span className={TAB_LABEL}>Roles</span>
             </TabsTrigger>
-            <TabsTrigger value="categories">
-              <FolderIcon /> Categories
+            <TabsTrigger value="categories" title="Categories">
+              <FolderIcon /> <span className={TAB_LABEL}>Categories</span>
             </TabsTrigger>
-            <TabsTrigger value="shares">
-              <GlobeIcon /> Public links
+            <TabsTrigger value="shares" title="Public links">
+              <GlobeIcon /> <span className={TAB_LABEL}>Public links</span>
             </TabsTrigger>
           </TabsList>
           <TabsContent value="users" className="pt-2">

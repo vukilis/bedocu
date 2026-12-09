@@ -75,24 +75,23 @@ export function useCopyLink(doc: Pick<Document, "id" | "category_id" | "folder" 
   };
 }
 
-/** Archive icon button with a confirmation; goes home once archived. */
-export function ArchiveButton({ doc }: { doc: Document }) {
+/** Archive confirmation; goes home once archived. Controlled, so a menu item can open it. */
+export function ArchiveDialog({
+  doc,
+  open,
+  onOpenChange,
+  children,
+}: {
+  doc: Document;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children?: ReactNode;
+}) {
   const navigate = useNavigate();
   const archive = useArchiveDocument();
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-8"
-          title="Archive note"
-          aria-label="Archive note"
-        >
-          <ArchiveIcon />
-        </Button>
-      </AlertDialogTrigger>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {children && <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Archive “{doc.title}”?</AlertDialogTitle>
@@ -118,5 +117,23 @@ export function ArchiveButton({ doc }: { doc: Document }) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** Archive icon button with a confirmation. */
+export function ArchiveButton({ doc }: { doc: Document }) {
+  return (
+    <ArchiveDialog doc={doc}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        title="Archive note"
+        aria-label="Archive note"
+      >
+        <ArchiveIcon />
+      </Button>
+    </ArchiveDialog>
   );
 }

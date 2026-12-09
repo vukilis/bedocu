@@ -1,5 +1,19 @@
 # BeDocu
 
+[![Docker Hub](https://img.shields.io/docker/v/vukilis97/bedocu?sort=semver&logo=docker&label=docker%20hub)](https://hub.docker.com/r/vukilis97/bedocu)
+[![Docker Pulls](https://img.shields.io/docker/pulls/vukilis97/bedocu?logo=docker)](https://hub.docker.com/r/vukilis97/bedocu)
+[![GHCR](https://img.shields.io/static/v1?label=ghcr&message=vukilis%2Fbedocu%3Alatest&color=2496ED&logo=github)](https://github.com/vukilis/bedocu/pkgs/container/bedocu)
+[![Image size](https://img.shields.io/docker/image-size/vukilis97/bedocu?sort=semver&logo=docker&label=image)](https://hub.docker.com/r/vukilis97/bedocu)
+[![Build](https://img.shields.io/github/actions/workflow/status/vukilis/bedocu/docker.yml?logo=githubactions&logoColor=white&label=build)](https://github.com/vukilis/bedocu/actions/workflows/docker.yml)
+[![License: MIT](https://img.shields.io/github/license/vukilis/bedocu)](https://github.com/vukilis/bedocu/blob/main/LICENSE)
+
+[![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![shadcn/ui](https://img.shields.io/badge/shadcn%2Fui-000000?logo=shadcnui&logoColor=white)](https://ui.shadcn.com)
+[![Monaco Editor](https://img.shields.io/badge/Monaco%20Editor-0078D4?logo=visualstudiocode&logoColor=white)](https://microsoft.github.io/monaco-editor/)
+[![Nix](https://img.shields.io/badge/Nix-5277C3?logo=nixos&logoColor=white)](https://nixos.org)
+[![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)](https://www.docker.com)
+
 **Your team's documentation, in plain Markdown, on your own server.**
 
 BeDocu is a fast, self-hosted documentation workspace for teams that want to write

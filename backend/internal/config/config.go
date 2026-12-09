@@ -134,6 +134,10 @@ type Defaults struct {
 	Autosave       bool   `yaml:"autosave"`
 	NoteTextSize   int    `yaml:"note_text_size"` // px
 	SyntaxTheme    string `yaml:"syntax_theme"`   // shiki / Monaco theme name
+	// ViewerInsights: record the user's note views and show insights to them.
+	ViewerInsights bool `yaml:"viewer_insights"`
+	// SilentNotifications: notifications arrive without the bell's badge.
+	SilentNotifications bool `yaml:"silent_notifications"`
 }
 
 // Auth holds session and login security settings (env only).
@@ -192,6 +196,7 @@ func Default() Config {
 			Autosave:       true,
 			NoteTextSize:   16,
 			SyntaxTheme:    "github-dark",
+			ViewerInsights: true,
 		},
 		Auth: Auth{
 			CookieSecure:       false,

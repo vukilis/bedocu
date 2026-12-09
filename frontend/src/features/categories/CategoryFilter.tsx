@@ -27,7 +27,7 @@ export function CategoryFilter({
   const categories = readableCategories(useCategories().data);
   return (
     <Select value={String(value)} onValueChange={(v) => onChange(Number(v))}>
-      <SelectTrigger id={id} className="w-48" aria-label="Category">
+      <SelectTrigger id={id} className="w-full sm:w-48" aria-label="Category">
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="start">

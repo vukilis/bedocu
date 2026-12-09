@@ -1,0 +1,140 @@
+-- In-app notifications (migration 00011). A notification is shown only while
+-- its note is active and the user can still read its category.
+
+-- name: CreateMentionNotification :execrows
+-- Notifies user_id that actor_id mentioned them in document_id, if the user
+-- is active and can read the note's category, and has no unread mention
+-- notification for the note yet (autosaves must not stack them).
+INSERT INTO notifications (user_id, kind, document_id, actor_id, created_at)
+SELECT u.id, 'mention', d.id, sqlc.arg(actor_id), sqlc.arg(now)
+FROM users u, documents d
+JOIN categories c ON c.id = d.category_id
+WHERE u.id = sqlc.arg(user_id) AND d.id = sqlc.arg(document_id) AND u.disabled_at IS NULL
+  AND (c.owner_id = u.id
+       OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
+       OR EXISTS (
+            SELECT 1 FROM category_permissions cp
+            JOIN user_roles ur ON ur.role_id = cp.role_id
+            WHERE ur.user_id = u.id AND cp.category_id = c.id AND cp.can_read = 1
+       ))
+  AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = u.id AND n.document_id = d.id AND n.kind = 'mention' AND n.read_at IS NULL
+  );
+
+-- name: DeleteUnreadMentionNotifications :exec
+-- The mention was removed before the user saw it (e.g. "@vu" while typing "@vuk").
+DELETE FROM notifications
+WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id)
+  AND kind = 'mention' AND read_at IS NULL;
+
+-- name: ListNotifications :many
+-- One page of a user's notifications, newest first (before_id = 0: first page).
+SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, d.title AS document_title,
+       n.actor_id, CAST(COALESCE(a.username, '') AS TEXT) AS actor_username
+FROM notifications n
+JOIN documents d ON d.id = n.document_id
+JOIN categories c ON c.id = d.category_id
+LEFT JOIN users a ON a.id = n.actor_id
+WHERE n.user_id = sqlc.arg(user_id)
+  AND (0 = CAST(sqlc.arg(before_id) AS INTEGER) OR n.id < sqlc.arg(before_id))
+  AND d.archived_at IS NULL
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = sqlc.arg(user_id) AND cp.category_id = c.id AND cp.can_read = 1
+  ))
+ORDER BY n.id DESC
+LIMIT sqlc.arg(lim);
+
+-- name: CountUnreadNotifications :one
+-- Unread ones, and unseen ones (arrived since the panel was last opened,
+-- read or not: opening the note does not clear the bell's badge).
+SELECT CAST(COALESCE(SUM(n.read_at IS NULL), 0) AS INTEGER) AS unread,
+       CAST(COALESCE(SUM(n.seen_at IS NULL), 0) AS INTEGER) AS unseen
+FROM notifications n
+JOIN documents d ON d.id = n.document_id
+JOIN categories c ON c.id = d.category_id
+WHERE n.user_id = sqlc.arg(user_id) AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR EXISTS (
+        SELECT 1 FROM category_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = sqlc.arg(user_id) AND cp.category_id = c.id AND cp.can_read = 1
+  ));
+
+-- name: MarkNotificationsRead :execrows
+-- Marks one notification (id) or all of them (id = 0) read. Seen is separate:
+-- only opening the panel clears the bell's badge.
+UPDATE notifications SET read_at = sqlc.arg(now)
+WHERE user_id = sqlc.arg(user_id) AND read_at IS NULL
+  AND (0 = CAST(sqlc.arg(id) AS INTEGER) OR id = sqlc.arg(id));
+
+-- name: MarkDocumentNotificationsRead :exec
+-- Opening the note marks its notifications read.
+UPDATE notifications SET read_at = sqlc.arg(now)
+WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id) AND read_at IS NULL;
+
+-- name: MarkNotificationsSeen :exec
+-- The user opened the notification panel: everything there now is seen.
+UPDATE notifications SET seen_at = sqlc.arg(now)
+WHERE user_id = sqlc.arg(user_id) AND seen_at IS NULL;
+
+-- name: DeleteNotification :execrows
+-- The user dismissed one notification from the panel.
+DELETE FROM notifications WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+
+-- name: DeleteOldNotifications :execrows
+DELETE FROM notifications WHERE created_at < sqlc.arg(cutoff);
+
+-- Note subscriptions (migration 00013).
+
+-- name: SubscribeDocument :exec
+INSERT INTO document_subscriptions (user_id, document_id, created_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(document_id), sqlc.arg(now))
+ON CONFLICT (document_id, user_id) DO NOTHING;
+
+-- name: UnsubscribeDocument :exec
+DELETE FROM document_subscriptions
+WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id);
+
+-- name: IsSubscribed :one
+SELECT EXISTS (
+    SELECT 1 FROM document_subscriptions
+    WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id)
+) AS subscribed;
+
+-- name: CreateChangeNotifications :exec
+-- Notifies the subscribers of document_id (except the actor) who are active
+-- and can read its category that actor_id changed it. A subscriber keeps one
+-- unread change notification per note: the new row replaces the old one
+-- (DeleteStaleChangeNotifications) and stays seen while the edits continue
+-- within gap ms of the last one, so autosaves don't re-light the bell.
+INSERT INTO notifications (user_id, kind, document_id, actor_id, created_at, seen_at)
+SELECT s.user_id, 'change', d.id, sqlc.arg(actor_id), sqlc.arg(now),
+       (SELECT CASE WHEN sqlc.arg(now) - n.created_at < sqlc.arg(gap) THEN n.seen_at END
+        FROM notifications n
+        WHERE n.user_id = s.user_id AND n.document_id = d.id AND n.kind = 'change' AND n.read_at IS NULL
+        ORDER BY n.id DESC LIMIT 1)
+FROM document_subscriptions s
+JOIN users u ON u.id = s.user_id
+JOIN documents d ON d.id = s.document_id
+JOIN categories c ON c.id = d.category_id
+WHERE s.document_id = sqlc.arg(document_id) AND s.user_id != sqlc.arg(actor_id) AND u.disabled_at IS NULL
+  AND (c.owner_id = u.id
+       OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
+       OR EXISTS (
+            SELECT 1 FROM category_permissions cp
+            JOIN user_roles ur ON ur.role_id = cp.role_id
+            WHERE ur.user_id = u.id AND cp.category_id = c.id AND cp.can_read = 1
+       ));
+
+-- name: DeleteStaleChangeNotifications :exec
+-- Keeps only the newest unread change notification per user for document_id.
+DELETE FROM notifications
+WHERE id IN (
+    SELECT o.id FROM notifications o
+    WHERE o.document_id = sqlc.arg(document_id) AND o.kind = 'change' AND o.read_at IS NULL
+      AND o.id < (SELECT MAX(m.id) FROM notifications m
+                  WHERE m.user_id = o.user_id AND m.document_id = o.document_id
+                    AND m.kind = 'change' AND m.read_at IS NULL)
+);

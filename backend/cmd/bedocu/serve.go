@@ -18,7 +18,9 @@ import (
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/httpapi"
+	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
+	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -131,6 +133,8 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 			notesSvc.RunArchiveRetention(bgCtx, time.Duration(days)*24*time.Hour, archiveRetentionInterval, logArchiveExpired(auditLog, days))
 		})
 	}
+	notifySvc := notify.NewService(database, logger)
+	bg.Go(func() { notifySvc.RunRetention(bgCtx, notify.Retention, notify.RetentionInterval) })
 	defer func() { stopBG(); bg.Wait() }()
 
 	spa, err := web.Handler()
@@ -154,6 +158,8 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Audit:       auditLog,
 		Shares:      sharesSvc,
 		Locks:       locks.New(),
+		Insights:    insights.NewService(database, cfg.Defaults.ViewerInsights),
+		Notify:      notifySvc,
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 

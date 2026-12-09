@@ -41,8 +41,8 @@ fmt:
     cd backend && golangci-lint fmt ./...
     pnpm -C frontend exec biome check --write
 
-# Version stamped into the binary (same -X flags as the Dockerfile).
-version := `git describe --tags --always --dirty 2>/dev/null || echo dev`
+# Version stamped into the binary: the latest release tag, as in CI (same -X flags as the Dockerfile).
+version := `git describe --tags --abbrev=0 --match 'v*.*.*' 2>/dev/null || echo dev`
 build_date := `date -u +%Y-%m-%dT%H:%M:%SZ`
 
 # Build the SPA into backend/internal/web/dist, then a static binary at ./bin/bedocu.

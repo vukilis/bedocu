@@ -11,6 +11,16 @@ export interface RenderEnv {
    * category API (public share pages: /api/v1/public/shares/<token>/attachments/).
    */
   attachmentBase?: string;
+  /**
+   * The note's directory under notes/ ("<category-slug>/<folder>"): relative
+   * links to other notes' .md files become in-app /docs/... links. Unset on
+   * the public share page, where such links are rendered without a target.
+   */
+  noteDir?: string;
+  /** Lower-case usernames rendered as mention chips when written as "@name". */
+  mentions?: ReadonlySet<string>;
+  /** My username (lower case): my mentions are highlighted. */
+  me?: string;
 }
 
 /**
@@ -104,12 +114,23 @@ function attachmentTarget(folder: string, target: string): { name: string; suffi
  */
 export function rebaseAttachmentLinks(content: string, from: string, to: string): string {
   if (from === to || !content.includes("_attachments/")) return content;
+  return mapLinkTargets(content, (target) => {
+    const t = attachmentTarget(from, target);
+    return t ? relativeFromFolder(to, `_attachments/${t.name}`) + t.suffix : null;
+  });
+}
+
+/**
+ * Calls fn with the target of every inline link, image and reference
+ * definition outside fenced code (without the <> of an angle-bracketed
+ * target); a non-null result replaces the target. Mirrors notes.mapLinkTargets.
+ */
+export function mapLinkTargets(content: string, fn: (target: string) => string | null): string {
   const swap = (target: string): string | null => {
     const angled = target.startsWith("<");
-    const t = attachmentTarget(from, angled ? target.slice(1, -1) : target);
-    if (!t) return null;
-    const link = relativeFromFolder(to, `_attachments/${t.name}`) + t.suffix;
-    return angled ? `<${link}>` : link;
+    const out = fn(angled ? target.slice(1, -1) : target);
+    if (out === null) return null;
+    return angled ? `<${out}>` : out;
   };
   let fence = "";
   return content
@@ -141,4 +162,71 @@ export function rebaseAttachmentLinks(content: string, from: string, to: string)
         });
     })
     .join("\n");
+}
+
+// ---------------------------------------------------------------- note links
+// A note links to another with a relative link to its file
+// ("../api/plan.md"), resolved against the note's directory under notes/
+// ("<category-slug>/<folder>"). Mirrors internal/notes/refs.go.
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_FOLDER_DEPTH = 8;
+
+/** The directory of a note in category `categorySlug`, folder `folder` ("ideas/api"). */
+export function noteDir(categorySlug: string, folder: string): string {
+  return folder ? `${categorySlug}/${folder}` : categorySlug;
+}
+
+/**
+ * The notes/-relative path ("ideas/api/plan.md") a link from a note in `dir`
+ * points to, plus its "#fragment"/"?query", or null if it can't name a note.
+ */
+export function noteLinkTarget(
+  dir: string,
+  target: string,
+): { path: string; suffix: string } | null {
+  const cut = target.search(/[?#]/);
+  const t = cut >= 0 ? target.slice(0, cut) : target;
+  const suffix = cut >= 0 ? target.slice(cut) : "";
+  if (!t.endsWith(".md") || t.startsWith("/") || /[:\\]/.test(t)) return null;
+  const out: string[] = [];
+  for (const seg of [...dir.split("/"), ...t.split("/")]) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      if (out.length === 0) return null;
+      out.pop();
+    } else out.push(seg);
+  }
+  if (out.length < 2 || out.length > MAX_FOLDER_DEPTH + 2) return null;
+  const last = out.length - 1;
+  out[last] = (out[last] ?? "").slice(0, -3);
+  if (!out.every((s) => SLUG_RE.test(s))) return null;
+  out[last] += ".md";
+  return { path: out.join("/"), suffix };
+}
+
+/** The relative link from a note in `dir` to the note file at `path`. */
+export function relativeNoteLink(dir: string, path: string): string {
+  const from = dir.split("/");
+  const to = path.split("/");
+  let i = 0;
+  while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  return "../".repeat(from.length - i) + to.slice(i).join("/");
+}
+
+/** The in-app URL ("/docs/ideas/api/plan#goals") of a note link from `dir`, or null. */
+export function noteHref(dir: string, target: string): string | null {
+  const t = noteLinkTarget(dir, target);
+  if (!t) return null;
+  const segs = t.path.slice(0, -3).split("/");
+  return `/docs/${segs.map(encodeURIComponent).join("/")}${t.suffix}`;
+}
+
+/** Rebases the note links of content written in `fromDir` for a note in `toDir` (see notes.rewriteNoteLinks). */
+export function rebaseNoteLinks(content: string, fromDir: string, toDir: string): string {
+  if (fromDir === toDir || !content.includes(".md")) return content;
+  return mapLinkTargets(content, (target) => {
+    const t = noteLinkTarget(fromDir, target);
+    return t ? relativeNoteLink(toDir, t.path) + t.suffix : null;
+  });
 }

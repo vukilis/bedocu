@@ -28,3 +28,13 @@ sql:
               type: bool
               pointer: true
             nullable: true
+          - column: user_preferences.viewer_insights
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true
+          - column: user_preferences.silent_notifications
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true

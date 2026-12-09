@@ -90,6 +90,10 @@ export interface Preferences {
   /** px, 10–32 */
   note_text_size: number;
   syntax_theme: string;
+  /** Record my note views and show me who read notes I can write; off = opt out of both. */
+  viewer_insights: boolean;
+  /** Notifications still arrive in the panel, but the bell shows no badge. */
+  silent_notifications: boolean;
 }
 
 /** PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept. */
@@ -111,6 +115,30 @@ export interface UserRef {
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
+}
+
+/** One reader of a note (Go: httpapi.Viewer). Timestamps are unix ms. */
+export interface Viewer {
+  user: UserRef;
+  first_viewed_at: number;
+  last_viewed_at: number;
+  view_count: number;
+  /** Has the note's read view open right now. */
+  online: boolean;
+}
+
+/** PUT /api/v1/documents/{id}/presence (Go: httpapi.PresenceResponse). */
+export interface PresenceResponse {
+  /** Other users with the note open now; empty unless I may see its insights. */
+  online: UserRef[];
+}
+
+/** GET /api/v1/documents/{id}/views (Go: httpapi.ViewerInsights): totals + a page of viewers. */
+export interface ViewerInsights extends Page<Viewer> {
+  /** Distinct readers (only those who share their views). */
+  viewers: number;
+  /** Counted views (reopening within 30 min counts once). */
+  views: number;
 }
 
 /** GET /api/v1/categories item (Go: httpapi.CategoryResponse). */
@@ -500,3 +528,48 @@ export interface Role {
   user_count: number;
   bindings: RoleBinding[];
 }
+
+/** A note that links to another one (Go: httpapi.Backlink). */
+export interface Backlink {
+  id: number;
+  category_id: number;
+  /** Slug path inside the category ("" = root). */
+  folder: string;
+  slug: string;
+  title: string;
+  updated_at: number;
+}
+
+/** A user who can read a category: @mention candidates (Go: httpapi.CategoryMember). */
+export interface CategoryMember {
+  id: number;
+  username: string;
+  display_name: string;
+}
+
+/** One notification (Go: httpapi.Notification). Timestamps are unix ms. */
+export interface Notification {
+  id: number;
+  /** mention: I was @mentioned; change: a note I follow was edited. */
+  kind: "mention" | "change";
+  /** Who caused it; null = deleted user. */
+  actor: UserRef | null;
+  document: { id: number; title: string };
+  created_at: number;
+  read_at: number | null;
+}
+
+/** GET|PUT|DELETE /api/v1/documents/{id}/subscription (Go: httpapi.SubscriptionResponse). */
+export interface SubscriptionResponse {
+  subscribed: boolean;
+}
+
+/** GET /api/v1/me/notifications/unread (Go: httpapi.UnreadResponse). */
+export interface NotificationCounts {
+  unread: number;
+  /** Unread ones that arrived since the panel was last opened: the bell's badge. */
+  unseen: number;
+}
+
+/** GET /api/v1/me/notifications (Go: httpapi.NotificationPage). */
+export interface NotificationPage extends Page<Notification>, NotificationCounts {}

@@ -10,8 +10,10 @@ import (
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -57,6 +59,12 @@ type Deps struct {
 	// Locks holds the documents' edit locks; nil disables the lock routes and
 	// the lock check on saves.
 	Locks *locks.Manager
+	// Insights records note views (viewer insights); nil (or nil Prefs,
+	// Notes, RBAC) disables /api/v1/documents/{id}/views.
+	Insights *insights.Service
+	// Notify lists a user's notifications (@mentions); nil disables
+	// /api/v1/me/notifications.
+	Notify *notify.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -107,12 +115,19 @@ func NewRouter(d Deps) http.Handler {
 		registerDocumentRoutes(api, d)
 		registerVersionRoutes(api, d)
 		registerArchiveRoutes(api, d)
+		registerRefRoutes(api, d)
 		if d.Locks != nil {
 			registerLockRoutes(api, d)
 		}
 	}
+	if d.Insights != nil && d.Prefs != nil && d.Notes != nil && d.RBAC != nil {
+		registerInsightsRoutes(api, d)
+	}
 	if d.Notes != nil && d.RBAC != nil && d.Attachments != nil {
 		registerAttachmentRoutes(api, d)
+	}
+	if d.Notify != nil {
+		registerNotificationRoutes(api, d)
 	}
 	if d.Config != nil {
 		registerClientConfigRoutes(api, d)

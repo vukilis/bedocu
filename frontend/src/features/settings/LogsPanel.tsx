@@ -91,7 +91,7 @@ export function LogsPanel() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-from`} className="text-xs">
               From
@@ -101,7 +101,7 @@ export function LogsPanel() {
               type="date"
               value={from}
               max={to || undefined}
-              className="w-40"
+              className="w-full sm:w-40"
               onChange={(e) => setFrom(e.target.value)}
             />
           </div>
@@ -114,7 +114,7 @@ export function LogsPanel() {
               type="date"
               value={to}
               min={from || undefined}
-              className="w-40"
+              className="w-full sm:w-40"
               onChange={(e) => setTo(e.target.value)}
             />
           </div>
@@ -123,7 +123,7 @@ export function LogsPanel() {
               Level
             </Label>
             <Select value={level} onValueChange={(v) => setLevel(v as LogLevel | typeof ALL)}>
-              <SelectTrigger id={`${id}-level`} className="w-32">
+              <SelectTrigger id={`${id}-level`} className="w-full sm:w-32">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -144,7 +144,7 @@ export function LogsPanel() {
               value={category}
               onValueChange={(v) => setCategory(v as LogCategory | typeof ALL)}
             >
-              <SelectTrigger id={`${id}-category`} className="w-40">
+              <SelectTrigger id={`${id}-category`} className="w-full sm:w-40">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -163,7 +163,7 @@ export function LogsPanel() {
                 User
               </Label>
               <Select value={who} onValueChange={setWho}>
-                <SelectTrigger id={`${id}-user`} className="w-44">
+                <SelectTrigger id={`${id}-user`} className="w-full sm:w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -184,6 +184,7 @@ export function LogsPanel() {
           {filtered && (
             <Button
               variant="ghost"
+              className="self-end justify-self-start"
               onClick={() => {
                 setFrom("");
                 setTo("");
@@ -221,9 +222,9 @@ export function LogsPanel() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-40">Time</TableHead>
-                    {showUser && <TableHead>User</TableHead>}
-                    <TableHead className="w-20">Level</TableHead>
+                    <TableHead className="hidden w-40 sm:table-cell">Time</TableHead>
+                    {showUser && <TableHead className="hidden sm:table-cell">User</TableHead>}
+                    <TableHead className="hidden w-20 sm:table-cell">Level</TableHead>
                     <TableHead>Event</TableHead>
                     <TableHead className="hidden md:table-cell">IP</TableHead>
                   </TableRow>
@@ -233,11 +234,11 @@ export function LogsPanel() {
                     const details = logDetails(e);
                     return (
                       <TableRow key={e.id}>
-                        <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
+                        <TableCell className="hidden whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
                           {formatDateTime(e.created_at, prefs)}
                         </TableCell>
                         {showUser && (
-                          <TableCell className="whitespace-nowrap">
+                          <TableCell className="hidden whitespace-nowrap sm:table-cell">
                             {e.user ? (
                               e.user.username
                             ) : (
@@ -251,7 +252,7 @@ export function LogsPanel() {
                             )}
                           </TableCell>
                         )}
-                        <TableCell>
+                        <TableCell className="hidden sm:table-cell">
                           <Badge variant={LEVEL_BADGE[e.level] ?? "outline"}>{e.level}</Badge>
                         </TableCell>
                         <TableCell className="whitespace-normal">
@@ -265,6 +266,20 @@ export function LogsPanel() {
                                 {details}
                               </span>
                             )}
+                            {/* Below sm the time, user and level columns are hidden: show them here. */}
+                            <span className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs tabular-nums sm:hidden">
+                              {formatDateTime(e.created_at, prefs)}
+                              {showUser && (
+                                <span>
+                                  ·{" "}
+                                  {e.user?.username ??
+                                    (typeof e.meta.username === "string" ? e.meta.username : "—")}
+                                </span>
+                              )}
+                              {e.level !== "info" && (
+                                <Badge variant={LEVEL_BADGE[e.level] ?? "outline"}>{e.level}</Badge>
+                              )}
+                            </span>
                           </div>
                         </TableCell>
                         <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">

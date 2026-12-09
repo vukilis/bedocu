@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button";
 import { SearchButton } from "@/features/search/SearchButton";
 import { SIDEBAR_ID, useSidebar } from "@/features/sidebar/sidebar-context";
 import type { User } from "@/lib/api/types";
+import { NotificationBell } from "./NotificationBell";
 import { useTopNavSlotRef } from "./slot";
 import { UserMenu } from "./UserMenu";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-/** Bar above the page: sidebar toggle, page title slot, search (Ctrl/Cmd+K), user menu. */
+/** Bar above the page: sidebar toggle, page title slot, search (Ctrl/Cmd+K), notifications, user menu. */
 export function TopNav({ user }: { user: User }) {
   const { isDesktop, open, toggle } = useSidebar();
   const slotRef = useTopNavSlotRef();
@@ -41,6 +42,7 @@ export function TopNav({ user }: { user: User }) {
       {/* Page title slot (see TopNavSlot). */}
       <div ref={slotRef} className="flex min-w-0 flex-1 items-center gap-2" />
       <SearchButton />
+      <NotificationBell />
       <UserMenu user={user} />
     </header>
   );

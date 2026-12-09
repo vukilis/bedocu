@@ -60,6 +60,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] Top nav bar on the right: user button (avatar + username + arrow icon) → dropdown **Settings, Archive, Attachments, About, Logout**
 - [x] Theme provider (light / dark / system) driven by user preference
 - [x] Responsive behavior: sidebar as overlay on narrow screens
+- [x] Responsive Settings, Admin, Archive and Attachments pages (375 px without horizontal scroll): page tab strips show only the active tab's label below `sm` (`TAB_LIST`/`TAB_LABEL` in `components/ui/tabs.tsx`); hidden table columns move into the first cell; cards use `px-4` below `sm`
 - [x] Avatar image in the top nav once `GET /me` returns the avatar URL (Phase 7). `UserAvatar` already takes `src`
 - [x] Phase 5: if the editor binds Ctrl/Cmd+B to bold, call `preventDefault()` in that handler. The sidebar toggle skips events that were already handled
 - [x] Phase 7: extend `PATCH /api/v1/me/preferences` (today it accepts only `theme`) and use `useThemePreference` on the settings page
@@ -106,6 +107,7 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] **Version history**: list versions (date, author), view a version read-only, diff against current (Monaco diff editor), restore
 - [x] **Copy link**: copies `BEDOCU_BASE_URL/d/<doc-id>` to clipboard + toast (public link option comes in Phase 9)
 - [x] Footer: "Last modified — <date per user prefs> — by <username>"
+- [x] Footer stats on the right (read view and editor): words, characters, paragraphs, reading time (`features/editor/stats.ts`, Markdown syntax not counted, ~220 words/min)
 - [x] Image paste / drag-drop in editor → upload as attachment → insert a relative Markdown link (`../` per folder level of the document, see AGENTS.md)
 - [x] Editor toolbar **Attach files** button (paperclip, multiple files, `accept` = allowed upload types). Placement rule for picked, pasted and dropped files (decided 2026-12-07): images are embedded at the caret (current line), other files are linked as a paragraph at the end of the note; a failed upload removes its placeholder line
 - [ ] Verify in a browser: attach image at caret, attach PDF → appended at end, mixed selection, failed upload (too large) leaves no stray line
@@ -169,6 +171,12 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [x] **Account management:** Delete account (password confirmation; owned categories transfer to the first admin; documents stay, attributed to "deleted user"; last admin blocked), **Backup** → streams a zip of all readable `.md` files **and their attachments** (`<category>/[<folder>/]<doc>.md`, `<category>/_attachments/...`) and triggers the browser download
 - [x] **Backup import** (Settings → Account → Import backup): `POST /api/v1/me/backup/import` restores a backup zip (own or from another instance) into matching writable categories or new owned ones, with a conflict mode (keep mine / replace / keep both) and a per-file report. Backup zips now carry a `.bedocu.json` manifest so names and titles survive. Tests: `TestBackupImportRoundTrip`, `TestBackupImportForeignZip`, `TestBackupImportRejects`, `notes` import tests
 - [x] Preferences defaults come from server config; stored per user in `user_preferences`
+- [x] **Viewer insights** (2026-12-08): the read view records who read a note (`document_views`, migration `00010`; reopening within 30 min counts once) and writers see a **Viewers** popover (views, readers, per user last read and count; `GET/POST /api/v1/documents/{id}/views`, `internal/insights`). Settings → Preferences → Privacy → **Viewer insights** (`viewer_insights`, default `defaults.viewer_insights` / `BEDOCU_DEFAULT_VIEWER_INSIGHTS`) opts a user out: their views are not recorded, past ones are hidden, and they see no insights. Tests: `TestViewerInsightsAPI`, `TestViewerInsightsDefaultOff`, `TestRecordCountsAfterGap`
+- [x] **Viewer presence** (2026-12-08): read view heartbeats `PUT /api/v1/documents/{id}/presence` (30 s, lease 75 s, in memory); writers see who is reading the note right now as avatars with a green ring in the toolbar and "Viewing now" + ring in the Viewers popover. Opted-out users are never shown. Tests: `TestPresenceAPI`, `TestPresenceLapses`
+- [x] **@mentions, note links, backlinks, notifications** (2026-12-08): `@` in the editor (Monaco suggest) offers the category's readers (`GET /api/v1/categories/{id}/members`) and notes; a note is inserted as a relative `.md` link. Links follow renames/moves of notes, folders and categories (`document_links`, files rewritten) and saves heal stale ones (`document_paths`). Read view: in-app note links, mention chips, **Linked from** (`GET /api/v1/documents/{id}/backlinks`). Bell in the top bar (`/api/v1/me/notifications`, `internal/notify`, 90-day retention). Migration `00011`. 2026-12-09: red "new" badge cleared by opening the panel (`seen_at`, `POST .../seen`, migration `00012`) and × to dismiss (`DELETE .../{id}`). Tests: `TestLinksFollowMoves`, `TestMentionNotifications`, `TestReconcileIndexesRefs`, `TestBacklinksAndMembersAPI`, `TestNotificationsAPI`, `mentions.test.ts`
+- [x] **Follow a note** (2026-12-09): bell toggle in the read view (`GET/PUT/DELETE /api/v1/documents/{id}/subscription`, read access); a save by someone else that changes content or title notifies followers who can read it (kind `change`, one unread per user and note, `notes.ChangeNotifyGap`). Migration `00013`. Tests: `TestSubscriptionNotifications`, `TestSubscriptionAPI`
+- [x] **Silent notifications** (2026-12-09): preference `silent_notifications` (default `defaults.silent_notifications`, env `BEDOCU_DEFAULT_SILENT_NOTIFICATIONS`, migration `00014`). Notifications are still recorded and listed, but `unseen` is reported as 0 (no badge, crossed-out bell); changing the preference marks everything seen. Tests: `TestSilentNotificationsAPI`
+- [x] **Note options menu (⋮)** (2026-12-09): `DocumentMenu` in the read view and editor header lists Duplicate, Subscribe, Templatize, Split view, Present and Export (Markdown, HTML, TextBundle, Print). Only Subscribe works; the rest are disabled with "Soon". On phones (< md) the header keeps only Share and Viewers (plus Edit / Done / Save); Linked from, Version history and Archive move into the menu (`ArchiveDialog` is controlled for that). Nothing opens sideways on phones: Export is listed inline and Linked from opens a bottom sheet
 
 ### Follow-ups found in Phase 7
 
@@ -176,6 +184,11 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
 - [ ] Audit entries are written in batches (≤ 1 s), so the newest action can be missing from the log table right after it happens. Consider a `Flush` before `GET /me/logs` if users notice
 - [ ] Avatars are served only to their owner and admins (`GET /api/v1/users/{id}/avatar`). Show other users' avatars (version history, editor footer) once there is a "can see this user" rule, e.g. shared categories
 - [ ] Log filter by user shows only accounts that still exist; entries of deleted users show "—" (anonymous failed sign-ins show the attempted username from `meta`)
+- [ ] Mentions: notifications are in-app only (no e-mail); there is no per-user opt-out yet
+- [ ] Follow a note: no auto-follow (e.g. for the author or after editing) and no list of followed notes in Settings; a moved/renamed-only save and outside edits (reconcile) notify nobody
+- [ ] Note options menu: implement Duplicate, Templatize, Split view, Present and Export (Markdown, HTML, TextBundle, Print); they are listed but disabled
+- [ ] Note links: a rename rewrites linking files without a version bump, so it does not show in their history; links inside inline code spans are rewritten too (only fenced code is skipped)
+- [ ] Viewer insights: no retention yet (one row per reader and note, so it stays small); add a cleanup if old reads should expire
 - [ ] Verify `docker compose` with the avatars volume: `data/avatars/` is created at startup inside the `data/` bind mount (checked only with the binary)
 
 ## Phase 8 — Archive, Attachments, About
@@ -327,6 +340,7 @@ defaults:
   time_format: 24h
   first_day_of_week: monday
   autosave: true
+  viewer_insights: true
   note_text_size: 16
   syntax_theme: github-dark
 ```

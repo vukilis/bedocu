@@ -52,10 +52,24 @@ export const queryKeys = {
   about: ["about"] as const,
   /** GET /search?q=&category= (first page). */
   search: (q: string, categoryId: number) => ["search", q, categoryId] as const,
+  /** GET /documents/{id}/views (viewer insights, all loaded pages). */
+  views: (docId: number) => ["documents", docId, "views"] as const,
   /** GET /documents/{id}/shares (live public links). */
   shares: (docId: number) => ["documents", docId, "shares"] as const,
   /** GET /admin/shares (all loaded pages). */
   adminShares: ["admin", "shares"] as const,
+  /** GET /documents/{id}/backlinks (notes that link here). */
+  backlinks: (docId: number) => ["documents", docId, "backlinks"] as const,
+  /** GET /documents/{id}/subscription (do I follow the note?). */
+  subscription: (docId: number) => ["documents", docId, "subscription"] as const,
+  /** GET /categories/{id}/members (users who can read it: @mentions). */
+  categoryMembers: (categoryId: number) => ["categoryMembers", categoryId] as const,
+  /** Prefix of every notification query (list + unread count). */
+  notificationsAll: ["notifications"] as const,
+  /** GET /me/notifications (all loaded pages). */
+  notifications: ["notifications", "list"] as const,
+  /** GET /me/notifications/unread. */
+  notificationsUnread: ["notifications", "unread"] as const,
   /** GET /public/shares/{token}. */
   publicShare: (token: string) => ["publicShare", token] as const,
 };

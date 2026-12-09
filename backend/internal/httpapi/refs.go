@@ -1,0 +1,310 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/notify"
+	"github.com/vukilis/bedocu/internal/rbac"
+)
+
+// Links between notes, @mentions and notifications (decided 2026-12-08).
+
+// Backlink is a note that links to another one.
+// Keep in sync with Backlink in frontend/src/lib/api/types.ts.
+type Backlink struct {
+	ID         int64  `json:"id"`
+	CategoryID int64  `json:"category_id"`
+	Folder     string `json:"folder"`
+	Slug       string `json:"slug"`
+	Title      string `json:"title"`
+	UpdatedAt  int64  `json:"updated_at"`
+}
+
+// BacklinksResponse is the body of GET /api/v1/documents/{id}/backlinks.
+type BacklinksResponse struct {
+	Items []Backlink `json:"items"`
+}
+
+// CategoryMember is a user who can read a category (@mention autocomplete).
+// Keep in sync with CategoryMember in frontend/src/lib/api/types.ts.
+type CategoryMember struct {
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+// CategoryMembersResponse is the body of GET /api/v1/categories/{id}/members.
+type CategoryMembersResponse struct {
+	Items []CategoryMember `json:"items"`
+}
+
+// Notification is one entry of the notification list. Timestamps are unix ms.
+// Keep in sync with Notification in frontend/src/lib/api/types.ts.
+type Notification struct {
+	ID       int64    `json:"id"`
+	Kind     string   `json:"kind"`  // "mention" | "change"
+	Actor    *UserRef `json:"actor"` // null = deleted user
+	Document struct {
+		ID    int64  `json:"id"`
+		Title string `json:"title"`
+	} `json:"document"`
+	CreatedAt int64  `json:"created_at"`
+	ReadAt    *int64 `json:"read_at"`
+}
+
+// NotificationPage is the body of GET /api/v1/me/notifications.
+type NotificationPage struct {
+	Items      []Notification `json:"items"`
+	Unread     int64          `json:"unread"`
+	Unseen     int64          `json:"unseen"`
+	NextCursor *string        `json:"next_cursor"`
+}
+
+// UnreadResponse is the body of GET /api/v1/me/notifications/unread.
+// Keep in sync with NotificationCounts in frontend/src/lib/api/types.ts.
+type UnreadResponse struct {
+	Unread int64 `json:"unread"`
+	// Unseen: unread ones that arrived since the panel was last opened (the bell's badge).
+	Unseen int64 `json:"unseen"`
+}
+
+// SubscriptionResponse is the body of GET/PUT/DELETE
+// /api/v1/documents/{id}/subscription.
+// Keep in sync with SubscriptionResponse in frontend/src/lib/api/types.ts.
+type SubscriptionResponse struct {
+	Subscribed bool `json:"subscribed"`
+}
+
+// MarkReadRequest is the body of POST /api/v1/me/notifications/read:
+// one notification (id), the ones about a note (document_id), or all (neither).
+type MarkReadRequest struct {
+	ID         int64 `json:"id"`
+	DocumentID int64 `json:"document_id"`
+}
+
+func registerRefRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/documents/{id}/backlinks", handleBacklinks(d))
+	api.HandleFunc("GET /api/v1/categories/{id}/members", handleCategoryMembers(d))
+}
+
+func registerNotificationRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/me/notifications", handleListNotifications(d))
+	api.HandleFunc("GET /api/v1/me/notifications/unread", handleUnreadNotifications(d))
+	api.HandleFunc("POST /api/v1/me/notifications/read", handleMarkNotificationsRead(d))
+	api.HandleFunc("POST /api/v1/me/notifications/seen", handleMarkNotificationsSeen(d))
+	api.HandleFunc("DELETE /api/v1/me/notifications/{id}", handleDeleteNotification(d))
+	api.HandleFunc("GET /api/v1/documents/{id}/subscription", handleGetSubscription(d))
+	api.HandleFunc("PUT /api/v1/documents/{id}/subscription", handleSetSubscription(d, true))
+	api.HandleFunc("DELETE /api/v1/documents/{id}/subscription", handleSetSubscription(d, false))
+}
+
+// GET /api/v1/documents/{id}/backlinks: the notes that link to this one,
+// limited to categories the caller can read. Needs read access to the note.
+func handleBacklinks(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _, ok := authorizeDocument(w, r, d, rbac.Read)
+		if !ok {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		rows, err := d.Notes.Backlinks(r.Context(), id, u.ID, u.IsAdmin())
+		if err != nil {
+			internalError(w, r, d, "backlinks", err)
+			return
+		}
+		out := BacklinksResponse{Items: make([]Backlink, len(rows))}
+		for i, b := range rows {
+			out.Items[i] = Backlink{ID: b.ID, CategoryID: b.CategoryID, Folder: b.Folder, Slug: b.Slug, Title: b.Title, UpdatedAt: b.UpdatedAt}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// GET /api/v1/categories/{id}/members: the active users who can read the
+// category, for the editor's @mention autocomplete and the preview's mention
+// chips. Needs read access to the category.
+func handleCategoryMembers(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok || !authorize(w, r, d, rbac.Read, id) {
+			return
+		}
+		rows, err := d.Notes.CategoryReaders(r.Context(), id)
+		if err != nil {
+			internalError(w, r, d, "category members", err)
+			return
+		}
+		out := CategoryMembersResponse{Items: make([]CategoryMember, len(rows))}
+		for i, m := range rows {
+			out.Items[i] = CategoryMember{ID: m.ID, Username: m.Username, DisplayName: m.DisplayName}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// GET /api/v1/me/notifications?cursor=&limit=: newest first, plus the unread count.
+func handleListNotifications(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFromContext(r.Context())
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		rows, next, err := d.Notify.List(r.Context(), u.ID, u.IsAdmin(), r.URL.Query().Get("cursor"), limit)
+		if errors.Is(err, notify.ErrInvalid) {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid cursor")
+			return
+		}
+		if err != nil {
+			internalError(w, r, d, "list notifications", err)
+			return
+		}
+		counts, err := notificationCounts(r, d, u.ID, u.IsAdmin())
+		if err != nil {
+			internalError(w, r, d, "unread notifications", err)
+			return
+		}
+		out := NotificationPage{Items: make([]Notification, len(rows)), Unread: counts.Unread, Unseen: counts.Unseen}
+		for i, n := range rows {
+			it := Notification{ID: n.ID, Kind: n.Kind, Actor: userRef(n.ActorID, n.ActorUsername), CreatedAt: n.CreatedAt, ReadAt: n.ReadAt}
+			it.Document.ID, it.Document.Title = n.DocumentID, n.DocumentTitle
+			out.Items[i] = it
+		}
+		if next != "" {
+			out.NextCursor = &next
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// notificationCounts is the bell's counts for userID. With silent
+// notifications on, nothing counts as unseen, so the bell shows no badge.
+func notificationCounts(r *http.Request, d Deps, userID int64, isAdmin bool) (notify.Counts, error) {
+	c, err := d.Notify.Unread(r.Context(), userID, isAdmin)
+	if err != nil || d.Prefs == nil || c.Unseen == 0 {
+		return c, err
+	}
+	p, err := d.Prefs.Get(r.Context(), userID)
+	if err != nil {
+		return notify.Counts{}, err
+	}
+	if p.SilentNotifications {
+		c.Unseen = 0
+	}
+	return c, nil
+}
+
+// GET /api/v1/me/notifications/unread: the bell's counts (polled by the client).
+func handleUnreadNotifications(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFromContext(r.Context())
+		c, err := notificationCounts(r, d, u.ID, u.IsAdmin())
+		if err != nil {
+			internalError(w, r, d, "unread notifications", err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, UnreadResponse{Unread: c.Unread, Unseen: c.Unseen})
+	}
+}
+
+// POST /api/v1/me/notifications/seen: the panel was opened; clears the bell's badge. 204.
+func handleMarkNotificationsSeen(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := d.Notify.MarkSeen(r.Context(), auth.UserFromContext(r.Context()).ID); err != nil {
+			internalError(w, r, d, "mark notifications seen", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// DELETE /api/v1/me/notifications/{id}: dismisses one of the caller's
+// notifications. 204; someone else's or an unknown id is 404.
+func handleDeleteNotification(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		err := d.Notify.Delete(r.Context(), auth.UserFromContext(r.Context()).ID, id)
+		if errors.Is(err, notify.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		if err != nil {
+			internalError(w, r, d, "delete notification", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// POST /api/v1/me/notifications/read {id | document_id}: marks the caller's
+// notifications read (all of them without either field). 204.
+func handleMarkNotificationsRead(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req MarkReadRequest
+		if !decodeJSON(w, r, 1<<10, &req) {
+			return
+		}
+		if req.ID < 0 || req.DocumentID < 0 {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid id")
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		var err error
+		if req.DocumentID > 0 {
+			err = d.Notify.MarkDocumentRead(r.Context(), u.ID, req.DocumentID)
+		} else {
+			err = d.Notify.MarkRead(r.Context(), u.ID, req.ID)
+		}
+		if err != nil {
+			internalError(w, r, d, "mark notifications read", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// GET /api/v1/documents/{id}/subscription: whether the caller follows the
+// note. Needs read access.
+func handleGetSubscription(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _, ok := authorizeDocument(w, r, d, rbac.Read)
+		if !ok {
+			return
+		}
+		on, err := d.Notify.Subscribed(r.Context(), auth.UserFromContext(r.Context()).ID, id)
+		if err != nil {
+			internalError(w, r, d, "get subscription", err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, SubscriptionResponse{Subscribed: on})
+	}
+}
+
+// PUT|DELETE /api/v1/documents/{id}/subscription: follow or stop following
+// the note; a change by someone else then notifies the caller. Needs read
+// access; an archived note can't be followed (404), only unfollowed.
+func handleSetSubscription(d Deps, on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, meta, ok := authorizeDocument(w, r, d, rbac.Read)
+		if !ok {
+			return
+		}
+		if on && meta.ArchivedAt != nil {
+			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		if err := d.Notify.SetSubscribed(r.Context(), auth.UserFromContext(r.Context()).ID, id, on); err != nil {
+			internalError(w, r, d, "set subscription", err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, SubscriptionResponse{Subscribed: on})
+	}
+}

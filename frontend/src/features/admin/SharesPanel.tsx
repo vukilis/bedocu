@@ -77,8 +77,8 @@ export function SharesPanel() {
               <TableRow>
                 <TableHead>Note</TableHead>
                 <TableHead className="hidden md:table-cell">Created</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead className="w-20">
+                <TableHead className="hidden sm:table-cell">Expires</TableHead>
+                <TableHead className="w-0">
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
@@ -86,17 +86,23 @@ export function SharesPanel() {
             <TableBody>
               {shares.data.map((s) => (
                 <TableRow key={s.id}>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <div className="flex min-w-0 flex-col">
                       <Link
                         to="/d/$docId"
                         params={{ docId: String(s.document_id) }}
-                        className="truncate font-medium underline-offset-4 hover:underline"
+                        className="break-words font-medium underline-offset-4 hover:underline"
                       >
                         {s.document_title || "Untitled"}
                       </Link>
-                      <span className="truncate text-muted-foreground text-xs">
+                      <span className="break-words text-muted-foreground text-xs">
                         {s.category_name}
+                        <span className="sm:hidden">
+                          {" · "}
+                          {s.expires_at === null
+                            ? "never expires"
+                            : `expires ${formatDateTime(s.expires_at, prefs)}`}
+                        </span>
                       </span>
                     </div>
                   </TableCell>
@@ -108,7 +114,7 @@ export function SharesPanel() {
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden sm:table-cell">
                     {s.expires_at === null ? "Never" : formatDateTime(s.expires_at, prefs)}
                   </TableCell>
                   <TableCell>

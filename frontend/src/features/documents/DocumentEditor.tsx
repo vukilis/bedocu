@@ -4,6 +4,7 @@ import {
   ArchiveIcon,
   BookOpenIcon,
   ColumnsIcon,
+  EllipsisVerticalIcon,
   EyeIcon,
   HistoryIcon,
   LinkIcon,
@@ -32,7 +33,13 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FormatAction } from "@/features/editor/format";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
-import { rebaseAttachmentLinks, relativeFromFolder, uploadMarkdown } from "@/features/editor/links";
+import {
+  noteDir,
+  rebaseAttachmentLinks,
+  rebaseNoteLinks,
+  relativeFromFolder,
+  uploadMarkdown,
+} from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
 import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
 import type { ScrollPos } from "@/features/editor/scroll-sync";
@@ -48,8 +55,7 @@ import { apiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
 import { lockHolder } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
-import type { Document } from "@/lib/api/types";
-import { formatDateTime } from "@/lib/datetime";
+import type { Category, Document } from "@/lib/api/types";
 import { documentPath } from "@/lib/doc-path";
 import { loadJSON, saveJSON } from "@/lib/storage";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
@@ -57,11 +63,15 @@ import { cn } from "@/lib/utils";
 import { CategorySelect } from "./CategorySelect";
 import { ConflictDialog } from "./ConflictDialog";
 import { ArchiveButton, IconButton } from "./DocumentActions";
+import { DocumentMenu } from "./DocumentMenu";
+import { DocumentStats } from "./DocumentStats";
 import { useEditLock } from "./edit-lock";
 import { FolderInput } from "./FolderInput";
+import { LastModified } from "./LastModified";
 import { LeaveGuard } from "./LeaveGuard";
 import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
+import { useNoteRefs } from "./note-refs";
 import { ShareMenu } from "./ShareMenu";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
@@ -230,6 +240,8 @@ interface ShellProps {
    * category is not saved yet (the server rebases the links on save).
    */
   linkBase?: { categoryId: number | null; folder: string };
+  /** The saved note (absent for a new one): left out of the "@" note suggestions. */
+  docId?: number;
 }
 
 /** Title / category / folder header, toolbar, Monaco + preview, footer. */
@@ -244,6 +256,7 @@ function EditorShell({
   onSave,
   onClose,
   linkBase,
+  docId,
 }: ShellProps) {
   const titleId = useId();
   const categoryId = useId();
@@ -262,6 +275,8 @@ function EditorShell({
   const format = (a: FormatAction) => handle.current?.format(a);
   const fileInput = useRef<HTMLInputElement>(null);
   const accept = useClientConfig().data?.allowed_upload_types.join(",");
+  const at = linkBase ?? draft;
+  const refs = useNoteRefs(at.categoryId, at.folder, docId);
 
   return (
     <div
@@ -374,6 +389,7 @@ function EditorShell({
                 uploadFile={readOnly ? undefined : uploadFile}
                 onScrollSync={(p) => previewScroll.current?.(p)}
                 onSave={onSave}
+                mentionSuggestions={readOnly ? undefined : refs.suggestions}
               />
             </Suspense>
           </div>
@@ -383,8 +399,11 @@ function EditorShell({
             <Preview
               className={cn("min-h-0 min-w-0", showEditor && "border-l")}
               source={draft.content}
-              categoryId={(linkBase ?? draft).categoryId}
-              folder={(linkBase ?? draft).folder}
+              categoryId={at.categoryId}
+              folder={at.folder}
+              noteDir={refs.dir}
+              mentions={refs.mentions}
+              me={refs.me}
               syntaxTheme={ep.syntaxTheme}
               fontSize={ep.fontSize}
               scrollRef={showEditor ? previewScroll : undefined}
@@ -394,7 +413,7 @@ function EditorShell({
         )}
       </div>
       {footer && (
-        <div className="flex min-h-8 flex-wrap items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
+        <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
           {footer}
         </div>
       )}
@@ -591,20 +610,26 @@ export function NewDocumentEditor({
                 <LinkIcon />
               </IconButton>
             )}
-            <IconButton label={`Version history — ${needsSave}`} onClick={() => {}} disabled>
-              <HistoryIcon />
-            </IconButton>
-            <IconButton label={`Archive note — ${needsSave}`} onClick={() => {}} disabled>
-              <ArchiveIcon />
+            <span className="hidden md:contents">
+              <IconButton label={`Version history — ${needsSave}`} onClick={() => {}} disabled>
+                <HistoryIcon />
+              </IconButton>
+              <IconButton label={`Archive note — ${needsSave}`} onClick={() => {}} disabled>
+                <ArchiveIcon />
+              </IconButton>
+            </span>
+            <IconButton label={`More options — ${needsSave}`} onClick={() => {}} disabled>
+              <EllipsisVerticalIcon />
             </IconButton>
           </>
         }
         footer={
           <>
             <span>New note</span>
-            <span className="ml-auto" aria-live="polite">
+            <span className="ml-auto shrink-0 whitespace-nowrap" aria-live="polite">
               {create.isPending ? "Saving…" : "Not saved yet"}
             </span>
+            <DocumentStats content={draft.content} />
           </>
         }
       />
@@ -735,10 +760,19 @@ export function DocumentEditor({ doc }: { doc: Document }) {
             if (d === sent) return { ...d, ...normalized };
             // Keep edits made during the save; rebase their links like the server did.
             if (saved.content === sent.content) return d;
-            return {
-              ...d,
-              content: rebaseAttachmentLinks(d.content, b.draft.folder, saved.folder),
-            };
+            const cats = qc.getQueryData<Category[]>(queryKeys.categories);
+            const slug = (id: number | null) => cats?.find((c) => c.id === id)?.slug;
+            const fromSlug = slug(b.draft.categoryId);
+            const toSlug = slug(saved.category_id);
+            let content = rebaseAttachmentLinks(d.content, b.draft.folder, saved.folder);
+            if (fromSlug && toSlug) {
+              content = rebaseNoteLinks(
+                content,
+                noteDir(fromSlug, b.draft.folder),
+                noteDir(toSlug, saved.folder),
+              );
+            }
+            return { ...d, content };
           });
           setFailed(null);
           unversioned.current = mode === "auto";
@@ -861,6 +895,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         onSave={() => save("explicit")}
         onClose={close}
         linkBase={base.draft}
+        docId={doc.id}
         actions={
           <>
             <Button
@@ -901,10 +936,18 @@ export function DocumentEditor({ doc }: { doc: Document }) {
               </Button>
             )}
             <ShareMenu doc={doc} canWrite={!readOnly} />
-            <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
-              <HistoryIcon />
-            </IconButton>
-            {!readOnly && !locked && <ArchiveButton doc={doc} />}
+            {/* Phones: history and archive move into the ⋮ menu. */}
+            <span className="hidden md:contents">
+              <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
+                <HistoryIcon />
+              </IconButton>
+              {!readOnly && !locked && <ArchiveButton doc={doc} />}
+            </span>
+            <DocumentMenu
+              doc={doc}
+              onHistory={() => setHistoryOpen(true)}
+              canArchive={!readOnly && !locked}
+            />
           </>
         }
         banner={
@@ -937,15 +980,13 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         }
         footer={
           <>
-            <span>
-              Last modified — {formatDateTime(doc.updated_at, ep.prefs)} — by{" "}
-              {doc.updated_by?.username ?? "deleted user"}
-            </span>
+            <LastModified at={doc.updated_at} by={doc.updated_by?.username} prefs={ep.prefs} />
             {!readOnly && (
-              <span className="ml-auto" aria-live="polite">
+              <span className="ml-auto shrink-0 whitespace-nowrap" aria-live="polite">
                 {status}
               </span>
             )}
+            <DocumentStats content={draft.content} className={readOnly ? "ml-auto" : undefined} />
           </>
         }
       />

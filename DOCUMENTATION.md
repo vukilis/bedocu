@@ -5,15 +5,22 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
 
 ## Contents
 
-- [Deploy with Docker Compose](#deploy-with-docker-compose)
-- [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
-- [Optional features](#optional-features)
-- [Update](#update)
-- [Back up and restore](#back-up-and-restore)
-- [Recover the admin account](#recover-the-admin-account)
-- [Without Docker](#without-docker)
-- [Development](#development)
-- [Publishing the image](#publishing-the-image)
+- [BeDocu documentation](#bedocu-documentation)
+  - [Contents](#contents)
+  - [Deploy with Docker Compose](#deploy-with-docker-compose)
+    - [1. Get the compose file](#1-get-the-compose-file)
+    - [2. Configure](#2-configure)
+    - [3. Prepare the data directories](#3-prepare-the-data-directories)
+    - [4. Start](#4-start)
+    - [What lives where](#what-lives-where)
+  - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
+  - [Optional features](#optional-features)
+  - [Update](#update)
+  - [Back up and restore](#back-up-and-restore)
+  - [Recover the admin account](#recover-the-admin-account)
+  - [Without Docker](#without-docker)
+  - [Development](#development)
+  - [Publishing the image](#publishing-the-image)
 
 ## Deploy with Docker Compose
 
@@ -25,8 +32,9 @@ Requirements: Docker with the Compose plugin. Prebuilt multi-arch images
 | GitHub Container Registry | `ghcr.io/vukilis/bedocu` |
 | Docker Hub | `docker.io/vukilis97/bedocu` |
 
-Tags: `latest` (newest release), `X.Y.Z` (one release), `X.Y` (newest patch of a
-minor version), `edge` (the `main` branch, not a release).
+Tags: `latest` (newest build: the last release or the `main` branch, whichever was
+pushed last), `X.Y.Z` (one release), `X.Y` (newest patch of a minor version),
+`edge` (the `main` branch, not a release). Pin `X.Y.Z` for a stable install.
 
 ### 1. Get the compose file
 
@@ -101,7 +109,7 @@ To build the image from a checkout instead of pulling it, add the build override
 (it also mounts the checkout's `config.yaml`):
 
 ```sh
-BEDOCU_VERSION=$(git describe --tags --always) \
+BEDOCU_VERSION=$(git describe --tags --abbrev=0) \
 BEDOCU_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
 docker compose -f compose.yml -f compose.build.yml up -d --build
 ```
@@ -260,22 +268,8 @@ with an SBOM and a build provenance attestation.
 | Trigger | Tags pushed |
 | --- | --- |
 | Tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `X` (from 1.0 on), `latest` (not for pre-releases like `v1.0.0-rc.1`) |
-| Push to `main` | `edge`, `sha-<commit>` |
+| Push to `main` | `latest`, `edge`, `sha-<commit>` |
 | Pull request | Nothing; the image is only built |
-
-One-time setup:
-
-1. On Docker Hub, create the repository `vukilis97/bedocu` and a personal access token
-   with **Read, Write, Delete** scope (Delete is needed to update the repository
-   description from the README).
-2. In the GitHub repository, under **Settings → Secrets and variables → Actions**,
-   add the **repository secrets** `DOCKERHUB_USERNAME` (`vukilis97`) and
-   `DOCKERHUB_TOKEN`. To publish to another Docker Hub repository, add the
-   repository variable `DOCKERHUB_IMAGE` (e.g. `myname/bedocu`). GHCR uses the
-   built-in `GITHUB_TOKEN`.
-3. After the first push, open the package on GitHub (**Packages → bedocu →
-   Package settings**) and set its visibility to **Public**, so `docker pull`
-   works without a login.
 
 Release:
 
@@ -283,7 +277,3 @@ Release:
 git tag -a v0.9.0 -m v0.9.0
 git push origin v0.9.0
 ```
-
-Build locally with `just image` (BuildKit; the Nix shell provides `docker-buildx`),
-or `just image linux/arm64` to check the cross-build. Verify a published image with
-`gh attestation verify oci://ghcr.io/vukilis/bedocu:0.9.0 --owner vukilis`.

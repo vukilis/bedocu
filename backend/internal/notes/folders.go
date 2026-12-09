@@ -88,8 +88,16 @@ func (s *Service) RenameFolder(ctx context.Context, catID int64, folder, name st
 			return "", 0, fmt.Errorf("rename folder dir: %w", err)
 		}
 	}
-	moved, err := s.db.Write.RenameFolder(ctx, gen.RenameFolderParams{
-		NewFolder: newFolder, OldFolder: old, NewPrefix: newRel + "/", OldPrefix: oldRel + "/", CategoryID: catID,
+	var moved int64
+	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		var err error
+		moved, err = q.RenameFolder(ctx, gen.RenameFolderParams{
+			NewFolder: newFolder, OldFolder: old, NewPrefix: newRel + "/", OldPrefix: oldRel + "/", CategoryID: catID,
+		})
+		if err != nil {
+			return err
+		}
+		return retargetLinks(ctx, q, oldRel, newRel, true)
 	})
 	if err != nil {
 		if ex {
@@ -99,5 +107,6 @@ func (s *Service) RenameFolder(ctx context.Context, catID int64, folder, name st
 		}
 		return "", 0, fmt.Errorf("rename folder: %w", err)
 	}
+	s.relinkSources(ctx, newRel, true)
 	return newFolder, moved, nil
 }

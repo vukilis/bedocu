@@ -76,6 +76,13 @@ export function UserMenu({ user }: { user: User }) {
               <SettingsIcon /> Settings
             </Link>
           </DropdownMenuItem>
+          {user.is_admin && (
+            <DropdownMenuItem asChild>
+              <Link to="/admin">
+                <ShieldIcon /> Admin
+              </Link>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem asChild>
             <Link to="/archive">
               <ArchiveIcon /> Archive
@@ -91,13 +98,6 @@ export function UserMenu({ user }: { user: User }) {
               <InfoIcon /> About
             </Link>
           </DropdownMenuItem>
-          {user.is_admin && (
-            <DropdownMenuItem asChild>
-              <Link to="/admin">
-                <ShieldIcon /> Admin
-              </Link>
-            </DropdownMenuItem>
-          )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">

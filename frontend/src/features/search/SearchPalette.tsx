@@ -159,7 +159,7 @@ export function SearchPalette({
         >
           {query === "" ? (
             <p className="px-3 py-6 text-center text-muted-foreground text-sm">
-              Search titles and text. Diacritics are optional: “dorde” finds “Đorđe”.
+              Search titles and text.
             </p>
           ) : search.isError ? (
             <p role="alert" className="px-3 py-6 text-center text-destructive text-sm">

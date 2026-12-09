@@ -343,14 +343,18 @@ func (s *Service) RenameCategory(ctx context.Context, id int64, name string) (ge
 		}); err != nil {
 			return err
 		}
-		return q.ReplaceCategoryPathPrefix(ctx, gen.ReplaceCategoryPathPrefixParams{
+		if err := q.ReplaceCategoryPathPrefix(ctx, gen.ReplaceCategoryPathPrefixParams{
 			NewPrefix: ArchiveDir + "/" + newSlug + "/", OldPrefix: ArchiveDir + "/" + c.Slug + "/", CategoryID: id,
-		})
+		}); err != nil {
+			return err
+		}
+		return retargetLinks(ctx, q, c.Slug, newSlug, true)
 	})
 	if err != nil {
 		undo()
 		return gen.Category{}, fmt.Errorf("rename category: %w", err)
 	}
+	s.relinkSources(ctx, newSlug, true)
 	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
 	return c, nil
 }
@@ -584,6 +588,8 @@ type CreateInput struct {
 	Folder  string
 	Title   string
 	Content string
+	// Quiet: mentions notify nobody (backup import).
+	Quiet bool
 }
 
 // CreateDocument writes a new document file and its row (version 1, with a
@@ -624,6 +630,13 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	if err != nil {
 		return Document{}, err
 	}
+	dir := path.Dir(rel)
+	if in.Content, err = rewriteNoteLinks(ctx, s.db.Read, in.Content, dir, dir); err != nil {
+		return Document{}, fmt.Errorf("create document: %w", err)
+	}
+	if err := s.checkContent(in.Content); err != nil {
+		return Document{}, err
+	}
 	data := []byte(in.Content)
 	fi, err := s.store.WriteAtomic(rel, data)
 	if err != nil {
@@ -644,6 +657,9 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
 			CategoryID: &cat.ID, Folder: &folder,
 		}); err != nil {
+			return err
+		}
+		if err := syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now); err != nil {
 			return err
 		}
 		return FTSIndex(ctx, tx, id, title, in.Content)
@@ -672,6 +688,8 @@ type UpdateInput struct {
 	// links resolve from there); nil means the document's current location.
 	// RestoreVersion sets it to the version's location.
 	From *Location
+	// Quiet: mentions and subscriptions notify nobody (backup import).
+	Quiet bool
 }
 
 // Location is where a document's content lives: a category and a folder
@@ -729,9 +747,33 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	var linked []string
 	if folder != from.Folder || in.CategoryID != from.CategoryID {
 		in.Content, linked = RebaseAttachmentLinks(in.Content, from.Folder, folder)
-		if err := s.checkContent(in.Content); err != nil {
-			return Document{}, err
-		}
+	}
+	cat, err := s.db.Read.GetCategory(ctx, in.CategoryID)
+	if err != nil {
+		return Document{}, notFound(err)
+	}
+	// Note links: rebased like attachment links, and healed when they point
+	// at a path a note has left.
+	toDir, err := FolderRel(cat.Slug, folder)
+	if err != nil {
+		return Document{}, err
+	}
+	fromDir := toDir
+	if from.CategoryID == cur.CategoryID {
+		fromDir, err = FolderRel(strings.SplitN(cur.Path, "/", 2)[0], from.Folder)
+	} else if fc, ferr := s.db.Read.GetCategory(ctx, from.CategoryID); ferr == nil {
+		fromDir, err = FolderRel(fc.Slug, from.Folder)
+	} else if !errors.Is(ferr, sql.ErrNoRows) {
+		err = ferr
+	}
+	if err != nil {
+		return Document{}, fmt.Errorf("update document: %w", err)
+	}
+	if in.Content, err = rewriteNoteLinks(ctx, s.db.Read, in.Content, fromDir, toDir); err != nil {
+		return Document{}, fmt.Errorf("update document: %w", err)
+	}
+	if err := s.checkContent(in.Content); err != nil {
+		return Document{}, err
 	}
 	data := []byte(in.Content)
 	hash := hashContent(data)
@@ -750,10 +792,6 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		return cur, nil
 	}
 
-	cat, err := s.db.Read.GetCategory(ctx, in.CategoryID)
-	if err != nil {
-		return Document{}, notFound(err)
-	}
 	keep := ""
 	if cat.ID == cur.CategoryID && folder == cur.Folder {
 		keep = cur.Slug
@@ -832,6 +870,19 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		if err := FTSIndex(ctx, tx, id, title, in.Content); err != nil {
 			return err
 		}
+		if err := syncRefs(ctx, q, id, toDir, in.Content, actorOf(uid, in.Quiet), now); err != nil {
+			return err
+		}
+		if actor := actorOf(uid, in.Quiet); actor != nil && (hash != cur.ContentHash || title != cur.Title) {
+			if err := notifySubscribers(ctx, q, id, actor, now); err != nil {
+				return err
+			}
+		}
+		if moved {
+			if err := retargetLinks(ctx, q, cur.Path, rel, false); err != nil {
+				return err
+			}
+		}
 		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave,
 			Location{CategoryID: cat.ID, Folder: folder})
 	})
@@ -852,8 +903,17 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 			}
 		}
 		s.pruneEmptyFolders(ctx, cur.Path)
+		s.relinkSources(ctx, rel, false)
 	}
 	return s.loadDocument(ctx, s.db.Write, id)
+}
+
+// actorOf is who notifications of a save come from (nil: nobody is notified).
+func actorOf(uid *int64, quiet bool) *int64 {
+	if quiet {
+		return nil
+	}
+	return uid
 }
 
 // MoveDocument moves a document at expectedVersion (otherwise *ConflictError)

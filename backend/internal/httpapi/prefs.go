@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
@@ -66,6 +67,15 @@ func handlePatchPrefs(d Deps) http.HandlerFunc {
 			d.Logger.ErrorContext(r.Context(), "update preferences", "err", err)
 			WriteError(w, http.StatusInternalServerError, CodeInternal, "internal error")
 			return
+		}
+		if d.Insights != nil && !p.ViewerInsights {
+			d.Insights.LeaveAll(u.ID) // opted out: no longer shown as online
+		}
+		if d.Notify != nil && slices.Contains(changed, "silent_notifications") {
+			// What arrived while silent stays quiet once the badge is back.
+			if err := d.Notify.MarkSeen(r.Context(), u.ID); err != nil {
+				d.Logger.ErrorContext(r.Context(), "mark notifications seen", "err", err)
+			}
 		}
 		if len(changed) > 0 {
 			record(d, r, audit.Entry{Category: audit.CatSettings, Action: "preferences_update", Meta: map[string]any{"changed": changed}})

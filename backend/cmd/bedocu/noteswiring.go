@@ -45,6 +45,7 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, l
 		"skipped", st.Skipped,
 		"search_indexed", st.SearchIndexed,
 		"search_removed", st.SearchRemoved,
+		"refs_indexed", st.RefsIndexed,
 	)
 	return svc, store.Close, nil
 }

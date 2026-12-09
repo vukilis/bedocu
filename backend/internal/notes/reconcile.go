@@ -27,6 +27,7 @@ type ReconcileStats struct {
 	Unchanged         int // files whose size and mtime matched (no read)
 	SearchIndexed     int // documents added to the search index by the final repair pass
 	SearchRemoved     int // stale search index entries dropped
+	RefsIndexed       int // notes whose links and mentions were indexed (see syncPendingRefs)
 }
 
 // Reconcile brings the DB in line with the notes directory. It runs at
@@ -158,6 +159,11 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 	// index active ones that have none (e.g. the first start after the FTS
 	// migration).
 	if st.SearchIndexed, st.SearchRemoved, err = s.syncFTS(ctx); err != nil {
+		return st, fmt.Errorf("reconcile: %w", err)
+	}
+	// Links and mentions of notes not indexed yet (the first start after
+	// migration 00011).
+	if st.RefsIndexed, err = s.syncPendingRefs(ctx); err != nil {
 		return st, fmt.Errorf("reconcile: %w", err)
 	}
 	return st, nil
@@ -335,6 +341,9 @@ func (s *Service) reconcileKnown(ctx context.Context, row gen.ListDocumentsForRe
 		}); err != nil {
 			return err
 		}
+		if err := syncRefs(ctx, q, row.ID, noteDir(row.Path), string(b), nil, s.now().UnixMilli()); err != nil {
+			return err
+		}
 		if row.ArchivedAt != nil {
 			return nil
 		}
@@ -403,6 +412,9 @@ func (s *Service) indexFile(ctx context.Context, cat gen.Category, folder, name 
 			ContentHash: hashContent(b), FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 		})
 		if err != nil {
+			return err
+		}
+		if err := syncRefs(ctx, q, id, noteDir(rel), string(b), nil, s.now().UnixMilli()); err != nil {
 			return err
 		}
 		return FTSIndex(ctx, tx, id, title, string(b))

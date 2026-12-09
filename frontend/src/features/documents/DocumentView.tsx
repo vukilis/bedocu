@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { HistoryIcon, LockIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
@@ -10,14 +10,23 @@ import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { useMe } from "@/lib/api/auth";
 import { useCategories } from "@/lib/api/categories";
+import { usePresence, useRecordView } from "@/lib/api/insights";
 import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
+import { useMarkNotificationsRead, useUnreadNotifications } from "@/lib/api/refs";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
+import { BacklinksButton } from "./Backlinks";
 import { ArchiveButton, IconButton } from "./DocumentActions";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
+import { DocumentMenu } from "./DocumentMenu";
+import { DocumentStats } from "./DocumentStats";
+import { LastModified } from "./LastModified";
 import { documentLink } from "./links";
+import { useNoteRefs } from "./note-refs";
 import { ShareMenu } from "./ShareMenu";
+import { SubscribeButton } from "./SubscribeButton";
+import { OnlineViewers, ViewerInsightsButton } from "./ViewerInsights";
 
 const Preview = lazy(loadPreview);
 
@@ -57,6 +66,18 @@ function ContentSkeleton() {
   );
 }
 
+/** Opening a note marks my notifications about it read (once per note). */
+function useMarkNoteNotificationsRead(docId: number) {
+  const unread = (useUnreadNotifications().data?.unread ?? 0) > 0;
+  const { mutate } = useMarkNotificationsRead();
+  const done = useRef<number | null>(null);
+  useEffect(() => {
+    if (!unread || done.current === docId) return;
+    done.current = docId;
+    mutate({ document_id: docId });
+  }, [docId, unread, mutate]);
+}
+
 /**
  * /docs/<path>: the default, read-only view of a note: rendered Markdown, no Monaco.
  * "Edit" (or E) opens /docs/<path>?edit=true for users who can write the category.
@@ -71,6 +92,10 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const canWrite = category?.can_write ?? false;
   const syntaxTheme = prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME;
   const fontSize = prefs?.note_text_size ?? 16;
+  const insights = prefs?.viewer_insights === true;
+  useRecordView(doc.id, insights);
+  // Other readers right now (shown to writers only; the server decides).
+  const online = usePresence(doc.id, insights);
 
   useEditShortcut(canWrite, onEdit);
   // Who is editing the note (writers only: it tells them Edit would be read-only).
@@ -78,6 +103,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const me = useMe().data;
   // Archiving a note someone else is editing is refused (423), so hide it.
   const editor = useOtherEditor(lock?.user);
+  const refs = useNoteRefs(doc.category_id, doc.folder);
+  useMarkNoteNotificationsRead(doc.id);
 
   return (
     <>
@@ -95,11 +122,14 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 title={`Editing since ${formatDateTime(lock.since, prefs)}`}
               >
                 <LockIcon className="size-3.5 text-amber-600" aria-hidden="true" />
-                {lock.user.id === me?.id
-                  ? "You are editing in another tab"
-                  : `${lock.user.username} is editing`}
+                <span className="sr-only sm:not-sr-only">
+                  {lock.user.id === me?.id
+                    ? "You are editing in another tab"
+                    : `${lock.user.username} is editing`}
+                </span>
               </span>
             )}
+            <OnlineViewers users={online} />
             {canWrite && category && (
               <Link
                 {...documentLink(doc, category.slug, true)}
@@ -113,11 +143,25 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 Edit
               </Link>
             )}
+            {/* Phones: only Share and Viewers stay outside the ⋮ menu. */}
+            <span className="hidden md:contents">
+              <BacklinksButton docId={doc.id} />
+              <SubscribeButton docId={doc.id} />
+            </span>
             <ShareMenu doc={doc} canWrite={canWrite} />
-            <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
-              <HistoryIcon />
-            </IconButton>
-            {canWrite && !editor && <ArchiveButton doc={doc} />}
+            {canWrite && insights && <ViewerInsightsButton docId={doc.id} prefs={prefs} />}
+            <span className="hidden md:contents">
+              <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
+                <HistoryIcon />
+              </IconButton>
+              {canWrite && !editor && <ArchiveButton doc={doc} />}
+            </span>
+            <DocumentMenu
+              doc={doc}
+              onHistory={() => setHistoryOpen(true)}
+              canArchive={canWrite && !editor}
+              backlinks
+            />
           </div>
         </div>
         {doc.missing && (
@@ -147,17 +191,18 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
               source={doc.content}
               categoryId={doc.category_id}
               folder={doc.folder}
+              noteDir={refs.dir}
+              mentions={refs.mentions}
+              me={refs.me}
               syntaxTheme={syntaxTheme}
               fontSize={fontSize}
               delay={0}
             />
           </Suspense>
         )}
-        <div className="flex min-h-8 flex-wrap items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
-          <span>
-            Last modified — {formatDateTime(doc.updated_at, prefs)} — by{" "}
-            {doc.updated_by?.username ?? "deleted user"}
-          </span>
+        <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
+          <LastModified at={doc.updated_at} by={doc.updated_by?.username} prefs={prefs} />
+          <DocumentStats content={doc.content} className="ml-auto" />
         </div>
       </div>
       <VersionHistory

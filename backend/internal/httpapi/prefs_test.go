@@ -109,14 +109,14 @@ func TestPatchPreferences(t *testing.T) {
 func TestPatchPreferencesAllFields(t *testing.T) {
 	e, cookie := newPrefsEnv(t)
 	body := `{"theme":"dark","date_format":"YYYY-MM-DD","time_format":"12h","first_day_of_week":"sunday",` +
-		`"autosave":false,"note_text_size":20,"syntax_theme":"nord"}`
+		`"autosave":false,"note_text_size":20,"syntax_theme":"nord","viewer_insights":false,"silent_notifications":true}`
 	rec := e.do(http.MethodPatch, "/api/v1/me/preferences", body, withCookie(cookie))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 	want := prefs.Preferences{
 		Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h", FirstDayOfWeek: "sunday",
-		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
+		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord", SilentNotifications: true,
 	}
 	if got := decodePrefs(t, rec.Body.Bytes()); got != want {
 		t.Fatalf("PATCH response %+v, want %+v", got, want)

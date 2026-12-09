@@ -1,5 +1,6 @@
 // Live Markdown preview: markdown-it (raw HTML off) → DOMPurify, with shiki
 // code highlighting loaded on demand. Default export for React.lazy.
+import { useRouter } from "@tanstack/react-router";
 import DOMPurify from "dompurify";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
@@ -37,7 +38,16 @@ export interface PreviewProps {
   delay?: number;
   /** Serve attachments from this URL prefix instead of the category API (public share page). */
   attachmentBase?: string;
+  /** The note's directory under notes/ ("<category-slug>/<folder>"): links to other notes work in-app. */
+  noteDir?: string;
+  /** Lower-case usernames shown as mention chips. */
+  mentions?: ReadonlySet<string>;
+  /** My username (lower case), highlighted when mentioned. */
+  me?: string;
 }
+
+/** In-app links (notes) navigate inside the SPA instead of reloading the page. */
+const IN_APP_LINK = /^\/(?:docs|d)\//;
 
 interface HighlightState {
   h: HighlighterCore | null;
@@ -57,7 +67,11 @@ export default function Preview({
   className,
   delay = DEBOUNCE_MS,
   attachmentBase,
+  noteDir,
+  mentions,
+  me,
 }: PreviewProps) {
+  const router = useRouter();
   const [html, setHtml] = useState("");
   const [loads, setLoads] = useState(0); // bumps when grammars arrive → re-render
   const ref = useRef<HTMLElement>(null);
@@ -102,7 +116,7 @@ export default function Preview({
     const render = () => {
       const s = hl.current;
       s.missing.clear();
-      const env: RenderEnv = { categoryId, folder, attachmentBase };
+      const env: RenderEnv = { categoryId, folder, attachmentBase, noteDir, mentions, me };
       setHtml(DOMPurify.sanitize(renderMarkdown(md, source, env), { ADD_ATTR: ["target"] }));
       if (s.missing.size > 0) {
         const theme = s.theme;
@@ -121,7 +135,46 @@ export default function Preview({
     }
     const t = window.setTimeout(render, delay);
     return () => window.clearTimeout(t);
-  }, [md, source, categoryId, folder, attachmentBase, syntaxTheme, loads, delay]);
+  }, [
+    md,
+    source,
+    categoryId,
+    folder,
+    attachmentBase,
+    noteDir,
+    mentions,
+    me,
+    syntaxTheme,
+    loads,
+    delay,
+  ]);
+
+  // Links to other notes navigate inside the SPA (a plain click; a
+  // modified click opens a tab as usual). Links are focusable themselves, so
+  // Enter fires the same click.
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    const onClick = (e: MouseEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      ) {
+        return;
+      }
+      const a = e.target instanceof Element ? e.target.closest("a") : null;
+      const href = a?.getAttribute("href");
+      if (!href || !IN_APP_LINK.test(href) || a?.target) return;
+      e.preventDefault();
+      router.history.push(href);
+    };
+    el.addEventListener("click", onClick);
+    return () => el.removeEventListener("click", onClick);
+  }, [router]);
 
   // New HTML, or a block changed size (an image loaded, the pane resized):
   // the measured block positions are stale.

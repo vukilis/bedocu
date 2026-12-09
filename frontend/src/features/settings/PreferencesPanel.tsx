@@ -235,6 +235,57 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
           </div>
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Notifications</CardTitle>
+          <CardDescription>
+            How the bell in the top bar tells you about @mentions and edits.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y">
+          <div className="flex items-start gap-3 py-3">
+            <Checkbox
+              id={`${id}-silent`}
+              checked={prefs.silent_notifications}
+              onCheckedChange={(c) => save({ silent_notifications: c === true })}
+              className="mt-0.5"
+            />
+            <div className="flex flex-col gap-0.5">
+              <Label htmlFor={`${id}-silent`}>Silent mode</Label>
+              <p className="text-muted-foreground text-xs">
+                Notifications still arrive in the bell's list, but without the red badge. Whatever
+                arrives while silent mode is on stays quiet after you turn it off.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Privacy</CardTitle>
+          <CardDescription>What others can see about your reading.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y">
+          <div className="flex items-start gap-3 py-3">
+            <Checkbox
+              id={`${id}-insights`}
+              checked={prefs.viewer_insights}
+              onCheckedChange={(c) => save({ viewer_insights: c === true })}
+              className="mt-0.5"
+            />
+            <div className="flex flex-col gap-0.5">
+              <Label htmlFor={`${id}-insights`}>Viewer insights</Label>
+              <p className="text-muted-foreground text-xs">
+                Records which notes you read, so people who can edit a note see that you read it and
+                when, and shows you who read the notes you can edit. Turn it off to stop recording
+                and hide your past reads; you then don't see viewers either.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

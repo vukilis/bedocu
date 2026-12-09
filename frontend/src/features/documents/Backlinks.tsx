@@ -1,0 +1,51 @@
+import { Link } from "@tanstack/react-router";
+import { Link2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useCategories } from "@/lib/api/categories";
+import { useBacklinks } from "@/lib/api/refs";
+import { documentLink } from "./links";
+
+/**
+ * "Linked from": the notes (in categories I can read) that link to this one.
+ * Hidden while there are none.
+ */
+export function BacklinksButton({ docId }: { docId: number }) {
+  const backlinks = useBacklinks(docId).data ?? [];
+  const categories = useCategories().data;
+  if (backlinks.length === 0) return null;
+  const label = `Linked from ${backlinks.length} ${backlinks.length === 1 ? "note" : "notes"}`;
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" className="gap-1 px-2" aria-label={label} title={label}>
+          <Link2Icon />
+          <span className="text-xs tabular-nums">{backlinks.length}</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-1">
+        <h2 className="px-2 pt-1 pb-2 font-semibold text-sm">Linked from</h2>
+        <ul className="max-h-80 overflow-y-auto">
+          {backlinks.map((b) => {
+            const cat = categories?.find((c) => c.id === b.category_id);
+            if (!cat) return null;
+            return (
+              <li key={b.id}>
+                <Link
+                  {...documentLink(b, cat.slug)}
+                  className="block rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+                >
+                  <span className="block truncate font-medium">{b.title || "Untitled"}</span>
+                  <span className="block truncate text-muted-foreground text-xs">
+                    {b.folder ? `${cat.name} / ${b.folder}` : cat.name}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}

@@ -3,8 +3,8 @@ import { PageTitle } from "@/features/topnav/slot";
 import { useCategories } from "@/lib/api/categories";
 import { usePreferences } from "@/lib/api/preferences";
 import type { DocumentSummary } from "@/lib/api/types";
-import { formatDateTime } from "@/lib/datetime";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
+import { LastModified } from "./LastModified";
 
 /**
  * A note in a view-only category: the user's role shows the category and its
@@ -33,11 +33,8 @@ export function DocumentViewOnly({ doc }: { doc: DocumentSummary }) {
             Ask an admin for read access to {category ? `“${category.name}”` : "this category"}.
           </p>
         </div>
-        <div className="flex min-h-8 flex-wrap items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
-          <span>
-            Last modified — {formatDateTime(doc.updated_at, prefs)} — by{" "}
-            {doc.updated_by?.username ?? "deleted user"}
-          </span>
+        <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
+          <LastModified at={doc.updated_at} by={doc.updated_by?.username} prefs={prefs} />
         </div>
       </div>
     </>

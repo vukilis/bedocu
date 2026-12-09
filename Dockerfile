@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # bedocu: one static binary (Go + embedded SPA) on distroless, ~25 MB.
-#   docker build --build-arg VERSION=$(git describe --tags --always) \
+#   docker build --build-arg VERSION=$(git describe --tags --abbrev=0) \
 #                --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
 #                --build-arg VCS_REF=$(git rev-parse HEAD) -t bedocu .
 #

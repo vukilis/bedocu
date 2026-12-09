@@ -128,7 +128,7 @@ function RoleCard({
 }) {
   return (
     <Card className="gap-4 py-4">
-      <CardHeader className="px-4">
+      <CardHeader className="sm:px-4">
         <CardTitle className="flex items-center gap-2">
           {role.name}
           {role.builtin && <Badge variant="secondary">built-in</Badge>}
@@ -158,7 +158,7 @@ function RoleCard({
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="px-4">
+      <CardContent className="sm:px-4">
         {role.id === ADMIN_ROLE_ID ? (
           <p className="text-muted-foreground text-sm">Full access to every category.</p>
         ) : (
@@ -194,11 +194,14 @@ function Bindings({ role }: { role: Role }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Category</TableHead>
-                  <TableHead className="w-16 text-center" title="Titles only, no content">
+                  <TableHead
+                    className="w-12 px-1 sm:w-16 sm:px-2 text-center"
+                    title="Titles only, no content"
+                  >
                     View
                   </TableHead>
-                  <TableHead className="w-16 text-center">Read</TableHead>
-                  <TableHead className="w-16 text-center">Write</TableHead>
+                  <TableHead className="w-12 px-1 sm:w-16 sm:px-2 text-center">Read</TableHead>
+                  <TableHead className="w-12 px-1 sm:w-16 sm:px-2 text-center">Write</TableHead>
                   <TableHead className="w-10">
                     <span className="sr-only">Remove</span>
                   </TableHead>
@@ -207,30 +210,30 @@ function Bindings({ role }: { role: Role }) {
               <TableBody>
                 {role.bindings.map((b) => (
                   <TableRow key={b.category_id}>
-                    <TableCell>
-                      {b.category_name}
-                      <span className="ml-1.5 text-muted-foreground text-xs">
+                    <TableCell className="whitespace-normal">
+                      <span className="break-words">{b.category_name}</span>
+                      <span className="block text-muted-foreground text-xs sm:ml-1.5 sm:inline">
                         owner {b.owner_username || "—"}
                       </span>
                     </TableCell>
                     {/* Write → read → view: ticking a level ticks the ones before it,
                         unticking one unticks the ones after it; unticking view
                         removes the binding. */}
-                    <TableCell className="text-center">
+                    <TableCell className="px-1 text-center sm:px-2">
                       <Checkbox
                         aria-label={`View ${b.category_name}`}
                         checked={b.can_view}
                         onCheckedChange={(c) => (c === true ? update(b, "view") : remove(b))}
                       />
                     </TableCell>
-                    <TableCell className="text-center">
+                    <TableCell className="px-1 text-center sm:px-2">
                       <Checkbox
                         aria-label={`Read ${b.category_name}`}
                         checked={b.can_read}
                         onCheckedChange={(c) => update(b, c === true ? "read" : "view")}
                       />
                     </TableCell>
-                    <TableCell className="text-center">
+                    <TableCell className="px-1 text-center sm:px-2">
                       <Checkbox
                         aria-label={`Write ${b.category_name}`}
                         checked={b.can_write}
@@ -291,7 +294,11 @@ function AddBinding({ role }: { role: Role }) {
       }}
     >
       <Select value={categoryId} onValueChange={setCategoryId}>
-        <SelectTrigger size="sm" className="w-56" aria-label={`Category to add to ${role.name}`}>
+        <SelectTrigger
+          size="sm"
+          className="w-full sm:w-56"
+          aria-label={`Category to add to ${role.name}`}
+        >
           <SelectValue placeholder="Add a category…" />
         </SelectTrigger>
         <SelectContent>
@@ -307,7 +314,7 @@ function AddBinding({ role }: { role: Role }) {
         value={access}
         onValueChange={(v) => setAccess(v === "write" || v === "view" ? v : "read")}
       >
-        <SelectTrigger size="sm" className="w-36" aria-label="Access">
+        <SelectTrigger size="sm" className="flex-1 sm:w-36 sm:flex-none" aria-label="Access">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

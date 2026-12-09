@@ -59,10 +59,32 @@ func RebaseAttachmentLinks(content, from, to string) (string, []string) {
 		return content, nil
 	}
 	var (
-		out   strings.Builder
 		names []string
 		seen  = map[string]bool{}
-		fence string // the open fence marker, "" outside code blocks
+	)
+	out := mapLinkTargets(content, func(target string) (string, bool) {
+		name, suffix := attachmentName(from, target)
+		if name == "" {
+			return "", false
+		}
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+		return attachmentLink(to, name) + suffix, true
+	})
+	return out, names
+}
+
+// mapLinkTargets calls fn with the target of every inline link, image and
+// reference definition outside fenced code blocks (without the <> of an
+// angle-bracketed target). When fn returns ok, its result replaces the
+// target (brackets kept). Content without a change is returned as is.
+func mapLinkTargets(content string, fn func(target string) (string, bool)) string {
+	var (
+		out     strings.Builder
+		fence   string // the open fence marker, "" outside code blocks
+		changed bool
 	)
 	out.Grow(len(content) + 64)
 	rewrite := func(line string, re *regexp.Regexp) string {
@@ -78,39 +100,50 @@ func RebaseAttachmentLinks(content, from, to string) (string, []string) {
 			if strings.HasPrefix(target, "<") {
 				target, open, close = target[1:len(target)-1], "<", ">"
 			}
-			name, suffix := attachmentName(from, target)
-			if name == "" {
+			repl, ok := fn(target)
+			if !ok || repl == target {
 				continue
 			}
-			if !seen[name] {
-				seen[name] = true
-				names = append(names, name)
-			}
+			changed = true
 			b.WriteString(line[last:start])
-			b.WriteString(open + attachmentLink(to, name) + suffix + close)
+			b.WriteString(open + repl + close)
 			last = end
+		}
+		if last == 0 {
+			return line
 		}
 		b.WriteString(line[last:])
 		return b.String()
 	}
+	forEachLine(content, func(line string, code bool) {
+		if code {
+			out.WriteString(line)
+			return
+		}
+		out.WriteString(rewrite(rewrite(line, refDefRe), inlineLinkRe))
+	}, &fence)
+	if !changed {
+		return content
+	}
+	return out.String()
+}
+
+// forEachLine calls fn with every line of content (newline included) and
+// whether it belongs to a fenced code block (fence lines count as code).
+func forEachLine(content string, fn func(line string, code bool), fence *string) {
 	for line := range strings.SplitAfterSeq(content, "\n") {
 		if m := fenceRe.FindStringSubmatch(line); m != nil {
 			marker := m[1]
 			switch {
-			case fence == "":
-				fence = marker
-			case marker[0] == fence[0] && len(marker) >= len(fence) &&
+			case *fence == "":
+				*fence = marker
+			case marker[0] == (*fence)[0] && len(marker) >= len(*fence) &&
 				strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), string(marker[0]))) == "":
-				fence = ""
+				*fence = ""
 			}
-			out.WriteString(line)
+			fn(line, true)
 			continue
 		}
-		if fence != "" {
-			out.WriteString(line)
-			continue
-		}
-		out.WriteString(rewrite(rewrite(line, refDefRe), inlineLinkRe))
+		fn(line, *fence != "")
 	}
-	return out.String(), names
 }

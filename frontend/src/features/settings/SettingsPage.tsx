@@ -5,7 +5,14 @@ import {
   UserCogIcon,
   UserIcon,
 } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  TAB_LABEL,
+  TAB_LIST,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
 import { PageTitle } from "@/features/topnav/slot";
 import { AccountPanel } from "./AccountPanel";
 import { LogsPanel } from "./LogsPanel";
@@ -37,10 +44,10 @@ export function SettingsPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: 
             if (isTab(v)) onTabChange(v);
           }}
         >
-          <TabsList className="max-w-full overflow-x-auto overflow-y-hidden">
+          <TabsList className={TAB_LIST}>
             {TABS.map(({ value, label, icon: Icon }) => (
-              <TabsTrigger key={value} value={value}>
-                <Icon /> {label}
+              <TabsTrigger key={value} value={value} title={label}>
+                <Icon /> <span className={TAB_LABEL}>{label}</span>
               </TabsTrigger>
             ))}
           </TabsList>

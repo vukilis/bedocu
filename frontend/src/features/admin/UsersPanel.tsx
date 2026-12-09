@@ -90,7 +90,7 @@ export function UsersPanel() {
               <TableRow>
                 <TableHead>User</TableHead>
                 <TableHead>Roles</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="hidden sm:table-cell">Status</TableHead>
                 <TableHead className="hidden md:table-cell">Last active</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Categories</TableHead>
                 <TableHead className="w-10">
@@ -110,8 +110,13 @@ export function UsersPanel() {
                             (you)
                           </span>
                         )}
+                        {u.disabled && (
+                          <Badge variant="destructive" className="ml-1.5 sm:hidden">
+                            Disabled
+                          </Badge>
+                        )}
                       </span>
-                      <span className="max-w-56 truncate text-muted-foreground text-xs">
+                      <span className="max-w-40 truncate text-muted-foreground text-xs sm:max-w-56">
                         {[u.display_name !== u.username && u.display_name, u.email]
                           .filter(Boolean)
                           .join(" · ")}
@@ -127,7 +132,7 @@ export function UsersPanel() {
                       ))}
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden sm:table-cell">
                     {u.disabled ? (
                       <Badge variant="destructive">Disabled</Badge>
                     ) : (

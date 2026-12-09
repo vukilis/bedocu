@@ -64,10 +64,24 @@ type Document struct {
 	Folder      string `json:"folder"`
 }
 
+type DocumentLink struct {
+	SourceID   int64  `json:"source_id"`
+	TargetPath string `json:"target_path"`
+}
+
+type DocumentMention struct {
+	DocumentID int64 `json:"document_id"`
+	UserID     int64 `json:"user_id"`
+}
+
 type DocumentPath struct {
 	Path       string `json:"path"`
 	DocumentID int64  `json:"document_id"`
 	CreatedAt  int64  `json:"created_at"`
+}
+
+type DocumentRefsPending struct {
+	DocumentID int64 `json:"document_id"`
 }
 
 type DocumentShare struct {
@@ -78,6 +92,12 @@ type DocumentShare struct {
 	CreatedAt  int64  `json:"created_at"`
 	ExpiresAt  *int64 `json:"expires_at"`
 	RevokedAt  *int64 `json:"revoked_at"`
+}
+
+type DocumentSubscription struct {
+	UserID     int64 `json:"user_id"`
+	DocumentID int64 `json:"document_id"`
+	CreatedAt  int64 `json:"created_at"`
 }
 
 type DocumentVersion struct {
@@ -93,9 +113,28 @@ type DocumentVersion struct {
 	CategoryID  *int64  `json:"category_id"`
 }
 
+type DocumentView struct {
+	DocumentID    int64 `json:"document_id"`
+	UserID        int64 `json:"user_id"`
+	FirstViewedAt int64 `json:"first_viewed_at"`
+	LastViewedAt  int64 `json:"last_viewed_at"`
+	ViewCount     int64 `json:"view_count"`
+}
+
 type DocumentsFt struct {
 	Title   string `json:"title"`
 	Content string `json:"content"`
+}
+
+type Notification struct {
+	ID         int64  `json:"id"`
+	UserID     int64  `json:"user_id"`
+	Kind       string `json:"kind"`
+	DocumentID int64  `json:"document_id"`
+	ActorID    *int64 `json:"actor_id"`
+	CreatedAt  int64  `json:"created_at"`
+	ReadAt     *int64 `json:"read_at"`
+	SeenAt     *int64 `json:"seen_at"`
 }
 
 type Role struct {
@@ -134,15 +173,17 @@ type User struct {
 }
 
 type UserPreference struct {
-	UserID         int64   `json:"user_id"`
-	Theme          *string `json:"theme"`
-	DateFormat     *string `json:"date_format"`
-	TimeFormat     *string `json:"time_format"`
-	FirstDayOfWeek *string `json:"first_day_of_week"`
-	Autosave       *bool   `json:"autosave"`
-	NoteTextSize   *int64  `json:"note_text_size"`
-	SyntaxTheme    *string `json:"syntax_theme"`
-	UpdatedAt      int64   `json:"updated_at"`
+	UserID              int64   `json:"user_id"`
+	Theme               *string `json:"theme"`
+	DateFormat          *string `json:"date_format"`
+	TimeFormat          *string `json:"time_format"`
+	FirstDayOfWeek      *string `json:"first_day_of_week"`
+	Autosave            *bool   `json:"autosave"`
+	NoteTextSize        *int64  `json:"note_text_size"`
+	SyntaxTheme         *string `json:"syntax_theme"`
+	UpdatedAt           int64   `json:"updated_at"`
+	ViewerInsights      *bool   `json:"viewer_insights"`
+	SilentNotifications *bool   `json:"silent_notifications"`
 }
 
 type UserRole struct {
