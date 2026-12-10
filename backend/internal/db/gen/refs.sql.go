@@ -34,7 +34,7 @@ DELETE FROM document_links WHERE source_id = ?1
 // Links between notes and @mentions (migration 00011). Written by
 // internal/notes (refs.go) in the transaction that saves a note.
 //
-// "Can read category c" for a user u below is the readable predicate of
+// "Can read project c" for a user u below is the readable predicate of
 // permissions.sql, written for an arbitrary user (role 1 = built-in admin).
 func (q *Queries) DeleteDocumentLinks(ctx context.Context, sourceID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteDocumentLinks, sourceID)
@@ -109,16 +109,16 @@ func (q *Queries) InsertDocumentMention(ctx context.Context, arg InsertDocumentM
 }
 
 const listBacklinks = `-- name: ListBacklinks :many
-SELECT s.id, s.category_id, s.folder, s.slug, s.title, s.updated_at
+SELECT s.id, s.project_id, s.folder, s.slug, s.title, s.updated_at
 FROM documents t
 JOIN document_links l ON l.target_path = t.path
 JOIN documents s ON s.id = l.source_id
-JOIN categories c ON c.id = s.category_id
+JOIN projects c ON c.id = s.project_id
 WHERE t.id = ?1 AND s.id <> t.id AND s.archived_at IS NULL
   AND (c.owner_id = ?2 OR 1 = CAST(?3 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?2 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?2 AND cp.project_id = c.id AND cp.can_read = 1
   ))
 ORDER BY s.title COLLATE NOCASE, s.id
 LIMIT ?4
@@ -132,15 +132,15 @@ type ListBacklinksParams struct {
 }
 
 type ListBacklinksRow struct {
-	ID         int64  `json:"id"`
-	CategoryID int64  `json:"category_id"`
-	Folder     string `json:"folder"`
-	Slug       string `json:"slug"`
-	Title      string `json:"title"`
-	UpdatedAt  int64  `json:"updated_at"`
+	ID        int64  `json:"id"`
+	ProjectID int64  `json:"project_id"`
+	Folder    string `json:"folder"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
-// Active notes that link to document_id, in categories the user can read.
+// Active notes that link to document_id, in projects the user can read.
 func (q *Queries) ListBacklinks(ctx context.Context, arg ListBacklinksParams) ([]ListBacklinksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBacklinks,
 		arg.DocumentID,
@@ -157,62 +157,12 @@ func (q *Queries) ListBacklinks(ctx context.Context, arg ListBacklinksParams) ([
 		var i ListBacklinksRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.CategoryID,
+			&i.ProjectID,
 			&i.Folder,
 			&i.Slug,
 			&i.Title,
 			&i.UpdatedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCategoryReaders = `-- name: ListCategoryReaders :many
-SELECT u.id, u.username, u.display_name
-FROM users u, categories c
-WHERE c.id = ?1 AND u.disabled_at IS NULL
-  AND (c.owner_id = u.id
-       OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
-       OR EXISTS (
-            SELECT 1 FROM category_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.category_id = c.id AND cp.can_read = 1
-       ))
-ORDER BY u.username
-LIMIT ?2
-`
-
-type ListCategoryReadersParams struct {
-	CategoryID int64 `json:"category_id"`
-	Lim        int64 `json:"lim"`
-}
-
-type ListCategoryReadersRow struct {
-	ID          int64  `json:"id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-}
-
-// Active users who can read the category (the @mention autocomplete).
-func (q *Queries) ListCategoryReaders(ctx context.Context, arg ListCategoryReadersParams) ([]ListCategoryReadersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCategoryReaders, arg.CategoryID, arg.Lim)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListCategoryReadersRow{}
-	for rows.Next() {
-		var i ListCategoryReadersRow
-		if err := rows.Scan(&i.ID, &i.Username, &i.DisplayName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -341,6 +291,56 @@ func (q *Queries) ListPendingRefs(ctx context.Context, lim int64) ([]ListPending
 	return items, nil
 }
 
+const listProjectReaders = `-- name: ListProjectReaders :many
+SELECT u.id, u.username, u.display_name
+FROM users u, projects c
+WHERE c.id = ?1 AND u.disabled_at IS NULL
+  AND (c.owner_id = u.id
+       OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
+       OR EXISTS (
+            SELECT 1 FROM project_permissions cp
+            JOIN user_roles ur ON ur.role_id = cp.role_id
+            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
+       ))
+ORDER BY u.username
+LIMIT ?2
+`
+
+type ListProjectReadersParams struct {
+	ProjectID int64 `json:"project_id"`
+	Lim       int64 `json:"lim"`
+}
+
+type ListProjectReadersRow struct {
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+// Active users who can read the project (the @mention autocomplete).
+func (q *Queries) ListProjectReaders(ctx context.Context, arg ListProjectReadersParams) ([]ListProjectReadersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectReaders, arg.ProjectID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectReadersRow{}
+	for rows.Next() {
+		var i ListProjectReadersRow
+		if err := rows.Scan(&i.ID, &i.Username, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mentionableUserID = `-- name: MentionableUserID :one
 SELECT id FROM users WHERE username = ?1 AND disabled_at IS NULL
 `
@@ -366,7 +366,7 @@ type RetargetLinksParams struct {
 }
 
 // Rows whose target lies in [lo, hi) move to new_prefix + the rest of the
-// path (a renamed note: lo = old path; a renamed folder or category: lo = the
+// path (a renamed note: lo = old path; a renamed folder or project: lo = the
 // old directory prefix). OR IGNORE: a source that already links to the new
 // path keeps that row; DeleteLinksInRange drops the leftovers.
 func (q *Queries) RetargetLinks(ctx context.Context, arg RetargetLinksParams) error {

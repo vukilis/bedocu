@@ -34,7 +34,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
-		// Document paths (/docs/<category>/<note>) must not leak to external
+		// Document paths (/docs/<project>/<note>) must not leak to external
 		// sites through links in a note.
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")

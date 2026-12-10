@@ -4,10 +4,10 @@ import { isApiError } from "./client";
 export function apiErrorMessage(error: unknown, fallback = "Something went wrong."): string {
   if (!isApiError(error)) return fallback;
   switch (error.code) {
-    case "category_name_taken":
-      return "You already have a category with this name.";
-    case "category_not_empty":
-      return "The category still has documents (including archived ones). Move or delete them first.";
+    case "project_name_taken":
+      return "You already have a project with this name.";
+    case "project_not_empty":
+      return "The project still has documents (including archived ones). Move or delete them first.";
     case "folder_taken":
       return "A folder with this name already exists here.";
     case "version_conflict":

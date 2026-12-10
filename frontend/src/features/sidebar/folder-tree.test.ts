@@ -5,7 +5,7 @@ import { buildFolderTree, folderAncestors, folderPaths } from "./folder-tree";
 
 const doc = (id: number, folder: string, title = `doc ${id}`): DocumentSummary => ({
   id,
-  category_id: 1,
+  project_id: 1,
   folder,
   title,
   slug: `doc-${id}`,

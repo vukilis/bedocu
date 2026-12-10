@@ -14,10 +14,10 @@ import (
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
-// Attachment files live at notes/<category-slug>/_attachments/<stored-name>.
+// Attachment files live at notes/<project-slug>/_attachments/<stored-name>.
 // Uploads are first streamed to notes/.uploads/ (a dot directory, ignored by
-// reconcile) without any lock, then renamed into the category directory
-// under the service's read lock, so a concurrent category rename (write
+// reconcile) without any lock, then renamed into the project directory
+// under the service's read lock, so a concurrent project rename (write
 // lock) never leaves a file behind in the old directory.
 
 // UploadsDir holds staged (in-flight) uploads below the notes root.
@@ -140,10 +140,10 @@ func (s *Store) CopyFile(from, to string) (bool, error) {
 }
 
 // copyLinkedAttachments copies the attachments a moving document links to
-// from category from to category to (files whose source is gone are
+// from project from to project to (files whose source is gone are
 // skipped). It returns the stored names now present in to, and the relative
 // paths it created, for rollback.
-func (s *Service) copyLinkedAttachments(ctx context.Context, from, to gen.Category, names []string) (present, created []string, err error) {
+func (s *Service) copyLinkedAttachments(ctx context.Context, from, to gen.Project, names []string) (present, created []string, err error) {
 	for _, name := range names {
 		src, err := AttachmentRel(from.Slug, name)
 		if err != nil {
@@ -188,14 +188,14 @@ func (s *Store) Open(rel string) (*os.File, error) {
 }
 
 // CommitAttachment moves the staged upload to
-// <category-slug>/_attachments/<storedName> and then calls insert (which
+// <project-slug>/_attachments/<storedName> and then calls insert (which
 // records the DB row) while holding the read lock. If insert fails the file
-// is removed again. A missing category is ErrNotFound.
-func (s *Service) CommitAttachment(ctx context.Context, categoryID int64, staged, storedName string, insert func(cat gen.Category) error) error {
+// is removed again. A missing project is ErrNotFound.
+func (s *Service) CommitAttachment(ctx context.Context, projectID int64, staged, storedName string, insert func(cat gen.Project) error) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	cat, err := s.db.Read.GetCategory(ctx, categoryID)
+	cat, err := s.db.Read.GetProject(ctx, projectID)
 	if err != nil {
 		return notFound(err)
 	}
@@ -215,13 +215,13 @@ func (s *Service) CommitAttachment(ctx context.Context, categoryID int64, staged
 	return nil
 }
 
-// OpenAttachment opens notes/<category-slug>/_attachments/<storedName>.
-// A missing category or file is ErrNotFound.
-func (s *Service) OpenAttachment(ctx context.Context, categoryID int64, storedName string) (*os.File, error) {
+// OpenAttachment opens notes/<project-slug>/_attachments/<storedName>.
+// A missing project or file is ErrNotFound.
+func (s *Service) OpenAttachment(ctx context.Context, projectID int64, storedName string) (*os.File, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	cat, err := s.db.Read.GetCategory(ctx, categoryID)
+	cat, err := s.db.Read.GetProject(ctx, projectID)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -240,15 +240,15 @@ func (s *Service) OpenAttachment(ctx context.Context, categoryID int64, storedNa
 }
 
 // RemoveAttachment calls remove (which deletes the DB row) and then deletes
-// notes/<category-slug>/_attachments/<storedName>, while holding the read
-// lock (a category rename takes the write lock, so the slug can't change
+// notes/<project-slug>/_attachments/<storedName>, while holding the read
+// lock (a project rename takes the write lock, so the slug can't change
 // underneath). If remove fails the file stays. A file that is already gone is
 // not an error; a failed file removal is only logged, since the row is gone.
-func (s *Service) RemoveAttachment(ctx context.Context, categoryID int64, storedName string, remove func() error) error {
+func (s *Service) RemoveAttachment(ctx context.Context, projectID int64, storedName string, remove func() error) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	cat, err := s.db.Read.GetCategory(ctx, categoryID)
+	cat, err := s.db.Read.GetProject(ctx, projectID)
 	if err != nil {
 		return notFound(err)
 	}

@@ -18,29 +18,29 @@ type ReconcileStats struct {
 	Skipped int // files left without a row (bad name, type or size); logged
 }
 
-// Reconcile records files in notes/<category>/_attachments/ that have no
-// row, e.g. after a backup was unzipped into notes/ or a category folder was
+// Reconcile records files in notes/<project>/_attachments/ that have no
+// row, e.g. after a backup was unzipped into notes/ or a project folder was
 // copied in by hand, so documents' relative links to them resolve again. It
-// runs at startup after notes.Service.Reconcile (which creates the category
+// runs at startup after notes.Service.Reconcile (which creates the project
 // rows) and before the server listens, so it takes no locks. The same rules
 // as Import apply: the stored name must stay usable in a link, and the
 // sniffed type and the size must be allowed. Existing rows are left alone,
 // and so are rows whose file is gone (Open answers ErrNotFound for them).
 func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 	var st ReconcileStats
-	cats, err := s.db.Read.ListCategories(ctx)
+	cats, err := s.db.Read.ListProjects(ctx)
 	if err != nil {
-		return st, fmt.Errorf("attachments: reconcile: list categories: %w", err)
+		return st, fmt.Errorf("attachments: reconcile: list projects: %w", err)
 	}
 	for _, cat := range cats {
-		if err := s.reconcileCategory(ctx, cat, &st); err != nil {
+		if err := s.reconcileProject(ctx, cat, &st); err != nil {
 			return st, err
 		}
 	}
 	return st, nil
 }
 
-func (s *Service) reconcileCategory(ctx context.Context, cat gen.Category, st *ReconcileStats) error {
+func (s *Service) reconcileProject(ctx context.Context, cat gen.Project, st *ReconcileStats) error {
 	store := s.notes.Store()
 	dir := cat.Slug + "/" + notes.AttachmentsDir
 	entries, err := store.ReadDir(dir)
@@ -50,7 +50,7 @@ func (s *Service) reconcileCategory(ctx context.Context, cat gen.Category, st *R
 	if err != nil {
 		return fmt.Errorf("attachments: reconcile: read %s: %w", dir, err)
 	}
-	names, err := s.db.Read.ListCategoryAttachmentNames(ctx, cat.ID)
+	names, err := s.db.Read.ListProjectAttachmentNames(ctx, cat.ID)
 	if err != nil {
 		return fmt.Errorf("attachments: reconcile: list %s: %w", dir, err)
 	}
@@ -87,7 +87,7 @@ func (s *Service) reconcileCategory(ctx context.Context, cat gen.Category, st *R
 
 // indexFile sniffs and size-checks one untracked file and inserts its row.
 // A non-empty reason means the file was not indexed.
-func (s *Service) indexFile(ctx context.Context, cat gen.Category, rel, name string) (gen.Attachment, string, error) {
+func (s *Service) indexFile(ctx context.Context, cat gen.Project, rel, name string) (gen.Attachment, string, error) {
 	f, err := s.notes.Store().Open(rel)
 	if err != nil {
 		return gen.Attachment{}, "", fmt.Errorf("attachments: reconcile: open %s: %w", rel, err)
@@ -113,7 +113,7 @@ func (s *Service) indexFile(ctx context.Context, cat gen.Category, rel, name str
 		return gen.Attachment{}, "type " + mimeType + " is not allowed", nil
 	}
 	row, err := s.db.Write.CreateAttachment(ctx, gen.CreateAttachmentParams{
-		CategoryID: cat.ID, StoredName: name, Name: importedDisplayName(name),
+		ProjectID: cat.ID, StoredName: name, Name: importedDisplayName(name),
 		MimeType: mimeType, SizeBytes: fi.Size(), Now: fi.ModTime().UnixMilli(),
 	})
 	if err != nil {

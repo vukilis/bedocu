@@ -8,19 +8,19 @@ import { api } from "./client";
 import { queryKeys } from "./keys";
 import type { ArchivedDocument, Document, Page } from "./types";
 
-/** The query string of a list page: ?category_id=&cursor=&limit= (exported for tests). */
-export function listQuery(categoryId: number, cursor: string | null, limit = 50): string {
+/** The query string of a list page: ?project_id=&cursor=&limit= (exported for tests). */
+export function listQuery(projectId: number, cursor: string | null, limit = 50): string {
   const qs = new URLSearchParams({ limit: String(limit) });
-  if (categoryId > 0) qs.set("category_id", String(categoryId));
+  if (projectId > 0) qs.set("project_id", String(projectId));
   if (cursor) qs.set("cursor", cursor);
   return qs.toString();
 }
 
-export function archiveQueryOptions(categoryId: number) {
+export function archiveQueryOptions(projectId: number) {
   return infiniteQueryOptions({
-    queryKey: queryKeys.archive(categoryId),
+    queryKey: queryKeys.archive(projectId),
     queryFn: ({ pageParam, signal }) =>
-      api.get<Page<ArchivedDocument>>(`archive?${listQuery(categoryId, pageParam)}`, { signal }),
+      api.get<Page<ArchivedDocument>>(`archive?${listQuery(projectId, pageParam)}`, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
     // Changed from many places (editor, other users): refetch whenever the page opens.
@@ -28,12 +28,12 @@ export function archiveQueryOptions(categoryId: number) {
   });
 }
 
-/** Archived documents in the readable categories, newest archived first (0 = all categories). */
-export function useArchive(categoryId: number) {
-  return useInfiniteQuery(archiveQueryOptions(categoryId));
+/** Archived documents in the readable projects, newest archived first (0 = all projects). */
+export function useArchive(projectId: number) {
+  return useInfiniteQuery(archiveQueryOptions(projectId));
 }
 
-/** Moves an archived document back to its category and folder; answers with the document. */
+/** Moves an archived document back to its project and folder; answers with the document. */
 export function useRestoreDocument() {
   const qc = useQueryClient();
   return useMutation({
@@ -41,8 +41,8 @@ export function useRestoreDocument() {
     onSuccess: (doc) => {
       qc.setQueryData(queryKeys.document(doc.id), doc);
       void qc.invalidateQueries({ queryKey: queryKeys.archiveAll });
-      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
-      void qc.invalidateQueries({ queryKey: queryKeys.categories }); // document_count
+      void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
       void qc.invalidateQueries({ queryKey: queryKeys.attachmentsAll }); // "archived" flag
     },
   });

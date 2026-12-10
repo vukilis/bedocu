@@ -34,7 +34,7 @@ import type { Document, ShareExpiryDays } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { IconButton, useCopyLink } from "./DocumentActions";
 
-type ShareDoc = Pick<Document, "id" | "category_id" | "folder" | "slug" | "title">;
+type ShareDoc = Pick<Document, "id" | "project_id" | "folder" | "slug" | "title">;
 
 const EXPIRY: { days: ShareExpiryDays; label: string }[] = [
   { days: 0, label: "Never" },
@@ -55,7 +55,7 @@ async function copy(url: string, what: string) {
 /**
  * Share button of a note (read view and editor). Everyone gets "Copy link"
  * (the readable /docs/... path, needs a login). Users who can write the
- * category also manage the public read-only link (/s/<token>) when the
+ * project also manage the public read-only link (/s/<token>) when the
  * server allows public sharing.
  */
 export function ShareMenu({ doc, canWrite }: { doc: ShareDoc; canWrite: boolean }) {

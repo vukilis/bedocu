@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { folderDepth, relativeFromFolder, resolveAttachmentUrl } from "./links";
 import { createMarkdown, renderMarkdown } from "./markdown";
 
-const env = (folder: string) => ({ categoryId: 7, folder });
+const env = (folder: string) => ({ projectId: 7, folder });
 
 describe("relative attachment links", () => {
   it.each([
@@ -16,10 +16,10 @@ describe("relative attachment links", () => {
   });
 
   it.each([
-    ["_attachments/a.png", "", "/api/v1/categories/7/attachments/a.png"],
-    ["./_attachments/a.png", "", "/api/v1/categories/7/attachments/a.png"],
-    ["../../_attachments/a.png", "api/v2", "/api/v1/categories/7/attachments/a.png"],
-    // Wrong depth: resolves to api/_attachments, which is not the category's.
+    ["_attachments/a.png", "", "/api/v1/projects/7/attachments/a.png"],
+    ["./_attachments/a.png", "", "/api/v1/projects/7/attachments/a.png"],
+    ["../../_attachments/a.png", "api/v2", "/api/v1/projects/7/attachments/a.png"],
+    // Wrong depth: resolves to api/_attachments, which is not the project's.
     ["../_attachments/a.png", "api/v2", "../_attachments/a.png"],
     ["https://example.com/a.png", "", "https://example.com/a.png"],
     ["/abs/a.png", "", "/abs/a.png"],
@@ -30,8 +30,8 @@ describe("relative attachment links", () => {
     expect(resolveAttachmentUrl(href, env(folder))).toBe(want);
   });
 
-  it("leaves links alone without a category", () => {
-    expect(resolveAttachmentUrl("_attachments/a.png", { categoryId: null, folder: "" })).toBe(
+  it("leaves links alone without a project", () => {
+    expect(resolveAttachmentUrl("_attachments/a.png", { projectId: null, folder: "" })).toBe(
       "_attachments/a.png",
     );
   });
@@ -80,7 +80,7 @@ describe("createMarkdown", () => {
       "![shot](../_attachments/s.png) [site](https://example.com)",
       env("api"),
     );
-    expect(html).toContain('src="/api/v1/categories/7/attachments/s.png"');
+    expect(html).toContain('src="/api/v1/projects/7/attachments/s.png"');
     expect(html).toContain('target="_blank" rel="noopener noreferrer"');
   });
 

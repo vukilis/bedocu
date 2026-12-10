@@ -172,7 +172,7 @@ func handlePresence(d Deps) http.HandlerFunc {
 		}
 		u := auth.UserFromContext(r.Context())
 		d.Insights.Touch(id, req.Token, insights.OnlineUser{ID: u.ID, Username: u.Username})
-		canWrite, err := d.RBAC.Can(r.Context(), u, rbac.Write, meta.CategoryID)
+		canWrite, err := d.RBAC.Can(r.Context(), u, rbac.Write, meta.ProjectID)
 		if err != nil {
 			internalError(w, r, d, "rbac", err)
 			return

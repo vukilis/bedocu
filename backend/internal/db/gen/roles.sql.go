@@ -49,17 +49,17 @@ func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (Role, e
 	return i, err
 }
 
-const deleteCategoryPermission = `-- name: DeleteCategoryPermission :execrows
-DELETE FROM category_permissions WHERE role_id = ? AND category_id = ?
+const deleteProjectPermission = `-- name: DeleteProjectPermission :execrows
+DELETE FROM project_permissions WHERE role_id = ? AND project_id = ?
 `
 
-type DeleteCategoryPermissionParams struct {
-	RoleID     int64 `json:"role_id"`
-	CategoryID int64 `json:"category_id"`
+type DeleteProjectPermissionParams struct {
+	RoleID    int64 `json:"role_id"`
+	ProjectID int64 `json:"project_id"`
 }
 
-func (q *Queries) DeleteCategoryPermission(ctx context.Context, arg DeleteCategoryPermissionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCategoryPermission, arg.RoleID, arg.CategoryID)
+func (q *Queries) DeleteProjectPermission(ctx context.Context, arg DeleteProjectPermissionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteProjectPermission, arg.RoleID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -130,11 +130,11 @@ func (q *Queries) GetRoleByName(ctx context.Context, name string) (Role, error) 
 }
 
 const listRoleBindings = `-- name: ListRoleBindings :many
-SELECT cp.role_id, cp.category_id, cp.can_read, cp.can_write,
-       c.name AS category_name,
+SELECT cp.role_id, cp.project_id, cp.can_read, cp.can_write,
+       c.name AS project_name,
        CAST(COALESCE(u.username, '') AS TEXT) AS owner_username
-FROM category_permissions cp
-JOIN categories c ON c.id = cp.category_id
+FROM project_permissions cp
+JOIN projects c ON c.id = cp.project_id
 LEFT JOIN users u ON u.id = c.owner_id
 WHERE 0 = CAST(?1 AS INTEGER) OR cp.role_id = ?1
 ORDER BY cp.role_id, c.name, c.id
@@ -142,14 +142,14 @@ ORDER BY cp.role_id, c.name, c.id
 
 type ListRoleBindingsRow struct {
 	RoleID        int64  `json:"role_id"`
-	CategoryID    int64  `json:"category_id"`
+	ProjectID     int64  `json:"project_id"`
 	CanRead       bool   `json:"can_read"`
 	CanWrite      bool   `json:"can_write"`
-	CategoryName  string `json:"category_name"`
+	ProjectName   string `json:"project_name"`
 	OwnerUsername string `json:"owner_username"`
 }
 
-// Every role-category binding with the category's name and owner, for the
+// Every role-project binding with the project's name and owner, for the
 // admin roles page. role_id = 0 means all roles.
 func (q *Queries) ListRoleBindings(ctx context.Context, roleID int64) ([]ListRoleBindingsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRoleBindings, roleID)
@@ -162,10 +162,10 @@ func (q *Queries) ListRoleBindings(ctx context.Context, roleID int64) ([]ListRol
 		var i ListRoleBindingsRow
 		if err := rows.Scan(
 			&i.RoleID,
-			&i.CategoryID,
+			&i.ProjectID,
 			&i.CanRead,
 			&i.CanWrite,
-			&i.CategoryName,
+			&i.ProjectName,
 			&i.OwnerUsername,
 		); err != nil {
 			return nil, err
@@ -354,25 +354,25 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, 
 	return result.RowsAffected()
 }
 
-const upsertCategoryPermission = `-- name: UpsertCategoryPermission :exec
-INSERT INTO category_permissions (role_id, category_id, can_read, can_write)
+const upsertProjectPermission = `-- name: UpsertProjectPermission :exec
+INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
 VALUES (?1, ?2, ?3, ?4)
-ON CONFLICT (role_id, category_id) DO UPDATE
+ON CONFLICT (role_id, project_id) DO UPDATE
 SET can_read = excluded.can_read, can_write = excluded.can_write
 `
 
-type UpsertCategoryPermissionParams struct {
-	RoleID     int64 `json:"role_id"`
-	CategoryID int64 `json:"category_id"`
-	CanRead    bool  `json:"can_read"`
-	CanWrite   bool  `json:"can_write"`
+type UpsertProjectPermissionParams struct {
+	RoleID    int64 `json:"role_id"`
+	ProjectID int64 `json:"project_id"`
+	CanRead   bool  `json:"can_read"`
+	CanWrite  bool  `json:"can_write"`
 }
 
 // The row itself grants view; can_read = can_write = 0 is view-only.
-func (q *Queries) UpsertCategoryPermission(ctx context.Context, arg UpsertCategoryPermissionParams) error {
-	_, err := q.db.ExecContext(ctx, upsertCategoryPermission,
+func (q *Queries) UpsertProjectPermission(ctx context.Context, arg UpsertProjectPermissionParams) error {
+	_, err := q.db.ExecContext(ctx, upsertProjectPermission,
 		arg.RoleID,
-		arg.CategoryID,
+		arg.ProjectID,
 		arg.CanRead,
 		arg.CanWrite,
 	)

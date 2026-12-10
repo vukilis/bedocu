@@ -14,14 +14,14 @@ import (
 // ArchivedDocumentResponse is one entry of the archive list. Timestamps are unix ms.
 // Keep in sync with ArchivedDocument in frontend/src/lib/api/types.ts.
 type ArchivedDocumentResponse struct {
-	ID           int64    `json:"id"`
-	CategoryID   int64    `json:"category_id"`
-	CategoryName string   `json:"category_name"`
-	Folder       string   `json:"folder"`
-	Title        string   `json:"title"`
-	Slug         string   `json:"slug"`
-	ArchivedAt   int64    `json:"archived_at"`
-	ArchivedBy   *UserRef `json:"archived_by"` // null = deleted user
+	ID          int64    `json:"id"`
+	ProjectID   int64    `json:"project_id"`
+	ProjectName string   `json:"project_name"`
+	Folder      string   `json:"folder"`
+	Title       string   `json:"title"`
+	Slug        string   `json:"slug"`
+	ArchivedAt  int64    `json:"archived_at"`
+	ArchivedBy  *UserRef `json:"archived_by"` // null = deleted user
 	// CanWrite: the user may restore and permanently delete it.
 	CanWrite bool `json:"can_write"`
 }
@@ -32,10 +32,10 @@ func registerArchiveRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("DELETE /api/v1/archive/{id}", handlePurgeDocument(d))
 }
 
-// listQuery parses the shared ?category_id=&cursor=&limit= of the archive and
-// attachments lists. A category_id the user can't read is 404, like every
-// other hidden category. It writes the error response when ok is false.
-func listQuery(w http.ResponseWriter, r *http.Request, d Deps) (categoryID int64, cursor string, limit int, ok bool) {
+// listQuery parses the shared ?project_id=&cursor=&limit= of the archive and
+// attachments lists. A project_id the user can't read is 404, like every
+// other hidden project. It writes the error response when ok is false.
+func listQuery(w http.ResponseWriter, r *http.Request, d Deps) (projectID int64, cursor string, limit int, ok bool) {
 	q := r.URL.Query()
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -45,7 +45,7 @@ func listQuery(w http.ResponseWriter, r *http.Request, d Deps) (categoryID int64
 		}
 		limit = min(n, notes.MaxPageSize)
 	}
-	if v := q.Get("category_id"); v != "" {
+	if v := q.Get("project_id"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n <= 0 {
 			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
@@ -54,13 +54,13 @@ func listQuery(w http.ResponseWriter, r *http.Request, d Deps) (categoryID int64
 		if !authorize(w, r, d, rbac.Read, n) {
 			return 0, "", 0, false
 		}
-		categoryID = n
+		projectID = n
 	}
-	return categoryID, q.Get("cursor"), limit, true
+	return projectID, q.Get("cursor"), limit, true
 }
 
-// GET /api/v1/archive?category_id=&cursor=&limit=: archived documents in the
-// readable categories, newest archived first.
+// GET /api/v1/archive?project_id=&cursor=&limit=: archived documents in the
+// readable projects, newest archived first.
 func handleListArchive(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		catID, cursor, limit, ok := listQuery(w, r, d)
@@ -69,7 +69,7 @@ func handleListArchive(d Deps) http.HandlerFunc {
 		}
 		u := auth.UserFromContext(r.Context())
 		rows, next, err := d.Notes.ListArchived(r.Context(), notes.ArchiveFilter{
-			UserID: u.ID, IsAdmin: u.IsAdmin(), CategoryID: catID, Cursor: cursor, Limit: limit,
+			UserID: u.ID, IsAdmin: u.IsAdmin(), ProjectID: catID, Cursor: cursor, Limit: limit,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "list archive", err)
@@ -78,7 +78,7 @@ func handleListArchive(d Deps) http.HandlerFunc {
 		items := make([]ArchivedDocumentResponse, len(rows))
 		for i, row := range rows {
 			items[i] = ArchivedDocumentResponse{
-				ID: row.ID, CategoryID: row.CategoryID, CategoryName: row.CategoryName, Folder: row.Folder,
+				ID: row.ID, ProjectID: row.ProjectID, ProjectName: row.ProjectName, Folder: row.Folder,
 				Title: row.Title, Slug: row.Slug, ArchivedAt: row.ArchivedAt,
 				ArchivedBy: userRef(row.UpdatedBy, row.UpdatedByUsername), CanWrite: row.CanWrite == 1,
 			}
@@ -98,7 +98,7 @@ func writePage[T any](w http.ResponseWriter, items []T, next string) {
 }
 
 // authorizeArchived loads archived document id and checks act on its
-// category. Missing, active and hidden documents are all 404.
+// project. Missing, active and hidden documents are all 404.
 func authorizeArchived(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (meta gen.GetDocumentRow, ok bool) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -109,10 +109,10 @@ func authorizeArchived(w http.ResponseWriter, r *http.Request, d Deps, act rbac.
 		writeNotesError(w, r, d, "load archived document", err)
 		return meta, false
 	}
-	return meta, authorize(w, r, d, act, meta.CategoryID)
+	return meta, authorize(w, r, d, act, meta.ProjectID)
 }
 
-// POST /api/v1/archive/{id}/restore: requires write on the category. Answers
+// POST /api/v1/archive/{id}/restore: requires write on the project. Answers
 // with the restored document.
 func handleRestoreDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -127,14 +127,14 @@ func handleRestoreDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "restore", TargetType: "document", TargetID: audit.ID(doc.ID),
-			Meta: map[string]any{"title": doc.Title, "category_id": doc.CategoryID, "folder": doc.Folder},
+			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "folder": doc.Folder},
 		})
 		writeDocument(w, http.StatusOK, doc)
 	}
 }
 
 // DELETE /api/v1/archive/{id}: permanently deletes an archived document
-// (requires write on the category: admins, the owner, or a role with
+// (requires write on the project: admins, the owner, or a role with
 // can_write). Active documents are 404; archive them first.
 func handlePurgeDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +148,7 @@ func handlePurgeDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "delete", TargetType: "document", TargetID: audit.ID(meta.ID),
-			Meta: map[string]any{"title": meta.Title, "category_id": meta.CategoryID, "folder": meta.Folder},
+			Meta: map[string]any{"title": meta.Title, "project_id": meta.ProjectID, "folder": meta.Folder},
 		})
 		w.WriteHeader(http.StatusNoContent)
 	}

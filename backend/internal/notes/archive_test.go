@@ -24,11 +24,11 @@ func TestArchiveRestorePurge(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
-			cat, err := e.svc.CreateCategory(ctx, e.user, "Notes")
+			cat, err := e.svc.CreateProject(ctx, e.user, "Notes")
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Plan", Content: "body"})
+			doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Plan", Content: "body"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,8 +87,8 @@ func TestArchiveRestorePurge(t *testing.T) {
 			if _, ok := e.file(t, ".archive/notes/plan.md"); ok {
 				t.Fatal("archived file left after purge")
 			}
-			if err := e.svc.DeleteCategory(ctx, cat.ID); err != nil {
-				t.Fatalf("delete emptied category: %v", err)
+			if err := e.svc.DeleteProject(ctx, cat.ID); err != nil {
+				t.Fatalf("delete emptied project: %v", err)
 			}
 		})
 	}
@@ -97,13 +97,13 @@ func TestArchiveRestorePurge(t *testing.T) {
 func TestPurgeExpired(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Notes")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Notes")
 	if err != nil {
 		t.Fatal(err)
 	}
 	mk := func(title string) Document {
 		t.Helper()
-		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: title, Content: "body"})
+		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: title, Content: "body"})
 		if err != nil {
 			t.Fatal(err)
 		}

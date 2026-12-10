@@ -1,26 +1,26 @@
 import { useId, useMemo } from "react";
 import { Input } from "@/components/ui/input";
-import { useCategoryDocuments } from "@/lib/api/categories";
+import { useProjectDocuments } from "@/lib/api/projects";
 import { cn } from "@/lib/utils";
 
-/** Folder input with the category's existing folders as suggestions. Callers render the label. */
+/** Folder input with the project's existing folders as suggestions. Callers render the label. */
 export function FolderInput({
   id,
-  categoryId,
+  projectId,
   value,
   onChange,
   readOnly,
   className,
 }: {
   id: string;
-  categoryId: number | null;
+  projectId: number | null;
   value: string;
   onChange: (v: string) => void;
   readOnly?: boolean;
   className?: string;
 }) {
   const listId = useId();
-  const docs = useCategoryDocuments(categoryId ?? 0, { enabled: categoryId !== null });
+  const docs = useProjectDocuments(projectId ?? 0, { enabled: projectId !== null });
   const suggestions = useMemo(() => {
     const all = new Set<string>();
     for (const d of docs.data ?? []) {
@@ -39,7 +39,7 @@ export function FolderInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Folder (optional)"
-        title="Folder inside the category, e.g. api/v2. Leave empty for the category root."
+        title="Folder inside the project, e.g. api/v2. Leave empty for the project root."
         maxLength={1024}
         readOnly={readOnly}
         autoComplete="off"

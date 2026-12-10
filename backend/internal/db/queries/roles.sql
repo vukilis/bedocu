@@ -55,23 +55,23 @@ SELECT role_id FROM user_roles WHERE user_id = ? ORDER BY role_id;
 DELETE FROM user_roles WHERE user_id = ?;
 
 -- name: ListRoleBindings :many
--- Every role-category binding with the category's name and owner, for the
+-- Every role-project binding with the project's name and owner, for the
 -- admin roles page. role_id = 0 means all roles.
-SELECT cp.role_id, cp.category_id, cp.can_read, cp.can_write,
-       c.name AS category_name,
+SELECT cp.role_id, cp.project_id, cp.can_read, cp.can_write,
+       c.name AS project_name,
        CAST(COALESCE(u.username, '') AS TEXT) AS owner_username
-FROM category_permissions cp
-JOIN categories c ON c.id = cp.category_id
+FROM project_permissions cp
+JOIN projects c ON c.id = cp.project_id
 LEFT JOIN users u ON u.id = c.owner_id
 WHERE 0 = CAST(sqlc.arg(role_id) AS INTEGER) OR cp.role_id = sqlc.arg(role_id)
 ORDER BY cp.role_id, c.name, c.id;
 
--- name: UpsertCategoryPermission :exec
+-- name: UpsertProjectPermission :exec
 -- The row itself grants view; can_read = can_write = 0 is view-only.
-INSERT INTO category_permissions (role_id, category_id, can_read, can_write)
-VALUES (sqlc.arg(role_id), sqlc.arg(category_id), sqlc.arg(can_read), sqlc.arg(can_write))
-ON CONFLICT (role_id, category_id) DO UPDATE
+INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
+VALUES (sqlc.arg(role_id), sqlc.arg(project_id), sqlc.arg(can_read), sqlc.arg(can_write))
+ON CONFLICT (role_id, project_id) DO UPDATE
 SET can_read = excluded.can_read, can_write = excluded.can_write;
 
--- name: DeleteCategoryPermission :execrows
-DELETE FROM category_permissions WHERE role_id = ? AND category_id = ?;
+-- name: DeleteProjectPermission :execrows
+DELETE FROM project_permissions WHERE role_id = ? AND project_id = ?;

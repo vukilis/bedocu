@@ -82,8 +82,8 @@ func TestAdminAPIRequiresAdmin(t *testing.T) {
 		{http.MethodPost, "/api/v1/admin/users", `{}`},
 		{http.MethodGet, "/api/v1/admin/roles", ""},
 		{http.MethodPost, "/api/v1/admin/roles", `{"name":"x"}`},
-		{http.MethodGet, "/api/v1/admin/categories", ""},
-		{http.MethodPut, "/api/v1/admin/categories/1/owner", `{"owner_id":2}`},
+		{http.MethodGet, "/api/v1/admin/projects", ""},
+		{http.MethodPut, "/api/v1/admin/projects/1/owner", `{"owner_id":2}`},
 		{http.MethodDelete, "/api/v1/admin/users/1", ""},
 		{http.MethodGet, "/api/v1/admin/users/1/sessions", ""},
 	} {
@@ -95,7 +95,7 @@ func TestAdminAPIRequiresAdmin(t *testing.T) {
 }
 
 // TestAdminShareFlow: admin creates a user and a role, binds the role to
-// another user's category, and access follows the binding.
+// another user's project, and access follows the binding.
 func TestAdminShareFlow(t *testing.T) {
 	e := newAdminEnv(t)
 	for _, u := range []string{"alice", "bob"} {
@@ -108,10 +108,10 @@ func TestAdminShareFlow(t *testing.T) {
 	wantStatus(t, e.as("admin", http.MethodPost, "/api/v1/admin/users",
 		`{"username":"carol","password":"short"}`), http.StatusBadRequest, CodeBadRequest)
 
-	rec := e.as("alice", http.MethodPost, "/api/v1/categories", `{"name":"Secret"}`)
+	rec := e.as("alice", http.MethodPost, "/api/v1/projects", `{"name":"Secret"}`)
 	wantStatus(t, rec, http.StatusCreated, "")
-	cat := decodeBody[CategoryResponse](t, rec)
-	catPath := fmt.Sprintf("/api/v1/categories/%d/documents", cat.ID)
+	cat := decodeBody[ProjectResponse](t, rec)
+	catPath := fmt.Sprintf("/api/v1/projects/%d/documents", cat.ID)
 
 	// Without a binding bob can't see it: 404, not 403.
 	wantStatus(t, e.as("bob", http.MethodGet, catPath, ""), http.StatusNotFound, CodeNotFound)
@@ -130,7 +130,7 @@ func TestAdminShareFlow(t *testing.T) {
 		t.Fatalf("roles = %+v", u.Roles)
 	}
 
-	bind := fmt.Sprintf("/api/v1/admin/roles/%d/categories/%d", role.ID, cat.ID)
+	bind := fmt.Sprintf("/api/v1/admin/roles/%d/projects/%d", role.ID, cat.ID)
 	// View-only: the list works, the content does not.
 	rec = e.as("admin", http.MethodPut, bind, `{"can_view":true}`)
 	wantStatus(t, rec, http.StatusOK, "")
@@ -141,37 +141,37 @@ func TestAdminShareFlow(t *testing.T) {
 
 	rec = e.as("admin", http.MethodPut, bind, `{"can_read":true,"can_write":false}`)
 	wantStatus(t, rec, http.StatusOK, "")
-	if r := decodeBody[RoleResponse](t, rec); len(r.Bindings) != 1 || r.Bindings[0].CategoryName != "Secret" || r.Bindings[0].OwnerUsername != "alice" || !r.Bindings[0].CanView || !r.Bindings[0].CanRead {
+	if r := decodeBody[RoleResponse](t, rec); len(r.Bindings) != 1 || r.Bindings[0].ProjectName != "Secret" || r.Bindings[0].OwnerUsername != "alice" || !r.Bindings[0].CanView || !r.Bindings[0].CanRead {
 		t.Fatalf("bindings = %+v", r.Bindings)
 	}
 	// Read: list works, creating a document is forbidden (readable, so 403).
 	wantStatus(t, e.as("bob", http.MethodGet, catPath, ""), http.StatusOK, "")
-	docBody := fmt.Sprintf(`{"category_id":%d,"title":"Hi","content":"x"}`, cat.ID)
+	docBody := fmt.Sprintf(`{"project_id":%d,"title":"Hi","content":"x"}`, cat.ID)
 	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", docBody), http.StatusForbidden, CodeForbidden)
 
 	wantStatus(t, e.as("admin", http.MethodPut, bind, `{"can_read":true,"can_write":true}`), http.StatusOK, "")
 	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", docBody), http.StatusCreated, "")
 	// Manage stays with owner/admin.
-	wantStatus(t, e.as("bob", http.MethodPatch, fmt.Sprintf("/api/v1/categories/%d", cat.ID), `{"name":"x"}`), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, e.as("bob", http.MethodPatch, fmt.Sprintf("/api/v1/projects/%d", cat.ID), `{"name":"x"}`), http.StatusForbidden, CodeForbidden)
 
 	wantStatus(t, e.as("admin", http.MethodDelete, bind, ""), http.StatusOK, "")
 	wantStatus(t, e.as("bob", http.MethodGet, catPath, ""), http.StatusNotFound, CodeNotFound)
 
-	// Admin category list shows owners; transfer to bob.
-	rec = e.as("admin", http.MethodGet, "/api/v1/admin/categories", "")
+	// Admin project list shows owners; transfer to bob.
+	rec = e.as("admin", http.MethodGet, "/api/v1/admin/projects", "")
 	wantStatus(t, rec, http.StatusOK, "")
-	list := decodeBody[struct{ Items []CategoryResponse }](t, rec)
+	list := decodeBody[struct{ Items []ProjectResponse }](t, rec)
 	if len(list.Items) != 1 || list.Items[0].OwnerUsername != "alice" {
-		t.Fatalf("admin categories = %+v", list.Items)
+		t.Fatalf("admin projects = %+v", list.Items)
 	}
-	owner := fmt.Sprintf("/api/v1/admin/categories/%d/owner", cat.ID)
-	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/categories", `{"name":"secret"}`), http.StatusCreated, "")
-	wantStatus(t, e.as("admin", http.MethodPut, owner, fmt.Sprintf(`{"owner_id":%d}`, bobID)), http.StatusConflict, CodeCategoryNameTaken)
+	owner := fmt.Sprintf("/api/v1/admin/projects/%d/owner", cat.ID)
+	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/projects", `{"name":"secret"}`), http.StatusCreated, "")
+	wantStatus(t, e.as("admin", http.MethodPut, owner, fmt.Sprintf(`{"owner_id":%d}`, bobID)), http.StatusConflict, CodeProjectNameTaken)
 	wantStatus(t, e.as("admin", http.MethodPut, owner, `{"owner_id":999}`), http.StatusBadRequest, CodeBadRequest)
 	adminID := e.userID(t, "admin")
 	rec = e.as("admin", http.MethodPut, owner, fmt.Sprintf(`{"owner_id":%d}`, adminID))
 	wantStatus(t, rec, http.StatusOK, "")
-	if c := decodeBody[CategoryResponse](t, rec); c.OwnerUsername != "admin" || !c.Owned {
+	if c := decodeBody[ProjectResponse](t, rec); c.OwnerUsername != "admin" || !c.Owned {
 		t.Fatalf("after transfer = %+v", c)
 	}
 	// alice lost access with ownership.
@@ -256,18 +256,18 @@ func TestAdminUserLifecycle(t *testing.T) {
 	wantStatus(t, e.as("alice", http.MethodDelete, base, ""), http.StatusBadRequest, CodeBadRequest) // self
 	wantStatus(t, e.as("alice", http.MethodPut, base+"/roles", `{"role_ids":[]}`), http.StatusConflict, CodeLastAdmin)
 
-	// Delete: owned categories go to the first (remaining) admin.
-	rec = e.as("admin", http.MethodPost, "/api/v1/categories", `{"name":"Mine"}`)
+	// Delete: owned projects go to the first (remaining) admin.
+	rec = e.as("admin", http.MethodPost, "/api/v1/projects", `{"name":"Mine"}`)
 	wantStatus(t, rec, http.StatusCreated, "")
 	rec = e.as("alice", http.MethodDelete, self, "")
 	wantStatus(t, rec, http.StatusOK, "")
-	if res := decodeBody[map[string]int64](t, rec); res["categories_transferred"] != 1 || res["new_owner_id"] != alice.ID {
+	if res := decodeBody[map[string]int64](t, rec); res["projects_transferred"] != 1 || res["new_owner_id"] != alice.ID {
 		t.Fatalf("delete result = %v", res)
 	}
 	wantStatus(t, e.as("alice", http.MethodGet, self, ""), http.StatusNotFound, CodeNotFound)
 	rec = e.as("alice", http.MethodGet, "/api/v1/admin/users", "")
 	wantStatus(t, rec, http.StatusOK, "")
-	if l := decodeBody[struct{ Items []AdminUserResponse }](t, rec); len(l.Items) != 1 || l.Items[0].CategoryCount != 1 {
+	if l := decodeBody[struct{ Items []AdminUserResponse }](t, rec); len(l.Items) != 1 || l.Items[0].ProjectCount != 1 {
 		t.Fatalf("users after delete = %+v", l.Items)
 	}
 }

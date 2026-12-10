@@ -1,7 +1,7 @@
 -- Links between notes and @mentions (migration 00011). Written by
 -- internal/notes (refs.go) in the transaction that saves a note.
 --
--- "Can read category c" for a user u below is the readable predicate of
+-- "Can read project c" for a user u below is the readable predicate of
 -- permissions.sql, written for an arbitrary user (role 1 = built-in admin).
 
 -- name: DeleteDocumentLinks :exec
@@ -22,7 +22,7 @@ LIMIT 1;
 
 -- name: RetargetLinks :exec
 -- Rows whose target lies in [lo, hi) move to new_prefix + the rest of the
--- path (a renamed note: lo = old path; a renamed folder or category: lo = the
+-- path (a renamed note: lo = old path; a renamed folder or project: lo = the
 -- old directory prefix). OR IGNORE: a source that already links to the new
 -- path keeps that row; DeleteLinksInRange drops the leftovers.
 UPDATE OR IGNORE document_links
@@ -50,17 +50,17 @@ SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file
 WHERE id = sqlc.arg(id);
 
 -- name: ListBacklinks :many
--- Active notes that link to document_id, in categories the user can read.
-SELECT s.id, s.category_id, s.folder, s.slug, s.title, s.updated_at
+-- Active notes that link to document_id, in projects the user can read.
+SELECT s.id, s.project_id, s.folder, s.slug, s.title, s.updated_at
 FROM documents t
 JOIN document_links l ON l.target_path = t.path
 JOIN documents s ON s.id = l.source_id
-JOIN categories c ON c.id = s.category_id
+JOIN projects c ON c.id = s.project_id
 WHERE t.id = sqlc.arg(document_id) AND s.id <> t.id AND s.archived_at IS NULL
   AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = sqlc.arg(user_id) AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = sqlc.arg(user_id) AND cp.project_id = c.id AND cp.can_read = 1
   ))
 ORDER BY s.title COLLATE NOCASE, s.id
 LIMIT sqlc.arg(lim);
@@ -79,17 +79,17 @@ DELETE FROM document_mentions WHERE document_id = sqlc.arg(document_id) AND user
 -- An active user by name (username is COLLATE NOCASE).
 SELECT id FROM users WHERE username = sqlc.arg(username) AND disabled_at IS NULL;
 
--- name: ListCategoryReaders :many
--- Active users who can read the category (the @mention autocomplete).
+-- name: ListProjectReaders :many
+-- Active users who can read the project (the @mention autocomplete).
 SELECT u.id, u.username, u.display_name
-FROM users u, categories c
-WHERE c.id = sqlc.arg(category_id) AND u.disabled_at IS NULL
+FROM users u, projects c
+WHERE c.id = sqlc.arg(project_id) AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR EXISTS (
-            SELECT 1 FROM category_permissions cp
+            SELECT 1 FROM project_permissions cp
             JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.category_id = c.id AND cp.can_read = 1
+            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
        ))
 ORDER BY u.username
 LIMIT sqlc.arg(lim);

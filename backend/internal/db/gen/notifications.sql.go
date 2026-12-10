@@ -14,12 +14,12 @@ SELECT CAST(COALESCE(SUM(n.read_at IS NULL), 0) AS INTEGER) AS unread,
        CAST(COALESCE(SUM(n.seen_at IS NULL), 0) AS INTEGER) AS unseen
 FROM notifications n
 JOIN documents d ON d.id = n.document_id
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 WHERE n.user_id = ?1 AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
   AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
   ))
 `
 
@@ -52,14 +52,14 @@ SELECT s.user_id, 'change', d.id, ?1, ?2,
 FROM document_subscriptions s
 JOIN users u ON u.id = s.user_id
 JOIN documents d ON d.id = s.document_id
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 WHERE s.document_id = ?4 AND s.user_id != ?1 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR EXISTS (
-            SELECT 1 FROM category_permissions cp
+            SELECT 1 FROM project_permissions cp
             JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.category_id = c.id AND cp.can_read = 1
+            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
        ))
 `
 
@@ -71,7 +71,7 @@ type CreateChangeNotificationsParams struct {
 }
 
 // Notifies the subscribers of document_id (except the actor) who are active
-// and can read its category that actor_id changed it. A subscriber keeps one
+// and can read its project that actor_id changed it. A subscriber keeps one
 // unread change notification per note: the new row replaces the old one
 // (DeleteStaleChangeNotifications) and stays seen while the edits continue
 // within gap ms of the last one, so autosaves don't re-light the bell.
@@ -90,14 +90,14 @@ const createMentionNotification = `-- name: CreateMentionNotification :execrows
 INSERT INTO notifications (user_id, kind, document_id, actor_id, created_at)
 SELECT u.id, 'mention', d.id, ?1, ?2
 FROM users u, documents d
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 WHERE u.id = ?3 AND d.id = ?4 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR EXISTS (
-            SELECT 1 FROM category_permissions cp
+            SELECT 1 FROM project_permissions cp
             JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.category_id = c.id AND cp.can_read = 1
+            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
        ))
   AND NOT EXISTS (
         SELECT 1 FROM notifications n
@@ -113,9 +113,9 @@ type CreateMentionNotificationParams struct {
 }
 
 // In-app notifications (migration 00011). A notification is shown only while
-// its note is active and the user can still read its category.
+// its note is active and the user can still read its project.
 // Notifies user_id that actor_id mentioned them in document_id, if the user
-// is active and can read the note's category, and has no unread mention
+// is active and can read the note's project, and has no unread mention
 // notification for the note yet (autosaves must not stack them).
 func (q *Queries) CreateMentionNotification(ctx context.Context, arg CreateMentionNotificationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMentionNotification,
@@ -218,15 +218,15 @@ SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, d.title AS document
        n.actor_id, CAST(COALESCE(a.username, '') AS TEXT) AS actor_username
 FROM notifications n
 JOIN documents d ON d.id = n.document_id
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = ?1
   AND (0 = CAST(?2 AS INTEGER) OR n.id < ?2)
   AND d.archived_at IS NULL
   AND (c.owner_id = ?1 OR 1 = CAST(?3 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
   ))
 ORDER BY n.id DESC
 LIMIT ?4

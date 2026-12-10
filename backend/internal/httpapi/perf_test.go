@@ -1,6 +1,6 @@
 package httpapi
 
-// Benchmarks for the hot endpoints (document save, document and category
+// Benchmarks for the hot endpoints (document save, document and project
 // lists) and a load test with many editors autosaving at once. They use the
 // real stack (SQLite in a temp dir, files on disk, audit log), configured
 // like production (version_interval 10 min).
@@ -94,17 +94,17 @@ func newPerfEnv(tb testing.TB, n int) *perfEnv {
 	return e
 }
 
-func (e *perfEnv) category(tb testing.TB, user, name string) CategoryResponse {
+func (e *perfEnv) project(tb testing.TB, user, name string) ProjectResponse {
 	tb.Helper()
-	rec := e.as(user, http.MethodPost, "/api/v1/categories", `{"name":`+jsonString(name)+`}`)
+	rec := e.as(user, http.MethodPost, "/api/v1/projects", `{"name":`+jsonString(name)+`}`)
 	wantStatus(tb, rec, http.StatusCreated, "")
-	return decodeBody[CategoryResponse](tb, rec)
+	return decodeBody[ProjectResponse](tb, rec)
 }
 
 func (e *perfEnv) document(tb testing.TB, user string, catID int64, title, content string) DocumentResponse {
 	tb.Helper()
 	rec := e.as(user, http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"category_id":%d,"title":%s,"content":%s}`, catID, jsonString(title), jsonString(content)))
+		fmt.Sprintf(`{"project_id":%d,"title":%s,"content":%s}`, catID, jsonString(title), jsonString(content)))
 	wantStatus(tb, rec, http.StatusCreated, "")
 	return decodeBody[DocumentResponse](tb, rec)
 }
@@ -115,7 +115,7 @@ var sampleNote = strings.Repeat("## Section\n\nSome *documentation* text with a 
 
 // saveBody is an autosave request body: the note plus a line that changes.
 func saveBody(catID int64, title string, i int) string {
-	return fmt.Sprintf(`{"category_id":%d,"title":%s,"content":%s}`, catID, jsonString(title),
+	return fmt.Sprintf(`{"project_id":%d,"title":%s,"content":%s}`, catID, jsonString(title),
 		jsonString(sampleNote+"\nEdit "+strconv.Itoa(i)+"\n"))
 }
 
@@ -135,7 +135,7 @@ func (e *perfEnv) autosave(user string, docID, version, catID int64, title strin
 
 func BenchmarkDocumentSave(b *testing.B) {
 	e := newPerfEnv(b, 1)
-	cat := e.category(b, "u0", "Bench").ID
+	cat := e.project(b, "u0", "Bench").ID
 	doc := e.document(b, "u0", cat, "Bench note", sampleNote)
 	version := doc.Version
 	b.ReportAllocs()
@@ -151,11 +151,11 @@ func BenchmarkDocumentSave(b *testing.B) {
 
 func BenchmarkDocumentList(b *testing.B) {
 	e := newPerfEnv(b, 1)
-	cat := e.category(b, "u0", "Bench").ID
+	cat := e.project(b, "u0", "Bench").ID
 	for i := range 200 {
 		e.document(b, "u0", cat, "Note "+strconv.Itoa(i), "# Note\n")
 	}
-	path := fmt.Sprintf("/api/v1/categories/%d/documents?limit=100", cat)
+	path := fmt.Sprintf("/api/v1/projects/%d/documents?limit=100", cat)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
@@ -165,15 +165,15 @@ func BenchmarkDocumentList(b *testing.B) {
 	}
 }
 
-func BenchmarkCategoryList(b *testing.B) {
+func BenchmarkProjectList(b *testing.B) {
 	e := newPerfEnv(b, 1)
 	for i := range 50 {
-		e.category(b, "u0", "Category "+strconv.Itoa(i))
+		e.project(b, "u0", "Project "+strconv.Itoa(i))
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if rec := e.as("u0", http.MethodGet, "/api/v1/categories", ""); rec.Code != http.StatusOK {
+		if rec := e.as("u0", http.MethodGet, "/api/v1/projects", ""); rec.Code != http.StatusOK {
 			b.Fatalf("list: %d %s", rec.Code, rec.Body.String())
 		}
 	}
@@ -195,12 +195,12 @@ func TestLoadConcurrentAutosave(t *testing.T) {
 	}
 	e := newPerfEnv(t, editors)
 	type note struct {
-		cat CategoryResponse
+		cat ProjectResponse
 		doc DocumentResponse
 	}
 	docs := make([]note, editors)
 	for i, u := range e.users {
-		cat := e.category(t, u, "Load "+u)
+		cat := e.project(t, u, "Load "+u)
 		docs[i] = note{cat, e.document(t, u, cat.ID, "Note of "+u, sampleNote)}
 	}
 

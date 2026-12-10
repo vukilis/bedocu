@@ -51,7 +51,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import {
   type BindingAccess,
-  useAdminCategories,
+  useAdminProjects,
   useAdminRoles,
   useCreateRole,
   useDeleteBinding,
@@ -63,7 +63,7 @@ import { apiErrorMessage } from "@/lib/api/errors";
 import type { Role, RoleBinding } from "@/lib/api/types";
 
 const ADMIN_ROLE_ID = 1;
-// Every user has the built-in user role, so binding it shares a category with everyone.
+// Every user has the built-in user role, so binding it shares a project with everyone.
 const USER_ROLE_ID = 2;
 
 export function RolesPanel() {
@@ -77,7 +77,7 @@ export function RolesPanel() {
         <div>
           <h2 className="font-semibold">Roles</h2>
           <p className="text-muted-foreground text-sm">
-            Bind a role to categories to share them with everyone who has the role.
+            Bind a role to projects to share them with everyone who has the role.
           </p>
         </div>
         <Button onClick={() => setEditing("new")}>
@@ -160,7 +160,7 @@ function RoleCard({
       </CardHeader>
       <CardContent className="sm:px-4">
         {role.id === ADMIN_ROLE_ID ? (
-          <p className="text-muted-foreground text-sm">Full access to every category.</p>
+          <p className="text-muted-foreground text-sm">Full access to every project.</p>
         ) : (
           <Bindings role={role} />
         )}
@@ -174,17 +174,17 @@ function Bindings({ role }: { role: Role }) {
   const deleteBinding = useDeleteBinding();
   const onError = (e: unknown) => toast.error(apiErrorMessage(e, "Could not update the access."));
   const update = (b: RoleBinding, access: BindingAccess) =>
-    setBinding.mutate({ roleId: role.id, categoryId: b.category_id, access }, { onError });
+    setBinding.mutate({ roleId: role.id, projectId: b.project_id, access }, { onError });
   const remove = (b: RoleBinding) =>
-    deleteBinding.mutate({ roleId: role.id, categoryId: b.category_id }, { onError });
+    deleteBinding.mutate({ roleId: role.id, projectId: b.project_id }, { onError });
 
   return (
     <div className="flex flex-col gap-3">
       {role.bindings.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {role.id === USER_ROLE_ID
-            ? "No categories. Binding the built-in user role shares a category with every user."
-            : "No categories yet."}
+            ? "No projects. Binding the built-in user role shares a project with every user."
+            : "No projects yet."}
         </p>
       ) : (
         <>
@@ -193,7 +193,7 @@ function Bindings({ role }: { role: Role }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Category</TableHead>
+                  <TableHead>Project</TableHead>
                   <TableHead
                     className="w-12 px-1 sm:w-16 sm:px-2 text-center"
                     title="Titles only, no content"
@@ -209,9 +209,9 @@ function Bindings({ role }: { role: Role }) {
               </TableHeader>
               <TableBody>
                 {role.bindings.map((b) => (
-                  <TableRow key={b.category_id}>
+                  <TableRow key={b.project_id}>
                     <TableCell className="whitespace-normal">
-                      <span className="break-words">{b.category_name}</span>
+                      <span className="break-words">{b.project_name}</span>
                       <span className="block text-muted-foreground text-xs sm:ml-1.5 sm:inline">
                         owner {b.owner_username || "—"}
                       </span>
@@ -221,21 +221,21 @@ function Bindings({ role }: { role: Role }) {
                         removes the binding. */}
                     <TableCell className="px-1 text-center sm:px-2">
                       <Checkbox
-                        aria-label={`View ${b.category_name}`}
+                        aria-label={`View ${b.project_name}`}
                         checked={b.can_view}
                         onCheckedChange={(c) => (c === true ? update(b, "view") : remove(b))}
                       />
                     </TableCell>
                     <TableCell className="px-1 text-center sm:px-2">
                       <Checkbox
-                        aria-label={`Read ${b.category_name}`}
+                        aria-label={`Read ${b.project_name}`}
                         checked={b.can_read}
                         onCheckedChange={(c) => update(b, c === true ? "read" : "view")}
                       />
                     </TableCell>
                     <TableCell className="px-1 text-center sm:px-2">
                       <Checkbox
-                        aria-label={`Write ${b.category_name}`}
+                        aria-label={`Write ${b.project_name}`}
                         checked={b.can_write}
                         onCheckedChange={(c) => update(b, c === true ? "write" : "read")}
                       />
@@ -244,7 +244,7 @@ function Bindings({ role }: { role: Role }) {
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`Remove ${b.category_name}`}
+                        aria-label={`Remove ${b.project_name}`}
                         onClick={() => remove(b)}
                       >
                         <XIcon />
@@ -263,23 +263,23 @@ function Bindings({ role }: { role: Role }) {
 }
 
 function AddBinding({ role }: { role: Role }) {
-  const categories = useAdminCategories();
+  const projects = useAdminProjects();
   const setBinding = useSetBinding();
-  const [categoryId, setCategoryId] = useState("");
+  const [projectId, setProjectId] = useState("");
   const [access, setAccess] = useState<BindingAccess>("read");
   const [confirming, setConfirming] = useState(false);
-  const bound = new Set(role.bindings.map((b) => b.category_id));
-  const available = (categories.data ?? []).filter((c) => !bound.has(c.id));
-  if (categories.isSuccess && available.length === 0) return null;
-  const selected = available.find((c) => String(c.id) === categoryId);
+  const bound = new Set(role.bindings.map((b) => b.project_id));
+  const available = (projects.data ?? []).filter((c) => !bound.has(c.id));
+  if (projects.isSuccess && available.length === 0) return null;
+  const selected = available.find((c) => String(c.id) === projectId);
 
   const add = () => {
     if (!selected) return;
     setBinding.mutate(
-      { roleId: role.id, categoryId: selected.id, access },
+      { roleId: role.id, projectId: selected.id, access },
       {
-        onSuccess: () => setCategoryId(""),
-        onError: (err) => toast.error(apiErrorMessage(err, "Could not add the category.")),
+        onSuccess: () => setProjectId(""),
+        onError: (err) => toast.error(apiErrorMessage(err, "Could not add the project.")),
       },
     );
   };
@@ -293,13 +293,13 @@ function AddBinding({ role }: { role: Role }) {
         else add();
       }}
     >
-      <Select value={categoryId} onValueChange={setCategoryId}>
+      <Select value={projectId} onValueChange={setProjectId}>
         <SelectTrigger
           size="sm"
           className="w-full sm:w-56"
-          aria-label={`Category to add to ${role.name}`}
+          aria-label={`Project to add to ${role.name}`}
         >
-          <SelectValue placeholder="Add a category…" />
+          <SelectValue placeholder="Add a project…" />
         </SelectTrigger>
         <SelectContent>
           {available.map((c) => (
@@ -327,7 +327,7 @@ function AddBinding({ role }: { role: Role }) {
         type="submit"
         size="sm"
         variant="outline"
-        disabled={!categoryId || setBinding.isPending}
+        disabled={!projectId || setBinding.isPending}
       >
         <PlusIcon /> Add
       </Button>
@@ -338,10 +338,10 @@ function AddBinding({ role }: { role: Role }) {
             <AlertDialogDescription>
               Every user has the built-in user role, so all of them will be able to{" "}
               {access === "write"
-                ? "read and edit this category and its documents"
+                ? "read and edit this project and its documents"
                 : access === "read"
-                  ? "read this category and its documents"
-                  : "see this category and its document titles (not their content)"}
+                  ? "read this project and its documents"
+                  : "see this project and its document titles (not their content)"}
               , including users created later.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -359,7 +359,7 @@ function EveryoneWarning() {
   return (
     <p className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-sm dark:text-amber-200">
       <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      Every user can see the categories below: all users have the built-in user role.
+      Every user can see the projects below: all users have the built-in user role.
     </p>
   );
 }
@@ -391,8 +391,8 @@ function RoleForm({ role, onDone }: { role: Role | null; onDone: () => void }) {
         <DialogTitle>{role ? `Edit ${role.name}` : "New role"}</DialogTitle>
         <DialogDescription>
           {role
-            ? "Members and category bindings stay as they are."
-            : "Assign it to users (Users tab) and bind it to categories here."}
+            ? "Members and project bindings stay as they are."
+            : "Assign it to users (Users tab) and bind it to projects here."}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
@@ -439,8 +439,8 @@ function DeleteRoleDialog({ role, onClose }: { role: Role | null; onClose: () =>
           <AlertDialogDescription>
             {role?.user_count ?? 0} {role?.user_count === 1 ? "user loses" : "users lose"} the
             access it grants to {role?.bindings.length ?? 0}{" "}
-            {role?.bindings.length === 1 ? "category" : "categories"}. Categories and documents are
-            not deleted.
+            {role?.bindings.length === 1 ? "project" : "projects"}. Projects and documents are not
+            deleted.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

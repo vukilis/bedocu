@@ -8,17 +8,17 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { PageTitle } from "@/features/topnav/slot";
-import { CategoriesPanel } from "./CategoriesPanel";
+import { ProjectsPanel } from "./ProjectsPanel";
 import { RolesPanel } from "./RolesPanel";
 import { SharesPanel } from "./SharesPanel";
 import { UsersPanel } from "./UsersPanel";
 
-type Tab = "users" | "roles" | "categories" | "shares";
+type Tab = "users" | "roles" | "projects" | "shares";
 
 const isTab = (v: string): v is Tab =>
-  v === "users" || v === "roles" || v === "categories" || v === "shares";
+  v === "users" || v === "roles" || v === "projects" || v === "shares";
 
-/** Admin panel: users, roles (with category bindings), all categories and public links. */
+/** Admin panel: users, roles (with project bindings), all projects and public links. */
 export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab) => void }) {
   return (
     <>
@@ -37,8 +37,8 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
             <TabsTrigger value="roles" title="Roles">
               <ShieldIcon /> <span className={TAB_LABEL}>Roles</span>
             </TabsTrigger>
-            <TabsTrigger value="categories" title="Categories">
-              <FolderIcon /> <span className={TAB_LABEL}>Categories</span>
+            <TabsTrigger value="projects" title="Projects">
+              <FolderIcon /> <span className={TAB_LABEL}>Projects</span>
             </TabsTrigger>
             <TabsTrigger value="shares" title="Public links">
               <GlobeIcon /> <span className={TAB_LABEL}>Public links</span>
@@ -50,8 +50,8 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
           <TabsContent value="roles" className="pt-2">
             <RolesPanel />
           </TabsContent>
-          <TabsContent value="categories" className="pt-2">
-            <CategoriesPanel />
+          <TabsContent value="projects" className="pt-2">
+            <ProjectsPanel />
           </TabsContent>
           <TabsContent value="shares" className="pt-2">
             <SharesPanel />

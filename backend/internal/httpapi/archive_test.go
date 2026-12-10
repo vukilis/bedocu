@@ -28,8 +28,8 @@ func archiveTitles(p archivePage) []string {
 
 func TestArchiveAPI(t *testing.T) {
 	e := newAccountEnv(t)
-	cat := e.createCategory(t, "alice", "Specs")
-	other := e.createCategory(t, "alice", "Private")
+	cat := e.createProject(t, "alice", "Specs")
+	other := e.createProject(t, "alice", "Private")
 	a := e.createDocument(t, "alice", cat.ID, "Alpha", "a")
 	b := e.createDocument(t, "alice", cat.ID, "Beta", "b")
 	c := e.createDocument(t, "alice", other.ID, "Gamma", "c")
@@ -44,28 +44,28 @@ func TestArchiveAPI(t *testing.T) {
 		return decodeBody[archivePage](t, rec)
 	}
 
-	// Newest archived first; keyset pagination; category filter.
+	// Newest archived first; keyset pagination; project filter.
 	p := list("alice", "?limit=2")
 	if got := archiveTitles(p); !slices.Equal(got, []string{"Gamma", "Beta"}) || p.NextCursor == nil ||
-		!p.Items[0].CanWrite || p.Items[0].CategoryName != "Private" || p.Items[0].ArchivedBy == nil ||
+		!p.Items[0].CanWrite || p.Items[0].ProjectName != "Private" || p.Items[0].ArchivedBy == nil ||
 		p.Items[0].ArchivedBy.Username != "alice" || p.Items[0].ArchivedAt == 0 {
 		t.Fatalf("page 1: %+v", p)
 	}
 	if p2 := list("alice", "?limit=2&cursor="+*p.NextCursor); !slices.Equal(archiveTitles(p2), []string{"Alpha"}) || p2.NextCursor != nil {
 		t.Fatalf("page 2: %+v", p2)
 	}
-	if got := archiveTitles(list("alice", "?category_id="+strconv.FormatInt(cat.ID, 10))); !slices.Equal(got, []string{"Beta", "Alpha"}) {
+	if got := archiveTitles(list("alice", "?project_id="+strconv.FormatInt(cat.ID, 10))); !slices.Equal(got, []string{"Beta", "Alpha"}) {
 		t.Fatalf("filtered: %v", got)
 	}
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/archive?cursor=bad", ""), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/archive?limit=0", ""), http.StatusBadRequest, CodeBadRequest)
 
-	// Visibility: bob sees nothing and hidden categories are 404; a read
+	// Visibility: bob sees nothing and hidden projects are 404; a read
 	// grant lists Specs without write; the admin sees everything.
 	if got := list("bob", ""); len(got.Items) != 0 {
 		t.Fatalf("bob: %+v", got)
 	}
-	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/archive?category_id="+strconv.FormatInt(cat.ID, 10), ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/archive?project_id="+strconv.FormatInt(cat.ID, 10), ""), http.StatusNotFound, CodeNotFound)
 	restoreA := fmt.Sprintf("/api/v1/archive/%d/restore", a.ID)
 	wantStatus(t, e.as("bob", http.MethodPost, restoreA, ""), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/archive/%d", a.ID), ""), http.StatusNotFound, CodeNotFound)
@@ -112,9 +112,9 @@ func TestArchiveAPI(t *testing.T) {
 	}
 	wantStatus(t, e.as("alice", http.MethodDelete, "/api/v1/archive/abc", ""), http.StatusNotFound, CodeNotFound)
 
-	// With the last archived document gone, the category can be deleted.
+	// With the last archived document gone, the project can be deleted.
 	wantStatus(t, e.as("admin", http.MethodDelete, fmt.Sprintf("/api/v1/archive/%d", c.ID), ""), http.StatusNoContent, "")
-	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/categories/%d", other.ID), ""), http.StatusNoContent, "")
+	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/projects/%d", other.ID), ""), http.StatusNoContent, "")
 
 	// Audit: restore by alice, delete by bob.
 	if got := actions(e.logs(t, "alice", "category=document")); !slices.Contains(got, "document/restore") {
@@ -127,9 +127,9 @@ func TestArchiveAPI(t *testing.T) {
 
 func TestRestoreIntoFolder(t *testing.T) {
 	e := newAccountEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"category_id":%d,"folder":"api/v2","title":"Ref","content":"x"}`, cat.ID))
+		fmt.Sprintf(`{"project_id":%d,"folder":"api/v2","title":"Ref","content":"x"}`, cat.ID))
 	wantStatus(t, rec, http.StatusCreated, "")
 	doc := decodeBody[DocumentResponse](t, rec)
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
@@ -145,12 +145,12 @@ func TestRestoreIntoFolder(t *testing.T) {
 
 func TestAttachmentsListAPI(t *testing.T) {
 	e := newAccountEnv(t)
-	cat := e.createCategory(t, "alice", "Pics")
+	cat := e.createProject(t, "alice", "Pics")
 	doc := e.createDocument(t, "alice", cat.ID, "Gallery", "")
-	other := e.createCategory(t, "alice", "Other")
+	other := e.createProject(t, "alice", "Other")
 	upload := func(catID int64, docID int64, name, content string) AttachmentResponse {
 		t.Helper()
-		path := fmt.Sprintf("/api/v1/categories/%d/attachments", catID)
+		path := fmt.Sprintf("/api/v1/projects/%d/attachments", catID)
 		if docID > 0 {
 			path += "?document_id=" + strconv.FormatInt(docID, 10)
 		}
@@ -179,7 +179,7 @@ func TestAttachmentsListAPI(t *testing.T) {
 
 	p := list("alice", "?limit=2")
 	if got := names(p); !slices.Equal(got, []string{"three.txt", "two.txt"}) || p.NextCursor == nil ||
-		p.Items[0].CategoryName != "Other" || p.Items[0].UploadedBy == nil || p.Items[0].UploadedBy.Username != "alice" ||
+		p.Items[0].ProjectName != "Other" || p.Items[0].UploadedBy == nil || p.Items[0].UploadedBy.Username != "alice" ||
 		!p.Items[0].CanDelete || p.Items[0].SizeBytes != 3 || p.Items[0].URL != three.URL || p.Items[0].Document != nil {
 		t.Fatalf("page 1: %+v", p)
 	}
@@ -188,14 +188,14 @@ func TestAttachmentsListAPI(t *testing.T) {
 		p2.Items[0].Document == nil || p2.Items[0].Document.Title != "Gallery" || p2.Items[0].Document.Archived {
 		t.Fatalf("page 2: %+v", p2)
 	}
-	if got := names(list("alice", "?category_id="+strconv.FormatInt(cat.ID, 10))); !slices.Equal(got, []string{"two.txt", "one.txt"}) {
+	if got := names(list("alice", "?project_id="+strconv.FormatInt(cat.ID, 10))); !slices.Equal(got, []string{"two.txt", "one.txt"}) {
 		t.Fatalf("filtered: %v", got)
 	}
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/attachments?cursor=bad", ""), http.StatusBadRequest, CodeBadRequest)
 
 	// An archived document is flagged.
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
-	if p := list("alice", "?category_id="+strconv.FormatInt(cat.ID, 10)); p.Items[1].Document == nil || !p.Items[1].Document.Archived {
+	if p := list("alice", "?project_id="+strconv.FormatInt(cat.ID, 10)); p.Items[1].Document == nil || !p.Items[1].Document.Archived {
 		t.Fatalf("archived document: %+v", p.Items[1])
 	}
 
@@ -203,7 +203,7 @@ func TestAttachmentsListAPI(t *testing.T) {
 	if got := list("bob", ""); len(got.Items) != 0 {
 		t.Fatalf("bob: %+v", got)
 	}
-	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/attachments?category_id="+strconv.FormatInt(cat.ID, 10), ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/attachments?project_id="+strconv.FormatInt(cat.ID, 10), ""), http.StatusNotFound, CodeNotFound)
 	del := fmt.Sprintf("/api/v1/attachments/%d", one.ID)
 	wantStatus(t, e.as("bob", http.MethodDelete, del, ""), http.StatusNotFound, CodeNotFound)
 	e.grant(t, "bob", cat.ID, false)

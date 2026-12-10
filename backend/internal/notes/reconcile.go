@@ -16,29 +16,29 @@ import (
 
 // ReconcileStats summarizes one Reconcile run.
 type ReconcileStats struct {
-	CategoriesCreated int // directories without a category row
-	Indexed           int // .md files without a document row
-	ChangedOnDisk     int // files edited outside bedocu (new hash, version bumped)
-	MarkedMissing     int // rows whose file disappeared
-	Reappeared        int // rows whose missing file came back
-	FoldersRenamed    int // folder directories inside categories renamed to their slug
-	Renamed           int // directories/files renamed to their slug
-	Skipped           int // entries ignored (symlinks, no admin to own a category, errors)
-	Unchanged         int // files whose size and mtime matched (no read)
-	SearchIndexed     int // documents added to the search index by the final repair pass
-	SearchRemoved     int // stale search index entries dropped
-	RefsIndexed       int // notes whose links and mentions were indexed (see syncPendingRefs)
+	ProjectsCreated int // directories without a project row
+	Indexed         int // .md files without a document row
+	ChangedOnDisk   int // files edited outside bedocu (new hash, version bumped)
+	MarkedMissing   int // rows whose file disappeared
+	Reappeared      int // rows whose missing file came back
+	FoldersRenamed  int // folder directories inside projects renamed to their slug
+	Renamed         int // directories/files renamed to their slug
+	Skipped         int // entries ignored (symlinks, no admin to own a project, errors)
+	Unchanged       int // files whose size and mtime matched (no read)
+	SearchIndexed   int // documents added to the search index by the final repair pass
+	SearchRemoved   int // stale search index entries dropped
+	RefsIndexed     int // notes whose links and mentions were indexed (see syncPendingRefs)
 }
 
 // Reconcile brings the DB in line with the notes directory. It runs at
 // startup, before the HTTP server accepts requests, and is idempotent:
 //
 //   - top-level directories (except dotfiles such as .archive, and
-//     _-prefixed names) without a category row become categories owned by the
+//     _-prefixed names) without a project row become projects owned by the
 //     first admin; names that are not slugs are renamed to their slug;
-//   - <category>/**/*.md files without a document row are indexed (title
+//   - <project>/**/*.md files without a document row are indexed (title
 //     from the first "# heading", else the file name; version 1). Folders
-//     inside a category are walked up to MaxFolderDepth levels; dotfiles,
+//     inside a project are walked up to MaxFolderDepth levels; dotfiles,
 //     _-prefixed names and symlinks are skipped, and folder names that are
 //     not slugs are renamed to their slug;
 //   - known files whose size or mtime changed are hashed; a new hash updates
@@ -52,11 +52,11 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 	defer s.mu.Unlock()
 
 	var st ReconcileStats
-	cats, err := s.db.Read.ListCategories(ctx)
+	cats, err := s.db.Read.ListProjects(ctx)
 	if err != nil {
-		return st, fmt.Errorf("reconcile: list categories: %w", err)
+		return st, fmt.Errorf("reconcile: list projects: %w", err)
 	}
-	bySlug := make(map[string]gen.Category, len(cats))
+	bySlug := make(map[string]gen.Project, len(cats))
 	for _, c := range cats {
 		bySlug[c.Slug] = c
 	}
@@ -80,7 +80,7 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 			continue
 		}
-		if !e.IsDir() { // files and symlinks at the top level are not categories
+		if !e.IsDir() { // files and symlinks at the top level are not projects
 			if e.Type()&fs.ModeSymlink != 0 {
 				st.Skipped++
 			}
@@ -96,12 +96,12 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 				}
 			}
 			if adminID == 0 {
-				s.logger.WarnContext(ctx, "reconcile: no admin to own a category found on disk; skipped", "dir", name)
+				s.logger.WarnContext(ctx, "reconcile: no admin to own a project found on disk; skipped", "dir", name)
 				st.Skipped++
 				continue
 			}
 			if !ValidSlug(slug) {
-				newSlug, err := s.allocCategorySlug(ctx, Slugify(name, "category"))
+				newSlug, err := s.allocProjectSlug(ctx, Slugify(name, "project"))
 				if err == nil {
 					err = s.store.Rename(name, newSlug)
 				}
@@ -114,12 +114,12 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 				st.Renamed++
 				slug = newSlug
 			}
-			cat, err = s.createReconciledCategory(ctx, adminID, name, slug)
+			cat, err = s.createReconciledProject(ctx, adminID, name, slug)
 			if err != nil {
 				return st, err
 			}
 			bySlug[slug] = cat
-			st.CategoriesCreated++
+			st.ProjectsCreated++
 		}
 		if err := s.reconcileDir(ctx, cat, "", byPath, seen, &st); err != nil {
 			return st, err
@@ -180,11 +180,11 @@ func (s *Service) firstAdmin(ctx context.Context) (int64, error) {
 	return id, nil
 }
 
-// createReconciledCategory inserts a row for an existing directory; the name
+// createReconciledProject inserts a row for an existing directory; the name
 // is the directory name, suffixed " (2)", " (3)", ... if the admin already
-// has a category with that name.
-func (s *Service) createReconciledCategory(ctx context.Context, ownerID int64, dirName, slug string) (gen.Category, error) {
-	base, err := cleanCategoryName(dirName)
+// has a project with that name.
+func (s *Service) createReconciledProject(ctx context.Context, ownerID int64, dirName, slug string) (gen.Project, error) {
+	base, err := cleanProjectName(dirName)
 	if err != nil {
 		base = slug
 	}
@@ -193,28 +193,28 @@ func (s *Service) createReconciledCategory(ctx context.Context, ownerID int64, d
 		if n > 1 {
 			name = fmt.Sprintf("%s (%d)", base, n)
 		}
-		taken, err := s.db.Read.CategoryNameTaken(ctx, gen.CategoryNameTakenParams{OwnerID: ownerID, Name: name})
+		taken, err := s.db.Read.ProjectNameTaken(ctx, gen.ProjectNameTakenParams{OwnerID: ownerID, Name: name})
 		if err != nil {
-			return gen.Category{}, fmt.Errorf("reconcile: category name: %w", err)
+			return gen.Project{}, fmt.Errorf("reconcile: project name: %w", err)
 		}
 		if taken {
 			continue
 		}
-		c, err := s.db.Write.CreateCategory(ctx, gen.CreateCategoryParams{
+		c, err := s.db.Write.CreateProject(ctx, gen.CreateProjectParams{
 			OwnerID: ownerID, Name: name, Slug: slug, Now: s.now().UnixMilli(),
 		})
 		if err != nil {
-			return gen.Category{}, fmt.Errorf("reconcile: create category %q: %w", slug, err)
+			return gen.Project{}, fmt.Errorf("reconcile: create project %q: %w", slug, err)
 		}
-		s.logger.InfoContext(ctx, "reconcile: category created from directory", "slug", slug, "name", name)
+		s.logger.InfoContext(ctx, "reconcile: project created from directory", "slug", slug, "name", name)
 		return c, nil
 	}
-	return gen.Category{}, fmt.Errorf("reconcile: no free name for category %q", slug)
+	return gen.Project{}, fmt.Errorf("reconcile: no free name for project %q", slug)
 }
 
-// reconcileDir handles one folder of a category ("" = the category
+// reconcileDir handles one folder of a project ("" = the project
 // directory): its .md files, then its sub-folders, recursively.
-func (s *Service) reconcileDir(ctx context.Context, cat gen.Category, folder string, byPath map[string]gen.ListDocumentsForReconcileRow, seen map[int64]bool, st *ReconcileStats) error {
+func (s *Service) reconcileDir(ctx context.Context, cat gen.Project, folder string, byPath map[string]gen.ListDocumentsForReconcileRow, seen map[int64]bool, st *ReconcileStats) error {
 	dir, err := FolderRel(cat.Slug, folder)
 	if err != nil {
 		return err
@@ -358,7 +358,7 @@ func (s *Service) reconcileKnown(ctx context.Context, row gen.ListDocumentsForRe
 
 // indexFile creates a document row for an untracked file, renaming the file
 // to its slug first if needed.
-func (s *Service) indexFile(ctx context.Context, cat gen.Category, folder, name string, st *ReconcileStats) error {
+func (s *Service) indexFile(ctx context.Context, cat gen.Project, folder, name string, st *ReconcileStats) error {
 	stem := strings.TrimSuffix(name, fileExt)
 	rel, err := FolderRel(cat.Slug, folder)
 	if err != nil {
@@ -388,12 +388,12 @@ func (s *Service) indexFile(ctx context.Context, cat gen.Category, folder, name 
 		s.logger.InfoContext(ctx, "reconcile: renamed file", "from", rel, "to", newRel)
 		st.Renamed++
 		rel = newRel
-	} else if taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{CategoryID: cat.ID, Folder: folder, Slug: slug}); err != nil || taken {
+	} else if taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{ProjectID: cat.ID, Folder: folder, Slug: slug}); err != nil || taken {
 		if err != nil {
 			return err
 		}
 		// Row with this slug but another path (should not happen): leave the file alone.
-		return fmt.Errorf("slug %q already used in category %q", slug, cat.Slug)
+		return fmt.Errorf("slug %q already used in project %q", slug, cat.Slug)
 	}
 	fi, err := s.store.Stat(rel)
 	if err != nil {
@@ -408,7 +408,7 @@ func (s *Service) indexFile(ctx context.Context, cat gen.Category, folder, name 
 	}
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		id, err := q.CreateDocument(ctx, gen.CreateDocumentParams{
-			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, Now: fi.ModTime().UnixMilli(),
+			ProjectID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, Now: fi.ModTime().UnixMilli(),
 			ContentHash: hashContent(b), FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 		})
 		if err != nil {

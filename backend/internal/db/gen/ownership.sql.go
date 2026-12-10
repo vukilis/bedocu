@@ -9,22 +9,22 @@ import (
 	"context"
 )
 
-const listOwnedCategories = `-- name: ListOwnedCategories :many
+const listOwnedProjects = `-- name: ListOwnedProjects :many
 
-SELECT id, owner_id, name, slug, created_at, updated_at FROM categories WHERE owner_id = ? ORDER BY id
+SELECT id, owner_id, name, slug, created_at, updated_at FROM projects WHERE owner_id = ? ORDER BY id
 `
 
-// Category ownership (Phase 6): admin transfer and the transfer of a deleted
-// user's categories to the first admin.
-func (q *Queries) ListOwnedCategories(ctx context.Context, ownerID int64) ([]Category, error) {
-	rows, err := q.db.QueryContext(ctx, listOwnedCategories, ownerID)
+// Project ownership (Phase 6): admin transfer and the transfer of a deleted
+// user's projects to the first admin.
+func (q *Queries) ListOwnedProjects(ctx context.Context, ownerID int64) ([]Project, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnedProjects, ownerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Category{}
+	items := []Project{}
 	for rows.Next() {
-		var i Category
+		var i Project
 		if err := rows.Scan(
 			&i.ID,
 			&i.OwnerID,
@@ -46,20 +46,20 @@ func (q *Queries) ListOwnedCategories(ctx context.Context, ownerID int64) ([]Cat
 	return items, nil
 }
 
-const setCategoryOwner = `-- name: SetCategoryOwner :exec
-UPDATE categories SET owner_id = ?1, name = ?2, updated_at = ?3
+const setProjectOwner = `-- name: SetProjectOwner :exec
+UPDATE projects SET owner_id = ?1, name = ?2, updated_at = ?3
 WHERE id = ?4
 `
 
-type SetCategoryOwnerParams struct {
+type SetProjectOwnerParams struct {
 	OwnerID int64  `json:"owner_id"`
 	Name    string `json:"name"`
 	Now     int64  `json:"now"`
 	ID      int64  `json:"id"`
 }
 
-func (q *Queries) SetCategoryOwner(ctx context.Context, arg SetCategoryOwnerParams) error {
-	_, err := q.db.ExecContext(ctx, setCategoryOwner,
+func (q *Queries) SetProjectOwner(ctx context.Context, arg SetProjectOwnerParams) error {
+	_, err := q.db.ExecContext(ctx, setProjectOwner,
 		arg.OwnerID,
 		arg.Name,
 		arg.Now,

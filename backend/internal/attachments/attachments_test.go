@@ -64,14 +64,14 @@ func newTestService(t *testing.T, maxBytes int64) (*Service, *notes.Service, str
 func TestUploadAndOpen(t *testing.T) {
 	svc, ns, root, uid := newTestService(t, 1024)
 	ctx := context.Background()
-	cat, err := ns.CreateCategory(ctx, uid, "Pics")
+	cat, err := ns.CreateProject(ctx, uid, "Pics")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := append(append([]byte{}, pngHeader...), bytes.Repeat([]byte{0}, 100)...)
 
 	row, err := svc.Upload(ctx, UploadInput{
-		CategoryID: cat.ID, UserID: uid, Name: `C:\tmp\My Screen Shot.HTML`, Body: bytes.NewReader(body),
+		ProjectID: cat.ID, UserID: uid, Name: `C:\tmp\My Screen Shot.HTML`, Body: bytes.NewReader(body),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,19 +101,19 @@ func TestUploadAndOpen(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 	if _, _, err := svc.Open(ctx, cat.ID+1, row.StoredName); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("other category: %v", err)
+		t.Fatalf("other project: %v", err)
 	}
 
-	// A category with attachments cannot be deleted.
-	if err := ns.DeleteCategory(ctx, cat.ID); !errors.Is(err, notes.ErrNotEmpty) {
-		t.Fatalf("delete category with attachment: %v", err)
+	// A project with attachments cannot be deleted.
+	if err := ns.DeleteProject(ctx, cat.ID); !errors.Is(err, notes.ErrNotEmpty) {
+		t.Fatalf("delete project with attachment: %v", err)
 	}
 }
 
 func TestUploadRejects(t *testing.T) {
 	svc, ns, root, uid := newTestService(t, 64)
 	ctx := context.Background()
-	cat, err := ns.CreateCategory(ctx, uid, "Docs")
+	cat, err := ns.CreateProject(ctx, uid, "Docs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,19 +129,19 @@ func TestUploadRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := svc.Upload(ctx, UploadInput{CategoryID: cat.ID, UserID: uid, Name: "x", Body: bytes.NewReader(tt.body)})
+			_, err := svc.Upload(ctx, UploadInput{ProjectID: cat.ID, UserID: uid, Name: "x", Body: bytes.NewReader(tt.body)})
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("err %v, want %v", err, tt.want)
 			}
 		})
 	}
 	// Exactly at the limit is fine; text keeps a .txt extension.
-	row, err := svc.Upload(ctx, UploadInput{CategoryID: cat.ID, UserID: uid, Name: "notes", Body: strings.NewReader(strings.Repeat("a", 64))})
+	row, err := svc.Upload(ctx, UploadInput{ProjectID: cat.ID, UserID: uid, Name: "notes", Body: strings.NewReader(strings.Repeat("a", 64))})
 	if err != nil || !strings.HasSuffix(row.StoredName, "-notes.txt") {
 		t.Fatalf("at limit: %+v %v", row, err)
 	}
-	if _, err := svc.Upload(ctx, UploadInput{CategoryID: cat.ID + 99, UserID: uid, Name: "x", Body: strings.NewReader("hello")}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown category: %v", err)
+	if _, err := svc.Upload(ctx, UploadInput{ProjectID: cat.ID + 99, UserID: uid, Name: "x", Body: strings.NewReader("hello")}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown project: %v", err)
 	}
 	// Nothing staged is left behind.
 	entries, _ := os.ReadDir(filepath.Join(root, notes.UploadsDir))

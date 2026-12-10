@@ -1,12 +1,12 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { DocumentScreen } from "@/features/documents/DocumentScreen";
 import { documentLink } from "@/features/documents/links";
-import { categoriesQueryOptions } from "@/lib/api/categories";
 import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
+import { projectsQueryOptions } from "@/lib/api/projects";
 import type { DocumentSummary } from "@/lib/api/types";
 
 // /d/<id>: the stable link to a note (search hits, archive, attachments,
-// shares). It redirects to the note's readable path, /docs/<category>/
+// shares). It redirects to the note's readable path, /docs/<project>/
 // [<folder>/...]<doc>, which is what the address bar shows. Only a note that
 // can't be shown there (not found, load error) renders here.
 
@@ -36,12 +36,10 @@ export const Route = createFileRoute("/_app/d/$docId")({
     } catch (err) {
       doc = viewOnlyDocument(err);
     }
-    const categories = doc
-      ? await qc.ensureQueryData(categoriesQueryOptions).catch(() => null)
-      : null;
-    const category = categories?.find((c) => c.id === doc?.category_id);
-    if (doc && category) {
-      throw redirect({ ...documentLink(doc, category.slug, deps.edit), replace: true });
+    const projects = doc ? await qc.ensureQueryData(projectsQueryOptions).catch(() => null) : null;
+    const project = projects?.find((c) => c.id === doc?.project_id);
+    if (doc && project) {
+      throw redirect({ ...documentLink(doc, project.slug, deps.edit), replace: true });
     }
   },
   component: DocumentPage,

@@ -9,16 +9,16 @@ interface LinkableDocument {
 
 /**
  * Router options for a note at its readable path
- * (/docs/<category>/[<folder>/...]<doc>, `?edit=true` for the editor). The id
+ * (/docs/<project>/[<folder>/...]<doc>, `?edit=true` for the editor). The id
  * rides along in history state, so the entry still opens the note after a
  * rename or move, and the open page can follow it to the new path.
  */
-export function documentLink(doc: LinkableDocument, categorySlug: string, edit = false) {
+export function documentLink(doc: LinkableDocument, projectSlug: string, edit = false) {
   const search: { edit?: true } = edit ? { edit: true } : {};
   return {
     to: "/docs/$" as const,
     params: {
-      _splat: documentSplat({ category: categorySlug, folder: doc.folder, slug: doc.slug }),
+      _splat: documentSplat({ project: projectSlug, folder: doc.folder, slug: doc.slug }),
     },
     search,
     state: { docId: doc.id },

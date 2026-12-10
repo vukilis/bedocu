@@ -21,9 +21,9 @@ import (
 //
 // Links stay valid as notes move:
 //   - a save rebases the note's own links when it moved to another folder or
-//     category, and heals links to a path a note has left (document_paths),
+//     project, and heals links to a path a note has left (document_paths),
 //     so a stale editor's save repairs what it would otherwise break;
-//   - a rename or move of a note, folder or category retargets the
+//   - a rename or move of a note, folder or project retargets the
 //     document_links rows that point into it and rewrites the files of the
 //     notes that link there (relinkSources). That rewrite is not an edit: no
 //     version bump and no snapshot.
@@ -375,7 +375,7 @@ func (s *Service) syncPendingRefs(ctx context.Context) (int, error) {
 // maxBacklinks caps the backlinks list of one note.
 const maxBacklinks = 200
 
-// Backlinks lists the active notes that link to document id, in categories
+// Backlinks lists the active notes that link to document id, in projects
 // the user can read (isAdmin: all), sorted by title.
 func (s *Service) Backlinks(ctx context.Context, id, userID int64, isAdmin bool) ([]gen.ListBacklinksRow, error) {
 	rows, err := s.db.Read.ListBacklinks(ctx, gen.ListBacklinksParams{
@@ -390,12 +390,12 @@ func (s *Service) Backlinks(ctx context.Context, id, userID int64, isAdmin bool)
 // maxReaders caps the @mention autocomplete list.
 const maxReaders = 500
 
-// CategoryReaders lists the active users who can read category id (the
+// ProjectReaders lists the active users who can read project id (the
 // users a note there can usefully mention).
-func (s *Service) CategoryReaders(ctx context.Context, id int64) ([]gen.ListCategoryReadersRow, error) {
-	rows, err := s.db.Read.ListCategoryReaders(ctx, gen.ListCategoryReadersParams{CategoryID: id, Lim: maxReaders})
+func (s *Service) ProjectReaders(ctx context.Context, id int64) ([]gen.ListProjectReadersRow, error) {
+	rows, err := s.db.Read.ListProjectReaders(ctx, gen.ListProjectReadersParams{ProjectID: id, Lim: maxReaders})
 	if err != nil {
-		return nil, fmt.Errorf("category readers: %w", err)
+		return nil, fmt.Errorf("project readers: %w", err)
 	}
 	return rows, nil
 }

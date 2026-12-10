@@ -17,17 +17,24 @@ import (
 )
 
 // ManifestName is the backup manifest at the zip root. It keeps what the
-// file layout loses (category names, document titles). It is a dotfile, so
+// file layout loses (project names, document titles). It is a dotfile, so
 // a backup unzipped straight into notes/ is still picked up by reconcile.
 const ManifestName = ".bedocu.json"
 
-const manifestVersion = 1
+// manifestVersion is the version the backup writes. Version 1 (v1.x
+// backups) named the project map "categories"; the reader accepts both.
+const manifestVersion = 2
 
 // backupManifest is the content of ManifestName.
 type backupManifest struct {
-	Version    int               `json:"version"`
-	Categories map[string]string `json:"categories"` // directory slug → category name
-	Documents  map[string]string `json:"documents"`  // zip path → document title
+	Version   int               `json:"version"`
+	Projects  map[string]string `json:"projects"`  // directory slug → project name
+	Documents map[string]string `json:"documents"` // zip path → document title
+}
+
+// manifestV1 holds the v1 project map, written as "categories" by v1.x.
+type manifestV1 struct {
+	Categories map[string]string `json:"categories"`
 }
 
 // Import limits that don't depend on config.
@@ -40,7 +47,7 @@ const (
 )
 
 // ImportConflict says what to do with a document that already exists at the
-// same category, folder and file name.
+// same project, folder and file name.
 type ImportConflict string
 
 const (
@@ -64,7 +71,7 @@ func ParseImportConflict(s string) (ImportConflict, error) {
 	return "", invalid("conflict must be skip, overwrite or copy")
 }
 
-// ImportTarget is an existing category the importing user can write.
+// ImportTarget is an existing project the importing user can write.
 type ImportTarget struct {
 	ID    int64
 	Name  string
@@ -75,16 +82,16 @@ type ImportTarget struct {
 // ImportAttachmentFunc stores one attachment file in cat under storedName and
 // reports whether it created it (false: it already exists). An
 // *InvalidError's message is shown to the user as the reason for skipping.
-type ImportAttachmentFunc func(ctx context.Context, cat gen.Category, storedName string, r io.Reader) (bool, error)
+type ImportAttachmentFunc func(ctx context.Context, cat gen.Project, storedName string, r io.Reader) (bool, error)
 
 // ImportInput is the input of ImportBackup.
 type ImportInput struct {
 	UserID   int64
 	Zip      *zip.Reader
 	Conflict ImportConflict
-	// Writable are the categories the user may write; a backup folder is
-	// imported into one of them when its slug (or, for owned categories, its
-	// name) matches, otherwise into a new category owned by the user.
+	// Writable are the projects the user may write; a backup folder is
+	// imported into one of them when its slug (or, for owned projects, its
+	// name) matches, otherwise into a new project owned by the user.
 	Writable []ImportTarget
 	// Attachment stores attachment files; nil skips them.
 	Attachment ImportAttachmentFunc
@@ -102,8 +109,8 @@ type ImportIssue struct {
 
 // ImportStats reports what ImportBackup did.
 type ImportStats struct {
-	CategoriesCreated  int
-	CategoriesMatched  int
+	ProjectsCreated    int
+	ProjectsMatched    int
 	DocumentsCreated   int
 	DocumentsUpdated   int
 	DocumentsUnchanged int
@@ -121,7 +128,7 @@ func (st *ImportStats) issue(p, reason string) {
 	}
 }
 
-// importDir is one top-level folder of the zip: a category.
+// importDir is one top-level folder of the zip: a project.
 type importDir struct {
 	name        string
 	docs        []*zip.File
@@ -129,12 +136,12 @@ type importDir struct {
 }
 
 // ImportBackup imports a backup zip in the WriteBackup layout
-// (<category>/[<folder>/]<doc>.md, <category>/_attachments/<stored-name>,
+// (<project>/[<folder>/]<doc>.md, <project>/_attachments/<stored-name>,
 // optional ManifestName). Every file is imported on its own: a bad file is
 // reported in ImportStats.Issues and the rest goes on. An error is returned
 // only for a zip that can't be imported at all (*InvalidError) or an
 // internal failure. The caller has authenticated the user; write access is
-// limited to in.Writable and to categories the import creates.
+// limited to in.Writable and to projects the import creates.
 func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats, error) {
 	var st ImportStats
 	if len(in.Zip.File) > MaxImportEntries {
@@ -154,7 +161,7 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 		if err := ctx.Err(); err != nil {
 			return st, err
 		}
-		cat, created, err := s.importCategory(ctx, in.UserID, dir.name, man.Categories[dir.name], writable)
+		cat, created, err := s.importProject(ctx, in.UserID, dir.name, man.Projects[dir.name], writable)
 		if err != nil {
 			var inv *InvalidError
 			if !errors.As(err, &inv) {
@@ -166,10 +173,10 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 			continue
 		}
 		if created {
-			st.CategoriesCreated++
+			st.ProjectsCreated++
 			writable = append(writable, ImportTarget{ID: cat.ID, Name: cat.Name, Slug: cat.Slug, Owned: true})
 		} else {
-			st.CategoriesMatched++
+			st.ProjectsMatched++
 		}
 		for _, f := range dir.attachments {
 			if err := s.importAttachment(ctx, in, cat, f, budget, &st); err != nil {
@@ -185,7 +192,7 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 	return st, nil
 }
 
-// planImport reads the manifest and sorts the zip's files into categories.
+// planImport reads the manifest and sorts the zip's files into projects.
 // Files outside the layout are reported (dotfiles and macOS metadata are
 // ignored silently).
 func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupManifest, []*importDir) {
@@ -199,7 +206,7 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 		}
 		if name == ManifestName {
 			if err := readManifest(f, budget, &man); err != nil {
-				st.issue(name, "invalid manifest; category names and titles are taken from the files")
+				st.issue(name, "invalid manifest; project names and titles are taken from the files")
 			}
 			continue
 		}
@@ -213,7 +220,7 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 			continue
 		}
 		if len(segs) < 2 {
-			st.issue(name, "not inside a category folder")
+			st.issue(name, "not inside a project folder")
 			continue
 		}
 		dir := byName[segs[0]]
@@ -235,7 +242,7 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 			dir.docs = append(dir.docs, f)
 		}
 	}
-	// Keep only categories with something to import.
+	// Keep only projects with something to import.
 	dirs = slices.DeleteFunc(dirs, func(d *importDir) bool { return len(d.docs) == 0 && len(d.attachments) == 0 })
 	slices.SortFunc(dirs, func(a, b *importDir) int { return strings.Compare(a.name, b.name) })
 	return man, dirs
@@ -266,21 +273,32 @@ func readManifest(f *zip.File, budget *budgetReader, man *backupManifest) error 
 		return err
 	}
 	var m backupManifest
-	if err := json.Unmarshal(b, &m); err != nil || m.Version != manifestVersion {
+	if err := json.Unmarshal(b, &m); err != nil {
+		return errors.New("invalid manifest")
+	}
+	switch m.Version {
+	case 1:
+		var v1 manifestV1
+		if err := json.Unmarshal(b, &v1); err != nil {
+			return errors.New("invalid manifest")
+		}
+		m.Projects = v1.Categories
+	case manifestVersion:
+	default:
 		return errors.New("invalid manifest")
 	}
 	*man = m
 	return nil
 }
 
-// importCategory finds or creates the category for the zip folder dirName:
-// a writable category with that slug, else an owned one with the name, else
-// a new owned category (named " (2)", " (3)", ... if the name is taken).
-func (s *Service) importCategory(ctx context.Context, userID int64, dirName, manName string, writable []ImportTarget) (gen.Category, bool, error) {
-	name, err := cleanCategoryName(manName)
+// importProject finds or creates the project for the zip folder dirName:
+// a writable project with that slug, else an owned one with the name, else
+// a new owned project (named " (2)", " (3)", ... if the name is taken).
+func (s *Service) importProject(ctx context.Context, userID int64, dirName, manName string, writable []ImportTarget) (gen.Project, bool, error) {
+	name, err := cleanProjectName(manName)
 	if err != nil {
-		if name, err = cleanCategoryName(dirName); err != nil {
-			name = Slugify(dirName, "category")
+		if name, err = cleanProjectName(dirName); err != nil {
+			name = Slugify(dirName, "project")
 		}
 	}
 	var match int64
@@ -299,9 +317,9 @@ func (s *Service) importCategory(ctx context.Context, userID int64, dirName, man
 		}
 	}
 	if match != 0 {
-		cat, err := s.db.Read.GetCategory(ctx, match)
+		cat, err := s.db.Read.GetProject(ctx, match)
 		if err != nil {
-			return gen.Category{}, false, fmt.Errorf("import: get category: %w", notFound(err))
+			return gen.Project{}, false, fmt.Errorf("import: get project: %w", notFound(err))
 		}
 		return cat, false, nil
 	}
@@ -313,24 +331,24 @@ func (s *Service) importCategory(ctx context.Context, userID int64, dirName, man
 		if n > 1 {
 			suffix := fmt.Sprintf(" (%d)", n)
 			r := []rune(name)
-			if len(r)+utf8.RuneCountInString(suffix) > MaxCategoryNameLen {
-				r = r[:MaxCategoryNameLen-utf8.RuneCountInString(suffix)]
+			if len(r)+utf8.RuneCountInString(suffix) > MaxProjectNameLen {
+				r = r[:MaxProjectNameLen-utf8.RuneCountInString(suffix)]
 			}
 			cand = strings.TrimSpace(string(r)) + suffix
 		}
-		cat, err := s.createCategoryLocked(ctx, userID, cand)
+		cat, err := s.createProjectLocked(ctx, userID, cand)
 		if errors.Is(err, ErrNameTaken) {
 			continue
 		}
 		if err != nil {
-			return gen.Category{}, false, fmt.Errorf("import: %w", err)
+			return gen.Project{}, false, fmt.Errorf("import: %w", err)
 		}
 		return cat, true, nil
 	}
-	return gen.Category{}, false, invalid("no free name for category %q", name)
+	return gen.Project{}, false, invalid("no free name for project %q", name)
 }
 
-func (s *Service) importAttachment(ctx context.Context, in ImportInput, cat gen.Category, f *zip.File, budget *budgetReader, st *ImportStats) error {
+func (s *Service) importAttachment(ctx context.Context, in ImportInput, cat gen.Project, f *zip.File, budget *budgetReader, st *ImportStats) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -361,7 +379,7 @@ func (s *Service) importAttachment(ctx context.Context, in ImportInput, cat gen.
 	return nil
 }
 
-func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Category, f *zip.File, manTitle string, budget *budgetReader, st *ImportStats) error {
+func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Project, f *zip.File, manTitle string, budget *budgetReader, st *ImportStats) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -401,7 +419,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Ca
 		title = slug
 	}
 
-	cur, err := s.db.Read.GetActiveDocumentBySlug(ctx, gen.GetActiveDocumentBySlugParams{CategoryID: cat.ID, Folder: folder, Slug: slug})
+	cur, err := s.db.Read.GetActiveDocumentBySlug(ctx, gen.GetActiveDocumentBySlugParams{ProjectID: cat.ID, Folder: folder, Slug: slug})
 	exists := err == nil
 	if err != nil && !errors.Is(notFound(err), ErrNotFound) {
 		return fmt.Errorf("import: find document: %w", err)
@@ -412,7 +430,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Ca
 	case exists && in.Conflict == ImportSkip:
 		st.DocumentsSkipped++
 	case !exists || in.Conflict == ImportCopy:
-		_, err = s.createDocument(ctx, in.UserID, CreateInput{CategoryID: cat.ID, Folder: folder, Title: title, Content: content, Quiet: true}, slug)
+		_, err = s.createDocument(ctx, in.UserID, CreateInput{ProjectID: cat.ID, Folder: folder, Title: title, Content: content, Quiet: true}, slug)
 		if err == nil {
 			st.DocumentsCreated++
 		}
@@ -420,7 +438,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Ca
 		if manTitle == "" {
 			title = cur.Title
 		}
-		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{CategoryID: cat.ID, Title: title, Content: content, Quiet: true})
+		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{ProjectID: cat.ID, Title: title, Content: content, Quiet: true})
 		if err == nil {
 			st.DocumentsUpdated++
 		}

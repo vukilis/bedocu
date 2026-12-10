@@ -1,14 +1,14 @@
-// Package rbac is the single place where category access is decided
+// Package rbac is the single place where project access is decided
 // (AGENTS.md "Permissions (RBAC)"). Handlers call Checker.Can before every
-// service call that touches a category or its documents, and list endpoints
+// service call that touches a project or its documents, and list endpoints
 // use Checker.Visible (sidebar) or Checker.Readable (content) for the
-// permission-filtered category set.
+// permission-filtered project set.
 //
-// Access rule for a user U and a category C:
+// Access rule for a user U and a project C:
 //   - admin:  everything;
 //   - owner:  everything (view, read, write, manage = rename/delete);
-//   - a role of U with a category_permissions row for C: the row → view
-//     (the category and its document titles), can_read → view + read
+//   - a role of U with a project_permissions row for C: the row → view
+//     (the project and its document titles), can_read → view + read
 //     (content), can_write → view + read + write. Manage stays with the
 //     owner and admins;
 //   - nobody else has any access (the API answers 404, not 403).
@@ -28,17 +28,17 @@ import (
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
-// Action is what a user wants to do with a category.
+// Action is what a user wants to do with a project.
 type Action int
 
 const (
-	// View: see the category and its documents' titles, not their content.
+	// View: see the project and its documents' titles, not their content.
 	View Action = iota + 1
 	// Read: also read the documents' content, versions and attachments.
 	Read
-	// Write: create, edit, move and archive documents in the category.
+	// Write: create, edit, move and archive documents in the project.
 	Write
-	// Manage: rename or delete the category itself (owner or admin only).
+	// Manage: rename or delete the project itself (owner or admin only).
 	Manage
 )
 
@@ -65,7 +65,7 @@ type Checker struct {
 // New returns a Checker reading from d's read pool.
 func New(d *db.DB) *Checker { return &Checker{q: d.Read} }
 
-// Access is the access a user has to one category.
+// Access is the access a user has to one project.
 type Access struct {
 	View, Read, Write, Manage bool
 	Owned                     bool
@@ -87,19 +87,19 @@ func (a Access) Allows(act Action) bool {
 	}
 }
 
-// Access returns u's access to category categoryID. A category that does not
+// Access returns u's access to project projectID. A project that does not
 // exist yields the zero Access (no access) and no error, so callers answer 404
 // for "missing" and "hidden" alike.
-func (c *Checker) Access(ctx context.Context, u *auth.User, categoryID int64) (Access, error) {
+func (c *Checker) Access(ctx context.Context, u *auth.User, projectID int64) (Access, error) {
 	if u == nil {
 		return Access{}, nil
 	}
-	row, err := c.q.CategoryAccess(ctx, gen.CategoryAccessParams{UserID: u.ID, CategoryID: categoryID})
+	row, err := c.q.ProjectAccess(ctx, gen.ProjectAccessParams{UserID: u.ID, ProjectID: projectID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Access{}, nil
 	}
 	if err != nil {
-		return Access{}, fmt.Errorf("rbac: category access: %w", err)
+		return Access{}, fmt.Errorf("rbac: project access: %w", err)
 	}
 	owned := row.Owned == 1
 	full := owned || u.IsAdmin()
@@ -112,18 +112,18 @@ func (c *Checker) Access(ctx context.Context, u *auth.User, categoryID int64) (A
 	}, nil
 }
 
-// Can reports whether u may perform act on category categoryID. It is the
+// Can reports whether u may perform act on project projectID. It is the
 // single permission check point; see the package doc for the rule.
-func (c *Checker) Can(ctx context.Context, u *auth.User, act Action, categoryID int64) (bool, error) {
-	a, err := c.Access(ctx, u, categoryID)
+func (c *Checker) Can(ctx context.Context, u *auth.User, act Action, projectID int64) (bool, error) {
+	a, err := c.Access(ctx, u, projectID)
 	if err != nil {
 		return false, err
 	}
 	return a.Allows(act), nil
 }
 
-// VisibleCategory is one entry of the visible set with u's flags.
-type VisibleCategory struct {
+// VisibleProject is one entry of the visible set with u's flags.
+type VisibleProject struct {
 	ID            int64
 	Name          string
 	Slug          string
@@ -137,16 +137,16 @@ type VisibleCategory struct {
 	DocumentCount int64 // non-archived
 }
 
-// Visible returns the categories u can see (owned ∪ role-granted, view-only
+// Visible returns the projects u can see (owned ∪ role-granted, view-only
 // bindings included; admin: all), owned first, then by name
 // (case-insensitive). This is the sidebar set; use Readable for anything
 // that exposes document content.
-func (c *Checker) Visible(ctx context.Context, u *auth.User) ([]VisibleCategory, error) {
+func (c *Checker) Visible(ctx context.Context, u *auth.User) ([]VisibleProject, error) {
 	return c.visible(ctx, u, 0)
 }
 
-// Readable returns the visible categories whose content u can read.
-func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]VisibleCategory, error) {
+// Readable returns the visible projects whose content u can read.
+func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]VisibleProject, error) {
 	all, err := c.Visible(ctx, u)
 	if err != nil {
 		return nil, err
@@ -166,16 +166,16 @@ func (c *Checker) ReadableIDs(ctx context.Context, u *auth.User) ([]int64, error
 	if u == nil {
 		return []int64{}, nil
 	}
-	ids, err := c.q.ListReadableCategoryIDs(ctx, gen.ListReadableCategoryIDsParams{UserID: u.ID, IsAdmin: boolInt(u.IsAdmin())})
+	ids, err := c.q.ListReadableProjectIDs(ctx, gen.ListReadableProjectIDsParams{UserID: u.ID, IsAdmin: boolInt(u.IsAdmin())})
 	if err != nil {
-		return nil, fmt.Errorf("rbac: readable category ids: %w", err)
+		return nil, fmt.Errorf("rbac: readable project ids: %w", err)
 	}
 	return ids, nil
 }
 
-// VisibleOne returns category id from u's visible set, or ok=false when it
+// VisibleOne returns project id from u's visible set, or ok=false when it
 // does not exist or is hidden from u.
-func (c *Checker) VisibleOne(ctx context.Context, u *auth.User, id int64) (rc VisibleCategory, ok bool, err error) {
+func (c *Checker) VisibleOne(ctx context.Context, u *auth.User, id int64) (rc VisibleProject, ok bool, err error) {
 	if id <= 0 {
 		return rc, false, nil
 	}
@@ -186,8 +186,8 @@ func (c *Checker) VisibleOne(ctx context.Context, u *auth.User, id int64) (rc Vi
 	return list[0], true, nil
 }
 
-// Writable returns the categories u can create and edit documents in.
-func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]VisibleCategory, error) {
+// Writable returns the projects u can create and edit documents in.
+func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]VisibleProject, error) {
 	all, err := c.Visible(ctx, u)
 	if err != nil {
 		return nil, err
@@ -201,21 +201,21 @@ func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]VisibleCategory
 	return out, nil
 }
 
-func (c *Checker) visible(ctx context.Context, u *auth.User, onlyID int64) ([]VisibleCategory, error) {
+func (c *Checker) visible(ctx context.Context, u *auth.User, onlyID int64) ([]VisibleProject, error) {
 	if u == nil {
-		return []VisibleCategory{}, nil
+		return []VisibleProject{}, nil
 	}
 	admin := u.IsAdmin()
-	rows, err := c.q.ListVisibleCategories(ctx, gen.ListVisibleCategoriesParams{
+	rows, err := c.q.ListVisibleProjects(ctx, gen.ListVisibleProjectsParams{
 		UserID: u.ID, IsAdmin: boolInt(admin), OnlyID: onlyID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("rbac: visible categories: %w", err)
+		return nil, fmt.Errorf("rbac: visible projects: %w", err)
 	}
-	out := make([]VisibleCategory, len(rows))
+	out := make([]VisibleProject, len(rows))
 	for i, r := range rows {
 		owned := r.Owned == 1
-		out[i] = VisibleCategory{
+		out[i] = VisibleProject{
 			ID: r.ID, Name: r.Name, Slug: r.Slug, OwnerID: r.OwnerID, OwnerUsername: r.OwnerUsername,
 			Owned: owned, Shared: !owned && r.RoleView == 1, CanRead: r.CanRead == 1, CanWrite: r.CanWrite == 1,
 			CanManage: owned || admin, DocumentCount: r.DocumentCount,

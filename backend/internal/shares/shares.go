@@ -240,7 +240,7 @@ func (s *Service) ListAll(ctx context.Context, cursor string, limit int) ([]gen.
 type PublicDocument struct {
 	ShareID    int64
 	DocumentID int64
-	CategoryID int64
+	ProjectID  int64
 	Folder     string
 	Title      string
 	Content    string
@@ -269,13 +269,13 @@ func (s *Service) Resolve(ctx context.Context, token string) (PublicDocument, er
 		return PublicDocument{}, fmt.Errorf("shares: resolve: %w", err)
 	}
 	return PublicDocument{
-		ShareID: row.ID, DocumentID: doc.ID, CategoryID: doc.CategoryID, Folder: doc.Folder,
+		ShareID: row.ID, DocumentID: doc.ID, ProjectID: doc.ProjectID, Folder: doc.Folder,
 		Title: doc.Title, Content: doc.Content, UpdatedAt: doc.UpdatedAt, ExpiresAt: row.ExpiresAt,
 	}, nil
 }
 
 // LinkedAttachment reports whether the shared document links to attachment
-// storedName (relative link into its category's _attachments/, outside
+// storedName (relative link into its project's _attachments/, outside
 // fenced code). Only those attachments are served through the link.
 func (p PublicDocument) LinkedAttachment(storedName string) bool {
 	_, linked := notes.RebaseAttachmentLinks(p.Content, p.Folder, p.Folder)

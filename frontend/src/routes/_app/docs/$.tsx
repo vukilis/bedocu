@@ -7,7 +7,6 @@ import {
 } from "@/features/documents/DocumentScreen";
 import { documentLink } from "@/features/documents/links";
 import { preloadEditor, preloadPreview } from "@/features/editor/preload";
-import { categoriesQueryOptions, useCategories, useCategoryDocuments } from "@/lib/api/categories";
 import { isApiError } from "@/lib/api/client";
 import {
   documentQueryOptions,
@@ -15,13 +14,14 @@ import {
   useResolveDocumentPath,
   viewOnlyDocument,
 } from "@/lib/api/documents";
+import { projectsQueryOptions, useProjectDocuments, useProjects } from "@/lib/api/projects";
 import { parseDocumentPath } from "@/lib/doc-path";
 
-// /docs/<category>/[<folder>/...]<doc>: an open note's URL (read view, or the
+// /docs/<project>/[<folder>/...]<doc>: an open note's URL (read view, or the
 // editor with ?edit=true). Links from the app carry the note's id in history
 // state; a pasted or reloaded URL without it is resolved on the client from
-// the categories and documents the user can see, then (an old path from
-// before a rename or move) by the server; a path into a hidden category is
+// the projects and documents the user can see, then (an old path from
+// before a rename or move) by the server; a path into a hidden project is
 // "not found", like /d/<id>. Once the note is known the URL
 // follows it: a rename or move replaces the entry with the new path.
 
@@ -37,7 +37,7 @@ export const Route = createFileRoute("/_app/docs/$")({
   // Start loading while the route chunk loads; the component handles pending/errors.
   loader: ({ context, location, deps }) => {
     const qc = context.queryClient;
-    void qc.prefetchQuery(categoriesQueryOptions);
+    void qc.prefetchQuery(projectsQueryOptions);
     const id = location.state.docId;
     if (id) void qc.prefetchQuery(documentQueryOptions(id));
     // Only the editor needs Monaco; the read view needs just the preview chunk.
@@ -74,25 +74,25 @@ function DocumentPathPage() {
 
 /**
  * No id in history state (pasted link, new tab): look the path up in the
- * visible categories and their documents; if no note is there now, ask the
+ * visible projects and their documents; if no note is there now, ask the
  * server, which also knows paths from before a rename or move.
  */
 function ResolvePath({ splat }: { splat: string }) {
   const loc = parseDocumentPath(splat);
-  const categories = useCategories();
-  const category = loc ? categories.data?.find((c) => c.slug === loc.category) : undefined;
-  const docs = useCategoryDocuments(category?.id ?? 0, { enabled: category !== undefined });
+  const projects = useProjects();
+  const project = loc ? projects.data?.find((c) => c.slug === loc.project) : undefined;
+  const docs = useProjectDocuments(project?.id ?? 0, { enabled: project !== undefined });
   const doc = loc
     ? docs.data?.find((d) => d.folder === loc.folder && d.slug === loc.slug)
     : undefined;
-  const missing = loc !== null && categories.isSuccess && (!category || (docs.isSuccess && !doc));
+  const missing = loc !== null && projects.isSuccess && (!project || (docs.isSuccess && !doc));
   const old = useResolveDocumentPath(splat, missing);
 
   if (!loc) return <DocumentNotFound />;
-  if (categories.isPending) return <DocumentSkeleton />;
-  if (categories.isError) return <DocumentNotFound error />;
-  if (category && docs.isPending) return <DocumentSkeleton />;
-  if (category && docs.isError) return <DocumentNotFound error />;
+  if (projects.isPending) return <DocumentSkeleton />;
+  if (projects.isError) return <DocumentNotFound error />;
+  if (project && docs.isPending) return <DocumentSkeleton />;
+  if (project && docs.isError) return <DocumentNotFound error />;
   if (doc) return <DocumentAt id={doc.id} splat={splat} />;
   // An old path: the note is shown, then the URL follows it to its current path.
   if (old.isPending) return <DocumentSkeleton />;
@@ -107,21 +107,21 @@ function DocumentAt({ id, splat }: { id: number; splat: string }) {
   const navigate = Route.useNavigate();
   const { docId: stateId, current } = useEntryDocId();
   const doc = useDocument(id);
-  const categories = useCategories();
+  const projects = useProjects();
 
   // The path the note lives at now (a view-only note's 403 body carries it).
   const summary = doc.data ?? viewOnlyDocument(doc.error);
-  const categorySlug = summary
-    ? categories.data?.find((c) => c.id === summary.category_id)?.slug
+  const projectSlug = summary
+    ? projects.data?.find((c) => c.id === summary.project_id)?.slug
     : undefined;
   useEffect(() => {
     // Leaving this page: never pull the router back to the note.
-    if (!current || !summary || categorySlug === undefined) return;
-    const link = documentLink(summary, categorySlug, edit);
+    if (!current || !summary || projectSlug === undefined) return;
+    const link = documentLink(summary, projectSlug, edit);
     if (link.params._splat === splat && stateId === summary.id) return;
     // Same route, so the screen (and an open editor) stays mounted.
     void navigate({ ...link, hash: true, replace: true, resetScroll: false });
-  }, [current, summary, categorySlug, edit, splat, stateId, navigate]);
+  }, [current, summary, projectSlug, edit, splat, stateId, navigate]);
 
   return (
     <DocumentScreen

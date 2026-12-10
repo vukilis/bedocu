@@ -28,9 +28,9 @@ const (
 var (
 	// ErrRoleNotFound: no role with that id.
 	ErrRoleNotFound = errors.New("role not found")
-	// ErrCategoryNotFound: no category with that id.
-	ErrCategoryNotFound = errors.New("category not found")
-	// ErrBuiltinRole: built-in roles can't be renamed, deleted, or (admin) bound to categories.
+	// ErrProjectNotFound: no project with that id.
+	ErrProjectNotFound = errors.New("project not found")
+	// ErrBuiltinRole: built-in roles can't be renamed, deleted, or (admin) bound to projects.
 	ErrBuiltinRole = errors.New("built-in role")
 	// ErrRoleNameTaken: another role already has this name (case-insensitive).
 	ErrRoleNameTaken = errors.New("role name taken")
@@ -41,18 +41,18 @@ type InvalidError struct{ Msg string }
 
 func (e *InvalidError) Error() string { return e.Msg }
 
-// Binding is one role-category grant.
+// Binding is one role-project grant.
 type Binding struct {
-	CategoryID    int64
-	CategoryName  string
+	ProjectID     int64
+	ProjectName   string
 	OwnerUsername string
 	Grant
 }
 
-// Grant is the access a role-category binding gives. Each level implies the
+// Grant is the access a role-project binding gives. Each level implies the
 // ones before it: Write → Read → View. The zero Grant means no binding.
 type Grant struct {
-	View  bool // the category and its document titles
+	View  bool // the project and its document titles
 	Read  bool // document content, versions, attachments
 	Write bool // create, edit, move, archive documents
 }
@@ -64,7 +64,7 @@ func (g Grant) normalized() Grant {
 	return g
 }
 
-// Role is a role with its member count and category bindings.
+// Role is a role with its member count and project bindings.
 type Role struct {
 	ID          int64
 	Name        string
@@ -75,7 +75,7 @@ type Role struct {
 	Bindings    []Binding
 }
 
-// Manager changes roles and role-category bindings. Only admins may call
+// Manager changes roles and role-project bindings. Only admins may call
 // it; handlers enforce that (auth.RequireAdmin).
 type Manager struct {
 	db  *db.DB
@@ -98,7 +98,7 @@ func (m *Manager) ListRoles(ctx context.Context) ([]Role, error) {
 	byRole := make(map[int64][]Binding, len(rows))
 	for _, b := range binds {
 		byRole[b.RoleID] = append(byRole[b.RoleID], Binding{
-			CategoryID: b.CategoryID, CategoryName: b.CategoryName, OwnerUsername: b.OwnerUsername,
+			ProjectID: b.ProjectID, ProjectName: b.ProjectName, OwnerUsername: b.OwnerUsername,
 			Grant: Grant{View: true, Read: b.CanRead, Write: b.CanWrite},
 		})
 	}
@@ -199,7 +199,7 @@ func (m *Manager) UpdateRole(ctx context.Context, id int64, name, description st
 	return nil
 }
 
-// DeleteRole deletes a custom role; its user assignments and category
+// DeleteRole deletes a custom role; its user assignments and project
 // bindings go with it (ON DELETE CASCADE). Errors: ErrRoleNotFound, ErrBuiltinRole.
 func (m *Manager) DeleteRole(ctx context.Context, id int64) error {
 	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
@@ -229,13 +229,13 @@ func requireCustomRole(ctx context.Context, q *gen.Queries, id int64) error {
 	return nil
 }
 
-// SetBinding grants role roleID access to category categoryID (any category,
-// including one a user owns: this is how a private category gets shared).
+// SetBinding grants role roleID access to project projectID (any project,
+// including one a user owns: this is how a private project gets shared).
 // g is normalized (Write → Read → View); the zero Grant removes the
 // binding. The built-in admin role already has full access and can't be
-// bound; binding the built-in user role shares the category with every
-// regular user. Errors: ErrRoleNotFound, ErrCategoryNotFound, ErrBuiltinRole.
-func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, g Grant) error {
+// bound; binding the built-in user role shares the project with every
+// regular user. Errors: ErrRoleNotFound, ErrProjectNotFound, ErrBuiltinRole.
+func (m *Manager) SetBinding(ctx context.Context, roleID, projectID int64, g Grant) error {
 	g = g.normalized()
 	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
@@ -247,18 +247,18 @@ func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, g Gr
 		if roleID == AdminRoleID {
 			return ErrBuiltinRole
 		}
-		if _, err := q.GetCategory(ctx, categoryID); err != nil {
+		if _, err := q.GetProject(ctx, projectID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return ErrCategoryNotFound
+				return ErrProjectNotFound
 			}
-			return fmt.Errorf("get category: %w", err)
+			return fmt.Errorf("get project: %w", err)
 		}
 		if !g.View {
-			_, err := q.DeleteCategoryPermission(ctx, gen.DeleteCategoryPermissionParams{RoleID: roleID, CategoryID: categoryID})
+			_, err := q.DeleteProjectPermission(ctx, gen.DeleteProjectPermissionParams{RoleID: roleID, ProjectID: projectID})
 			return err
 		}
-		return q.UpsertCategoryPermission(ctx, gen.UpsertCategoryPermissionParams{
-			RoleID: roleID, CategoryID: categoryID, CanRead: g.Read, CanWrite: g.Write,
+		return q.UpsertProjectPermission(ctx, gen.UpsertProjectPermissionParams{
+			RoleID: roleID, ProjectID: projectID, CanRead: g.Read, CanWrite: g.Write,
 		})
 	})
 	if err != nil {
@@ -267,9 +267,9 @@ func (m *Manager) SetBinding(ctx context.Context, roleID, categoryID int64, g Gr
 	return nil
 }
 
-// DeleteBinding removes a role-category binding. Missing bindings are not an
+// DeleteBinding removes a role-project binding. Missing bindings are not an
 // error (idempotent), but a missing role is (ErrRoleNotFound).
-func (m *Manager) DeleteBinding(ctx context.Context, roleID, categoryID int64) error {
+func (m *Manager) DeleteBinding(ctx context.Context, roleID, projectID int64) error {
 	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -277,7 +277,7 @@ func (m *Manager) DeleteBinding(ctx context.Context, roleID, categoryID int64) e
 			}
 			return fmt.Errorf("get role: %w", err)
 		}
-		_, err := q.DeleteCategoryPermission(ctx, gen.DeleteCategoryPermissionParams{RoleID: roleID, CategoryID: categoryID})
+		_, err := q.DeleteProjectPermission(ctx, gen.DeleteProjectPermissionParams{RoleID: roleID, ProjectID: projectID})
 		return err
 	})
 	if err != nil {

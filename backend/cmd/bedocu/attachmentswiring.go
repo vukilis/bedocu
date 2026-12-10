@@ -24,7 +24,7 @@ func newAttachmentsService(ctx context.Context, cfg *config.Config, database *db
 		return nil, fmt.Errorf("attachments: %w", err)
 	}
 	// Files that arrived with the notes (an unzipped backup, a copied
-	// category folder) get their rows, so links to them resolve.
+	// project folder) get their rows, so links to them resolve.
 	st, err := svc.Reconcile(ctx)
 	if err != nil {
 		return nil, err

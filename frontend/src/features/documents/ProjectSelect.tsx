@@ -8,18 +8,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CreateCategoryDialog } from "@/features/categories/CreateCategoryDialog";
-import { useCategories, writableCategories } from "@/lib/api/categories";
+import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
+import { useProjects, writableProjects } from "@/lib/api/projects";
 import { cn } from "@/lib/utils";
 
 const NEW = "__new__";
 
 /**
- * Category picker for a note: writable categories (owned + role can_write),
- * then "+ New category…" which creates one inline and selects it. `value`
- * may be a category the user can only read (shown, disabled).
+ * Project picker for a note: writable projects (owned + role can_write),
+ * then "+ New project…" which creates one inline and selects it. `value`
+ * may be a project the user can only read (shown, disabled).
  */
-export function CategorySelect({
+export function ProjectSelect({
   id,
   value,
   onChange,
@@ -29,13 +29,13 @@ export function CategorySelect({
   id?: string;
   className?: string;
   value: number | null;
-  onChange: (categoryId: number) => void;
+  onChange: (projectId: number) => void;
   disabled?: boolean;
 }) {
-  const categories = useCategories();
+  const projects = useProjects();
   const [creating, setCreating] = useState(false);
-  const options = writableCategories(categories.data);
-  const current = categories.data?.find((c) => c.id === value);
+  const options = writableProjects(projects.data);
+  const current = projects.data?.find((c) => c.id === value);
   if (current && !current.can_write) options.unshift(current);
 
   return (
@@ -43,10 +43,10 @@ export function CategorySelect({
       <Select
         value={value === null ? "" : String(value)}
         onValueChange={(v) => (v === NEW ? setCreating(true) : onChange(Number(v)))}
-        disabled={disabled || categories.isPending}
+        disabled={disabled || projects.isPending}
       >
-        <SelectTrigger id={id} className={cn("w-48", className)} aria-label="Category">
-          <SelectValue placeholder={categories.isPending ? "Loading…" : "Choose a category"} />
+        <SelectTrigger id={id} className={cn("w-48", className)} aria-label="Project">
+          <SelectValue placeholder={projects.isPending ? "Loading…" : "Choose a project"} />
         </SelectTrigger>
         <SelectContent position="popper" align="start">
           {options.map((c) => (
@@ -57,11 +57,11 @@ export function CategorySelect({
           ))}
           {options.length > 0 && <SelectSeparator />}
           <SelectItem value={NEW}>
-            <PlusIcon /> New category…
+            <PlusIcon /> New project…
           </SelectItem>
         </SelectContent>
       </Select>
-      <CreateCategoryDialog
+      <CreateProjectDialog
         open={creating}
         onOpenChange={setCreating}
         onCreated={(c) => onChange(c.id)}

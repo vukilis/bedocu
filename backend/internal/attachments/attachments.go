@@ -1,7 +1,7 @@
 // Package attachments stores uploaded files next to the notes, at
-// notes/<category-slug>/_attachments/<uuid>-<name>, with one row per file in
+// notes/<project-slug>/_attachments/<uuid>-<name>, with one row per file in
 // the attachments table. Documents link to them with relative Markdown links
-// (see AGENTS.md), so a copied category folder still renders.
+// (see AGENTS.md), so a copied project folder still renders.
 package attachments
 
 import (
@@ -57,7 +57,7 @@ type Options struct {
 }
 
 // Service uploads and opens attachments. Access control is the caller's job
-// (rbac on the attachment's category).
+// (rbac on the attachment's project).
 type Service struct {
 	db     *db.DB
 	notes  *notes.Service
@@ -102,7 +102,7 @@ var extByType = map[string]string{
 
 // UploadInput is one file to store.
 type UploadInput struct {
-	CategoryID int64
+	ProjectID  int64
 	DocumentID *int64 // the document it was uploaded from, if any
 	UserID     int64
 	Name       string // original file name (any path part is dropped)
@@ -110,7 +110,7 @@ type UploadInput struct {
 }
 
 // Upload sniffs, size-checks and stores a file and records its row. The
-// caller has checked write access to the category (and that DocumentID, if
+// caller has checked write access to the project (and that DocumentID, if
 // set, belongs to it).
 func (s *Service) Upload(ctx context.Context, in UploadInput) (gen.Attachment, error) {
 	staged, size, mimeType, err := s.stage(in.Body)
@@ -148,16 +148,16 @@ func (s *Service) stage(body io.Reader) (staged string, size int64, mimeType str
 	return staged, size, mimeType, nil
 }
 
-// commit moves a staged upload to <category>/_attachments/<stored> and
+// commit moves a staged upload to <project>/_attachments/<stored> and
 // records its row; on failure the staged file is removed.
 func (s *Service) commit(ctx context.Context, in UploadInput, staged, stored, name, mimeType string, size int64) (gen.Attachment, error) {
 	store := s.notes.Store()
 	var row gen.Attachment
-	err := s.notes.CommitAttachment(ctx, in.CategoryID, staged, stored, func(gen.Category) error {
+	err := s.notes.CommitAttachment(ctx, in.ProjectID, staged, stored, func(gen.Project) error {
 		uid := in.UserID
 		var err error
 		row, err = s.db.Write.CreateAttachment(ctx, gen.CreateAttachmentParams{
-			CategoryID: in.CategoryID, DocumentID: in.DocumentID, StoredName: stored, Name: name,
+			ProjectID: in.ProjectID, DocumentID: in.DocumentID, StoredName: stored, Name: name,
 			MimeType: mimeType, SizeBytes: size, UploadedBy: &uid, Now: s.now().UnixMilli(),
 		})
 		return err
@@ -220,14 +220,14 @@ func uuidLike(s string) bool {
 
 // Import stores a file from a backup under its original stored name in cat,
 // so the documents' relative links keep working, and reports whether it was
-// created: a name the category already has is left alone (false, nil). The
+// created: a name the project already has is left alone (false, nil). The
 // same checks as Upload apply (type, size). Failures the user should see
 // are *notes.InvalidError. The caller has checked write access.
-func (s *Service) Import(ctx context.Context, cat gen.Category, userID int64, storedName string, body io.Reader) (bool, error) {
+func (s *Service) Import(ctx context.Context, cat gen.Project, userID int64, storedName string, body io.Reader) (bool, error) {
 	if !validStoredName(storedName) {
 		return false, &notes.InvalidError{Msg: "unsupported attachment file name (use letters, digits, '.', '_' and '-')"}
 	}
-	_, err := s.db.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{CategoryID: cat.ID, StoredName: storedName})
+	_, err := s.db.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{ProjectID: cat.ID, StoredName: storedName})
 	if err == nil {
 		return false, nil
 	}
@@ -245,7 +245,7 @@ func (s *Service) Import(ctx context.Context, cat gen.Category, userID int64, st
 	case err != nil:
 		return false, err
 	}
-	_, err = s.commit(ctx, UploadInput{CategoryID: cat.ID, UserID: userID}, staged, storedName, importedDisplayName(storedName), mimeType, size)
+	_, err = s.commit(ctx, UploadInput{ProjectID: cat.ID, UserID: userID}, staged, storedName, importedDisplayName(storedName), mimeType, size)
 	if errors.Is(err, fs.ErrExist) {
 		// An untracked file already has the name: keep it.
 		return false, nil
@@ -254,9 +254,9 @@ func (s *Service) Import(ctx context.Context, cat gen.Category, userID int64, st
 }
 
 // Open returns an attachment's row and its open file. The caller closes the file.
-func (s *Service) Open(ctx context.Context, categoryID int64, storedName string) (gen.Attachment, *os.File, error) {
+func (s *Service) Open(ctx context.Context, projectID int64, storedName string) (gen.Attachment, *os.File, error) {
 	row, err := s.db.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{
-		CategoryID: categoryID, StoredName: storedName,
+		ProjectID: projectID, StoredName: storedName,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, nil, ErrNotFound
@@ -264,7 +264,7 @@ func (s *Service) Open(ctx context.Context, categoryID int64, storedName string)
 	if err != nil {
 		return row, nil, fmt.Errorf("attachments: load: %w", err)
 	}
-	f, err := s.notes.OpenAttachment(ctx, categoryID, storedName)
+	f, err := s.notes.OpenAttachment(ctx, projectID, storedName)
 	if errors.Is(err, notes.ErrNotFound) {
 		return row, nil, ErrNotFound
 	}
@@ -279,17 +279,17 @@ const MaxPageSize = notes.MaxPageSize
 
 // ListFilter selects a page of the attachments list.
 type ListFilter struct {
-	UserID     int64
-	IsAdmin    bool
-	CategoryID int64  // 0 = every readable category
-	Cursor     string // "" = first page
-	Limit      int    // 1..MaxPageSize (other values: MaxPageSize)
+	UserID    int64
+	IsAdmin   bool
+	ProjectID int64  // 0 = every readable project
+	Cursor    string // "" = first page
+	Limit     int    // 1..MaxPageSize (other values: MaxPageSize)
 }
 
 // ErrInvalidCursor: the list cursor is malformed.
 var ErrInvalidCursor = errors.New("invalid cursor")
 
-// List returns one page of the attachments in the user's readable categories,
+// List returns one page of the attachments in the user's readable projects,
 // newest first, and the next cursor ("" = last page). Permission filtering
 // happens inside the SQL query.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]gen.ListAttachmentsRow, string, error) {
@@ -297,7 +297,7 @@ func (s *Service) List(ctx context.Context, f ListFilter) ([]gen.ListAttachments
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
 	}
-	p := gen.ListAttachmentsParams{UserID: f.UserID, CategoryID: f.CategoryID, Lim: int64(limit) + 1}
+	p := gen.ListAttachmentsParams{UserID: f.UserID, ProjectID: f.ProjectID, Lim: int64(limit) + 1}
 	if f.IsAdmin {
 		p.IsAdmin = 1
 	}
@@ -353,11 +353,11 @@ func (s *Service) Get(ctx context.Context, id int64) (gen.Attachment, error) {
 }
 
 // Delete removes attachment row's DB row and its file. Documents that link to
-// it keep the (now broken) link; copies in other categories (made when a
+// it keep the (now broken) link; copies in other projects (made when a
 // document moved) are separate files and stay. The caller has checked write
-// access to the category.
+// access to the project.
 func (s *Service) Delete(ctx context.Context, row gen.Attachment) error {
-	err := s.notes.RemoveAttachment(ctx, row.CategoryID, row.StoredName, func() error {
+	err := s.notes.RemoveAttachment(ctx, row.ProjectID, row.StoredName, func() error {
 		n, err := s.db.Write.DeleteAttachment(ctx, row.ID)
 		if err == nil && n != 1 {
 			return ErrNotFound

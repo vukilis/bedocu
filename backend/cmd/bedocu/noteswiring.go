@@ -13,7 +13,7 @@ import (
 
 // newNotesService opens the notes root, builds the document service and runs
 // the startup reconcile (must happen after the admin bootstrap, which owns
-// categories found on disk, and before the server listens). The returned
+// projects found on disk, and before the server listens). The returned
 // close func releases the notes root handle.
 func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, logger *slog.Logger) (*notes.Service, func() error, error) {
 	store, err := notes.OpenStore(cfg.Paths.Notes)
@@ -39,7 +39,7 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, l
 		"changed_on_disk", st.ChangedOnDisk,
 		"marked_missing", st.MarkedMissing,
 		"reappeared", st.Reappeared,
-		"categories_created", st.CategoriesCreated,
+		"projects_created", st.ProjectsCreated,
 		"renamed", st.Renamed,
 		"folders_renamed", st.FoldersRenamed,
 		"skipped", st.Skipped,

@@ -96,7 +96,7 @@ export function SharesPanel() {
                         {s.document_title || "Untitled"}
                       </Link>
                       <span className="break-words text-muted-foreground text-xs">
-                        {s.category_name}
+                        {s.project_name}
                         <span className="sm:hidden">
                           {" · "}
                           {s.expires_at === null

@@ -249,24 +249,24 @@ func TestResetPasswordAndSessions(t *testing.T) {
 	}
 }
 
-func TestDeleteTransfersCategories(t *testing.T) {
+func TestDeleteTransfersProjects(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice := e.create(t, "alice")
 
 	// The admin already has "Ideas"; alice has "Ideas" and "Plans".
-	if _, err := e.notes.CreateCategory(ctx, e.admin.ID, "Ideas"); err != nil {
+	if _, err := e.notes.CreateProject(ctx, e.admin.ID, "Ideas"); err != nil {
 		t.Fatal(err)
 	}
-	ideas, err := e.notes.CreateCategory(ctx, alice.ID, "ideas")
+	ideas, err := e.notes.CreateProject(ctx, alice.ID, "ideas")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plans, err := e.notes.CreateCategory(ctx, alice.ID, "Plans")
+	plans, err := e.notes.CreateProject(ctx, alice.ID, "Plans")
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.notes.CreateDocument(ctx, alice.ID, notes.CreateInput{CategoryID: plans.ID, Title: "Q1", Content: "x"})
+	doc, err := e.notes.CreateDocument(ctx, alice.ID, notes.CreateInput{ProjectID: plans.ID, Title: "Q1", Content: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,19 +275,19 @@ func TestDeleteTransfersCategories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.CategoriesTransferred != 2 || res.NewOwnerID != e.admin.ID {
+	if res.ProjectsTransferred != 2 || res.NewOwnerID != e.admin.ID {
 		t.Fatalf("result = %+v", res)
 	}
 	for _, c := range []struct {
 		id         int64
 		name, slug string
 	}{{ideas.ID, "ideas (alice)", ideas.Slug}, {plans.ID, "Plans", plans.Slug}} {
-		got, err := e.d.Read.GetCategory(ctx, c.id)
+		got, err := e.d.Read.GetProject(ctx, c.id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.OwnerID != e.admin.ID || got.Name != c.name || got.Slug != c.slug {
-			t.Fatalf("category = %+v, want owner %d name %q slug %q", got, e.admin.ID, c.name, c.slug)
+			t.Fatalf("project = %+v, want owner %d name %q slug %q", got, e.admin.ID, c.name, c.slug)
 		}
 	}
 	d, err := e.d.Read.GetDocument(ctx, doc.ID)

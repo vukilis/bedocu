@@ -18,25 +18,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useDeleteCategory } from "@/lib/api/categories";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { Category } from "@/lib/api/types";
+import { useDeleteProject } from "@/lib/api/projects";
+import type { Project } from "@/lib/api/types";
 
 /**
- * "⋯" menu with Rename / Delete for a category. Renders nothing unless the
+ * "⋯" menu with Rename / Delete for a project. Renders nothing unless the
  * user can manage it. Rename is inline: onRename puts the row in edit mode.
  */
-export function CategoryActionsMenu({
-  category,
+export function ProjectActionsMenu({
+  project,
   onRename,
 }: {
-  category: Category;
+  project: Project;
   onRename: () => void;
 }) {
   const [dialog, setDialog] = useState<"delete" | null>(null);
   // Set by Rename: the row switches to its input after the menu closes.
   const renaming = useRef(false);
-  if (!category.can_manage) return null;
+  if (!project.can_manage) return null;
 
   return (
     <>
@@ -48,7 +48,7 @@ export function CategoryActionsMenu({
             // The row already uses the accent color on hover, so the button needs a
             // stronger shade to stand out; keep it while the menu is open.
             className="text-muted-foreground hover:bg-sidebar-border hover:text-sidebar-foreground data-[state=open]:bg-sidebar-border data-[state=open]:text-sidebar-foreground dark:hover:bg-sidebar-border"
-            aria-label={`Actions for ${category.name}`}
+            aria-label={`Actions for ${project.name}`}
             onClick={(e) => e.stopPropagation()}
           >
             <MoreHorizontalIcon />
@@ -79,7 +79,7 @@ export function CategoryActionsMenu({
       </DropdownMenu>
 
       <DeleteDialog
-        category={category}
+        project={project}
         open={dialog === "delete"}
         onOpenChange={(o) => setDialog(o ? "delete" : null)}
       />
@@ -88,22 +88,22 @@ export function CategoryActionsMenu({
 }
 
 function DeleteDialog({
-  category,
+  project,
   open,
   onOpenChange,
 }: {
-  category: Category;
+  project: Project;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const del = useDeleteCategory();
+  const del = useDeleteProject();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{category.name}”?</AlertDialogTitle>
+          <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            Only empty categories can be deleted. This cannot be undone.
+            Only empty projects can be deleted. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -113,14 +113,14 @@ function DeleteDialog({
             disabled={del.isPending}
             onClick={(e) => {
               e.preventDefault(); // keep the dialog open until the request finishes
-              del.mutate(category.id, {
+              del.mutate(project.id, {
                 onSuccess: () => {
                   onOpenChange(false);
-                  toast.success(`Deleted “${category.name}”`);
+                  toast.success(`Deleted “${project.name}”`);
                 },
                 onError: (err) => {
                   onOpenChange(false);
-                  toast.error(apiErrorMessage(err, "Could not delete the category."));
+                  toast.error(apiErrorMessage(err, "Could not delete the project."));
                 },
               });
             }}

@@ -9,7 +9,7 @@ import (
 )
 
 // RenameFolder renames the last segment of folder (a path as stored in
-// documents.folder) in category catID to name, which is slugified like a
+// documents.folder) in project catID to name, which is slugified like a
 // folder segment. The folder's directory moves and every active document in
 // it or below it follows (paths rewritten, version bumped). The depth stays
 // the same, so relative attachment links need no rebasing. Archived documents
@@ -18,7 +18,7 @@ import (
 // It returns the new folder path and the number of documents moved. The
 // folder must hold at least one active document (ErrNotFound otherwise); a
 // target that already holds documents or exists on disk is ErrFolderTaken.
-// The caller has checked write access to the category.
+// The caller has checked write access to the project.
 func (s *Service) RenameFolder(ctx context.Context, catID int64, folder, name string) (string, int64, error) {
 	old, err := CleanFolder(folder)
 	if err != nil {
@@ -46,11 +46,11 @@ func (s *Service) RenameFolder(ctx context.Context, catID int64, folder, name st
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cat, err := s.db.Read.GetCategory(ctx, catID)
+	cat, err := s.db.Read.GetProject(ctx, catID)
 	if err != nil {
 		return "", 0, notFound(err)
 	}
-	n, err := s.db.Read.CountFolderDocuments(ctx, gen.CountFolderDocumentsParams{CategoryID: catID, Folder: old})
+	n, err := s.db.Read.CountFolderDocuments(ctx, gen.CountFolderDocumentsParams{ProjectID: catID, Folder: old})
 	if err != nil {
 		return "", 0, fmt.Errorf("rename folder: %w", err)
 	}
@@ -60,7 +60,7 @@ func (s *Service) RenameFolder(ctx context.Context, catID int64, folder, name st
 	if newFolder == old {
 		return old, 0, nil
 	}
-	taken, err := s.db.Read.CountFolderDocuments(ctx, gen.CountFolderDocumentsParams{CategoryID: catID, Folder: newFolder})
+	taken, err := s.db.Read.CountFolderDocuments(ctx, gen.CountFolderDocumentsParams{ProjectID: catID, Folder: newFolder})
 	if err != nil {
 		return "", 0, fmt.Errorf("rename folder: %w", err)
 	}
@@ -92,7 +92,7 @@ func (s *Service) RenameFolder(ctx context.Context, catID int64, folder, name st
 	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
 		var err error
 		moved, err = q.RenameFolder(ctx, gen.RenameFolderParams{
-			NewFolder: newFolder, OldFolder: old, NewPrefix: newRel + "/", OldPrefix: oldRel + "/", CategoryID: catID,
+			NewFolder: newFolder, OldFolder: old, NewPrefix: newRel + "/", OldPrefix: oldRel + "/", ProjectID: catID,
 		})
 		if err != nil {
 			return err

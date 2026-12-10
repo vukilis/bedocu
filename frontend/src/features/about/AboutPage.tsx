@@ -42,9 +42,9 @@ export function AboutPage() {
 
         <p className="text-sm leading-relaxed">
           BeDocu keeps your team's documentation in one place. Notes are written in Markdown with a
-          live preview, grouped into categories and folders, and saved as plain <code>.md</code>{" "}
-          files you can back up or move anywhere. Version history, full-text search, roles with
-          per-category access and read-only share links come built in, all in a single lightweight
+          live preview, grouped into projects and folders, and saved as plain <code>.md</code> files
+          you can back up or move anywhere. Version history, full-text search, roles with
+          per-project access and read-only share links come built in, all in a single lightweight
           container.
         </p>
 

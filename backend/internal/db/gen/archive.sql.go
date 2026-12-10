@@ -25,25 +25,25 @@ func (q *Queries) DeleteArchivedDocument(ctx context.Context, id int64) (int64, 
 
 const listArchivedDocuments = `-- name: ListArchivedDocuments :many
 
-SELECT d.id, d.category_id, d.folder, d.title, d.slug,
+SELECT d.id, d.project_id, d.folder, d.title, d.slug,
        CAST(d.archived_at AS INTEGER) AS archived_at,
        d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
-       c.name AS category_name,
+       c.name AS project_name,
        CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-           SELECT 1 FROM category_permissions cp
+           SELECT 1 FROM project_permissions cp
            JOIN user_roles ur ON ur.role_id = cp.role_id
-           WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
+           WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_write = 1
        ) AS INTEGER) AS can_write
 FROM documents d
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.archived_at IS NOT NULL
-  AND (0 = CAST(?3 AS INTEGER) OR d.category_id = ?3)
+  AND (0 = CAST(?3 AS INTEGER) OR d.project_id = ?3)
   AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
   ))
   AND (0 = CAST(?4 AS INTEGER)
        OR d.archived_at < CAST(?5 AS INTEGER)
@@ -53,37 +53,37 @@ LIMIT ?6
 `
 
 type ListArchivedDocumentsParams struct {
-	UserID     int64 `json:"user_id"`
-	IsAdmin    int64 `json:"is_admin"`
-	CategoryID int64 `json:"category_id"`
-	BeforeID   int64 `json:"before_id"`
-	BeforeAt   int64 `json:"before_at"`
-	Lim        int64 `json:"lim"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	ProjectID int64 `json:"project_id"`
+	BeforeID  int64 `json:"before_id"`
+	BeforeAt  int64 `json:"before_at"`
+	Lim       int64 `json:"lim"`
 }
 
 type ListArchivedDocumentsRow struct {
 	ID                int64  `json:"id"`
-	CategoryID        int64  `json:"category_id"`
+	ProjectID         int64  `json:"project_id"`
 	Folder            string `json:"folder"`
 	Title             string `json:"title"`
 	Slug              string `json:"slug"`
 	ArchivedAt        int64  `json:"archived_at"`
 	UpdatedBy         *int64 `json:"updated_by"`
 	UpdatedByUsername string `json:"updated_by_username"`
-	CategoryName      string `json:"category_name"`
+	ProjectName       string `json:"project_name"`
 	CanWrite          int64  `json:"can_write"`
 }
 
 // Archive: archived documents (notes/.archive/...), restore and permanent delete.
 // Archived documents in the user's readable set (the predicate of
 // permissions.sql), newest archived first, keyset-paginated by
-// (archived_at, id). category_id = 0: every readable category; before_id = 0:
+// (archived_at, id). project_id = 0: every readable project; before_id = 0:
 // the first page. updated_by is who archived it (ArchiveDocument sets it).
 func (q *Queries) ListArchivedDocuments(ctx context.Context, arg ListArchivedDocumentsParams) ([]ListArchivedDocumentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listArchivedDocuments,
 		arg.UserID,
 		arg.IsAdmin,
-		arg.CategoryID,
+		arg.ProjectID,
 		arg.BeforeID,
 		arg.BeforeAt,
 		arg.Lim,
@@ -97,14 +97,14 @@ func (q *Queries) ListArchivedDocuments(ctx context.Context, arg ListArchivedDoc
 		var i ListArchivedDocumentsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.CategoryID,
+			&i.ProjectID,
 			&i.Folder,
 			&i.Title,
 			&i.Slug,
 			&i.ArchivedAt,
 			&i.UpdatedBy,
 			&i.UpdatedByUsername,
-			&i.CategoryName,
+			&i.ProjectName,
 			&i.CanWrite,
 		); err != nil {
 			return nil, err

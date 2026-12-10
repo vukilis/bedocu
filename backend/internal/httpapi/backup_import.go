@@ -34,8 +34,8 @@ type ImportIssueResponse struct {
 
 // ImportResponse is the result of POST /api/v1/me/backup/import.
 type ImportResponse struct {
-	CategoriesCreated  int                   `json:"categories_created"`
-	CategoriesMatched  int                   `json:"categories_matched"`
+	ProjectsCreated    int                   `json:"projects_created"`
+	ProjectsMatched    int                   `json:"projects_matched"`
 	DocumentsCreated   int                   `json:"documents_created"`
 	DocumentsUpdated   int                   `json:"documents_updated"`
 	DocumentsUnchanged int                   `json:"documents_unchanged"`
@@ -48,8 +48,8 @@ type ImportResponse struct {
 
 // POST /api/v1/me/backup/import?conflict=skip|overwrite|copy: the body is a
 // backup zip (as GET /api/v1/me/backup makes it). Folders become the user's
-// categories: an existing one the user can write when the slug (or an owned
-// one's name) matches, otherwise a new owned category. See notes.ImportBackup.
+// projects: an existing one the user can write when the slug (or an owned
+// one's name) matches, otherwise a new owned project. See notes.ImportBackup.
 func handleBackupImport(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
@@ -101,7 +101,7 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 
 		writable, err := d.RBAC.Writable(r.Context(), u)
 		if err != nil {
-			internalError(w, r, d, "import: writable categories", err)
+			internalError(w, r, d, "import: writable projects", err)
 			return
 		}
 		targets := make([]notes.ImportTarget, len(writable))
@@ -113,13 +113,13 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 			MaxBytes: limit * importUnpackFactor,
 		}
 		if d.Attachments != nil {
-			in.Attachment = func(ctx context.Context, cat gen.Category, storedName string, body io.Reader) (bool, error) {
+			in.Attachment = func(ctx context.Context, cat gen.Project, storedName string, body io.Reader) (bool, error) {
 				return d.Attachments.Import(ctx, cat, u.ID, storedName, body)
 			}
 		}
 		st, err := d.Notes.ImportBackup(r.Context(), in)
 		meta := map[string]any{
-			"conflict": string(conflict), "categories_created": st.CategoriesCreated,
+			"conflict": string(conflict), "projects_created": st.ProjectsCreated,
 			"documents_created": st.DocumentsCreated, "documents_updated": st.DocumentsUpdated,
 			"attachments_created": st.AttachmentsCreated, "failed": st.Failed,
 		}
@@ -141,7 +141,7 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 		record(d, r, audit.Entry{Level: level, Category: audit.CatDocument, Action: "backup_import", Meta: meta})
 
 		resp := ImportResponse{
-			CategoriesCreated: st.CategoriesCreated, CategoriesMatched: st.CategoriesMatched,
+			ProjectsCreated: st.ProjectsCreated, ProjectsMatched: st.ProjectsMatched,
 			DocumentsCreated: st.DocumentsCreated, DocumentsUpdated: st.DocumentsUpdated,
 			DocumentsUnchanged: st.DocumentsUnchanged, DocumentsSkipped: st.DocumentsSkipped,
 			AttachmentsCreated: st.AttachmentsCreated, AttachmentsSkipped: st.AttachmentsSkipped,

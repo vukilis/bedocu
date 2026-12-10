@@ -83,7 +83,7 @@ type Server struct {
 
 // Paths holds runtime data locations.
 type Paths struct {
-	Notes string `yaml:"notes"` // Markdown files: <category>/<doc>.md
+	Notes string `yaml:"notes"` // Markdown files: <project>/<doc>.md
 	Data  string `yaml:"data"`  // bedocu.db, avatars/
 }
 

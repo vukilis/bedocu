@@ -60,7 +60,7 @@ export interface MentionNote {
   title: string;
   /** notes/-relative path of its file ("ideas/api/plan.md"). */
   path: string;
-  /** "Category / folder" shown next to the title. */
+  /** "Project / folder" shown next to the title. */
   where: string;
 }
 

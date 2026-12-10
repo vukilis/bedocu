@@ -68,7 +68,7 @@ func TestMentionNames(t *testing.T) {
 	}
 }
 
-// refsEnv adds a second regular user (bob) and categories to newEnv.
+// refsEnv adds a second regular user (bob) and projects to newEnv.
 func refsEnv(t *testing.T) (*env, int64) {
 	t.Helper()
 	e := newEnv(t)
@@ -112,20 +112,20 @@ func (e *env) notifications(t *testing.T, userID int64) int {
 func TestLinksFollowMoves(t *testing.T) {
 	ctx := context.Background()
 	e, _ := refsEnv(t)
-	ideas, err := e.svc.CreateCategory(ctx, e.admin, "Ideas")
+	ideas, err := e.svc.CreateProject(ctx, e.admin, "Ideas")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := e.svc.CreateCategory(ctx, e.admin, "Other")
+	other, err := e.svc.CreateProject(ctx, e.admin, "Other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := e.svc.CreateDocument(ctx, e.admin, CreateInput{CategoryID: ideas.ID, Folder: "api", Title: "Plan", Content: "x"})
+	target, err := e.svc.CreateDocument(ctx, e.admin, CreateInput{ProjectID: ideas.ID, Folder: "api", Title: "Plan", Content: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	src, err := e.svc.CreateDocument(ctx, e.admin, CreateInput{
-		CategoryID: other.ID, Title: "Src", Content: "See [plan](../ideas/api/plan.md#top) and [self](src.md).\n```\n[code](../ideas/api/plan.md)\n```\n",
+		ProjectID: other.ID, Title: "Src", Content: "See [plan](../ideas/api/plan.md#top) and [self](src.md).\n```\n[code](../ideas/api/plan.md)\n```\n",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -137,13 +137,13 @@ func TestLinksFollowMoves(t *testing.T) {
 	if err != nil || len(back) != 1 || back[0].ID != src.ID {
 		t.Fatalf("backlinks = %+v, %v", back, err)
 	}
-	// A view-only user sees no backlinks from categories they can't read.
+	// A view-only user sees no backlinks from projects they can't read.
 	if back, _ := e.svc.Backlinks(ctx, target.ID, e.user, false); len(back) != 0 {
 		t.Fatalf("backlinks for alice = %+v", back)
 	}
 
 	// Rename the target: the linking file follows; code blocks don't.
-	target, err = e.svc.UpdateDocument(ctx, e.admin, target.ID, target.Version, UpdateInput{CategoryID: ideas.ID, Title: "Roadmap", Content: "x"})
+	target, err = e.svc.UpdateDocument(ctx, e.admin, target.ID, target.Version, UpdateInput{ProjectID: ideas.ID, Title: "Roadmap", Content: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,16 +159,16 @@ func TestLinksFollowMoves(t *testing.T) {
 		t.Errorf("source version %d → %d", src.Version, cur.Version)
 	}
 
-	// Rename the folder and the category.
+	// Rename the folder and the project.
 	if _, _, err := e.svc.RenameFolder(ctx, ideas.ID, "api", "API v2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.RenameCategory(ctx, ideas.ID, "Projects"); err != nil {
+	if _, err := e.svc.RenameProject(ctx, ideas.ID, "Projects"); err != nil {
 		t.Fatal(err)
 	}
 	body, _ = e.file(t, "other/src.md")
 	if !strings.Contains(body, "[plan](../projects/api-v2/roadmap.md#top)") {
-		t.Fatalf("after folder + category rename:\n%s", body)
+		t.Fatalf("after folder + project rename:\n%s", body)
 	}
 	if got := e.links(t, src.ID); !reflect.DeepEqual(got, []string{"other/src.md", "projects/api-v2/roadmap.md"}) {
 		t.Fatalf("links = %q", got)
@@ -193,7 +193,7 @@ func TestLinksFollowMoves(t *testing.T) {
 
 	// A stale editor saves the old link: the save heals it.
 	stale := "[old](../../../ideas/api/plan.md)"
-	saved, err := e.svc.UpdateDocument(ctx, e.admin, moved.ID, moved.Version, UpdateInput{CategoryID: other.ID, Title: "Src", Content: stale})
+	saved, err := e.svc.UpdateDocument(ctx, e.admin, moved.ID, moved.Version, UpdateInput{ProjectID: other.ID, Title: "Src", Content: stale})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,11 +205,11 @@ func TestLinksFollowMoves(t *testing.T) {
 func TestMentionNotifications(t *testing.T) {
 	ctx := context.Background()
 	e, bob := refsEnv(t)
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Alice") // alice owns it; bob can't read it
+	cat, err := e.svc.CreateProject(ctx, e.user, "Alice") // alice owns it; bob can't read it
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "N", Content: "hi @admin @bob @alice"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "N", Content: "hi @admin @bob @alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("self mention notified: %d", n)
 	}
 	// Saving again does not stack another unread notification.
-	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{CategoryID: cat.ID, Title: "N", Content: "hi @admin again @bob"})
+	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: "N", Content: "hi @admin again @bob"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("admin notifications after resave = %d", n)
 	}
 	// Removing the mention takes the unread notification with it.
-	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{CategoryID: cat.ID, Title: "N", Content: "hi @adm"})
+	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: "N", Content: "hi @adm"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("admin notifications after removal = %d", n)
 	}
 	// Quiet saves (import) record the mention but notify nobody.
-	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{CategoryID: cat.ID, Title: "N", Content: "@admin", Quiet: true}); err != nil {
+	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: "N", Content: "@admin", Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
 	if n := e.notifications(t, e.admin); n != 0 {

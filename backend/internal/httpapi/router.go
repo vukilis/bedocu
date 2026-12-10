@@ -38,8 +38,8 @@ type Deps struct {
 	Auth *auth.Service
 	// Prefs resolves user preferences. Nil disables /api/v1/me/preferences.
 	Prefs *prefs.Service
-	// Notes is the category/document service and RBAC the permission
-	// checker. Both nil disables the category and document routes.
+	// Notes is the project/document service and RBAC the permission
+	// checker. Both nil disables the project and document routes.
 	Notes *notes.Service
 	RBAC  *rbac.Checker
 	// Attachments stores uploads; nil (or nil Notes/RBAC) disables the attachment routes.
@@ -80,7 +80,7 @@ type Deps struct {
 // /api/v1/admin/debug/pprof/.
 //
 // Register new API routes on `api` with method + path patterns, e.g.
-// api.HandleFunc("GET /api/v1/categories", ...), ideally from a
+// api.HandleFunc("GET /api/v1/projects", ...), ideally from a
 // registerXxxRoutes(api, d) function in the feature's own file. Routes on
 // `api` get the CSRF guard (mutating methods) and require a session; use
 // auth.UserFromContext / auth.RequireAdmin in handlers. Only routes that must
@@ -111,7 +111,7 @@ func NewRouter(d Deps) http.Handler {
 		registerPrefsRoutes(api, d)
 	}
 	if d.Notes != nil && d.RBAC != nil {
-		registerCategoryRoutes(api, d)
+		registerProjectRoutes(api, d)
 		registerDocumentRoutes(api, d)
 		registerVersionRoutes(api, d)
 		registerArchiveRoutes(api, d)
@@ -156,6 +156,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 	// Unauthenticated: public share API + the /s/<token> page (404 when off).
 	registerPublicRoutes(mux, d, spa)
+	registerDeprecatedCategoryAliases(api)
 
 	mux.Handle("/api/", protectAPI(api, d))
 

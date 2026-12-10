@@ -43,7 +43,7 @@ SELECT u.id, u.username, u.email, u.display_name, u.disabled_at, u.created_at,
                       WHERE ur.user_id = u.id), '') AS TEXT) AS roles,
        CAST(COALESCE((SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id), 0) AS INTEGER) AS last_seen_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count,
-       (SELECT COUNT(*) FROM categories c WHERE c.owner_id = u.id) AS category_count
+       (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count
 FROM users u
 WHERE u.id > sqlc.arg(after_id)
   AND (0 = CAST(sqlc.arg(only_id) AS INTEGER) OR u.id = sqlc.arg(only_id))
@@ -67,7 +67,7 @@ JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = 1
 WHERE u.disabled_at IS NULL AND u.id <> sqlc.arg(exclude_id);
 
 -- name: FirstAdminIDExcept :one
--- New owner of a deleted user's categories: the first admin, active ones first.
+-- New owner of a deleted user's projects: the first admin, active ones first.
 SELECT u.id FROM users u
 JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = 1
 WHERE u.id <> sqlc.arg(exclude_id)
@@ -79,7 +79,7 @@ UPDATE users SET disabled_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id) AND disabled_at IS NULL;
 
 -- name: DeleteUser :execrows
--- Categories must be transferred first (categories.owner_id has no ON DELETE
+-- Projects must be transferred first (projects.owner_id has no ON DELETE
 -- action); documents, versions, attachments and logs keep their rows with
 -- the user reference set to NULL ("deleted user").
 DELETE FROM users WHERE id = ?;

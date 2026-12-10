@@ -16,15 +16,15 @@ import (
 
 // ArchiveFilter selects a page of the archive list.
 type ArchiveFilter struct {
-	UserID     int64
-	IsAdmin    bool
-	CategoryID int64  // 0 = every readable category
-	Cursor     string // "" = first page
-	Limit      int    // 1..MaxPageSize (other values: MaxPageSize)
+	UserID    int64
+	IsAdmin   bool
+	ProjectID int64  // 0 = every readable project
+	Cursor    string // "" = first page
+	Limit     int    // 1..MaxPageSize (other values: MaxPageSize)
 }
 
 // ListArchived returns one page of the archived documents in the user's
-// readable categories, newest archived first, and the next cursor ("" = last
+// readable projects, newest archived first, and the next cursor ("" = last
 // page). Permission filtering happens inside the SQL query.
 func (s *Service) ListArchived(ctx context.Context, f ArchiveFilter) ([]gen.ListArchivedDocumentsRow, string, error) {
 	limit := f.Limit
@@ -32,7 +32,7 @@ func (s *Service) ListArchived(ctx context.Context, f ArchiveFilter) ([]gen.List
 		limit = MaxPageSize
 	}
 	p := gen.ListArchivedDocumentsParams{
-		UserID: f.UserID, IsAdmin: boolInt(f.IsAdmin), CategoryID: f.CategoryID, Lim: int64(limit) + 1,
+		UserID: f.UserID, IsAdmin: boolInt(f.IsAdmin), ProjectID: f.ProjectID, Lim: int64(limit) + 1,
 	}
 	if f.Cursor != "" {
 		at, id, err := decodeVersionCursor(f.Cursor)
@@ -56,7 +56,7 @@ func (s *Service) ListArchived(ctx context.Context, f ArchiveFilter) ([]gen.List
 
 // ArchivedDocumentMeta returns the metadata of an archived document
 // (ErrNotFound for missing or active ones). Handlers use it to find the
-// category for rbac.
+// project for rbac.
 func (s *Service) ArchivedDocumentMeta(ctx context.Context, id int64) (gen.GetDocumentRow, error) {
 	row, err := s.db.Read.GetDocument(ctx, id)
 	if err != nil {
@@ -72,7 +72,7 @@ func (s *Service) ArchivedDocumentMeta(ctx context.Context, id int64) (gen.GetDo
 // notes/<cat>/[<folder>/]<slug>.md and clears archived_at. If its slug was
 // taken in the meantime it gets a suffix (-2, -3, ...). A file that is gone
 // from the archive restores the row only (the document reads as missing). The
-// caller has checked write access to the category.
+// caller has checked write access to the project.
 func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,7 +84,7 @@ func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Docume
 	if row.ArchivedAt == nil {
 		return Document{}, ErrNotFound
 	}
-	cat, err := s.db.Read.GetCategory(ctx, row.CategoryID)
+	cat, err := s.db.Read.GetProject(ctx, row.ProjectID)
 	if err != nil {
 		return Document{}, fmt.Errorf("restore document: %w", err)
 	}
@@ -147,7 +147,7 @@ func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Docume
 // versions) and its file under notes/.archive/. Active documents are
 // ErrNotFound: they must be archived first. Attachments stay (other documents
 // may link to them) and lose their document link. It returns the deleted row
-// for the audit log. The caller has checked write access to the category.
+// for the audit log. The caller has checked write access to the project.
 //
 // Everything else that belongs to a document and must go with it (search
 // index rows, share links, ...) is deleted inside the transaction below.

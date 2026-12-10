@@ -87,7 +87,7 @@ func TestDeleteSelf(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice := e.create(t, "alice")
-	cat, err := e.notes.CreateCategory(ctx, alice.ID, "Ideas")
+	cat, err := e.notes.CreateProject(ctx, alice.ID, "Ideas")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,12 +103,12 @@ func TestDeleteSelf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.CategoriesTransferred != 1 || res.NewOwnerID != e.admin.ID {
+	if res.ProjectsTransferred != 1 || res.NewOwnerID != e.admin.ID {
 		t.Fatalf("result = %+v", res)
 	}
-	got, err := e.d.Read.GetCategory(ctx, cat.ID)
+	got, err := e.d.Read.GetProject(ctx, cat.ID)
 	if err != nil || got.OwnerID != e.admin.ID {
-		t.Fatalf("category owner = %d (%v), want admin", got.OwnerID, err)
+		t.Fatalf("project owner = %d (%v), want admin", got.OwnerID, err)
 	}
 	if n := countFiles(t, e.avatars); n != 0 {
 		t.Errorf("%d avatar files left after delete", n)

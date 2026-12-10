@@ -253,7 +253,7 @@ function EditRolesForm({ user, onDone }: { user: AdminUser; onDone: () => void }
       <DialogHeader>
         <DialogTitle>Roles of {user.username}</DialogTitle>
         <DialogDescription>
-          Custom roles grant access to the categories bound to them (Roles tab).
+          Custom roles grant access to the projects bound to them (Roles tab).
         </DialogDescription>
       </DialogHeader>
       <RolePicker value={roleIds} onChange={setRoleIds} />

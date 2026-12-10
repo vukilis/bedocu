@@ -29,42 +29,42 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CategoryActionsMenu } from "@/features/categories/CategoryActionsMenu";
 import { documentLink, useActiveDocumentId } from "@/features/documents/links";
 import { MoveDocumentDialog } from "@/features/documents/MoveDocumentDialog";
-import {
-  useCategories,
-  useCategoryDocuments,
-  useRenameCategory,
-  useRenameFolder,
-} from "@/lib/api/categories";
+import { ProjectActionsMenu } from "@/features/projects/ProjectActionsMenu";
 import { useOtherEditor } from "@/lib/api/locks";
-import type { Category, DocumentSummary, UserRef } from "@/lib/api/types";
+import {
+  useProjectDocuments,
+  useProjects,
+  useRenameFolder,
+  useRenameProject,
+} from "@/lib/api/projects";
+import type { DocumentSummary, Project, UserRef } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { DocumentDndProvider, useDocumentDrag, useDropTarget } from "./document-dnd";
 import { useExpandedFolders } from "./expanded";
 import { buildFolderTree, type FolderNode, folderAncestors, folderPaths } from "./folder-tree";
 import { InlineRename } from "./InlineRename";
 
-interface CategoryTreeProps {
+interface ProjectTreeProps {
   expanded: ReadonlySet<number>;
   onToggle: (id: number) => void;
   onPrune: (existing: readonly number[]) => void;
-  onCreateCategory: () => void;
+  onCreateProject: () => void;
 }
 
-/** The visible categories (owned first), each expandable into its documents. */
-export function CategoryTree({ expanded, onToggle, onPrune, onCreateCategory }: CategoryTreeProps) {
-  const categories = useCategories();
-  const data = categories.data;
+/** The visible projects (owned first), each expandable into its documents. */
+export function ProjectTree({ expanded, onToggle, onPrune, onCreateProject }: ProjectTreeProps) {
+  const projects = useProjects();
+  const data = projects.data;
 
   useEffect(() => {
     if (data) onPrune(data.map((c) => c.id));
   }, [data, onPrune]);
 
-  if (categories.isPending) {
+  if (projects.isPending) {
     return (
-      <div className="flex flex-col gap-1 p-2" role="status" aria-label="Loading categories">
+      <div className="flex flex-col gap-1 p-2" role="status" aria-label="Loading projects">
         {["w-3/4", "w-1/2", "w-4/5", "w-2/5"].map((w) => (
           <div key={w} className="flex h-8 items-center gap-2 px-2">
             <Skeleton className="size-4" />
@@ -75,27 +75,27 @@ export function CategoryTree({ expanded, onToggle, onPrune, onCreateCategory }: 
     );
   }
 
-  if (categories.isError) {
+  if (projects.isError) {
     return (
       <div className="flex flex-col items-start gap-2 p-4 text-sm" role="alert">
-        <p className="text-muted-foreground">Could not load categories.</p>
-        <Button variant="outline" size="sm" onClick={() => categories.refetch()}>
+        <p className="text-muted-foreground">Could not load projects.</p>
+        <Button variant="outline" size="sm" onClick={() => projects.refetch()}>
           Try again
         </Button>
       </div>
     );
   }
 
-  if (categories.data.length === 0) {
+  if (projects.data.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
         <FolderPlusIcon className="size-8 text-muted-foreground" aria-hidden="true" />
         <div className="flex flex-col gap-1">
-          <p className="font-medium text-sm">No categories yet</p>
-          <p className="text-muted-foreground text-xs">Categories group your documents.</p>
+          <p className="font-medium text-sm">No projects yet</p>
+          <p className="text-muted-foreground text-xs">Projects group your documents.</p>
         </div>
-        <Button size="sm" variant="outline" onClick={onCreateCategory}>
-          Create category
+        <Button size="sm" variant="outline" onClick={onCreateProject}>
+          Create project
         </Button>
       </div>
     );
@@ -104,10 +104,10 @@ export function CategoryTree({ expanded, onToggle, onPrune, onCreateCategory }: 
   return (
     <DocumentDndProvider>
       <ul className="flex flex-col gap-0.5 p-2">
-        {categories.data.map((c) => (
-          <CategoryItem
+        {projects.data.map((c) => (
+          <ProjectItem
             key={c.id}
-            category={c}
+            project={c}
             open={expanded.has(c.id)}
             onToggle={() => onToggle(c.id)}
           />
@@ -117,7 +117,7 @@ export function CategoryTree({ expanded, onToggle, onPrune, onCreateCategory }: 
   );
 }
 
-/** Highlight of the category/folder a dragged document would be dropped into. */
+/** Highlight of the project/folder a dragged document would be dropped into. */
 const dropOverClass = "rounded-md bg-sidebar-accent/60 ring-2 ring-sidebar-ring/60";
 
 /**
@@ -164,46 +164,46 @@ function useRowRename(enabled: boolean) {
   };
 }
 
-/** What every row inside one category's tree needs to know about it. */
-interface CategoryCtx {
+/** What every row inside one project's tree needs to know about it. */
+interface ProjectCtx {
   id: number;
   name: string;
   slug: string;
   writable: boolean;
 }
 
-function CategoryItem({
-  category,
+function ProjectItem({
+  project,
   open,
   onToggle,
 }: {
-  category: Category;
+  project: Project;
   open: boolean;
   onToggle: () => void;
 }) {
   const listId = useId();
-  const manage = category.can_manage;
+  const manage = project.can_manage;
   // Count and the "⋯" menu share one slot: the count gives way to the menu on
   // hover/focus (touch screens have no hover, so the menu is always shown there).
   const revealMenu =
     "group-hover/cat:opacity-100 group-focus-within/cat:opacity-100 group-has-data-[state=open]/cat:opacity-100 pointer-coarse:opacity-100";
   const hideCount =
     "group-hover/cat:opacity-0 group-focus-within/cat:opacity-0 group-has-data-[state=open]/cat:opacity-0 pointer-coarse:opacity-0";
-  // Dropping anywhere on the category (header or its root-level rows) moves
-  // a dragged note to the category root; folders inside take precedence.
+  // Dropping anywhere on the project (header or its root-level rows) moves
+  // a dragged note to the project root; folders inside take precedence.
   const drop = useDropTarget(
-    { categoryId: category.id, folder: "", label: category.name, writable: category.can_write },
+    { projectId: project.id, folder: "", label: project.name, writable: project.can_write },
     open,
     onToggle,
   );
-  const cat: CategoryCtx = {
-    id: category.id,
-    name: category.name,
-    slug: category.slug,
-    writable: category.can_write,
+  const cat: ProjectCtx = {
+    id: project.id,
+    name: project.name,
+    slug: project.slug,
+    writable: project.can_write,
   };
   const rename = useRowRename(manage);
-  const renameCategory = useRenameCategory();
+  const renameProject = useRenameProject();
   const chevron = (
     <ChevronRightIcon
       aria-hidden="true"
@@ -221,11 +221,11 @@ function CategoryItem({
           <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 pl-1.5">
             {chevron}
             <InlineRename
-              initial={category.name}
-              label={`Rename category ${category.name}`}
+              initial={project.name}
+              label={`Rename project ${project.name}`}
               maxLength={100}
-              errorText="Could not rename the category."
-              onCommit={(name) => renameCategory.mutateAsync({ id: category.id, name })}
+              errorText="Could not rename the project."
+              onCommit={(name) => renameProject.mutateAsync({ id: project.id, name })}
               onDone={rename.done}
               className="font-medium text-sm"
             />
@@ -240,22 +240,22 @@ function CategoryItem({
           >
             {chevron}
             <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
-              {category.name}
+              {project.name}
             </span>
-            {category.shared && (
-              <span title={`Shared by ${category.owner_username}`} className="shrink-0">
+            {project.shared && (
+              <span title={`Shared by ${project.owner_username}`} className="shrink-0">
                 <UsersIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                <span className="sr-only">(shared by {category.owner_username})</span>
+                <span className="sr-only">(shared by {project.owner_username})</span>
               </span>
             )}
-            {!category.can_read && (
+            {!project.can_read && (
               <span title="View only: titles are visible, content is not" className="shrink-0">
                 <EyeIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 <span className="sr-only">(view only)</span>
               </span>
             )}
             <span className="sr-only">
-              , {category.document_count} {category.document_count === 1 ? "document" : "documents"}
+              , {project.document_count} {project.document_count === 1 ? "document" : "documents"}
             </span>
           </button>
         )}
@@ -269,33 +269,25 @@ function CategoryItem({
             )}
             aria-hidden="true"
           >
-            {category.document_count}
+            {project.document_count}
           </span>
           {manage && (
             <div className={cn("opacity-0 transition-opacity", revealMenu)}>
-              <CategoryActionsMenu category={category} onRename={rename.start} />
+              <ProjectActionsMenu project={project} onRename={rename.start} />
             </div>
           )}
         </div>
       </div>
-      {open && <DocumentList id={listId} category={cat} count={category.document_count} />}
+      {open && <DocumentList id={listId} project={cat} count={project.document_count} />}
     </li>
   );
 }
 
-function DocumentList({
-  id,
-  category,
-  count,
-}: {
-  id: string;
-  category: CategoryCtx;
-  count: number;
-}) {
-  // Mounted only while the category is expanded, so documents load lazily.
-  const docs = useCategoryDocuments(category.id);
+function DocumentList({ id, project, count }: { id: string; project: ProjectCtx; count: number }) {
+  // Mounted only while the project is expanded, so documents load lazily.
+  const docs = useProjectDocuments(project.id);
   const tree = useMemo(() => (docs.data ? buildFolderTree(docs.data) : null), [docs.data]);
-  const folders = useExpandedFolders(category.id);
+  const folders = useExpandedFolders(project.id);
   const { expandAll, prune } = folders;
 
   // Forget folders that are gone, once the list has loaded.
@@ -338,7 +330,7 @@ function DocumentList({
     body = (
       <FolderContents
         node={tree}
-        category={category}
+        project={project}
         expanded={folders.expanded}
         onToggle={folders.toggle}
         onRenamed={folders.rename}
@@ -355,7 +347,7 @@ function DocumentList({
 
 /** A folder's sub-folders (first) and documents, as <li> items. */
 interface FolderRowProps {
-  category: CategoryCtx;
+  project: ProjectCtx;
   expanded: ReadonlySet<string>;
   onToggle: (path: string) => void;
   /** A folder was renamed from one path to another (keeps it expanded). */
@@ -363,36 +355,36 @@ interface FolderRowProps {
 }
 
 function FolderContents({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
-  const { category } = rest;
+  const { project } = rest;
   return (
     <>
       {node.folders.map((f) => (
         <FolderItem key={f.path} node={f} {...rest} />
       ))}
       {node.docs.map((d) => (
-        <DocumentItem key={d.id} doc={d} category={category} />
+        <DocumentItem key={d.id} doc={d} project={project} />
       ))}
     </>
   );
 }
 
 function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
-  const { category, expanded, onToggle, onRenamed } = rest;
+  const { project, expanded, onToggle, onRenamed } = rest;
   const listId = useId();
   const open = expanded.has(node.path);
   const Icon = open ? FolderOpenIcon : FolderIcon;
   const drop = useDropTarget(
     {
-      categoryId: category.id,
+      projectId: project.id,
       folder: node.path,
-      label: `${category.name} / ${node.path}`,
-      writable: category.writable,
+      label: `${project.name} / ${node.path}`,
+      writable: project.writable,
     },
     open,
     () => onToggle(node.path),
   );
-  // Folders are implicit, so anyone who can write the category may rename one.
-  const rename = useRowRename(category.writable);
+  // Folders are implicit, so anyone who can write the project may rename one.
+  const rename = useRowRename(project.writable);
   const renameFolder = useRenameFolder();
   const icons = (
     <>
@@ -417,7 +409,7 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
             errorText="Could not rename the folder."
             onCommit={async (name) => {
               const { folder } = await renameFolder.mutateAsync({
-                categoryId: category.id,
+                projectId: project.id,
                 folder: node.path,
                 name,
               });
@@ -450,20 +442,20 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
   );
 }
 
-function DocumentItem({ doc, category }: { doc: DocumentSummary; category: CategoryCtx }) {
-  // Notes in writable categories can be dragged onto another category/folder,
+function DocumentItem({ doc, project }: { doc: DocumentSummary; project: ProjectCtx }) {
+  // Notes in writable projects can be dragged onto another project/folder,
   // or moved with "Move to…" (keyboard, touch screens); not while someone
   // else is editing them (the server would refuse with 423).
   const editor = useOtherEditor(doc.editing);
-  const drag = useDocumentDrag(doc, category.writable && !editor);
+  const drag = useDocumentDrag(doc, project.writable && !editor);
   return (
     <li className="group/doc relative">
       <Link
-        {...documentLink(doc, category.slug)}
+        {...documentLink(doc, project.slug)}
         {...drag}
         className={cn(
           "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground",
-          category.writable && "pr-8",
+          project.writable && "pr-8",
         )}
       >
         <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
@@ -475,7 +467,7 @@ function DocumentItem({ doc, category }: { doc: DocumentSummary; category: Categ
           </span>
         )}
       </Link>
-      {category.writable && (
+      {project.writable && (
         <div className="absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity group-hover/doc:opacity-100 group-focus-within/doc:opacity-100 group-has-data-[state=open]/doc:opacity-100 pointer-coarse:opacity-100">
           <DocumentRowMenu doc={doc} editor={editor} />
         </div>
@@ -484,7 +476,7 @@ function DocumentItem({ doc, category }: { doc: DocumentSummary; category: Categ
   );
 }
 
-/** "⋯" menu of a document row in a writable category: Move to… */
+/** "⋯" menu of a document row in a writable project: Move to… */
 function DocumentRowMenu({ doc, editor }: { doc: DocumentSummary; editor: UserRef | null }) {
   const [moving, setMoving] = useState(false);
   const title = doc.title || "Untitled";

@@ -8,6 +8,36 @@ version may contain breaking changes).
 Versions below were assigned retroactively, one per commit, starting at v0.1.0.
 Database migrations are forward-only and applied automatically on startup.
 
+## [Unreleased] — v2.0.0
+
+### Breaking changes
+
+- **Categories are now projects.** Migration `00015` renames `categories` →
+  `projects`, `category_permissions` → `project_permissions`, every `category_id`
+  column → `project_id`, and their indexes. The `notes/` layout is unchanged.
+- API routes: `/api/v1/categories/...` → `/api/v1/projects/...`,
+  `/api/v1/admin/categories/...` → `/api/v1/admin/projects/...`,
+  `/api/v1/admin/roles/{id}/categories/{cid}` → `/api/v1/admin/roles/{id}/projects/{pid}`.
+  The old routes stay as deprecated aliases (`Deprecation: true`,
+  `Link: rel="successor-version"`) only in `v2.0.0-rc` builds; in v2.0.0
+  `/api/v1/categories` names the new Category level.
+- JSON fields: `category_id` → `project_id` (and the other `category*` fields) in
+  requests and responses, with no request alias. Query parameters `?project_id=`
+  and search `?project=`.
+- Error codes: `category_name_taken` → `project_name_taken`,
+  `category_not_empty` → `project_not_empty`.
+- Activity log: area `category` → `project`, action `admin/category_transfer` →
+  `admin/project_transfer`, meta keys `category_id`, `from_category_id`,
+  `categories_transferred`, `categories` → `project_id`, `from_project_id`,
+  `projects_transferred`, `projects`. Existing entries are rewritten by `00015`.
+- Backup manifest (`.bedocu.json`) is version 2 with a `projects` map. Import reads
+  both v1 (`categories`) and v2 manifests.
+
+### Changed
+
+- "Category" is called "Project" throughout the UI and the docs.
+- README and docs describe documents as plain Markdown files under `notes/`.
+
 ## [v1.0.0]
 
 Tag `v1.0.0`
@@ -291,6 +321,7 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
+[Unreleased]: https://github.com/vukilis/bedocu/compare/v1.0.0...HEAD
 [v1.0.0]: https://github.com/vukilis/bedocu/compare/v0.9.0...v1.0.0
 [v0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0
 [v0.8.1]: https://github.com/vukilis/bedocu/compare/9139b5b...07f9297

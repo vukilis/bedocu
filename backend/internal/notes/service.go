@@ -24,9 +24,9 @@ import (
 
 // Limits for user input.
 const (
-	MaxCategoryNameLen = 100 // runes
-	MaxTitleLen        = 200 // runes
-	MaxPageSize        = 100
+	MaxProjectNameLen = 100 // runes
+	MaxTitleLen       = 200 // runes
+	MaxPageSize       = 100
 	// DefaultMaxContentBytes is the document size limit when
 	// Options.MaxContentBytes is 0 (config: notes.max_document_mb).
 	DefaultMaxContentBytes = 5 << 20
@@ -46,15 +46,15 @@ type Options struct {
 	Now             func() time.Time // nil: time.Now
 }
 
-// Service implements categories and documents on top of the Store and SQLite.
+// Service implements projects and documents on top of the Store and SQLite.
 //
 // Concurrency: every filesystem mutation and its DB transaction run under one
 // process-wide lock (mu). Writes are rare and short (one small file plus one
 // write transaction, which SQLite serializes anyway through the single-conn
 // write pool), so a global lock costs nothing measurable, while it makes slug
-// allocation, "check free → create file → insert row", category directory
-// renames and document moves race-free without per-category lock bookkeeping
-// (a move touches two categories). Reads that pair a row with its file take
+// allocation, "check free → create file → insert row", project directory
+// renames and document moves race-free without per-project lock bookkeeping
+// (a move touches two projects). Reads that pair a row with its file take
 // the read lock so they never see a row whose file is mid-rename.
 type Service struct {
 	db     *db.DB
@@ -123,8 +123,8 @@ func cleanName(s string, maxLen int, what string) (string, error) {
 	return s, nil
 }
 
-func cleanCategoryName(s string) (string, error) {
-	s, err := cleanName(s, MaxCategoryNameLen, "name")
+func cleanProjectName(s string) (string, error) {
+	s, err := cleanName(s, MaxProjectNameLen, "name")
 	if err == nil && s == "" {
 		err = invalid("name is required")
 	}
@@ -144,7 +144,7 @@ const maxFolderInput = 1024
 
 // CleanFolder turns user input such as "API docs / v2" into a folder path
 // as stored in documents.folder ("api-docs/v2"): segments are slugified and
-// empty ones dropped, so "" or "/" mean the category root. ".." is refused.
+// empty ones dropped, so "" or "/" mean the project root. ".." is refused.
 func CleanFolder(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if !utf8.ValidString(s) {
@@ -205,16 +205,16 @@ func notFound(err error) error {
 	return err
 }
 
-// ---------------------------------------------------------------- categories
+// ---------------------------------------------------------------- projects
 
-// allocCategorySlug returns the first free slug base, base-2, ... A slug is
-// free when no category row uses it and neither notes/<slug> nor
-// notes/.archive/<slug> exists. Hidden categories are never revealed: the
+// allocProjectSlug returns the first free slug base, base-2, ... A slug is
+// free when no project row uses it and neither notes/<slug> nor
+// notes/.archive/<slug> exists. Hidden projects are never revealed: the
 // caller just gets a suffixed slug. Caller holds mu.
-func (s *Service) allocCategorySlug(ctx context.Context, base string) (string, error) {
+func (s *Service) allocProjectSlug(ctx context.Context, base string) (string, error) {
 	for n := 1; n < maxSuffix; n++ {
 		cand := withSuffix(base, n)
-		taken, err := s.db.Read.CategorySlugTaken(ctx, cand)
+		taken, err := s.db.Read.ProjectSlugTaken(ctx, cand)
 		if err != nil {
 			return "", fmt.Errorf("slug taken: %w", err)
 		}
@@ -238,76 +238,76 @@ func (s *Service) allocCategorySlug(ctx context.Context, base string) (string, e
 	return "", fmt.Errorf("no free slug for %q", base)
 }
 
-// CreateCategory creates a category owned by ownerID and its directory.
-func (s *Service) CreateCategory(ctx context.Context, ownerID int64, name string) (gen.Category, error) {
-	name, err := cleanCategoryName(name)
+// CreateProject creates a project owned by ownerID and its directory.
+func (s *Service) CreateProject(ctx context.Context, ownerID int64, name string) (gen.Project, error) {
+	name, err := cleanProjectName(name)
 	if err != nil {
-		return gen.Category{}, err
+		return gen.Project{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.createCategoryLocked(ctx, ownerID, name)
+	return s.createProjectLocked(ctx, ownerID, name)
 }
 
-func (s *Service) createCategoryLocked(ctx context.Context, ownerID int64, name string) (gen.Category, error) {
-	taken, err := s.db.Read.CategoryNameTaken(ctx, gen.CategoryNameTakenParams{OwnerID: ownerID, Name: name})
+func (s *Service) createProjectLocked(ctx context.Context, ownerID int64, name string) (gen.Project, error) {
+	taken, err := s.db.Read.ProjectNameTaken(ctx, gen.ProjectNameTakenParams{OwnerID: ownerID, Name: name})
 	if err != nil {
-		return gen.Category{}, fmt.Errorf("create category: %w", err)
+		return gen.Project{}, fmt.Errorf("create project: %w", err)
 	}
 	if taken {
-		return gen.Category{}, ErrNameTaken
+		return gen.Project{}, ErrNameTaken
 	}
-	slug, err := s.allocCategorySlug(ctx, Slugify(name, "category"))
+	slug, err := s.allocProjectSlug(ctx, Slugify(name, "project"))
 	if err != nil {
-		return gen.Category{}, fmt.Errorf("create category: %w", err)
+		return gen.Project{}, fmt.Errorf("create project: %w", err)
 	}
 	if err := s.store.MkdirAll(slug); err != nil {
-		return gen.Category{}, fmt.Errorf("create category dir: %w", err)
+		return gen.Project{}, fmt.Errorf("create project dir: %w", err)
 	}
-	c, err := s.db.Write.CreateCategory(ctx, gen.CreateCategoryParams{
+	c, err := s.db.Write.CreateProject(ctx, gen.CreateProjectParams{
 		OwnerID: ownerID, Name: name, Slug: slug, Now: s.now().UnixMilli(),
 	})
 	if err != nil {
 		_ = s.store.Remove(slug)
-		return gen.Category{}, fmt.Errorf("create category: %w", err)
+		return gen.Project{}, fmt.Errorf("create project: %w", err)
 	}
 	return c, nil
 }
 
-// RenameCategory renames category id; if the slug changes, its directory
+// RenameProject renames project id; if the slug changes, its directory
 // (and its archive directory) move and document paths are rewritten.
-func (s *Service) RenameCategory(ctx context.Context, id int64, name string) (gen.Category, error) {
-	name, err := cleanCategoryName(name)
+func (s *Service) RenameProject(ctx context.Context, id int64, name string) (gen.Project, error) {
+	name, err := cleanProjectName(name)
 	if err != nil {
-		return gen.Category{}, err
+		return gen.Project{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	c, err := s.db.Read.GetCategory(ctx, id)
+	c, err := s.db.Read.GetProject(ctx, id)
 	if err != nil {
-		return gen.Category{}, notFound(err)
+		return gen.Project{}, notFound(err)
 	}
-	taken, err := s.db.Read.CategoryNameTaken(ctx, gen.CategoryNameTakenParams{OwnerID: c.OwnerID, Name: name, ExcludeID: id})
+	taken, err := s.db.Read.ProjectNameTaken(ctx, gen.ProjectNameTakenParams{OwnerID: c.OwnerID, Name: name, ExcludeID: id})
 	if err != nil {
-		return gen.Category{}, fmt.Errorf("rename category: %w", err)
+		return gen.Project{}, fmt.Errorf("rename project: %w", err)
 	}
 	if taken {
-		return gen.Category{}, ErrNameTaken
+		return gen.Project{}, ErrNameTaken
 	}
 	now := s.now().UnixMilli()
-	base := Slugify(name, "category")
+	base := Slugify(name, "project")
 	if slugMatches(c.Slug, base) {
-		if err := s.db.Write.RenameCategory(ctx, gen.RenameCategoryParams{Name: name, Slug: c.Slug, Now: now, ID: id}); err != nil {
-			return gen.Category{}, fmt.Errorf("rename category: %w", err)
+		if err := s.db.Write.RenameProject(ctx, gen.RenameProjectParams{Name: name, Slug: c.Slug, Now: now, ID: id}); err != nil {
+			return gen.Project{}, fmt.Errorf("rename project: %w", err)
 		}
 		c.Name, c.UpdatedAt = name, now
 		return c, nil
 	}
 
-	newSlug, err := s.allocCategorySlug(ctx, base)
+	newSlug, err := s.allocProjectSlug(ctx, base)
 	if err != nil {
-		return gen.Category{}, fmt.Errorf("rename category: %w", err)
+		return gen.Project{}, fmt.Errorf("rename project: %w", err)
 	}
 	// Move directories first; undo on failure.
 	type move struct{ from, to string }
@@ -315,7 +315,7 @@ func (s *Service) RenameCategory(ctx context.Context, id int64, name string) (ge
 	undo := func() {
 		for i := len(done) - 1; i >= 0; i-- {
 			if err := s.store.Rename(done[i].to, done[i].from); err != nil {
-				s.logger.ErrorContext(ctx, "rename category: undo move failed", "from", done[i].to, "to", done[i].from, "err", err)
+				s.logger.ErrorContext(ctx, "rename project: undo move failed", "from", done[i].to, "to", done[i].from, "err", err)
 			}
 		}
 	}
@@ -323,28 +323,28 @@ func (s *Service) RenameCategory(ctx context.Context, id int64, name string) (ge
 		ex, err := s.store.Exists(m.from)
 		if err != nil {
 			undo()
-			return gen.Category{}, err
+			return gen.Project{}, err
 		}
 		if !ex {
 			continue
 		}
 		if err := s.store.Rename(m.from, m.to); err != nil {
 			undo()
-			return gen.Category{}, fmt.Errorf("rename category dir: %w", err)
+			return gen.Project{}, fmt.Errorf("rename project dir: %w", err)
 		}
 		done = append(done, m)
 	}
 	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
-		if err := q.RenameCategory(ctx, gen.RenameCategoryParams{Name: name, Slug: newSlug, Now: now, ID: id}); err != nil {
+		if err := q.RenameProject(ctx, gen.RenameProjectParams{Name: name, Slug: newSlug, Now: now, ID: id}); err != nil {
 			return err
 		}
-		if err := q.ReplaceCategoryPathPrefix(ctx, gen.ReplaceCategoryPathPrefixParams{
-			NewPrefix: newSlug + "/", OldPrefix: c.Slug + "/", CategoryID: id,
+		if err := q.ReplaceProjectPathPrefix(ctx, gen.ReplaceProjectPathPrefixParams{
+			NewPrefix: newSlug + "/", OldPrefix: c.Slug + "/", ProjectID: id,
 		}); err != nil {
 			return err
 		}
-		if err := q.ReplaceCategoryPathPrefix(ctx, gen.ReplaceCategoryPathPrefixParams{
-			NewPrefix: ArchiveDir + "/" + newSlug + "/", OldPrefix: ArchiveDir + "/" + c.Slug + "/", CategoryID: id,
+		if err := q.ReplaceProjectPathPrefix(ctx, gen.ReplaceProjectPathPrefixParams{
+			NewPrefix: ArchiveDir + "/" + newSlug + "/", OldPrefix: ArchiveDir + "/" + c.Slug + "/", ProjectID: id,
 		}); err != nil {
 			return err
 		}
@@ -352,31 +352,31 @@ func (s *Service) RenameCategory(ctx context.Context, id int64, name string) (ge
 	})
 	if err != nil {
 		undo()
-		return gen.Category{}, fmt.Errorf("rename category: %w", err)
+		return gen.Project{}, fmt.Errorf("rename project: %w", err)
 	}
 	s.relinkSources(ctx, newSlug, true)
 	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
 	return c, nil
 }
 
-// DeleteCategory deletes an empty category and its (empty) directories.
-func (s *Service) DeleteCategory(ctx context.Context, id int64) error {
+// DeleteProject deletes an empty project and its (empty) directories.
+func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	c, err := s.db.Read.GetCategory(ctx, id)
+	c, err := s.db.Read.GetProject(ctx, id)
 	if err != nil {
 		return notFound(err)
 	}
-	n, err := s.db.Read.CountCategoryContent(ctx, id)
+	n, err := s.db.Read.CountProjectContent(ctx, id)
 	if err != nil {
-		return fmt.Errorf("delete category: %w", err)
+		return fmt.Errorf("delete project: %w", err)
 	}
 	if n > 0 {
 		return ErrNotEmpty
 	}
 	// Empty folder and _attachments dirs may be left over; files we don't
-	// track keep the category (reconcile would otherwise re-create it on next
+	// track keep the project (reconcile would otherwise re-create it on next
 	// start).
 	s.removeEmptyDirs(c.Slug, 0)
 	s.removeEmptyDirs(ArchiveDir+"/"+c.Slug, 0)
@@ -384,12 +384,12 @@ func (s *Service) DeleteCategory(ctx context.Context, id int64) error {
 		if isNotEmpty(err) {
 			return ErrNotEmpty
 		}
-		return fmt.Errorf("delete category dir: %w", err)
+		return fmt.Errorf("delete project dir: %w", err)
 	}
 	_ = s.store.Remove(ArchiveDir + "/" + c.Slug)
-	if err := s.db.Write.DeleteCategory(ctx, id); err != nil {
+	if err := s.db.Write.DeleteProject(ctx, id); err != nil {
 		_ = s.store.MkdirAll(c.Slug)
-		return fmt.Errorf("delete category: %w", err)
+		return fmt.Errorf("delete project: %w", err)
 	}
 	return nil
 }
@@ -415,7 +415,7 @@ func (s *Service) removeEmptyDirs(rel string, depth int) {
 }
 
 // pruneEmptyFolders removes the folder directories above the file rel that
-// became empty, up to but excluding the category directory (active or
+// became empty, up to but excluding the project directory (active or
 // archive). Caller holds mu.
 func (s *Service) pruneEmptyFolders(ctx context.Context, rel string) {
 	keep := 1 // <cat>/...
@@ -435,7 +435,7 @@ func (s *Service) pruneEmptyFolders(ctx context.Context, rel string) {
 // ---------------------------------------------------------------- documents
 
 // allocDocSlug returns the first free document slug base, base-2, ... in
-// folder of category catID (directory catSlug). keep, if non-empty, is the
+// folder of project catID (directory catSlug). keep, if non-empty, is the
 // document's current slug in that folder and is returned when it matches
 // base. Caller holds mu.
 func (s *Service) allocDocSlug(ctx context.Context, catID int64, catSlug, folder, base, keep string) (string, error) {
@@ -444,7 +444,7 @@ func (s *Service) allocDocSlug(ctx context.Context, catID int64, catSlug, folder
 	}
 	for n := 1; n < maxSuffix; n++ {
 		cand := withSuffix(base, n)
-		taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{CategoryID: catID, Folder: folder, Slug: cand})
+		taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{ProjectID: catID, Folder: folder, Slug: cand})
 		if err != nil {
 			return "", fmt.Errorf("doc slug taken: %w", err)
 		}
@@ -485,7 +485,7 @@ func (s *Service) readContent(rel string) (string, bool, error) {
 }
 
 // DocumentMeta returns the metadata of an active document (ErrNotFound for
-// missing or archived ones). Handlers use it to find the category for rbac.
+// missing or archived ones). Handlers use it to find the project for rbac.
 func (s *Service) DocumentMeta(ctx context.Context, id int64) (gen.GetDocumentRow, error) {
 	row, err := s.db.Read.GetDocument(ctx, id)
 	if err != nil {
@@ -500,9 +500,9 @@ func (s *Service) DocumentMeta(ctx context.Context, id int64) (gen.GetDocumentRo
 // ResolvePath finds the active document a readable /docs/... link names:
 // the one at (catSlug, folder, docSlug) now, else the last one that lived
 // there before a rename or move (document_paths). It returns the document's
-// id and category for the caller's permission check; an invalid path is
+// id and project for the caller's permission check; an invalid path is
 // ErrNotFound, like an unknown one.
-func (s *Service) ResolvePath(ctx context.Context, catSlug, folder, docSlug string) (id, categoryID int64, err error) {
+func (s *Service) ResolvePath(ctx context.Context, catSlug, folder, docSlug string) (id, projectID int64, err error) {
 	rel, err := DocumentRel(catSlug, folder, docSlug)
 	if err != nil {
 		return 0, 0, ErrNotFound
@@ -511,7 +511,7 @@ func (s *Service) ResolvePath(ctx context.Context, catSlug, folder, docSlug stri
 	if err != nil {
 		return 0, 0, notFound(err)
 	}
-	return row.ID, row.CategoryID, nil
+	return row.ID, row.ProjectID, nil
 }
 
 // GetDocument returns an active document with its content.
@@ -554,13 +554,13 @@ func decodeCursor(c string) (int64, string, error) {
 	return id, title, nil
 }
 
-// ListDocuments returns one page of a category's active documents sorted by
+// ListDocuments returns one page of a project's active documents sorted by
 // title, and the cursor of the next page ("" = last page).
-func (s *Service) ListDocuments(ctx context.Context, categoryID int64, cursor string, limit int) ([]gen.ListCategoryDocumentsRow, string, error) {
+func (s *Service) ListDocuments(ctx context.Context, projectID int64, cursor string, limit int) ([]gen.ListProjectDocumentsRow, string, error) {
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
 	}
-	p := gen.ListCategoryDocumentsParams{CategoryID: categoryID, Lim: int64(limit) + 1}
+	p := gen.ListProjectDocumentsParams{ProjectID: projectID, Lim: int64(limit) + 1}
 	if cursor != "" {
 		id, title, err := decodeCursor(cursor)
 		if err != nil {
@@ -568,7 +568,7 @@ func (s *Service) ListDocuments(ctx context.Context, categoryID int64, cursor st
 		}
 		p.AfterID, p.AfterTitle = id, title
 	}
-	rows, err := s.db.Read.ListCategoryDocuments(ctx, p)
+	rows, err := s.db.Read.ListProjectDocuments(ctx, p)
 	if err != nil {
 		return nil, "", fmt.Errorf("list documents: %w", err)
 	}
@@ -583,7 +583,7 @@ func (s *Service) ListDocuments(ctx context.Context, categoryID int64, cursor st
 
 // CreateInput is the input of CreateDocument.
 type CreateInput struct {
-	CategoryID int64
+	ProjectID int64
 	// Folder is raw user input ("API docs/v2"); see CleanFolder.
 	Folder  string
 	Title   string
@@ -615,7 +615,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cat, err := s.db.Read.GetCategory(ctx, in.CategoryID)
+	cat, err := s.db.Read.GetProject(ctx, in.ProjectID)
 	if err != nil {
 		return Document{}, notFound(err)
 	}
@@ -647,7 +647,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
-			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
+			ProjectID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
 			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 		})
 		if err != nil {
@@ -655,7 +655,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		}
 		if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
-			CategoryID: &cat.ID, Folder: &folder,
+			ProjectID: &cat.ID, Folder: &folder,
 		}); err != nil {
 			return err
 		}
@@ -676,7 +676,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 
 // UpdateInput is the input of UpdateDocument.
 type UpdateInput struct {
-	CategoryID int64
+	ProjectID int64
 	// Folder is raw user input (see CleanFolder); nil keeps the current folder.
 	Folder  *string
 	Title   string
@@ -692,21 +692,21 @@ type UpdateInput struct {
 	Quiet bool
 }
 
-// Location is where a document's content lives: a category and a folder
-// inside it ("" = the category root).
+// Location is where a document's content lives: a project and a folder
+// inside it ("" = the project root).
 type Location struct {
-	CategoryID int64
-	Folder     string
+	ProjectID int64
+	Folder    string
 }
 
 // UpdateDocument saves a document if it is still at expectedVersion
-// (otherwise *ConflictError). A title change renames the file, a category
-// change moves it. A folder or category change also rebases the content's
-// relative attachment links, and a category change copies the linked
-// attachments into the new category (see RebaseAttachmentLinks), so the
+// (otherwise *ConflictError). A title change renames the file, a project
+// change moves it. A folder or project change also rebases the content's
+// relative attachment links, and a project change copies the linked
+// attachments into the new project (see RebaseAttachmentLinks), so the
 // returned content can differ from in.Content. "Change" is measured from
 // in.From when set, else from the document's current location. The caller has checked write
-// access to both categories.
+// access to both projects.
 func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersion int64, in UpdateInput) (Document, error) {
 	title, err := cleanTitle(in.Title)
 	if err != nil {
@@ -737,18 +737,18 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	if newFolder != nil {
 		folder = *newFolder
 	}
-	from := Location{CategoryID: cur.CategoryID, Folder: cur.Folder}
+	from := Location{ProjectID: cur.ProjectID, Folder: cur.Folder}
 	if in.From != nil {
 		from = *in.From
 	}
 	// Content written for another folder gets its relative attachment links
-	// rebased; for another category, the linked files are copied along below
+	// rebased; for another project, the linked files are copied along below
 	// (the originals stay: other documents may link to them).
 	var linked []string
-	if folder != from.Folder || in.CategoryID != from.CategoryID {
+	if folder != from.Folder || in.ProjectID != from.ProjectID {
 		in.Content, linked = RebaseAttachmentLinks(in.Content, from.Folder, folder)
 	}
-	cat, err := s.db.Read.GetCategory(ctx, in.CategoryID)
+	cat, err := s.db.Read.GetProject(ctx, in.ProjectID)
 	if err != nil {
 		return Document{}, notFound(err)
 	}
@@ -759,9 +759,9 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		return Document{}, err
 	}
 	fromDir := toDir
-	if from.CategoryID == cur.CategoryID {
+	if from.ProjectID == cur.ProjectID {
 		fromDir, err = FolderRel(strings.SplitN(cur.Path, "/", 2)[0], from.Folder)
-	} else if fc, ferr := s.db.Read.GetCategory(ctx, from.CategoryID); ferr == nil {
+	} else if fc, ferr := s.db.Read.GetProject(ctx, from.ProjectID); ferr == nil {
 		fromDir, err = FolderRel(fc.Slug, from.Folder)
 	} else if !errors.Is(ferr, sql.ErrNoRows) {
 		err = ferr
@@ -777,13 +777,13 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	}
 	data := []byte(in.Content)
 	hash := hashContent(data)
-	if title == cur.Title && in.CategoryID == cur.CategoryID && folder == cur.Folder && hash == cur.ContentHash && !cur.Missing {
+	if title == cur.Title && in.ProjectID == cur.ProjectID && folder == cur.Folder && hash == cur.ContentHash && !cur.Missing {
 		// Nothing to save; keep the version. An explicit save still records a
 		// snapshot if autosaves skipped this content (snapshotVersion dedups).
 		if !in.Autosave {
 			err := s.db.WithTx(ctx, func(q *gen.Queries) error {
 				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false,
-					Location{CategoryID: cur.CategoryID, Folder: cur.Folder})
+					Location{ProjectID: cur.ProjectID, Folder: cur.Folder})
 			})
 			if err != nil {
 				return Document{}, fmt.Errorf("update document: snapshot: %w", err)
@@ -793,7 +793,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	}
 
 	keep := ""
-	if cat.ID == cur.CategoryID && folder == cur.Folder {
+	if cat.ID == cur.ProjectID && folder == cur.Folder {
 		keep = cur.Slug
 	}
 	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, Slugify(title, "untitled"), keep)
@@ -807,11 +807,11 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	moved := rel != cur.Path
 
 	var attachments, copied []string
-	if cat.ID != from.CategoryID && len(linked) > 0 {
-		oldCat, err := s.db.Read.GetCategory(ctx, from.CategoryID)
+	if cat.ID != from.ProjectID && len(linked) > 0 {
+		oldCat, err := s.db.Read.GetProject(ctx, from.ProjectID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows) && in.From != nil:
-			// The version's category was deleted (it held no attachments then).
+			// The version's project was deleted (it held no attachments then).
 		case err != nil:
 			return Document{}, fmt.Errorf("update document: %w", err)
 		default:
@@ -850,7 +850,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	newVersion := cur.Version + 1
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
-			CategoryID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
+			ProjectID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
 			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 			ID: id, ExpectedVersion: expectedVersion,
 		})
@@ -861,8 +861,8 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 			return errStaleRow
 		}
 		for _, name := range attachments {
-			if err := q.CopyAttachmentToCategory(ctx, gen.CopyAttachmentToCategoryParams{
-				ToCategoryID: cat.ID, DocumentID: &id, Now: now, FromCategoryID: from.CategoryID, StoredName: name,
+			if err := q.CopyAttachmentToProject(ctx, gen.CopyAttachmentToProjectParams{
+				ToProjectID: cat.ID, DocumentID: &id, Now: now, FromProjectID: from.ProjectID, StoredName: name,
 			}); err != nil {
 				return err
 			}
@@ -884,7 +884,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 			}
 		}
 		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave,
-			Location{CategoryID: cat.ID, Folder: folder})
+			Location{ProjectID: cat.ID, Folder: folder})
 	})
 	if err != nil {
 		restore()
@@ -917,12 +917,12 @@ func actorOf(uid *int64, quiet bool) *int64 {
 }
 
 // MoveDocument moves a document at expectedVersion (otherwise *ConflictError)
-// to another category and/or folder, keeping its title and content (apart
+// to another project and/or folder, keeping its title and content (apart
 // from the rebased attachment links, see UpdateDocument). A move alone is not a
 // content edit, so the version snapshot follows the autosave rule. folder is
 // raw user input (see CleanFolder). A document whose file is missing can't be
-// moved. The caller has checked write access to both categories.
-func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion, categoryID int64, folder string) (Document, error) {
+// moved. The caller has checked write access to both projects.
+func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion, projectID int64, folder string) (Document, error) {
 	cur, err := s.GetDocument(ctx, id)
 	if err != nil {
 		return Document{}, err
@@ -936,7 +936,7 @@ func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion,
 	// UpdateDocument re-checks the version under the write lock, so a save
 	// between here and there is a conflict, never a lost edit.
 	return s.UpdateDocument(ctx, userID, id, expectedVersion, UpdateInput{
-		CategoryID: categoryID, Folder: &folder, Title: cur.Title, Content: cur.Content, Autosave: true,
+		ProjectID: projectID, Folder: &folder, Title: cur.Title, Content: cur.Content, Autosave: true,
 	})
 }
 
@@ -962,7 +962,7 @@ func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, ve
 	}
 	if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 		DocumentID: docID, Version: version, Title: title, Content: content, ContentHash: hash, UserID: uid, Now: now,
-		CategoryID: &loc.CategoryID, Folder: &loc.Folder,
+		ProjectID: &loc.ProjectID, Folder: &loc.Folder,
 	}); err != nil {
 		return err
 	}
@@ -989,7 +989,7 @@ func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
 	if row.ArchivedAt != nil {
 		return ErrNotFound
 	}
-	cat, err := s.db.Read.GetCategory(ctx, row.CategoryID)
+	cat, err := s.db.Read.GetProject(ctx, row.ProjectID)
 	if err != nil {
 		return fmt.Errorf("archive document: %w", err)
 	}

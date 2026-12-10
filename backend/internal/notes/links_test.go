@@ -59,7 +59,7 @@ func TestRebaseAttachmentLinks(t *testing.T) {
 			names: []string{"2-b.png"},
 		},
 		{
-			name: "links outside the category or absolute are left alone",
+			name: "links outside the project or absolute are left alone",
 			in:   "[a](../_attachments/1-a.png) [b](/_attachments/2.png) [c](https://x/_attachments/3.png) [d](_attachments/sub/4.png)",
 			from: "", to: "x",
 			want: "[a](../_attachments/1-a.png) [b](/_attachments/2.png) [c](https://x/_attachments/3.png) [d](_attachments/sub/4.png)",
@@ -94,11 +94,11 @@ func TestRebaseAttachmentLinks(t *testing.T) {
 func TestMoveDocumentRebasesAttachments(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	src, err := e.svc.CreateCategory(ctx, e.user, "Source")
+	src, err := e.svc.CreateProject(ctx, e.user, "Source")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst, err := e.svc.CreateCategory(ctx, e.user, "Target")
+	dst, err := e.svc.CreateProject(ctx, e.user, "Target")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,18 +111,18 @@ func TestMoveDocumentRebasesAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.d.Write.CreateAttachment(ctx, gen.CreateAttachmentParams{
-		CategoryID: src.ID, StoredName: "1-a.png", Name: "a.png", MimeType: "image/png", SizeBytes: 3, UploadedBy: &e.user, Now: 1,
+		ProjectID: src.ID, StoredName: "1-a.png", Name: "a.png", MimeType: "image/png", SizeBytes: 3, UploadedBy: &e.user, Now: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	body := "![a](_attachments/1-a.png) ![gone](_attachments/2-gone.png)"
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: src.ID, Title: "Doc", Content: body})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: src.ID, Title: "Doc", Content: body})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Folder move within the category: links gain "../", no copies.
-	moved, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{CategoryID: src.ID, Folder: strPtr("api/v2"), Title: "Doc", Content: body})
+	// Folder move within the project: links gain "../", no copies.
+	moved, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: src.ID, Folder: strPtr("api/v2"), Title: "Doc", Content: body})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,9 +134,9 @@ func TestMoveDocumentRebasesAttachments(t *testing.T) {
 		t.Fatalf("file = %q", c)
 	}
 
-	// Category move to the root: links lose "../", the existing file and its
+	// Project move to the root: links lose "../", the existing file and its
 	// row are copied, the missing one is skipped, the original stays.
-	moved2, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, moved.Version, UpdateInput{CategoryID: dst.ID, Folder: strPtr(""), Title: "Doc", Content: moved.Content})
+	moved2, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, moved.Version, UpdateInput{ProjectID: dst.ID, Folder: strPtr(""), Title: "Doc", Content: moved.Content})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestMoveDocumentRebasesAttachments(t *testing.T) {
 	if !e.exists(t, "source/_attachments/1-a.png") {
 		t.Fatal("original attachment removed")
 	}
-	row, err := e.d.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{CategoryID: dst.ID, StoredName: "1-a.png"})
+	row, err := e.d.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{ProjectID: dst.ID, StoredName: "1-a.png"})
 	if err != nil {
 		t.Fatalf("copied row: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestMoveDocumentRebasesAttachments(t *testing.T) {
 	}
 
 	// Moving back reuses the existing files (no error, nothing overwritten).
-	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, moved2.Version, UpdateInput{CategoryID: src.ID, Title: "Doc", Content: body}); err != nil {
+	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, moved2.Version, UpdateInput{ProjectID: src.ID, Title: "Doc", Content: body}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -170,11 +170,11 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 	e := newEnv(t)
 	e.svc.opts.MaxVersionsPerDoc = 0 // keep all
 	ctx := context.Background()
-	src, err := e.svc.CreateCategory(ctx, e.user, "Source")
+	src, err := e.svc.CreateProject(ctx, e.user, "Source")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst, err := e.svc.CreateCategory(ctx, e.user, "Target")
+	dst, err := e.svc.CreateProject(ctx, e.user, "Target")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.d.Write.CreateAttachment(ctx, gen.CreateAttachmentParams{
-		CategoryID: src.ID, StoredName: "1-a.png", Name: "a.png", MimeType: "image/png", SizeBytes: 3, UploadedBy: &e.user, Now: 1,
+		ProjectID: src.ID, StoredName: "1-a.png", Name: "a.png", MimeType: "image/png", SizeBytes: 3, UploadedBy: &e.user, Now: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 	// v1 links the attachment from the root of Source; v2 drops the link, so
 	// the move to Target/api below copies nothing.
 	body := "![a](_attachments/1-a.png)"
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: src.ID, Title: "Doc", Content: body})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: src.ID, Title: "Doc", Content: body})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,11 +203,11 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 		t.Fatalf("versions %v %v", rows, err)
 	}
 	v1 := rows[0].ID
-	if v, _ := e.svc.GetVersion(ctx, doc.ID, v1); v.CategoryID == nil || *v.CategoryID != src.ID || v.Folder == nil || *v.Folder != "" {
-		t.Fatalf("v1 location = %v %v", v.CategoryID, v.Folder)
+	if v, _ := e.svc.GetVersion(ctx, doc.ID, v1); v.ProjectID == nil || *v.ProjectID != src.ID || v.Folder == nil || *v.Folder != "" {
+		t.Fatalf("v1 location = %v %v", v.ProjectID, v.Folder)
 	}
 	e.tick(time.Second)
-	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{CategoryID: src.ID, Title: "Doc", Content: "no links"})
+	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: src.ID, Title: "Doc", Content: "no links"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,16 +232,16 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 	if c, ok := e.file(t, "target/_attachments/1-a.png"); !ok || c != "png" {
 		t.Fatalf("copied file = %q, %v", c, ok)
 	}
-	if _, err := e.d.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{CategoryID: dst.ID, StoredName: "1-a.png"}); err != nil {
+	if _, err := e.d.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{ProjectID: dst.ID, StoredName: "1-a.png"}); err != nil {
 		t.Fatalf("copied row: %v", err)
 	}
 	rows, _, _ = e.svc.ListVersions(ctx, doc.ID, "", 1)
-	if v, _ := e.svc.GetVersion(ctx, doc.ID, rows[0].ID); v.Content != want || v.CategoryID == nil || *v.CategoryID != dst.ID || v.Folder == nil || *v.Folder != "api" {
-		t.Fatalf("restore snapshot = %q %v %v", v.Content, v.CategoryID, v.Folder)
+	if v, _ := e.svc.GetVersion(ctx, doc.ID, rows[0].ID); v.Content != want || v.ProjectID == nil || *v.ProjectID != dst.ID || v.Folder == nil || *v.Folder != "api" {
+		t.Fatalf("restore snapshot = %q %v %v", v.Content, v.ProjectID, v.Folder)
 	}
 
 	// A version from before migration 00009 (no location) is restored as written.
-	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET folder = NULL, category_id = NULL WHERE id = ?", v1); err != nil {
+	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET folder = NULL, project_id = NULL WHERE id = ?", v1); err != nil {
 		t.Fatal(err)
 	}
 	e.tick(time.Second)
@@ -253,12 +253,12 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 		t.Fatalf("legacy content = %q", legacy.Content)
 	}
 
-	// A deleted version category: the folder is still rebased, nothing copied.
-	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET folder = '', category_id = NULL WHERE id = ?", v1); err != nil {
+	// A deleted version project: the folder is still rebased, nothing copied.
+	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET folder = '', project_id = NULL WHERE id = ?", v1); err != nil {
 		t.Fatal(err)
 	}
 	e.tick(time.Second)
-	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, legacy.Version, UpdateInput{CategoryID: dst.ID, Title: "Doc", Content: "x"}); err != nil {
+	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, legacy.Version, UpdateInput{ProjectID: dst.ID, Title: "Doc", Content: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := e.svc.RestoreVersion(ctx, e.user, doc.ID, v1, legacy.Version+1)

@@ -12,18 +12,18 @@ func TestVersionHistory(t *testing.T) {
 	e := newEnv(t)
 	e.svc.opts.MaxVersionsPerDoc = 0 // keep all
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "History")
+	cat, err := e.svc.CreateProject(ctx, e.user, "History")
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Doc", Content: "v1"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Doc", Content: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 2; i <= 5; i++ {
 		e.tick(time.Second)
 		if doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{
-			CategoryID: cat.ID, Title: "Doc", Content: fmt.Sprintf("v%d", i),
+			ProjectID: cat.ID, Title: "Doc", Content: fmt.Sprintf("v%d", i),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -95,16 +95,16 @@ func TestVersionHistory(t *testing.T) {
 func TestExplicitSaveSnapshotsAutosavedContent(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Auto")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Auto")
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Doc", Content: "v1"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Doc", Content: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.tick(time.Second)
-	in := UpdateInput{CategoryID: cat.ID, Title: "Doc", Content: "v2", Autosave: true}
+	in := UpdateInput{ProjectID: cat.ID, Title: "Doc", Content: "v2", Autosave: true}
 	if doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, in); err != nil {
 		t.Fatal(err)
 	}

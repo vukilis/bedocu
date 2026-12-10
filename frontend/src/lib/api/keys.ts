@@ -3,12 +3,12 @@ export const queryKeys = {
   me: ["me"] as const,
   /** GET /me/preferences (effective: user row over server defaults). */
   preferences: ["preferences"] as const,
-  /** GET /categories (readable set). */
-  categories: ["categories"] as const,
-  /** Prefix of every per-category document list. */
-  categoryDocumentsAll: ["categoryDocuments"] as const,
-  /** GET /categories/{id}/documents (all pages). */
-  categoryDocuments: (categoryId: number) => ["categoryDocuments", categoryId] as const,
+  /** GET /projects (readable set). */
+  projects: ["projects"] as const,
+  /** Prefix of every per-project document list. */
+  projectDocumentsAll: ["projectDocuments"] as const,
+  /** GET /projects/{id}/documents (all pages). */
+  projectDocuments: (projectId: number) => ["projectDocuments", projectId] as const,
   /** Prefix of every per-document query (document, versions, shares). */
   documentsAll: ["documents"] as const,
   /** GET /documents/{id}. */
@@ -38,20 +38,20 @@ export const queryKeys = {
   adminUserSessions: (userId: number) => ["admin", "users", userId, "sessions"] as const,
   /** GET /admin/roles. */
   adminRoles: ["admin", "roles"] as const,
-  /** GET /admin/categories. */
-  adminCategories: ["admin", "categories"] as const,
+  /** GET /admin/projects. */
+  adminProjects: ["admin", "projects"] as const,
   /** Prefix of every archive list. */
   archiveAll: ["archive"] as const,
-  /** GET /archive?category_id= (all loaded pages; 0 = every category). */
-  archive: (categoryId: number) => ["archive", categoryId] as const,
+  /** GET /archive?project_id= (all loaded pages; 0 = every project). */
+  archive: (projectId: number) => ["archive", projectId] as const,
   /** Prefix of every attachments list. */
   attachmentsAll: ["attachments"] as const,
-  /** GET /attachments?category_id= (all loaded pages; 0 = every category). */
-  attachments: (categoryId: number) => ["attachments", categoryId] as const,
+  /** GET /attachments?project_id= (all loaded pages; 0 = every project). */
+  attachments: (projectId: number) => ["attachments", projectId] as const,
   /** GET /about. */
   about: ["about"] as const,
-  /** GET /search?q=&category= (first page). */
-  search: (q: string, categoryId: number) => ["search", q, categoryId] as const,
+  /** GET /search?q=&project= (first page). */
+  search: (q: string, projectId: number) => ["search", q, projectId] as const,
   /** GET /documents/{id}/views (viewer insights, all loaded pages). */
   views: (docId: number) => ["documents", docId, "views"] as const,
   /** GET /documents/{id}/shares (live public links). */
@@ -62,8 +62,8 @@ export const queryKeys = {
   backlinks: (docId: number) => ["documents", docId, "backlinks"] as const,
   /** GET /documents/{id}/subscription (do I follow the note?). */
   subscription: (docId: number) => ["documents", docId, "subscription"] as const,
-  /** GET /categories/{id}/members (users who can read it: @mentions). */
-  categoryMembers: (categoryId: number) => ["categoryMembers", categoryId] as const,
+  /** GET /projects/{id}/members (users who can read it: @mentions). */
+  projectMembers: (projectId: number) => ["projectMembers", projectId] as const,
   /** Prefix of every notification query (list + unread count). */
   notificationsAll: ["notifications"] as const,
   /** GET /me/notifications (all loaded pages). */

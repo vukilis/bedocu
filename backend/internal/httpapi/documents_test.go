@@ -117,17 +117,17 @@ func (e *notesEnv) exists(rel string) bool {
 	return err == nil
 }
 
-func (e *notesEnv) createCategory(t *testing.T, user, name string) CategoryResponse {
+func (e *notesEnv) createProject(t *testing.T, user, name string) ProjectResponse {
 	t.Helper()
-	rec := e.as(user, http.MethodPost, "/api/v1/categories", `{"name":`+jsonString(name)+`}`)
+	rec := e.as(user, http.MethodPost, "/api/v1/projects", `{"name":`+jsonString(name)+`}`)
 	wantStatus(t, rec, http.StatusCreated, "")
-	return decodeBody[CategoryResponse](t, rec)
+	return decodeBody[ProjectResponse](t, rec)
 }
 
 func (e *notesEnv) createDocument(t *testing.T, user string, catID int64, title, content string) DocumentResponse {
 	t.Helper()
 	rec := e.as(user, http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"category_id":%d,"title":%s,"content":%s}`, catID, jsonString(title), jsonString(content)))
+		fmt.Sprintf(`{"project_id":%d,"title":%s,"content":%s}`, catID, jsonString(title), jsonString(content)))
 	wantStatus(t, rec, http.StatusCreated, "")
 	return decodeBody[DocumentResponse](t, rec)
 }
@@ -159,29 +159,29 @@ func (e *notesEnv) bind(t *testing.T, user string, catID int64, read, write bool
 		t.Fatal(err)
 	}
 	if _, err := e.db.WriteDB.ExecContext(ctx,
-		"INSERT INTO category_permissions (role_id, category_id, can_read, can_write) VALUES (?, ?, ?, ?)",
+		"INSERT INTO project_permissions (role_id, project_id, can_read, can_write) VALUES (?, ?, ?, ?)",
 		role.ID, catID, read, write); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A view-only binding shows the category and its document titles; content,
+// A view-only binding shows the project and its document titles; content,
 // versions, search hits and edits stay off limits.
 func TestViewOnlyAccess(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Handbook")
+	cat := e.createProject(t, "alice", "Handbook")
 	doc := e.createDocument(t, "alice", cat.ID, "Onboarding", "secret onboarding steps")
 	docPath := fmt.Sprintf("/api/v1/documents/%d", doc.ID)
-	listPath := fmt.Sprintf("/api/v1/categories/%d/documents", cat.ID)
+	listPath := fmt.Sprintf("/api/v1/projects/%d/documents", cat.ID)
 
 	wantStatus(t, e.as("bob", http.MethodGet, listPath, ""), http.StatusNotFound, CodeNotFound)
 	e.grantView(t, "bob", cat.ID)
 
-	rec := e.as("bob", http.MethodGet, "/api/v1/categories", "")
+	rec := e.as("bob", http.MethodGet, "/api/v1/projects", "")
 	wantStatus(t, rec, http.StatusOK, "")
-	cats := decodeBody[struct{ Items []CategoryResponse }](t, rec)
+	cats := decodeBody[struct{ Items []ProjectResponse }](t, rec)
 	if len(cats.Items) != 1 || !cats.Items[0].Shared || cats.Items[0].CanRead || cats.Items[0].CanWrite || cats.Items[0].CanManage {
-		t.Fatalf("categories = %+v", cats.Items)
+		t.Fatalf("projects = %+v", cats.Items)
 	}
 
 	rec = e.as("bob", http.MethodGet, listPath, "")
@@ -195,7 +195,7 @@ func TestViewOnlyAccess(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "secret") {
 		t.Fatalf("view-only body leaks content: %s", rec.Body.String())
 	}
-	if b := decodeBody[ViewOnlyBody](t, rec); b.Document.ID != doc.ID || b.Document.Title != "Onboarding" || b.Document.CategoryID != cat.ID {
+	if b := decodeBody[ViewOnlyBody](t, rec); b.Document.ID != doc.ID || b.Document.Title != "Onboarding" || b.Document.ProjectID != cat.ID {
 		t.Fatalf("view-only body = %+v", b)
 	}
 
@@ -203,8 +203,8 @@ func TestViewOnlyAccess(t *testing.T) {
 		{http.MethodGet, docPath + "/versions", ""},
 		{http.MethodPut, docPath, `{"title":"x","content":"y"}`},
 		{http.MethodDelete, docPath, ""},
-		{http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"x"}`, cat.ID)},
-		{http.MethodPatch, fmt.Sprintf("/api/v1/categories/%d", cat.ID), `{"name":"x"}`},
+		{http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"title":"x"}`, cat.ID)},
+		{http.MethodPatch, fmt.Sprintf("/api/v1/projects/%d", cat.ID), `{"name":"x"}`},
 	} {
 		rec := e.as("bob", c.method, c.path, c.body, withHeader("If-Match", fmt.Sprint(doc.Version)))
 		if rec.Code != http.StatusForbidden {
@@ -227,53 +227,53 @@ func TestViewOnlyAccess(t *testing.T) {
 	}
 }
 
-func TestCategoriesAPI(t *testing.T) {
+func TestProjectsAPI(t *testing.T) {
 	e := newNotesEnv(t)
 
 	// New user: empty list.
-	rec := e.as("alice", http.MethodGet, "/api/v1/categories", "")
+	rec := e.as("alice", http.MethodGet, "/api/v1/projects", "")
 	wantStatus(t, rec, http.StatusOK, "")
 	if got := rec.Body.String(); strings.TrimSpace(got) != `{"items":[]}` {
 		t.Fatalf("empty list = %s", got)
 	}
 
-	ideas := e.createCategory(t, "alice", "Ideas")
+	ideas := e.createProject(t, "alice", "Ideas")
 	if ideas.Slug != "ideas" || !ideas.Owned || ideas.Shared || !ideas.CanWrite || !ideas.CanManage || ideas.OwnerUsername != "alice" {
 		t.Fatalf("created = %+v", ideas)
 	}
 	if !e.exists("ideas") {
 		t.Fatal("directory not created")
 	}
-	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/categories", `{"name":"IDEAS"}`), http.StatusConflict, CodeCategoryNameTaken)
-	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/categories", `{"name":"  "}`), http.StatusBadRequest, CodeBadRequest)
-	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/categories", `{`), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/projects", `{"name":"IDEAS"}`), http.StatusConflict, CodeProjectNameTaken)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/projects", `{"name":"  "}`), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/projects", `{`), http.StatusBadRequest, CodeBadRequest)
 
-	// Bob can't see Alice's category: absent from his list, 404 everywhere.
-	bobIdeas := e.createCategory(t, "bob", "Ideas")
+	// Bob can't see Alice's project: absent from his list, 404 everywhere.
+	bobIdeas := e.createProject(t, "bob", "Ideas")
 	if bobIdeas.Slug != "ideas-2" {
-		t.Fatalf("slug collision with a hidden category: %q", bobIdeas.Slug)
+		t.Fatalf("slug collision with a hidden project: %q", bobIdeas.Slug)
 	}
-	list := decodeBody[struct{ Items []CategoryResponse }](t, e.as("bob", http.MethodGet, "/api/v1/categories", ""))
+	list := decodeBody[struct{ Items []ProjectResponse }](t, e.as("bob", http.MethodGet, "/api/v1/projects", ""))
 	if len(list.Items) != 1 || list.Items[0].ID != bobIdeas.ID {
 		t.Fatalf("bob sees %+v", list.Items)
 	}
-	hidden := fmt.Sprintf("/api/v1/categories/%d", ideas.ID)
+	hidden := fmt.Sprintf("/api/v1/projects/%d", ideas.ID)
 	wantStatus(t, e.as("bob", http.MethodPatch, hidden, `{"name":"Mine"}`), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("bob", http.MethodDelete, hidden, ""), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("bob", http.MethodGet, hidden+"/documents", ""), http.StatusNotFound, CodeNotFound)
-	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/categories/9999/documents", ""), http.StatusNotFound, CodeNotFound)
-	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/categories/abc/documents", ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/projects/9999/documents", ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/projects/abc/documents", ""), http.StatusNotFound, CodeNotFound)
 
 	// Admin sees everything, owned first.
-	e.createCategory(t, "admin", "Zeta")
-	list = decodeBody[struct{ Items []CategoryResponse }](t, e.as("admin", http.MethodGet, "/api/v1/categories", ""))
+	e.createProject(t, "admin", "Zeta")
+	list = decodeBody[struct{ Items []ProjectResponse }](t, e.as("admin", http.MethodGet, "/api/v1/projects", ""))
 	if len(list.Items) != 3 || list.Items[0].Name != "Zeta" || !list.Items[1].CanManage || list.Items[1].Owned {
 		t.Fatalf("admin list = %+v", list.Items)
 	}
 
 	// Read-only role: visible as shared, but not manageable.
 	e.grant(t, "bob", ideas.ID, false)
-	list = decodeBody[struct{ Items []CategoryResponse }](t, e.as("bob", http.MethodGet, "/api/v1/categories", ""))
+	list = decodeBody[struct{ Items []ProjectResponse }](t, e.as("bob", http.MethodGet, "/api/v1/projects", ""))
 	if len(list.Items) != 2 || list.Items[0].ID != bobIdeas.ID || !list.Items[1].Shared || list.Items[1].CanWrite || list.Items[1].CanManage {
 		t.Fatalf("bob with role = %+v", list.Items)
 	}
@@ -284,7 +284,7 @@ func TestCategoriesAPI(t *testing.T) {
 	doc := e.createDocument(t, "alice", ideas.ID, "Plan", "# Plan")
 	rec = e.as("alice", http.MethodPatch, hidden, `{"name":"Projects"}`)
 	wantStatus(t, rec, http.StatusOK, "")
-	if c := decodeBody[CategoryResponse](t, rec); c.Slug != "projects" || c.Name != "Projects" || c.DocumentCount != 1 {
+	if c := decodeBody[ProjectResponse](t, rec); c.Slug != "projects" || c.Name != "Projects" || c.DocumentCount != 1 {
 		t.Fatalf("renamed = %+v", c)
 	}
 	if e.exists("ideas") || !e.exists("projects/plan.md") {
@@ -296,20 +296,20 @@ func TestCategoriesAPI(t *testing.T) {
 	}
 
 	// Delete only when empty (archived documents count).
-	wantStatus(t, e.as("alice", http.MethodDelete, hidden, ""), http.StatusConflict, CodeCategoryNotEmpty)
+	wantStatus(t, e.as("alice", http.MethodDelete, hidden, ""), http.StatusConflict, CodeProjectNotEmpty)
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
-	wantStatus(t, e.as("alice", http.MethodDelete, hidden, ""), http.StatusConflict, CodeCategoryNotEmpty)
-	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/categories/%d", bobIdeas.ID), ""), http.StatusNoContent, "")
+	wantStatus(t, e.as("alice", http.MethodDelete, hidden, ""), http.StatusConflict, CodeProjectNotEmpty)
+	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/projects/%d", bobIdeas.ID), ""), http.StatusNoContent, "")
 	if e.exists("ideas-2") {
 		t.Fatal("directory not removed")
 	}
-	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/categories/%d", bobIdeas.ID), ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodDelete, fmt.Sprintf("/api/v1/projects/%d", bobIdeas.ID), ""), http.StatusNotFound, CodeNotFound)
 }
 
 func TestDocumentsAPI(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
-	other := e.createCategory(t, "alice", "Other")
+	cat := e.createProject(t, "alice", "Docs")
+	other := e.createProject(t, "alice", "Other")
 
 	doc := e.createDocument(t, "alice", cat.ID, "Read Me", "hello")
 	if doc.Slug != "read-me" || doc.Version != 1 || doc.Content != "hello" || doc.Missing ||
@@ -321,27 +321,27 @@ func TestDocumentsAPI(t *testing.T) {
 	}
 	docURL := fmt.Sprintf("/api/v1/documents/%d", doc.ID)
 
-	// Hidden from bob: 404 for every verb, also when creating in the category.
+	// Hidden from bob: 404 for every verb, also when creating in the project.
 	wantStatus(t, e.as("bob", http.MethodGet, docURL, ""), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("bob", http.MethodPut, docURL, `{"title":"x","content":"x"}`, withHeader("If-Match", "1")), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("bob", http.MethodDelete, docURL, ""), http.StatusNotFound, CodeNotFound)
-	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"x"}`, cat.ID)), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"title":"x"}`, cat.ID)), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("bob", http.MethodGet, "/api/v1/documents/999", ""), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, e.as("admin", http.MethodGet, docURL, ""), http.StatusOK, "")
 
 	// List.
 	e.createDocument(t, "alice", cat.ID, "another", "")
-	page := decodeBody[DocumentPage](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/documents?limit=1", cat.ID), ""))
+	page := decodeBody[DocumentPage](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/documents?limit=1", cat.ID), ""))
 	if len(page.Items) != 1 || page.Items[0].Title != "another" || page.NextCursor == nil {
 		t.Fatalf("page 1 = %+v", page)
 	}
-	page = decodeBody[DocumentPage](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/documents?limit=1&cursor=%s", cat.ID, *page.NextCursor), ""))
+	page = decodeBody[DocumentPage](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/documents?limit=1&cursor=%s", cat.ID, *page.NextCursor), ""))
 	if len(page.Items) != 1 || page.Items[0].Title != "Read Me" || page.NextCursor != nil {
 		t.Fatalf("page 2 = %+v", page)
 	}
 
 	// Optimistic concurrency.
-	body := fmt.Sprintf(`{"category_id":%d,"title":"Read Me","content":"v2"}`, cat.ID)
+	body := fmt.Sprintf(`{"project_id":%d,"title":"Read Me","content":"v2"}`, cat.ID)
 	wantStatus(t, e.as("alice", http.MethodPut, docURL, body), http.StatusPreconditionRequired, CodePreconditionRequired)
 	wantStatus(t, e.as("alice", http.MethodPut, docURL, body, withHeader("If-Match", "abc")), http.StatusBadRequest, CodeBadRequest)
 	rec := e.as("alice", http.MethodPut, docURL, body, withHeader("If-Match", `"1"`))
@@ -355,16 +355,16 @@ func TestDocumentsAPI(t *testing.T) {
 		t.Fatalf("conflict body = %+v", c)
 	}
 
-	// Title change renames the file; move needs write on both categories.
-	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"v3"}`, cat.ID), withHeader("If-Match", "2"))
+	// Title change renames the file; move needs write on both projects.
+	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"project_id":%d,"title":"Guide","content":"v3"}`, cat.ID), withHeader("If-Match", "2"))
 	wantStatus(t, rec, http.StatusOK, "")
 	if e.exists("docs/read-me.md") || !e.exists("docs/guide.md") {
 		t.Fatal("title change did not rename the file")
 	}
-	bobCat := e.createCategory(t, "bob", "Bob")
-	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"v3"}`, bobCat.ID), withHeader("If-Match", "3"))
+	bobCat := e.createProject(t, "bob", "Bob")
+	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"project_id":%d,"title":"Guide","content":"v3"}`, bobCat.ID), withHeader("If-Match", "3"))
 	wantStatus(t, rec, http.StatusNotFound, CodeNotFound)
-	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"v3"}`, other.ID), withHeader("If-Match", "3"))
+	rec = e.as("alice", http.MethodPut, docURL, fmt.Sprintf(`{"project_id":%d,"title":"Guide","content":"v3"}`, other.ID), withHeader("If-Match", "3"))
 	wantStatus(t, rec, http.StatusOK, "")
 	if !e.exists("other/guide.md") || e.exists("docs/guide.md") {
 		t.Fatal("move did not move the file")
@@ -375,9 +375,9 @@ func TestDocumentsAPI(t *testing.T) {
 	wantStatus(t, e.as("bob", http.MethodGet, docURL, ""), http.StatusOK, "")
 	wantStatus(t, e.as("bob", http.MethodPut, docURL, `{"title":"x","content":"x"}`, withHeader("If-Match", "4")), http.StatusForbidden, CodeForbidden)
 	wantStatus(t, e.as("bob", http.MethodDelete, docURL, ""), http.StatusForbidden, CodeForbidden)
-	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"x"}`, other.ID)), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"title":"x"}`, other.ID)), http.StatusForbidden, CodeForbidden)
 	e.grant(t, "bob", other.ID, true)
-	rec = e.as("bob", http.MethodPut, docURL, fmt.Sprintf(`{"category_id":%d,"title":"Guide","content":"bob was here"}`, other.ID), withHeader("If-Match", "4"))
+	rec = e.as("bob", http.MethodPut, docURL, fmt.Sprintf(`{"project_id":%d,"title":"Guide","content":"bob was here"}`, other.ID), withHeader("If-Match", "4"))
 	wantStatus(t, rec, http.StatusOK, "")
 	if u := decodeBody[DocumentResponse](t, rec); u.UpdatedBy == nil || u.UpdatedBy.Username != "bob" || u.CreatedBy.Username != "alice" {
 		t.Fatalf("authors = %+v / %+v", u.UpdatedBy, u.CreatedBy)
@@ -393,7 +393,7 @@ func TestDocumentsAPI(t *testing.T) {
 
 	// Validation.
 	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/documents", `{"title":"x"}`), http.StatusBadRequest, CodeBadRequest)
-	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"title":"a\nb"}`, cat.ID)), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"title":"a\nb"}`, cat.ID)), http.StatusBadRequest, CodeBadRequest)
 
 	// Anonymous: 401.
 	wantStatus(t, e.do(http.MethodGet, docURL, ""), http.StatusUnauthorized, CodeUnauthorized)
@@ -401,13 +401,13 @@ func TestDocumentsAPI(t *testing.T) {
 
 func TestMoveDocumentAPI(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
-	other := e.createCategory(t, "alice", "Other")
-	bobCat := e.createCategory(t, "bob", "Bob")
+	cat := e.createProject(t, "alice", "Docs")
+	other := e.createProject(t, "alice", "Other")
+	bobCat := e.createProject(t, "bob", "Bob")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "hello")
 	moveURL := fmt.Sprintf("/api/v1/documents/%d/move", doc.ID)
 	move := func(user string, catID int64, folder, version string) *httptest.ResponseRecorder {
-		body := fmt.Sprintf(`{"category_id":%d,"folder":%s}`, catID, jsonString(folder))
+		body := fmt.Sprintf(`{"project_id":%d,"folder":%s}`, catID, jsonString(folder))
 		return e.as(user, http.MethodPost, moveURL, body, withHeader("If-Match", version))
 	}
 
@@ -415,7 +415,7 @@ func TestMoveDocumentAPI(t *testing.T) {
 	wantStatus(t, move("bob", cat.ID, "x", "1"), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, move("alice", bobCat.ID, "", "1"), http.StatusNotFound, CodeNotFound)
 
-	// Into a folder of the same category (category_id absent = keep).
+	// Into a folder of the same project (project_id absent = keep).
 	rec := e.as("alice", http.MethodPost, moveURL, `{"folder":"API docs/v2"}`, withHeader("If-Match", "1"))
 	wantStatus(t, rec, http.StatusOK, "")
 	if m := decodeBody[DocumentResponse](t, rec); m.Folder != "api-docs/v2" || m.Version != 2 || m.Content != "hello" || m.Title != "Guide" {
@@ -428,18 +428,18 @@ func TestMoveDocumentAPI(t *testing.T) {
 	// Stale version.
 	wantStatus(t, move("alice", other.ID, "", "1"), http.StatusConflict, CodeVersionConflict)
 
-	// To another category: read-only access there → 403; write → allowed.
+	// To another project: read-only access there → 403; write → allowed.
 	e.grant(t, "bob", cat.ID, true)
 	e.grant(t, "bob", other.ID, false)
 	wantStatus(t, move("bob", other.ID, "", "2"), http.StatusForbidden, CodeForbidden)
 	e.grant(t, "bob", other.ID, true)
 	rec = move("bob", other.ID, "", "2")
 	wantStatus(t, rec, http.StatusOK, "")
-	if m := decodeBody[DocumentResponse](t, rec); m.CategoryID != other.ID || m.Folder != "" || m.UpdatedBy == nil || m.UpdatedBy.Username != "bob" {
+	if m := decodeBody[DocumentResponse](t, rec); m.ProjectID != other.ID || m.Folder != "" || m.UpdatedBy == nil || m.UpdatedBy.Username != "bob" {
 		t.Fatalf("moved = %+v", m)
 	}
 	if !e.exists("other/guide.md") || e.exists("docs/api-docs") {
-		t.Fatal("file not moved to the other category")
+		t.Fatal("file not moved to the other project")
 	}
 
 	// Invalid folder.
@@ -448,13 +448,13 @@ func TestMoveDocumentAPI(t *testing.T) {
 
 func TestRenameFolderAPI(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"category_id":%d,"folder":"api/v2","title":"Auth","content":"a"}`, cat.ID))
+		fmt.Sprintf(`{"project_id":%d,"folder":"api/v2","title":"Auth","content":"a"}`, cat.ID))
 	wantStatus(t, rec, http.StatusCreated, "")
 	doc := decodeBody[DocumentResponse](t, rec)
 	e.createDocument(t, "alice", cat.ID, "Root", "r")
-	url := fmt.Sprintf("/api/v1/categories/%d/folders/rename", cat.ID)
+	url := fmt.Sprintf("/api/v1/projects/%d/folders/rename", cat.ID)
 	rename := func(user, folder, name string) *httptest.ResponseRecorder {
 		return e.as(user, http.MethodPost, url, fmt.Sprintf(`{"folder":%s,"name":%s}`, jsonString(folder), jsonString(name)))
 	}
@@ -487,13 +487,13 @@ func TestRenameFolderAPI(t *testing.T) {
 
 	// Onto an existing folder → 409.
 	e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"category_id":%d,"folder":"api/old","title":"Old","content":"o"}`, cat.ID))
+		fmt.Sprintf(`{"project_id":%d,"folder":"api/old","title":"Old","content":"o"}`, cat.ID))
 	wantStatus(t, rename("alice", "api/old", "v-3"), http.StatusConflict, CodeFolderTaken)
 }
 
 func TestResolveDocumentPathAPI(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "hello")
 	resolve := func(user, path string) *httptest.ResponseRecorder {
 		return e.as(user, http.MethodGet, "/api/v1/documents/resolve?path="+path, "")
@@ -520,7 +520,7 @@ func TestResolveDocumentPathAPI(t *testing.T) {
 	for _, p := range []string{"", "docs", "docs/nope", "../etc/passwd", "Docs/Guide", "docs/a/b/c/d/e/f/g/h/i/guide"} {
 		wantStatus(t, resolve("alice", p), http.StatusNotFound, CodeNotFound)
 	}
-	// Hidden category: 404, as if the path didn't exist.
+	// Hidden project: 404, as if the path didn't exist.
 	wantStatus(t, resolve("bob", "docs/guide"), http.StatusNotFound, CodeNotFound)
 
 	// Rename, then move into a folder: every old path still finds the note.
@@ -530,10 +530,10 @@ func TestResolveDocumentPathAPI(t *testing.T) {
 		wantID("alice", p, doc.ID)
 	}
 
-	// Folder and category renames (bulk path rewrites) are recorded too.
-	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/categories/%d/folders/rename", cat.ID),
+	// Folder and project renames (bulk path rewrites) are recorded too.
+	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/folders/rename", cat.ID),
 		`{"folder":"api/v2","name":"v3"}`), http.StatusOK, "")
-	wantStatus(t, e.as("alice", http.MethodPatch, fmt.Sprintf("/api/v1/categories/%d", cat.ID),
+	wantStatus(t, e.as("alice", http.MethodPatch, fmt.Sprintf("/api/v1/projects/%d", cat.ID),
 		`{"name":"Manual"}`), http.StatusOK, "")
 	for _, p := range []string{"docs/guide", "docs/api/v2/handbook", "docs/api/v3/handbook", "manual/api/v3/handbook"} {
 		wantID("alice", p, doc.ID)
@@ -543,7 +543,7 @@ func TestResolveDocumentPathAPI(t *testing.T) {
 	other := e.createDocument(t, "alice", cat.ID, "Guide", "new")
 	e.grantView(t, "bob", cat.ID)
 	wantID("bob", "manual/guide", other.ID)
-	wantID("bob", "docs/guide", doc.ID) // the old category slug is history only
+	wantID("bob", "docs/guide", doc.ID) // the old project slug is history only
 
 	// Archived: the links stop working.
 	wantStatus(t, e.as("alice", http.MethodDelete, docURL, ""), http.StatusNoContent, "")

@@ -9,10 +9,10 @@ import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { useMe } from "@/lib/api/auth";
-import { useCategories } from "@/lib/api/categories";
 import { usePresence, useRecordView } from "@/lib/api/insights";
 import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
+import { useProjects } from "@/lib/api/projects";
 import { useMarkNotificationsRead, useUnreadNotifications } from "@/lib/api/refs";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
@@ -80,16 +80,16 @@ function useMarkNoteNotificationsRead(docId: number) {
 
 /**
  * /docs/<path>: the default, read-only view of a note: rendered Markdown, no Monaco.
- * "Edit" (or E) opens /docs/<path>?edit=true for users who can write the category.
+ * "Edit" (or E) opens /docs/<path>?edit=true for users who can write the project.
  */
 export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => void }) {
-  const categories = useCategories();
+  const projects = useProjects();
   const prefs = usePreferences().data;
   const { resolvedTheme } = useTheme();
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const category = categories.data?.find((c) => c.id === doc.category_id);
-  const canWrite = category?.can_write ?? false;
+  const project = projects.data?.find((c) => c.id === doc.project_id);
+  const canWrite = project?.can_write ?? false;
   const syntaxTheme = prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME;
   const fontSize = prefs?.note_text_size ?? 16;
   const insights = prefs?.viewer_insights === true;
@@ -103,7 +103,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const me = useMe().data;
   // Archiving a note someone else is editing is refused (423), so hide it.
   const editor = useOtherEditor(lock?.user);
-  const refs = useNoteRefs(doc.category_id, doc.folder);
+  const refs = useNoteRefs(doc.project_id, doc.folder);
   useMarkNoteNotificationsRead(doc.id);
 
   return (
@@ -112,7 +112,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 md:px-4">
           <div className="flex min-w-0 flex-1 flex-col">
-            <DocumentBreadcrumb categoryId={doc.category_id} folder={doc.folder} />
+            <DocumentBreadcrumb projectId={doc.project_id} folder={doc.folder} />
             <h1 className="truncate font-semibold text-lg leading-7">{doc.title || "Untitled"}</h1>
           </div>
           <div className="flex items-center gap-1">
@@ -130,9 +130,9 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
               </span>
             )}
             <OnlineViewers users={online} />
-            {canWrite && category && (
+            {canWrite && project && (
               <Link
-                {...documentLink(doc, category.slug, true)}
+                {...documentLink(doc, project.slug, true)}
                 replace
                 className={buttonVariants({ size: "sm" })}
                 title="Edit (E)"
@@ -174,9 +174,9 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
         {doc.content.trim() === "" && !doc.missing ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground text-sm">
             <p>This note is empty.</p>
-            {canWrite && category && (
+            {canWrite && project && (
               <Link
-                {...documentLink(doc, category.slug, true)}
+                {...documentLink(doc, project.slug, true)}
                 replace
                 className="underline underline-offset-4"
               >
@@ -189,7 +189,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
             <Preview
               className="min-h-0 flex-1"
               source={doc.content}
-              categoryId={doc.category_id}
+              projectId={doc.project_id}
               folder={doc.folder}
               noteDir={refs.dir}
               mentions={refs.mentions}

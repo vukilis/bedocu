@@ -16,14 +16,14 @@ const maxSearchQuery = 512
 // SearchHit is one search result.
 // Keep in sync with SearchHit in frontend/src/lib/api/types.ts.
 type SearchHit struct {
-	ID           int64               `json:"id"`
-	CategoryID   int64               `json:"category_id"`
-	CategoryName string              `json:"category_name"`
-	Folder       string              `json:"folder"`
-	Slug         string              `json:"slug"`
-	Title        string              `json:"title"`
-	UpdatedAt    int64               `json:"updated_at"`
-	Snippet      []notes.SnippetPart `json:"snippet"` // content excerpt; match=true marks hits
+	ID          int64               `json:"id"`
+	ProjectID   int64               `json:"project_id"`
+	ProjectName string              `json:"project_name"`
+	Folder      string              `json:"folder"`
+	Slug        string              `json:"slug"`
+	Title       string              `json:"title"`
+	UpdatedAt   int64               `json:"updated_at"`
+	Snippet     []notes.SnippetPart `json:"snippet"` // content excerpt; match=true marks hits
 }
 
 // SearchPage is a page of search results.
@@ -36,11 +36,11 @@ func registerSearchRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/search", handleSearch(d))
 }
 
-// GET /api/v1/search?q=&category=&cursor=&limit=
+// GET /api/v1/search?q=&project=&cursor=&limit=
 // Full-text search over the active documents the user can read (optionally
-// one category), best match first. Every word is a prefix ("api do" finds
+// one project), best match first. Every word is a prefix ("api do" finds
 // "API documentation"); Serbian diacritics are optional (čćšžđ ↔ ccszd).
-// A hidden or unknown category gives an empty result, not an error.
+// A hidden or unknown project gives an empty result, not an error.
 func handleSearch(d Deps) http.HandlerFunc {
 	maxLimit := notes.MaxPageSize
 	if d.Config != nil && d.Config.Search.MaxResults > 0 {
@@ -63,10 +63,10 @@ func handleSearch(d Deps) http.HandlerFunc {
 			limit = min(n, maxLimit)
 		}
 		var only int64
-		if s := q.Get("category"); s != "" {
+		if s := q.Get("project"); s != "" {
 			n, err := strconv.ParseInt(s, 10, 64)
 			if err != nil || n <= 0 {
-				WriteError(w, http.StatusBadRequest, CodeBadRequest, "category must be a category id")
+				WriteError(w, http.StatusBadRequest, CodeBadRequest, "project must be a project id")
 				return
 			}
 			only = n
@@ -80,7 +80,7 @@ func handleSearch(d Deps) http.HandlerFunc {
 		}
 		ids, err := d.RBAC.ReadableIDs(r.Context(), auth.UserFromContext(r.Context()))
 		if err != nil {
-			internalError(w, r, d, "search: readable categories", err)
+			internalError(w, r, d, "search: readable projects", err)
 			return
 		}
 		if only != 0 {
@@ -91,7 +91,7 @@ func handleSearch(d Deps) http.HandlerFunc {
 			}
 		}
 		hits, next, err := d.Notes.Search(r.Context(), notes.SearchInput{
-			Query: query, CategoryIDs: ids, Cursor: q.Get("cursor"), Limit: limit,
+			Query: query, ProjectIDs: ids, Cursor: q.Get("cursor"), Limit: limit,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "search", err)
@@ -99,7 +99,7 @@ func handleSearch(d Deps) http.HandlerFunc {
 		}
 		for _, h := range hits {
 			page.Items = append(page.Items, SearchHit{
-				ID: h.ID, CategoryID: h.CategoryID, CategoryName: h.CategoryName, Folder: h.Folder, Slug: h.Slug,
+				ID: h.ID, ProjectID: h.ProjectID, ProjectName: h.ProjectName, Folder: h.Folder, Slug: h.Slug,
 				Title: h.Title, UpdatedAt: h.UpdatedAt, Snippet: h.Snippet,
 			})
 		}

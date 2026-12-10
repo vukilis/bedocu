@@ -39,9 +39,9 @@ export function AccountPanel() {
         <CardHeader>
           <CardTitle>Backup</CardTitle>
           <CardDescription>
-            Download a zip of every document you can read, with the attachments of those categories.
-            The folders match the notes directory on the server (category/folder/note.md,
-            category/_attachments/…), so image links keep working after you unzip it. Archived notes
+            Download a zip of every document you can read, with the attachments of those projects.
+            The folders match the notes directory on the server (project/folder/note.md,
+            project/_attachments/…), so image links keep working after you unzip it. Archived notes
             are not included.
           </CardDescription>
         </CardHeader>
@@ -58,7 +58,7 @@ export function AccountPanel() {
           <CardTitle>Import backup</CardTitle>
           <CardDescription>
             Restore a backup zip, from this server or another one. Each top-level folder goes into
-            the category you can edit with the same folder name, or into a new category of your own.
+            the project you can edit with the same folder name, or into a new project of your own.
             Attachments come along, so image links keep working.
           </CardDescription>
         </CardHeader>
@@ -73,8 +73,8 @@ export function AccountPanel() {
         <CardHeader>
           <CardTitle>Delete account</CardTitle>
           <CardDescription>
-            Permanently deletes your account and signs you out everywhere. Categories you own move
-            to an administrator; your documents stay and show “deleted user” as their author.
+            Permanently deletes your account and signs you out everywhere. Projects you own move to
+            an administrator; your documents stay and show “deleted user” as their author.
             {isAdmin && " The last active administrator can't delete their account."}
           </CardDescription>
         </CardHeader>
@@ -264,10 +264,10 @@ function ImportSummary({ result: r }: { result: ImportResult }) {
     `${count} ${count === 1 ? word : many}`;
   const rows: [string, string][] = [
     [
-      "Categories",
+      "Projects",
       [
-        r.categories_created > 0 && `${r.categories_created} new`,
-        r.categories_matched > 0 && `${r.categories_matched} existing`,
+        r.projects_created > 0 && `${r.projects_created} new`,
+        r.projects_matched > 0 && `${r.projects_matched} existing`,
       ]
         .filter(Boolean)
         .join(", ") || "none",

@@ -21,14 +21,14 @@ import (
 // Keep in sync with Attachment in frontend/src/lib/api/types.ts.
 type AttachmentResponse struct {
 	ID         int64  `json:"id"`
-	CategoryID int64  `json:"category_id"`
+	ProjectID  int64  `json:"project_id"`
 	DocumentID *int64 `json:"document_id"`
 	Name       string `json:"name"`        // original file name
 	StoredName string `json:"stored_name"` // <uuid>-<slug>.<ext>
 	MimeType   string `json:"mime_type"`
 	SizeBytes  int64  `json:"size_bytes"`
 	CreatedAt  int64  `json:"created_at"`
-	// Path is relative to the category directory: "_attachments/<stored_name>".
+	// Path is relative to the project directory: "_attachments/<stored_name>".
 	// A document in folder a/b links to it as "../../" + Path.
 	Path string `json:"path"`
 	// URL serves the file through the API (session + rbac).
@@ -37,16 +37,16 @@ type AttachmentResponse struct {
 
 func attachmentResponse(a gen.Attachment) AttachmentResponse {
 	return AttachmentResponse{
-		ID: a.ID, CategoryID: a.CategoryID, DocumentID: a.DocumentID, Name: a.Name, StoredName: a.StoredName,
+		ID: a.ID, ProjectID: a.ProjectID, DocumentID: a.DocumentID, Name: a.Name, StoredName: a.StoredName,
 		MimeType: a.MimeType, SizeBytes: a.SizeBytes, CreatedAt: a.CreatedAt,
 		Path: notes.AttachmentsDir + "/" + a.StoredName,
-		URL:  "/api/v1/categories/" + strconv.FormatInt(a.CategoryID, 10) + "/attachments/" + url.PathEscape(a.StoredName),
+		URL:  "/api/v1/projects/" + strconv.FormatInt(a.ProjectID, 10) + "/attachments/" + url.PathEscape(a.StoredName),
 	}
 }
 
 func registerAttachmentRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("POST /api/v1/categories/{id}/attachments", handleUploadAttachment(d))
-	api.HandleFunc("GET /api/v1/categories/{id}/attachments/{name}", handleGetAttachment(d))
+	api.HandleFunc("POST /api/v1/projects/{id}/attachments", handleUploadAttachment(d))
+	api.HandleFunc("GET /api/v1/projects/{id}/attachments/{name}", handleGetAttachment(d))
 	api.HandleFunc("GET /api/v1/attachments", handleListAttachments(d))
 	api.HandleFunc("DELETE /api/v1/attachments/{id}", handleDeleteAttachment(d))
 }
@@ -55,12 +55,12 @@ func registerAttachmentRoutes(api *http.ServeMux, d Deps) {
 // Keep in sync with AttachmentListItem in frontend/src/lib/api/types.ts.
 type AttachmentListItem struct {
 	AttachmentResponse
-	CategoryName string `json:"category_name"`
+	ProjectName string `json:"project_name"`
 	// Document is the document it was uploaded from, while that document is
-	// still in the same category; null otherwise.
+	// still in the same project; null otherwise.
 	Document   *AttachmentDocument `json:"document"`
 	UploadedBy *UserRef            `json:"uploaded_by"` // null = deleted user
-	// CanDelete: the user has write access to the category.
+	// CanDelete: the user has write access to the project.
 	CanDelete bool `json:"can_delete"`
 }
 
@@ -71,8 +71,8 @@ type AttachmentDocument struct {
 	Archived bool   `json:"archived"`
 }
 
-// GET /api/v1/attachments?category_id=&cursor=&limit=: attachments in the
-// readable categories, newest first.
+// GET /api/v1/attachments?project_id=&cursor=&limit=: attachments in the
+// readable projects, newest first.
 func handleListAttachments(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		catID, cursor, limit, ok := listQuery(w, r, d)
@@ -81,7 +81,7 @@ func handleListAttachments(d Deps) http.HandlerFunc {
 		}
 		u := auth.UserFromContext(r.Context())
 		rows, next, err := d.Attachments.List(r.Context(), attachments.ListFilter{
-			UserID: u.ID, IsAdmin: u.IsAdmin(), CategoryID: catID, Cursor: cursor, Limit: limit,
+			UserID: u.ID, IsAdmin: u.IsAdmin(), ProjectID: catID, Cursor: cursor, Limit: limit,
 		})
 		if errors.Is(err, attachments.ErrInvalidCursor) {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid cursor")
@@ -95,12 +95,12 @@ func handleListAttachments(d Deps) http.HandlerFunc {
 		for i, a := range rows {
 			item := AttachmentListItem{
 				AttachmentResponse: attachmentResponse(gen.Attachment{
-					ID: a.ID, CategoryID: a.CategoryID, DocumentID: a.DocumentID, StoredName: a.StoredName, Name: a.Name,
+					ID: a.ID, ProjectID: a.ProjectID, DocumentID: a.DocumentID, StoredName: a.StoredName, Name: a.Name,
 					MimeType: a.MimeType, SizeBytes: a.SizeBytes, UploadedBy: a.UploadedBy, CreatedAt: a.CreatedAt,
 				}),
-				CategoryName: a.CategoryName,
-				UploadedBy:   userRef(a.UploadedBy, a.UploadedByUsername),
-				CanDelete:    a.CanWrite == 1,
+				ProjectName: a.ProjectName,
+				UploadedBy:  userRef(a.UploadedBy, a.UploadedByUsername),
+				CanDelete:   a.CanWrite == 1,
 			}
 			if a.DocumentID != nil && a.DocumentTitle != "" {
 				item.Document = &AttachmentDocument{ID: *a.DocumentID, Title: a.DocumentTitle, Archived: a.DocumentArchived == 1}
@@ -112,7 +112,7 @@ func handleListAttachments(d Deps) http.HandlerFunc {
 }
 
 // DELETE /api/v1/attachments/{id}: requires write on the attachment's
-// category. Links to it in documents break; the UI warns before deleting.
+// project. Links to it in documents break; the UI warns before deleting.
 func handleDeleteAttachment(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
@@ -128,7 +128,7 @@ func handleDeleteAttachment(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "load attachment", err)
 			return
 		}
-		if !authorize(w, r, d, rbac.Write, row.CategoryID) {
+		if !authorize(w, r, d, rbac.Write, row.ProjectID) {
 			return
 		}
 		if err := d.Attachments.Delete(r.Context(), row); err != nil {
@@ -141,15 +141,15 @@ func handleDeleteAttachment(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatAttachment, Action: "delete", TargetType: "attachment", TargetID: audit.ID(row.ID),
-			Meta: map[string]any{"name": row.Name, "size_bytes": row.SizeBytes, "category_id": row.CategoryID, "document_id": row.DocumentID},
+			Meta: map[string]any{"name": row.Name, "size_bytes": row.SizeBytes, "project_id": row.ProjectID, "document_id": row.DocumentID},
 		})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-// POST /api/v1/categories/{id}/attachments[?document_id=N]: multipart/form-data
-// with one "file" part. Requires write on the category; document_id must be
-// an active document of that category.
+// POST /api/v1/projects/{id}/attachments[?document_id=N]: multipart/form-data
+// with one "file" part. Requires write on the project; document_id must be
+// an active document of that project.
 func handleUploadAttachment(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		catID, ok := pathID(w, r)
@@ -164,7 +164,7 @@ func handleUploadAttachment(d Deps) http.HandlerFunc {
 				return
 			}
 			meta, err := d.Notes.DocumentMeta(r.Context(), n)
-			if err != nil || meta.CategoryID != catID {
+			if err != nil || meta.ProjectID != catID {
 				WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 				return
 			}
@@ -193,7 +193,7 @@ func handleUploadAttachment(d Deps) http.HandlerFunc {
 				continue
 			}
 			row, err := d.Attachments.Upload(r.Context(), attachments.UploadInput{
-				CategoryID: catID, DocumentID: docID, UserID: auth.UserFromContext(r.Context()).ID,
+				ProjectID: catID, DocumentID: docID, UserID: auth.UserFromContext(r.Context()).ID,
 				Name: part.FileName(), Body: part,
 			})
 			_ = part.Close()
@@ -203,7 +203,7 @@ func handleUploadAttachment(d Deps) http.HandlerFunc {
 			}
 			record(d, r, audit.Entry{
 				Category: audit.CatAttachment, Action: "upload", TargetType: "attachment", TargetID: audit.ID(row.ID),
-				Meta: map[string]any{"name": row.Name, "size_bytes": row.SizeBytes, "category_id": row.CategoryID, "document_id": row.DocumentID},
+				Meta: map[string]any{"name": row.Name, "size_bytes": row.SizeBytes, "project_id": row.ProjectID, "document_id": row.DocumentID},
 			})
 			w.Header().Set("Cache-Control", "no-store")
 			WriteJSON(w, http.StatusCreated, attachmentResponse(row))
@@ -229,7 +229,7 @@ func writeUploadError(w http.ResponseWriter, r *http.Request, d Deps, err error)
 	}
 }
 
-// GET /api/v1/categories/{id}/attachments/{name}: requires read. Images are
+// GET /api/v1/projects/{id}/attachments/{name}: requires read. Images are
 // served inline, everything else as a download; never sniffed, never
 // scriptable (CSP sandbox).
 func handleGetAttachment(d Deps) http.HandlerFunc {

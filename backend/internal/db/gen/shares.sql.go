@@ -111,7 +111,7 @@ func (q *Queries) GetDocumentShare(ctx context.Context, id int64) (DocumentShare
 }
 
 const getLiveShareByToken = `-- name: GetLiveShareByToken :one
-SELECT s.id, s.document_id, s.expires_at, d.category_id, d.folder, d.title, d.path, d.updated_at
+SELECT s.id, s.document_id, s.expires_at, d.project_id, d.folder, d.title, d.path, d.updated_at
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
 WHERE s.token = ?1 AND s.revoked_at IS NULL
@@ -128,7 +128,7 @@ type GetLiveShareByTokenRow struct {
 	ID         int64  `json:"id"`
 	DocumentID int64  `json:"document_id"`
 	ExpiresAt  *int64 `json:"expires_at"`
-	CategoryID int64  `json:"category_id"`
+	ProjectID  int64  `json:"project_id"`
 	Folder     string `json:"folder"`
 	Title      string `json:"title"`
 	Path       string `json:"path"`
@@ -143,7 +143,7 @@ func (q *Queries) GetLiveShareByToken(ctx context.Context, arg GetLiveShareByTok
 		&i.ID,
 		&i.DocumentID,
 		&i.ExpiresAt,
-		&i.CategoryID,
+		&i.ProjectID,
 		&i.Folder,
 		&i.Title,
 		&i.Path,
@@ -213,10 +213,10 @@ func (q *Queries) ListLiveDocumentShares(ctx context.Context, arg ListLiveDocume
 const listLiveShares = `-- name: ListLiveShares :many
 SELECT s.id, s.document_id, s.token, s.created_by, s.created_at, s.expires_at,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username,
-       d.title AS document_title, d.category_id, c.name AS category_name
+       d.title AS document_title, d.project_id, c.name AS project_name
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 LEFT JOIN users u ON u.id = s.created_by
 WHERE s.revoked_at IS NULL
   AND (s.expires_at IS NULL OR s.expires_at > CAST(?1 AS INTEGER))
@@ -244,8 +244,8 @@ type ListLiveSharesRow struct {
 	ExpiresAt         *int64 `json:"expires_at"`
 	CreatedByUsername string `json:"created_by_username"`
 	DocumentTitle     string `json:"document_title"`
-	CategoryID        int64  `json:"category_id"`
-	CategoryName      string `json:"category_name"`
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
 }
 
 // Admin view: every live link, newest first, keyset-paginated by
@@ -273,8 +273,8 @@ func (q *Queries) ListLiveShares(ctx context.Context, arg ListLiveSharesParams) 
 			&i.ExpiresAt,
 			&i.CreatedByUsername,
 			&i.DocumentTitle,
-			&i.CategoryID,
-			&i.CategoryName,
+			&i.ProjectID,
+			&i.ProjectName,
 		); err != nil {
 			return nil, err
 		}

@@ -11,12 +11,12 @@ import { createContext, Fragment, useCallback, useContext, useId, useMemo, useSt
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildFolderTree, type FolderNode, folderAncestors } from "@/features/sidebar/folder-tree";
-import { useCategories, useCategoryDocuments } from "@/lib/api/categories";
-import type { Category } from "@/lib/api/types";
+import { useProjectDocuments, useProjects } from "@/lib/api/projects";
+import type { Project } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { documentLink } from "./links";
 
-/** Expanded nodes of one open popover; keys are `<categoryId>:<folder path>`. */
+/** Expanded nodes of one open popover; keys are `<projectId>:<folder path>`. */
 interface TreeState {
   isOpen: (key: string) => boolean;
   toggle: (key: string) => void;
@@ -31,19 +31,19 @@ function useTree(): TreeState {
   return t;
 }
 
-const nodeKey = (categoryId: number, path: string) => `${categoryId}:${path}`;
+const nodeKey = (projectId: number, path: string) => `${projectId}:${path}`;
 
 const rowClass =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground";
 
 /**
- * The note's category and folder path above its title. Each segment opens a
- * tree of that category or folder, so the notes can be browsed with the
- * sidebar hidden. The category's tree also lists the other visible categories.
+ * The note's project and folder path above its title. Each segment opens a
+ * tree of that project or folder, so the notes can be browsed with the
+ * sidebar hidden. The project's tree also lists the other visible projects.
  */
-export function DocumentBreadcrumb({ categoryId, folder }: { categoryId: number; folder: string }) {
-  const categories = useCategories().data;
-  const category = categories?.find((c) => c.id === categoryId);
+export function DocumentBreadcrumb({ projectId, folder }: { projectId: number; folder: string }) {
+  const projects = useProjects().data;
+  const project = projects?.find((c) => c.id === projectId);
   const parts = folder ? folder.split("/") : [];
 
   return (
@@ -51,23 +51,23 @@ export function DocumentBreadcrumb({ categoryId, folder }: { categoryId: number;
       aria-label="Location"
       className="-ml-1 flex min-w-0 items-center gap-0.5 text-muted-foreground text-xs"
     >
-      {!category ? (
+      {!project ? (
         <span className="truncate px-1">…</span>
       ) : (
         <>
           <LocationMenu
-            label={category.name}
-            category={category}
+            label={project.name}
+            project={project}
             path=""
             activeFolder={folder}
-            others={categories?.filter((c) => c.id !== categoryId) ?? []}
+            others={projects?.filter((c) => c.id !== projectId) ?? []}
           />
           {parts.map((p, i) => {
             const path = parts.slice(0, i + 1).join("/");
             return (
               <Fragment key={path}>
                 <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
-                <LocationMenu label={p} category={category} path={path} activeFolder={folder} />
+                <LocationMenu label={p} project={project} path={path} activeFolder={folder} />
               </Fragment>
             );
           })}
@@ -79,25 +79,25 @@ export function DocumentBreadcrumb({ categoryId, folder }: { categoryId: number;
 
 function LocationMenu({
   label,
-  category,
+  project,
   path,
   activeFolder,
   others,
 }: {
   label: string;
-  category: Category;
-  /** Folder whose contents the popover shows; "" = the category root. */
+  project: Project;
+  /** Folder whose contents the popover shows; "" = the project root. */
   path: string;
   /** Folder of the open note, whose ancestors start expanded. */
   activeFolder: string;
-  others?: readonly Category[];
+  others?: readonly Project[];
 }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className="group/loc flex min-w-0 items-center gap-0.5 rounded-sm px-1 py-0.5 outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
-        title={path ? `${category.name} / ${path}` : category.name}
+        title={path ? `${project.name} / ${path}` : project.name}
       >
         <span className="truncate">{label}</span>
         <ChevronDownIcon
@@ -121,7 +121,7 @@ function LocationMenu({
         }}
       >
         <LocationTree
-          category={category}
+          project={project}
           path={path}
           activeFolder={activeFolder}
           others={others}
@@ -133,21 +133,21 @@ function LocationMenu({
 }
 
 function LocationTree({
-  category,
+  project,
   path,
   activeFolder,
   others,
   close,
 }: {
-  category: Category;
+  project: Project;
   path: string;
   activeFolder: string;
-  others?: readonly Category[];
+  others?: readonly Project[];
   close: () => void;
 }) {
   // Mounted only while the popover is open; starts with the note's folders open.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () => new Set(folderAncestors(activeFolder).map((p) => nodeKey(category.id, p))),
+    () => new Set(folderAncestors(activeFolder).map((p) => nodeKey(project.id, p))),
   );
   const toggle = useCallback((key: string) => {
     setExpanded((prev) => {
@@ -164,15 +164,15 @@ function LocationTree({
   return (
     <TreeContext.Provider value={state}>
       <ul className="flex flex-col gap-0.5">
-        <CategoryContents category={category} path={path} />
+        <ProjectContents project={project} path={path} />
       </ul>
       {others && others.length > 0 && (
         <>
           <div className="-mx-1 my-1 h-px bg-border" />
-          <p className="px-1.5 py-1 font-medium text-muted-foreground text-xs">Other categories</p>
+          <p className="px-1.5 py-1 font-medium text-muted-foreground text-xs">Other projects</p>
           <ul className="flex flex-col gap-0.5">
             {others.map((c) => (
-              <CategoryNode key={c.id} category={c} />
+              <ProjectNode key={c.id} project={c} />
             ))}
           </ul>
         </>
@@ -181,11 +181,11 @@ function LocationTree({
   );
 }
 
-/** A collapsed category in the "Other categories" list; its documents load on expand. */
-function CategoryNode({ category }: { category: Category }) {
+/** A collapsed project in the "Other projects" list; its documents load on expand. */
+function ProjectNode({ project }: { project: Project }) {
   const tree = useTree();
   const listId = useId();
-  const key = nodeKey(category.id, "");
+  const key = nodeKey(project.id, "");
   const open = tree.isOpen(key);
   return (
     <li>
@@ -204,29 +204,29 @@ function CategoryNode({ category }: { category: Category }) {
           )}
         />
         <LibraryIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="truncate">{category.name}</span>
+        <span className="truncate">{project.name}</span>
         <span
           className="ml-auto pl-2 text-muted-foreground text-xs tabular-nums"
           aria-hidden="true"
         >
-          {category.document_count}
+          {project.document_count}
         </span>
         <span className="sr-only">
-          , {category.document_count} {category.document_count === 1 ? "document" : "documents"}
+          , {project.document_count} {project.document_count === 1 ? "document" : "documents"}
         </span>
       </button>
       {open && (
         <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
-          <CategoryContents category={category} path="" />
+          <ProjectContents project={project} path="" />
         </ul>
       )}
     </li>
   );
 }
 
-/** The folder at `path` in a category: its sub-folders and documents, as <li> items. */
-function CategoryContents({ category, path }: { category: Category; path: string }) {
-  const docs = useCategoryDocuments(category.id);
+/** The folder at `path` in a project: its sub-folders and documents, as <li> items. */
+function ProjectContents({ project, path }: { project: Project; path: string }) {
+  const docs = useProjectDocuments(project.id);
   const node = useMemo(() => {
     if (!docs.data) return null;
     let n: FolderNode | undefined = buildFolderTree(docs.data);
@@ -262,20 +262,20 @@ function CategoryContents({ category, path }: { category: Category; path: string
   if (!node || (node.folders.length === 0 && node.docs.length === 0)) {
     return <li className="px-1.5 py-1 text-muted-foreground text-xs">No documents</li>;
   }
-  return <FolderContents node={node} category={category} />;
+  return <FolderContents node={node} project={project} />;
 }
 
-function FolderContents({ node, category }: { node: FolderNode; category: Category }) {
+function FolderContents({ node, project }: { node: FolderNode; project: Project }) {
   const tree = useTree();
   return (
     <>
       {node.folders.map((f) => (
-        <FolderItem key={f.path} node={f} category={category} />
+        <FolderItem key={f.path} node={f} project={project} />
       ))}
       {node.docs.map((d) => (
         <li key={d.id}>
           <Link
-            {...documentLink(d, category.slug)}
+            {...documentLink(d, project.slug)}
             onClick={tree.close}
             className={cn(
               rowClass,
@@ -291,10 +291,10 @@ function FolderContents({ node, category }: { node: FolderNode; category: Catego
   );
 }
 
-function FolderItem({ node, category }: { node: FolderNode; category: Category }) {
+function FolderItem({ node, project }: { node: FolderNode; project: Project }) {
   const tree = useTree();
   const listId = useId();
-  const key = nodeKey(category.id, node.path);
+  const key = nodeKey(project.id, node.path);
   const open = tree.isOpen(key);
   const Icon = open ? FolderOpenIcon : FolderIcon;
   return (
@@ -319,7 +319,7 @@ function FolderItem({ node, category }: { node: FolderNode; category: Category }
       </button>
       {open && (
         <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
-          <FolderContents node={node} category={category} />
+          <FolderContents node={node} project={project} />
         </ul>
       )}
     </li>

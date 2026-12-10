@@ -159,7 +159,7 @@ export function SearchPalette({
         >
           {query === "" ? (
             <p className="px-3 py-6 text-center text-muted-foreground text-sm">
-              Search titles and text.
+              Search titles and text
             </p>
           ) : search.isError ? (
             <p role="alert" className="px-3 py-6 text-center text-destructive text-sm">
@@ -195,7 +195,7 @@ export function SearchPalette({
                     )}
                   </span>
                   <span className="truncate text-muted-foreground text-xs">
-                    {[hit.category_name, ...(hit.folder ? hit.folder.split("/") : [])].join(" / ")}
+                    {[hit.project_name, ...(hit.folder ? hit.folder.split("/") : [])].join(" / ")}
                   </span>
                   <Snippet hit={hit} />
                 </div>

@@ -35,8 +35,8 @@ func newRefsEnv(t *testing.T) *notesEnv {
 
 func TestBacklinksAndMembersAPI(t *testing.T) {
 	e := newRefsEnv(t)
-	docs := e.createCategory(t, "alice", "Docs")
-	priv := e.createCategory(t, "alice", "Private")
+	docs := e.createProject(t, "alice", "Docs")
+	priv := e.createProject(t, "alice", "Private")
 	target := e.createDocument(t, "alice", docs.ID, "Guide", "# Guide")
 	e.createDocument(t, "alice", docs.ID, "Intro", "Read the [guide](guide.md).")
 	e.createDocument(t, "alice", priv.ID, "Secret", "[guide](../docs/guide.md)")
@@ -58,14 +58,14 @@ func TestBacklinksAndMembersAPI(t *testing.T) {
 		t.Fatalf("bob backlinks = %+v", got)
 	}
 
-	// Members: who can read the category.
-	members := func(user string, catID int64) []CategoryMember {
+	// Members: who can read the project.
+	members := func(user string, catID int64) []ProjectMember {
 		t.Helper()
-		rec := e.as(user, http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/members", catID), "")
+		rec := e.as(user, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/members", catID), "")
 		wantStatus(t, rec, http.StatusOK, "")
-		return decodeBody[CategoryMembersResponse](t, rec).Items
+		return decodeBody[ProjectMembersResponse](t, rec).Items
 	}
-	names := func(ms []CategoryMember) string {
+	names := func(ms []ProjectMember) string {
 		s := ""
 		for _, m := range ms {
 			s += m.Username + " "
@@ -78,12 +78,12 @@ func TestBacklinksAndMembersAPI(t *testing.T) {
 	if got := names(members("alice", priv.ID)); got != "admin alice " {
 		t.Errorf("private members = %q", got)
 	}
-	wantStatus(t, e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/members", priv.ID), ""), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/members", priv.ID), ""), http.StatusNotFound, CodeNotFound)
 }
 
 func TestNotificationsAPI(t *testing.T) {
 	e := newRefsEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	e.grant(t, "bob", cat.ID, false)
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "Hey @bob, see this.")
 	e.createDocument(t, "alice", cat.ID, "Other", "@Bob again")
@@ -175,7 +175,7 @@ func TestNotificationsAPI(t *testing.T) {
 
 func TestSilentNotificationsAPI(t *testing.T) {
 	e := newRefsEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	e.grant(t, "bob", cat.ID, false)
 	counts := func() UnreadResponse {
 		t.Helper()
@@ -214,7 +214,7 @@ func TestSilentNotificationsAPI(t *testing.T) {
 
 func TestSubscriptionAPI(t *testing.T) {
 	e := newRefsEnv(t)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "v1")
 	sub := fmt.Sprintf("/api/v1/documents/%d/subscription", doc.ID)
 	state := func(user string) bool {

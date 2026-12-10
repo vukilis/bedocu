@@ -4,14 +4,14 @@ import { loadJSON, saveJSON } from "@/lib/storage";
 
 const EXPANDED_KEY = "sidebar-expanded";
 
-/** Parses the stored expanded-category list, dropping anything that isn't a positive integer. */
+/** Parses the stored expanded-project list, dropping anything that isn't a positive integer. */
 export function parseExpanded(v: unknown): Set<number> {
   if (!Array.isArray(v)) return new Set();
   return new Set(v.filter((x): x is number => Number.isSafeInteger(x) && x > 0));
 }
 
-/** Which categories are expanded in the sidebar, persisted in localStorage. */
-export function useExpandedCategories() {
+/** Which projects are expanded in the sidebar, persisted in localStorage. */
+export function useExpandedProjects() {
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() =>
     parseExpanded(loadJSON(EXPANDED_KEY)),
   );
@@ -30,7 +30,7 @@ export function useExpandedCategories() {
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
   }, []);
 
-  /** Forgets categories that no longer exist (deleted, or access revoked). */
+  /** Forgets projects that no longer exist (deleted, or access revoked). */
   const prune = useCallback((existing: readonly number[]) => {
     setExpanded((prev) => {
       const keep = new Set(existing);
@@ -49,11 +49,11 @@ export function parseFolderPaths(v: unknown): Set<string> {
 }
 
 /**
- * Which folders of one category are expanded, persisted in localStorage per
- * category (so lists of different categories never overwrite each other).
+ * Which folders of one project are expanded, persisted in localStorage per
+ * project (so lists of different projects never overwrite each other).
  */
-export function useExpandedFolders(categoryId: number) {
-  const key = `sidebar-folders:${categoryId}`;
+export function useExpandedFolders(projectId: number) {
+  const key = `sidebar-folders:${projectId}`;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
     parseFolderPaths(loadJSON(key)),
   );

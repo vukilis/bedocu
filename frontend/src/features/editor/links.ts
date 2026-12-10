@@ -3,16 +3,16 @@
 
 /** Where a document lives, to resolve relative attachment links. */
 export interface RenderEnv {
-  categoryId: number | null;
-  /** Slug path inside the category ("" = root). */
+  projectId: number | null;
+  /** Slug path inside the project ("" = root). */
   folder: string;
   /**
    * URL prefix that serves attachments by stored name instead of the
-   * category API (public share pages: /api/v1/public/shares/<token>/attachments/).
+   * project API (public share pages: /api/v1/public/shares/<token>/attachments/).
    */
   attachmentBase?: string;
   /**
-   * The note's directory under notes/ ("<category-slug>/<folder>"): relative
+   * The note's directory under notes/ ("<project-slug>/<folder>"): relative
    * links to other notes' .md files become in-app /docs/... links. Unset on
    * the public share page, where such links are rendered without a target.
    */
@@ -24,28 +24,28 @@ export interface RenderEnv {
 }
 
 /**
- * Number of "../" a document in `folder` needs to reach its category root
+ * Number of "../" a document in `folder` needs to reach its project root
  * (AGENTS.md: attachments are linked relative to the document file).
  */
 export function folderDepth(folder: string): number {
   return folder.split("/").filter((s) => s.trim() !== "").length;
 }
 
-/** The relative Markdown link from a document in `folder` to a category path like "_attachments/x.png". */
-export function relativeFromFolder(folder: string, categoryPath: string): string {
-  return "../".repeat(folderDepth(folder)) + categoryPath;
+/** The relative Markdown link from a document in `folder` to a project path like "_attachments/x.png". */
+export function relativeFromFolder(folder: string, projectPath: string): string {
+  return "../".repeat(folderDepth(folder)) + projectPath;
 }
 
 const ATTACHMENTS_PREFIX = "/c/_attachments/";
 
 /**
- * Maps a relative link that points into the category's _attachments/ to the
+ * Maps a relative link that points into the project's _attachments/ to the
  * API URL that serves it; anything else is returned unchanged.
  */
 export function resolveAttachmentUrl(href: string, env: RenderEnv | undefined): string {
   if (
     !env ||
-    (env.categoryId === null && !env.attachmentBase) ||
+    (env.projectId === null && !env.attachmentBase) ||
     href === "" ||
     /^[a-z][a-z0-9+.-]*:|^[/#?]/i.test(href)
   ) {
@@ -62,7 +62,7 @@ export function resolveAttachmentUrl(href: string, env: RenderEnv | undefined): 
   const name = url.pathname.slice(ATTACHMENTS_PREFIX.length);
   if (name === "" || name.includes("/")) return href;
   if (env.attachmentBase) return env.attachmentBase + name;
-  return `/api/v1/categories/${env.categoryId}/attachments/${name}`;
+  return `/api/v1/projects/${env.projectId}/attachments/${name}`;
 }
 
 /** The Markdown to insert for an uploaded file: an image embed or a plain link. */
@@ -89,7 +89,7 @@ const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g;
 const REF_DEF_RE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/;
 
-/** The stored name a link from `folder` points to in the category's _attachments/, or null. */
+/** The stored name a link from `folder` points to in the project's _attachments/, or null. */
 function attachmentTarget(folder: string, target: string): { name: string; suffix: string } | null {
   const cut = target.search(/[?#]/);
   const path = cut >= 0 ? target.slice(0, cut) : target;
@@ -167,14 +167,14 @@ export function mapLinkTargets(content: string, fn: (target: string) => string |
 // ---------------------------------------------------------------- note links
 // A note links to another with a relative link to its file
 // ("../api/plan.md"), resolved against the note's directory under notes/
-// ("<category-slug>/<folder>"). Mirrors internal/notes/refs.go.
+// ("<project-slug>/<folder>"). Mirrors internal/notes/refs.go.
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_FOLDER_DEPTH = 8;
 
-/** The directory of a note in category `categorySlug`, folder `folder` ("ideas/api"). */
-export function noteDir(categorySlug: string, folder: string): string {
-  return folder ? `${categorySlug}/${folder}` : categorySlug;
+/** The directory of a note in project `projectSlug`, folder `folder` ("ideas/api"). */
+export function noteDir(projectSlug: string, folder: string): string {
+  return folder ? `${projectSlug}/${folder}` : projectSlug;
 }
 
 /**

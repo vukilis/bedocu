@@ -9,23 +9,23 @@ import { api } from "./client";
 import { queryKeys } from "./keys";
 import type { Attachment, AttachmentListItem, Page } from "./types";
 
-/** Uploads one file into a category's _attachments/ (from the editor; linked to the document once it exists). */
+/** Uploads one file into a project's _attachments/ (from the editor; linked to the document once it exists). */
 export function uploadAttachment(
-  categoryId: number,
+  projectId: number,
   file: File,
   documentId?: number,
 ): Promise<Attachment> {
   const form = new FormData();
   form.append("file", file, file.name);
   const qs = documentId ? `?document_id=${documentId}` : "";
-  return api.post<Attachment>(`categories/${categoryId}/attachments${qs}`, form);
+  return api.post<Attachment>(`projects/${projectId}/attachments${qs}`, form);
 }
 
-export function attachmentsQueryOptions(categoryId: number) {
+export function attachmentsQueryOptions(projectId: number) {
   return infiniteQueryOptions({
-    queryKey: queryKeys.attachments(categoryId),
+    queryKey: queryKeys.attachments(projectId),
     queryFn: ({ pageParam, signal }) =>
-      api.get<Page<AttachmentListItem>>(`attachments?${listQuery(categoryId, pageParam)}`, {
+      api.get<Page<AttachmentListItem>>(`attachments?${listQuery(projectId, pageParam)}`, {
         signal,
       }),
     initialPageParam: null as string | null,
@@ -35,9 +35,9 @@ export function attachmentsQueryOptions(categoryId: number) {
   });
 }
 
-/** Attachments in the readable categories, newest first (0 = all categories). */
-export function useAttachments(categoryId: number) {
-  return useInfiniteQuery(attachmentsQueryOptions(categoryId));
+/** Attachments in the readable projects, newest first (0 = all projects). */
+export function useAttachments(projectId: number) {
+  return useInfiniteQuery(attachmentsQueryOptions(projectId));
 }
 
 /** Deletes an attachment's file and row. Links to it in documents break. */

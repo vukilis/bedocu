@@ -42,7 +42,7 @@ export function useRestoreVersion() {
     onSuccess: (doc) => {
       qc.setQueryData(queryKeys.document(doc.id), doc);
       void qc.invalidateQueries({ queryKey: queryKeys.versions(doc.id) });
-      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
     },
   });
 }

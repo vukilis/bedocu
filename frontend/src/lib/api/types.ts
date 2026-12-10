@@ -14,8 +14,8 @@ export type ErrorCode =
   | "invalid_credentials"
   | "account_disabled"
   | "precondition_required"
-  | "category_name_taken"
-  | "category_not_empty"
+  | "project_name_taken"
+  | "project_not_empty"
   | "folder_taken"
   | "version_conflict"
   | "too_large"
@@ -141,8 +141,8 @@ export interface ViewerInsights extends Page<Viewer> {
   views: number;
 }
 
-/** GET /api/v1/categories item (Go: httpapi.CategoryResponse). */
-export interface Category {
+/** GET /api/v1/projects item (Go: httpapi.ProjectResponse). */
+export interface Project {
   id: number;
   name: string;
   slug: string;
@@ -162,13 +162,13 @@ export interface Category {
   document_count: number;
 }
 
-/** POST /api/v1/categories/{id}/folders/rename response (Go: httpapi.RenameFolderResponse). */
+/** POST /api/v1/projects/{id}/folders/rename response (Go: httpapi.RenameFolderResponse). */
 export interface RenameFolderResponse {
   /** The folder's new path, e.g. "api/v3". */
   folder: string;
 }
 
-/** GET /api/v1/categories/{id}/documents item (Go: httpapi.DocumentSummary). Timestamps: unix ms. */
+/** GET /api/v1/projects/{id}/documents item (Go: httpapi.DocumentSummary). Timestamps: unix ms. */
 /**
  * Who holds a document's edit lock (Go: httpapi.LockInfo). Timestamps are
  * unix ms. GET/PUT /documents/{id}/lock answer {lock: LockInfo | null}; a 423
@@ -182,15 +182,15 @@ export interface LockInfo {
 
 export interface DocumentSummary {
   id: number;
-  category_id: number;
-  /** Folder inside the category as a slug path ("" = category root), e.g. "api/v2". */
+  project_id: number;
+  /** Folder inside the project as a slug path ("" = project root), e.g. "api/v2". */
   folder: string;
   title: string;
   slug: string;
   version: number;
   updated_at: number;
   updated_by: UserRef | null;
-  /** Who holds the edit lock (category document lists only; absent when nobody is editing). */
+  /** Who holds the edit lock (project document lists only; absent when nobody is editing). */
   editing?: UserRef;
 }
 
@@ -205,7 +205,7 @@ export interface Document extends DocumentSummary {
 
 /** POST /api/v1/documents body. */
 export interface CreateDocumentRequest {
-  category_id: number;
+  project_id: number;
   /** Free text, slugified per segment by the server ("API docs/v2" → "api-docs/v2"); "" = root. */
   folder?: string;
   title: string;
@@ -215,22 +215,22 @@ export interface CreateDocumentRequest {
 /** PUT /api/v1/documents/{id} body (sent with If-Match: <version>). */
 export interface UpdateDocumentRequest {
   title: string;
-  category_id: number;
-  /** Omitted: keep the current folder. "" moves the note to the category root. */
+  project_id: number;
+  /** Omitted: keep the current folder. "" moves the note to the project root. */
   folder?: string;
   content: string;
 }
 
 /** Body of POST /documents/{id}/move (Go: httpapi.MoveDocumentRequest); If-Match carries the version. */
 export interface MoveDocumentRequest {
-  category_id: number;
-  /** Target folder; "" = category root. */
+  project_id: number;
+  /** Target folder; "" = project root. */
   folder: string;
 }
 
 /**
  * 403 view_only body of GET /documents/{id} (Go: httpapi.ViewOnlyBody): the user
- * sees the category (view-only role) but not the content; only the summary comes back.
+ * sees the project (view-only role) but not the content; only the summary comes back.
  */
 export interface ViewOnlyBody extends ErrorBody {
   document: DocumentSummary;
@@ -258,10 +258,10 @@ export interface Version extends VersionSummary {
   content: string;
 }
 
-/** POST /api/v1/categories/{id}/attachments response (Go: httpapi.AttachmentResponse). */
+/** POST /api/v1/projects/{id}/attachments response (Go: httpapi.AttachmentResponse). */
 export interface Attachment {
   id: number;
-  category_id: number;
+  project_id: number;
   document_id: number | null;
   /** Original file name. */
   name: string;
@@ -269,7 +269,7 @@ export interface Attachment {
   mime_type: string;
   size_bytes: number;
   created_at: number;
-  /** Relative to the category directory: "_attachments/<stored_name>". */
+  /** Relative to the project directory: "_attachments/<stored_name>". */
   path: string;
   /** Serves the file through the API (session + permission check). */
   url: string;
@@ -277,20 +277,20 @@ export interface Attachment {
 
 /** GET /api/v1/attachments item (Go: httpapi.AttachmentListItem). */
 export interface AttachmentListItem extends Attachment {
-  category_name: string;
-  /** The document it was uploaded from, while still in the same category. */
+  project_name: string;
+  /** The document it was uploaded from, while still in the same project. */
   document: { id: number; title: string; archived: boolean } | null;
   /** null = deleted user. */
   uploaded_by: UserRef | null;
-  /** Write access to the category. */
+  /** Write access to the project. */
   can_delete: boolean;
 }
 
 /** GET /api/v1/archive item (Go: httpapi.ArchivedDocumentResponse). */
 export interface ArchivedDocument {
   id: number;
-  category_id: number;
-  category_name: string;
+  project_id: number;
+  project_name: string;
   folder: string;
   title: string;
   slug: string;
@@ -320,8 +320,8 @@ export interface SnippetPart {
 /** GET /api/v1/search item (Go: httpapi.SearchHit). */
 export interface SearchHit {
   id: number;
-  category_id: number;
-  category_name: string;
+  project_id: number;
+  project_name: string;
   folder: string;
   slug: string;
   title: string;
@@ -347,8 +347,8 @@ export interface Share {
 /** GET /api/v1/admin/shares item (Go: httpapi.AdminShareResponse). */
 export interface AdminShare extends Share {
   document_title: string;
-  category_id: number;
-  category_name: string;
+  project_id: number;
+  project_name: string;
 }
 
 /** Expiry choices of a public link, in days (0 = never). */
@@ -359,7 +359,7 @@ export interface PublicDocument {
   title: string;
   /** Markdown. */
   content: string;
-  /** Folder inside the category, to resolve relative attachment links. */
+  /** Folder inside the project, to resolve relative attachment links. */
   folder: string;
   updated_at: number;
   expires_at: number | null;
@@ -387,8 +387,8 @@ export type ImportConflict = "skip" | "overwrite" | "copy";
 
 /** POST /api/v1/me/backup/import result (Go: httpapi.ImportResponse). */
 export interface ImportResult {
-  categories_created: number;
-  categories_matched: number;
+  projects_created: number;
+  projects_matched: number;
   documents_created: number;
   documents_updated: number;
   documents_unchanged: number;
@@ -422,11 +422,11 @@ export interface Session {
 export const LOG_LEVELS = ["info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-/** Audit log categories (Go: audit.Categories). */
+/** Audit log areas (Go: audit.Categories). */
 export const LOG_CATEGORIES = [
   "auth",
   "document",
-  "category",
+  "project",
   "settings",
   "admin",
   "attachment",
@@ -484,8 +484,8 @@ export interface AdminUser {
   /** null = no live session. */
   last_seen_at: number | null;
   session_count: number;
-  /** Owned categories. */
-  category_count: number;
+  /** Owned projects. */
+  project_count: number;
 }
 
 /** POST /api/v1/admin/users body (Go: httpapi.AdminCreateUserRequest). */
@@ -501,15 +501,15 @@ export interface AdminCreateUserRequest {
 
 /** DELETE /api/v1/admin/users/{id} response. */
 export interface AdminDeleteUserResult {
-  categories_transferred: number;
+  projects_transferred: number;
   /** 0 when nothing was transferred. */
   new_owner_id: number;
 }
 
-/** A role ↔ category grant (Go: httpapi.BindingResponse). */
+/** A role ↔ project grant (Go: httpapi.BindingResponse). */
 export interface RoleBinding {
-  category_id: number;
-  category_name: string;
+  project_id: number;
+  project_name: string;
   owner_username: string;
   /** Always true: the binding itself grants view (titles, no content). */
   can_view: boolean;
@@ -532,16 +532,16 @@ export interface Role {
 /** A note that links to another one (Go: httpapi.Backlink). */
 export interface Backlink {
   id: number;
-  category_id: number;
-  /** Slug path inside the category ("" = root). */
+  project_id: number;
+  /** Slug path inside the project ("" = root). */
   folder: string;
   slug: string;
   title: string;
   updated_at: number;
 }
 
-/** A user who can read a category: @mention candidates (Go: httpapi.CategoryMember). */
-export interface CategoryMember {
+/** A user who can read a project: @mention candidates (Go: httpapi.ProjectMember). */
+export interface ProjectMember {
   id: number;
   username: string;
   display_name: string;

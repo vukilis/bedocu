@@ -23,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CategoryFilter } from "@/features/categories/CategoryFilter";
+import { ProjectFilter } from "@/features/projects/ProjectFilter";
 import { PageTitle } from "@/features/topnav/slot";
 import { useArchive, usePurgeDocument, useRestoreDocument } from "@/lib/api/archive";
 import { useClientConfig } from "@/lib/api/config";
@@ -32,11 +32,11 @@ import { usePreferences } from "@/lib/api/preferences";
 import type { ArchivedDocument } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 
-/** Archived documents of the readable categories: restore or delete for good. */
+/** Archived documents of the readable projects: restore or delete for good. */
 export function ArchivePage() {
   const id = useId();
-  const [categoryId, setCategoryId] = useState(0);
-  const archive = useArchive(categoryId);
+  const [projectId, setProjectId] = useState(0);
+  const archive = useArchive(projectId);
   const prefs = usePreferences().data;
   const retentionDays = useClientConfig().data?.archive_retention_days ?? 0;
   const restore = useRestoreDocument();
@@ -70,10 +70,10 @@ export function ArchivePage() {
               ` Documents are deleted automatically ${retentionDays} ${retentionDays === 1 ? "day" : "days"} after they were archived.`}
           </p>
           <div className="flex w-full flex-col gap-1.5 sm:w-auto">
-            <Label htmlFor={`${id}-category`} className="text-xs">
-              Category
+            <Label htmlFor={`${id}-project`} className="text-xs">
+              Project
             </Label>
-            <CategoryFilter id={`${id}-category`} value={categoryId} onChange={setCategoryId} />
+            <ProjectFilter id={`${id}-project`} value={projectId} onChange={setProjectId} />
           </div>
         </div>
 
@@ -93,7 +93,7 @@ export function ArchivePage() {
               <ArchiveIcon className="size-6 text-muted-foreground" aria-hidden="true" />
             </div>
             <p className="text-muted-foreground text-sm">
-              {categoryId ? "No archived documents in this category." : "The archive is empty."}
+              {projectId ? "No archived documents in this project." : "The archive is empty."}
             </p>
           </div>
         ) : (
@@ -116,7 +116,7 @@ export function ArchivePage() {
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium">{doc.title}</span>
                           <span className="break-words text-muted-foreground text-xs">
-                            {[doc.category_name, ...(doc.folder ? doc.folder.split("/") : [])].join(
+                            {[doc.project_name, ...(doc.folder ? doc.folder.split("/") : [])].join(
                               " / ",
                             )}
                             <span className="md:hidden">

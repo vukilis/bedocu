@@ -38,7 +38,7 @@ func newInsightsEnv(t *testing.T, defaultOn bool) *notesEnv {
 
 func TestViewerInsightsAPI(t *testing.T) {
 	e := newInsightsEnv(t, true)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "# Guide")
 	base := fmt.Sprintf("/api/v1/documents/%d/views", doc.ID)
 	list := func(user string) ViewerInsights {
@@ -106,7 +106,7 @@ func TestViewerInsightsAPI(t *testing.T) {
 
 func TestViewerInsightsDefaultOff(t *testing.T) {
 	e := newInsightsEnv(t, false)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "# Guide")
 	base := fmt.Sprintf("/api/v1/documents/%d/views", doc.ID)
 
@@ -124,7 +124,7 @@ func TestViewerInsightsDefaultOff(t *testing.T) {
 
 func TestPresenceAPI(t *testing.T) {
 	e := newInsightsEnv(t, true)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "# Guide")
 	base := fmt.Sprintf("/api/v1/documents/%d/presence", doc.ID)
 	views := fmt.Sprintf("/api/v1/documents/%d/views", doc.ID)

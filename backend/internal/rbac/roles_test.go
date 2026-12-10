@@ -156,7 +156,7 @@ func TestBindingsDriveCan(t *testing.T) {
 	}{
 		{"admin role", AdminRoleID, f.otherCat, ErrBuiltinRole, true, false},
 		{"missing role", 999, f.otherCat, ErrRoleNotFound, true, false},
-		{"missing category", UserRoleID, 999, ErrCategoryNotFound, true, false},
+		{"missing project", UserRoleID, 999, ErrProjectNotFound, true, false},
 	} {
 		if err := m.SetBinding(ctx, tt.role, tt.cat, Grant{Read: tt.read, Write: tt.write}); !errors.Is(err, tt.want) {
 			t.Fatalf("%s: %v, want %v", tt.name, err, tt.want)

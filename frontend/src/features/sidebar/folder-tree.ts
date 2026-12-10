@@ -1,17 +1,17 @@
 import type { DocumentSummary } from "@/lib/api/types";
 
-/** A folder inside a category, built from its documents' `folder` paths. */
+/** A folder inside a project, built from its documents' `folder` paths. */
 export interface FolderNode {
   /** Last path segment, shown in the sidebar. */
   name: string;
-  /** Full slug path inside the category, e.g. "api/v2". */
+  /** Full slug path inside the project, e.g. "api/v2". */
   path: string;
   folders: FolderNode[];
   docs: DocumentSummary[];
 }
 
 /**
- * Groups a category's documents into a folder tree. The root node has path "".
+ * Groups a project's documents into a folder tree. The root node has path "".
  * Folders are implicit (a folder exists while it holds a document), sorted by
  * name; documents keep the order of the input (the server sorts by title).
  */

@@ -5,8 +5,8 @@ import { ThemeSync } from "@/features/theme/theme-provider";
 import { TopNavSlotProvider } from "@/features/topnav/slot";
 import { TopNav } from "@/features/topnav/TopNav";
 import { meQueryOptions, useMe } from "@/lib/api/auth";
-import { categoriesQueryOptions } from "@/lib/api/categories";
 import { preferencesQueryOptions } from "@/lib/api/preferences";
+import { projectsQueryOptions } from "@/lib/api/projects";
 
 /**
  * Pathless layout for every page that needs a login: sidebar on the left,
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/_app")({
   // Start the shell's requests while the route chunks load; don't block on them.
   loader: ({ context }) => {
     void context.queryClient.prefetchQuery(preferencesQueryOptions);
-    void context.queryClient.prefetchQuery(categoriesQueryOptions);
+    void context.queryClient.prefetchQuery(projectsQueryOptions);
   },
   component: AppLayout,
 });

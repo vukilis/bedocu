@@ -6,41 +6,41 @@ import { useCallback, useMemo } from "react";
 import { noteDir } from "@/features/editor/links";
 import { type MentionNote, mentionSuggestions } from "@/features/editor/mentions";
 import { useMe } from "@/lib/api/auth";
-import { categoryDocumentsQueryOptions, useCategories } from "@/lib/api/categories";
 import { queryKeys } from "@/lib/api/keys";
-import { categoryMembersQueryOptions, useCategoryMembers } from "@/lib/api/refs";
-import type { Category, DocumentSummary } from "@/lib/api/types";
+import { projectDocumentsQueryOptions, useProjects } from "@/lib/api/projects";
+import { projectMembersQueryOptions, useProjectMembers } from "@/lib/api/refs";
+import type { DocumentSummary, Project } from "@/lib/api/types";
 
 /** The note file of a document under notes/ ("ideas/api/plan.md"). */
-export function notePath(categorySlug: string, d: Pick<DocumentSummary, "folder" | "slug">) {
-  return `${noteDir(categorySlug, d.folder)}/${d.slug}.md`;
+export function notePath(projectSlug: string, d: Pick<DocumentSummary, "folder" | "slug">) {
+  return `${noteDir(projectSlug, d.folder)}/${d.slug}.md`;
 }
 
 /**
- * Link and mention context of a note in categoryId/folder (the location its
+ * Link and mention context of a note in projectId/folder (the location its
  * content's relative links are written for). selfId is left out of the note
- * suggestions. dir is undefined until the categories are loaded.
+ * suggestions. dir is undefined until the projects are loaded.
  */
-export function useNoteRefs(categoryId: number | null, folder: string, selfId?: number) {
+export function useNoteRefs(projectId: number | null, folder: string, selfId?: number) {
   const qc = useQueryClient();
-  const categories = useCategories().data;
-  const category = categories?.find((c) => c.id === categoryId);
-  const readable = category?.can_read ?? false;
-  const members = useCategoryMembers(categoryId, readable).data;
+  const projects = useProjects().data;
+  const project = projects?.find((c) => c.id === projectId);
+  const readable = project?.can_read ?? false;
+  const members = useProjectMembers(projectId, readable).data;
   const me = useMe().data?.username.toLowerCase();
 
-  const dir = category ? noteDir(category.slug, folder) : undefined;
+  const dir = project ? noteDir(project.slug, folder) : undefined;
   const mentions = useMemo(
     () => new Set((members ?? []).map((m) => m.username.toLowerCase())),
     [members],
   );
 
   const suggestions = useCallback(async () => {
-    if (!dir || categoryId === null) return [];
-    const cats = qc.getQueryData<Category[]>(queryKeys.categories) ?? [];
+    if (!dir || projectId === null) return [];
+    const cats = qc.getQueryData<Project[]>(queryKeys.projects) ?? [];
     const [users, ...lists] = await Promise.all([
-      readable ? qc.ensureQueryData(categoryMembersQueryOptions(categoryId)) : [],
-      ...cats.map((c) => qc.ensureQueryData(categoryDocumentsQueryOptions(c.id)).catch(() => [])),
+      readable ? qc.ensureQueryData(projectMembersQueryOptions(projectId)) : [],
+      ...cats.map((c) => qc.ensureQueryData(projectDocumentsQueryOptions(c.id)).catch(() => [])),
     ]);
     const notes: MentionNote[] = [];
     cats.forEach((c, i) => {
@@ -54,7 +54,7 @@ export function useNoteRefs(categoryId: number | null, folder: string, selfId?: 
       }
     });
     return mentionSuggestions(users, notes, dir);
-  }, [qc, dir, categoryId, readable, selfId]);
+  }, [qc, dir, projectId, readable, selfId]);
 
   return { dir, mentions, me, suggestions };
 }

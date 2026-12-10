@@ -77,7 +77,7 @@ function PublicSharePage() {
               <Preview
                 className="min-h-0 flex-1"
                 source={doc.data.content}
-                categoryId={null}
+                projectId={null}
                 folder={doc.data.folder}
                 attachmentBase={publicAttachmentBase(token)}
                 syntaxTheme={resolvedTheme === "dark" ? "github-dark" : "github-light"}
@@ -86,9 +86,9 @@ function PublicSharePage() {
               />
             </Suspense>
             <footer className="border-t px-3 py-2 text-muted-foreground text-xs md:px-4">
-              Last modified — {formatDateTime(doc.data.updated_at)}
+              Last modified · {formatDateTime(doc.data.updated_at)}
               {doc.data.expires_at !== null && (
-                <> · Link expires {formatDateTime(doc.data.expires_at)}</>
+                <> · Link expires · {formatDateTime(doc.data.expires_at)}</>
               )}
             </footer>
           </>

@@ -8,11 +8,11 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
-// BindingResponse is one role-category grant.
+// BindingResponse is one role-project grant.
 // Keep in sync with RoleBinding in frontend/src/lib/api/types.ts.
 type BindingResponse struct {
-	CategoryID    int64  `json:"category_id"`
-	CategoryName  string `json:"category_name"`
+	ProjectID     int64  `json:"project_id"`
+	ProjectName   string `json:"project_name"`
 	OwnerUsername string `json:"owner_username"`
 	CanView       bool   `json:"can_view"` // always true: the binding itself grants view
 	CanRead       bool   `json:"can_read"`
@@ -37,7 +37,7 @@ type RoleRequest struct {
 	Description string `json:"description"`
 }
 
-// BindingRequest is the body of PUT /admin/roles/{id}/categories/{cid}.
+// BindingRequest is the body of PUT /admin/roles/{id}/projects/{pid}.
 type BindingRequest struct {
 	CanView  bool `json:"can_view"`
 	CanRead  bool `json:"can_read"`
@@ -48,7 +48,7 @@ func roleResponse(r rbac.Role) RoleResponse {
 	bs := make([]BindingResponse, len(r.Bindings))
 	for i, b := range r.Bindings {
 		bs[i] = BindingResponse{
-			CategoryID: b.CategoryID, CategoryName: b.CategoryName, OwnerUsername: b.OwnerUsername,
+			ProjectID: b.ProjectID, ProjectName: b.ProjectName, OwnerUsername: b.OwnerUsername,
 			CanView: b.View, CanRead: b.Read, CanWrite: b.Write,
 		}
 	}
@@ -148,26 +148,26 @@ func handleAdminDeleteRole(d Deps) http.HandlerFunc {
 	}
 }
 
-// bindingIDs parses {id} (role) and {cid} (category); ok=false means a 404 was written.
-func bindingIDs(w http.ResponseWriter, r *http.Request) (roleID, catID int64, ok bool) {
+// bindingIDs parses {id} (role) and {pid} (project); ok=false means a 404 was written.
+func bindingIDs(w http.ResponseWriter, r *http.Request) (roleID, projID int64, ok bool) {
 	roleID, ok = pathID(w, r)
 	if !ok {
 		return 0, 0, false
 	}
-	catID, err := strconv.ParseInt(r.PathValue("cid"), 10, 64)
-	if err != nil || catID <= 0 {
+	projID, err := strconv.ParseInt(r.PathValue("pid"), 10, 64)
+	if err != nil || projID <= 0 {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 		return 0, 0, false
 	}
-	return roleID, catID, true
+	return roleID, projID, true
 }
 
-// PUT /api/v1/admin/roles/{id}/categories/{cid} {"can_view":true,"can_read":false,"can_write":false}
+// PUT /api/v1/admin/roles/{id}/projects/{pid} {"can_view":true,"can_read":false,"can_write":false}
 // can_write implies can_read, which implies can_view; all false removes the
 // binding. can_view alone is view-only: titles, no content.
 func handleAdminSetBinding(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		roleID, catID, ok := bindingIDs(w, r)
+		roleID, projID, ok := bindingIDs(w, r)
 		if !ok {
 			return
 		}
@@ -176,56 +176,56 @@ func handleAdminSetBinding(d Deps) http.HandlerFunc {
 			return
 		}
 		g := rbac.Grant{View: req.CanView, Read: req.CanRead, Write: req.CanWrite}
-		if err := d.Roles.SetBinding(r.Context(), roleID, catID, g); err != nil {
+		if err := d.Roles.SetBinding(r.Context(), roleID, projID, g); err != nil {
 			writeAdminError(w, r, d, "set binding", err)
 			return
 		}
 		logAdmin(d, r, "binding_set", "role", roleID, map[string]any{
-			"category_id": catID, "can_view": g.View || g.Read || g.Write, "can_read": g.Read || g.Write, "can_write": g.Write,
+			"project_id": projID, "can_view": g.View || g.Read || g.Write, "can_read": g.Read || g.Write, "can_write": g.Write,
 		})
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
 }
 
-// DELETE /api/v1/admin/roles/{id}/categories/{cid}
+// DELETE /api/v1/admin/roles/{id}/projects/{pid}
 func handleAdminDeleteBinding(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		roleID, catID, ok := bindingIDs(w, r)
+		roleID, projID, ok := bindingIDs(w, r)
 		if !ok {
 			return
 		}
-		if err := d.Roles.DeleteBinding(r.Context(), roleID, catID); err != nil {
+		if err := d.Roles.DeleteBinding(r.Context(), roleID, projID); err != nil {
 			writeAdminError(w, r, d, "delete binding", err)
 			return
 		}
-		logAdmin(d, r, "binding_delete", "role", roleID, map[string]any{"category_id": catID})
+		logAdmin(d, r, "binding_delete", "role", roleID, map[string]any{"project_id": projID})
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
 }
 
-// GET /api/v1/admin/categories: every category with its owner. Uses the
+// GET /api/v1/admin/projects: every project with its owner. Uses the
 // same readable-set query as the sidebar (an admin's readable set is all
-// categories).
-func handleAdminListCategories(d Deps) http.HandlerFunc {
+// projects).
+func handleAdminListProjects(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		list, err := d.RBAC.Visible(r.Context(), auth.UserFromContext(r.Context()))
 		if err != nil {
-			internalError(w, r, d, "list categories", err)
+			internalError(w, r, d, "list projects", err)
 			return
 		}
-		items := make([]CategoryResponse, len(list))
+		items := make([]ProjectResponse, len(list))
 		for i, c := range list {
-			items[i] = categoryResponse(c)
+			items[i] = projectResponse(c)
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
 }
 
-// PUT /api/v1/admin/categories/{id}/owner {"owner_id": N}: transfer
-// ownership. 409 category_name_taken when the new owner already has a
-// category with the same name.
-func handleAdminTransferCategory(d Deps) http.HandlerFunc {
+// PUT /api/v1/admin/projects/{id}/owner {"owner_id": N}: transfer
+// ownership. 409 project_name_taken when the new owner already has a
+// project with the same name.
+func handleAdminTransferProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok {
@@ -237,12 +237,12 @@ func handleAdminTransferCategory(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 1<<10, &req) {
 			return
 		}
-		c, err := d.Notes.TransferCategory(r.Context(), id, req.OwnerID)
+		c, err := d.Notes.TransferProject(r.Context(), id, req.OwnerID)
 		if err != nil {
-			writeAdminError(w, r, d, "transfer category", err)
+			writeAdminError(w, r, d, "transfer project", err)
 			return
 		}
-		logAdmin(d, r, "category_transfer", "category", id, map[string]any{"name": c.Name, "new_owner_id": req.OwnerID})
-		writeCategory(w, r, d, http.StatusOK, id)
+		logAdmin(d, r, "project_transfer", "project", id, map[string]any{"name": c.Name, "new_owner_id": req.OwnerID})
+		writeProject(w, r, d, http.StatusOK, id)
 	}
 }

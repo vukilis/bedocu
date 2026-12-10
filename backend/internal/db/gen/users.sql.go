@@ -80,7 +80,7 @@ const deleteUser = `-- name: DeleteUser :execrows
 DELETE FROM users WHERE id = ?
 `
 
-// Categories must be transferred first (categories.owner_id has no ON DELETE
+// Projects must be transferred first (projects.owner_id has no ON DELETE
 // action); documents, versions, attachments and logs keep their rows with
 // the user reference set to NULL ("deleted user").
 func (q *Queries) DeleteUser(ctx context.Context, id int64) (int64, error) {
@@ -131,7 +131,7 @@ ORDER BY (u.disabled_at IS NOT NULL), u.id
 LIMIT 1
 `
 
-// New owner of a deleted user's categories: the first admin, active ones first.
+// New owner of a deleted user's projects: the first admin, active ones first.
 func (q *Queries) FirstAdminIDExcept(ctx context.Context, excludeID int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, firstAdminIDExcept, excludeID)
 	var id int64
@@ -207,7 +207,7 @@ SELECT u.id, u.username, u.email, u.display_name, u.disabled_at, u.created_at,
                       WHERE ur.user_id = u.id), '') AS TEXT) AS roles,
        CAST(COALESCE((SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id), 0) AS INTEGER) AS last_seen_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count,
-       (SELECT COUNT(*) FROM categories c WHERE c.owner_id = u.id) AS category_count
+       (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count
 FROM users u
 WHERE u.id > ?1
   AND (0 = CAST(?2 AS INTEGER) OR u.id = ?2)
@@ -222,16 +222,16 @@ type ListUsersAdminParams struct {
 }
 
 type ListUsersAdminRow struct {
-	ID            int64  `json:"id"`
-	Username      string `json:"username"`
-	Email         string `json:"email"`
-	DisplayName   string `json:"display_name"`
-	DisabledAt    *int64 `json:"disabled_at"`
-	CreatedAt     int64  `json:"created_at"`
-	Roles         string `json:"roles"`
-	LastSeenAt    int64  `json:"last_seen_at"`
-	SessionCount  int64  `json:"session_count"`
-	CategoryCount int64  `json:"category_count"`
+	ID           int64  `json:"id"`
+	Username     string `json:"username"`
+	Email        string `json:"email"`
+	DisplayName  string `json:"display_name"`
+	DisabledAt   *int64 `json:"disabled_at"`
+	CreatedAt    int64  `json:"created_at"`
+	Roles        string `json:"roles"`
+	LastSeenAt   int64  `json:"last_seen_at"`
+	SessionCount int64  `json:"session_count"`
+	ProjectCount int64  `json:"project_count"`
 }
 
 // ---------------------------------------------------------------- Phase 6:
@@ -258,7 +258,7 @@ func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) 
 			&i.Roles,
 			&i.LastSeenAt,
 			&i.SessionCount,
-			&i.CategoryCount,
+			&i.ProjectCount,
 		); err != nil {
 			return nil, err
 		}

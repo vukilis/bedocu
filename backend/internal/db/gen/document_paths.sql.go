@@ -11,7 +11,7 @@ import (
 
 const resolveDocumentPath = `-- name: ResolveDocumentPath :one
 
-SELECT d.id, d.category_id FROM documents d
+SELECT d.id, d.project_id FROM documents d
 LEFT JOIN document_paths p ON p.document_id = d.id AND p.path = ?1
 WHERE d.archived_at IS NULL AND (d.path = ?1 OR p.path IS NOT NULL)
 ORDER BY p.path IS NULL DESC -- the current holder has no history row for its own path (the trigger drops it)
@@ -19,8 +19,8 @@ LIMIT 1
 `
 
 type ResolveDocumentPathRow struct {
-	ID         int64 `json:"id"`
-	CategoryID int64 `json:"category_id"`
+	ID        int64 `json:"id"`
+	ProjectID int64 `json:"project_id"`
 }
 
 // Readable /docs/... links: where a notes/-relative path points now.
@@ -29,6 +29,6 @@ type ResolveDocumentPathRow struct {
 func (q *Queries) ResolveDocumentPath(ctx context.Context, path string) (ResolveDocumentPathRow, error) {
 	row := q.db.QueryRowContext(ctx, resolveDocumentPath, path)
 	var i ResolveDocumentPathRow
-	err := row.Scan(&i.ID, &i.CategoryID)
+	err := row.Scan(&i.ID, &i.ProjectID)
 	return i, err
 }

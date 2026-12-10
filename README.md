@@ -28,8 +28,8 @@ on a Raspberry Pi, a NAS or the smallest VPS.
 
 - **A real editor.** Monaco (the editor behind VS Code) with a Markdown toolbar,
   live preview, syntax-highlighted code blocks, fullscreen mode and autosave.
-- **Your data stays readable.** Notes are plain Markdown files organized in
-  categories and nested folders. Copy the `notes/` directory and you have
+- **Your data stays readable.** Documents are plain Markdown files organized
+  in projects and nested folders. Copy the `notes/` directory and you have
   everything.
 - **Nothing gets lost.** Every save can become a version you can restore.
   Archived notes can be brought back, and edit locks stop two people from
@@ -38,7 +38,7 @@ on a Raspberry Pi, a NAS or the smallest VPS.
   snippets. Diacritics don't matter (`dokumentacija` finds `Dokumentacija`,
   `đak` finds `dak`).
 - **Private by default, shared on purpose.** Each user has their own private
-  categories. An admin shares a category with a role, at view, read or write
+  projects. An admin shares a project with a role, at view, read or write
   level, and nothing else is ever exposed.
 - **Share with the outside world.** Publish a read-only link to a single note, with
   an optional expiry date, and revoke it at any time.

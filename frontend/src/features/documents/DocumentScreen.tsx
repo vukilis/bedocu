@@ -2,9 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { FileQuestionIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageTitle } from "@/features/topnav/slot";
-import { useCategories } from "@/lib/api/categories";
 import { isApiError } from "@/lib/api/client";
 import { useDocument, viewOnlyDocument } from "@/lib/api/documents";
+import { useProjects } from "@/lib/api/projects";
 import { DocumentEditor } from "./DocumentEditor";
 import { DocumentView } from "./DocumentView";
 import { DocumentViewOnly } from "./DocumentViewOnly";
@@ -40,8 +40,8 @@ export function DocumentNotFound({ error = false }: { error?: boolean }) {
 
 /**
  * A note by id: the read view, or the editor when `edit` is set and the user
- * can write the category (read-only users always get the read view). In a
- * view-only category only the title and last change are shown.
+ * can write the project (read-only users always get the read view). In a
+ * view-only project only the title and last change are shown.
  */
 export function DocumentScreen({
   id,
@@ -53,7 +53,7 @@ export function DocumentScreen({
   onEdit: () => void;
 }) {
   const doc = useDocument(id);
-  const categories = useCategories();
+  const projects = useProjects();
 
   if (doc.isPending) return <DocumentSkeleton />;
   if (doc.isError) {
@@ -61,8 +61,8 @@ export function DocumentScreen({
     if (viewOnly) return <DocumentViewOnly doc={viewOnly} />;
     return <DocumentNotFound error={!(isApiError(doc.error) && doc.error.status === 404)} />;
   }
-  const category = categories.data?.find((c) => c.id === doc.data.category_id);
-  const readOnly = categories.isSuccess && !category?.can_write;
+  const project = projects.data?.find((c) => c.id === doc.data.project_id);
+  const readOnly = projects.isSuccess && !project?.can_write;
   if (!edit || readOnly) return <DocumentView doc={doc.data} onEdit={onEdit} />;
   // Keyed by id: switching notes starts from that note's server state.
   return <DocumentEditor key={doc.data.id} doc={doc.data} />;

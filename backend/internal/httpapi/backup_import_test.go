@@ -18,18 +18,18 @@ func (e *accountEnv) importBackup(t *testing.T, user, conflict string, zipBytes 
 	return decodeBody[ImportResponse](t, rec)
 }
 
-func (e *accountEnv) categoriesOf(t *testing.T, user string) []CategoryResponse {
+func (e *accountEnv) projectsOf(t *testing.T, user string) []ProjectResponse {
 	t.Helper()
-	rec := e.as(user, http.MethodGet, "/api/v1/categories", "")
+	rec := e.as(user, http.MethodGet, "/api/v1/projects", "")
 	wantStatus(t, rec, http.StatusOK, "")
 	return decodeBody[struct {
-		Items []CategoryResponse `json:"items"`
+		Items []ProjectResponse `json:"items"`
 	}](t, rec).Items
 }
 
 func (e *accountEnv) documentsOf(t *testing.T, user string, catID int64) []DocumentSummary {
 	t.Helper()
-	rec := e.as(user, http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/documents", catID), "")
+	rec := e.as(user, http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/documents", catID), "")
 	wantStatus(t, rec, http.StatusOK, "")
 	return decodeBody[DocumentPage](t, rec).Items
 }
@@ -63,13 +63,13 @@ func makeZip(t *testing.T, files map[string]string) []byte {
 // the conflict modes behave as documented.
 func TestBackupImportRoundTrip(t *testing.T) {
 	e := newAccountEnv(t)
-	cat := e.createCategory(t, "alice", "Alice Docs")
+	cat := e.createProject(t, "alice", "Alice Docs")
 	body, ct := multipartBody(t, "file", "pic.png", testPNG(t, 8))
-	rec := e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/categories/%d/attachments", cat.ID), body, withHeader("Content-Type", ct))
+	rec := e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/attachments", cat.ID), body, withHeader("Content-Type", ct))
 	wantStatus(t, rec, http.StatusCreated, "")
 	att := decodeBody[AttachmentResponse](t, rec)
 	plan := e.createDocument(t, "alice", cat.ID, "Project Plan", "# Plan\n")
-	rec = e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"folder":"api","title":"Deep","content":%s}`,
+	rec = e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"folder":"api","title":"Deep","content":%s}`,
 		cat.ID, jsonString("![p](../_attachments/"+att.StoredName+")")))
 	wantStatus(t, rec, http.StatusCreated, "")
 
@@ -77,14 +77,14 @@ func TestBackupImportRoundTrip(t *testing.T) {
 	wantStatus(t, rec, http.StatusOK, "")
 	backup := rec.Body.Bytes()
 
-	// Into another account: a new category with the original name.
+	// Into another account: a new project with the original name.
 	got := e.importBackup(t, "bob", "", backup)
-	if got.CategoriesCreated != 1 || got.DocumentsCreated != 2 || got.AttachmentsCreated != 1 || got.Failed != 0 {
+	if got.ProjectsCreated != 1 || got.DocumentsCreated != 2 || got.AttachmentsCreated != 1 || got.Failed != 0 {
 		t.Fatalf("bob import = %+v", got)
 	}
-	cats := e.categoriesOf(t, "bob")
+	cats := e.projectsOf(t, "bob")
 	if len(cats) != 1 || cats[0].Name != "Alice Docs" || cats[0].Slug == cat.Slug {
-		t.Fatalf("bob categories = %+v", cats)
+		t.Fatalf("bob projects = %+v", cats)
 	}
 	docs := e.documentsOf(t, "bob", cats[0].ID)
 	var titles []string
@@ -98,14 +98,14 @@ func TestBackupImportRoundTrip(t *testing.T) {
 	if !e.exists(cats[0].Slug + "/_attachments/" + att.StoredName) {
 		t.Fatal("attachment file not imported")
 	}
-	wantStatus(t, e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/attachments/%s", cats[0].ID, att.StoredName), ""), http.StatusOK, "")
-	if bobCats := e.categoriesOf(t, "alice"); len(bobCats) != 1 {
+	wantStatus(t, e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/attachments/%s", cats[0].ID, att.StoredName), ""), http.StatusOK, "")
+	if bobCats := e.projectsOf(t, "alice"); len(bobCats) != 1 {
 		t.Fatalf("alice sees %+v after bob's import", bobCats)
 	}
 
 	// Into the same account: everything matches.
 	got = e.importBackup(t, "alice", "skip", backup)
-	if got.CategoriesMatched != 1 || got.CategoriesCreated != 0 || got.DocumentsUnchanged != 2 || got.AttachmentsSkipped != 1 || got.DocumentsCreated != 0 {
+	if got.ProjectsMatched != 1 || got.ProjectsCreated != 0 || got.DocumentsUnchanged != 2 || got.AttachmentsSkipped != 1 || got.DocumentsCreated != 0 {
 		t.Fatalf("alice re-import = %+v", got)
 	}
 
@@ -113,7 +113,7 @@ func TestBackupImportRoundTrip(t *testing.T) {
 		t.Helper()
 		cur := decodeBody[DocumentResponse](t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/documents/%d", plan.ID), ""))
 		rec := e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/documents/%d", plan.ID),
-			fmt.Sprintf(`{"category_id":%d,"title":"Project Plan","content":"changed"}`, cat.ID),
+			fmt.Sprintf(`{"project_id":%d,"title":"Project Plan","content":"changed"}`, cat.ID),
 			withHeader("If-Match", fmt.Sprint(cur.Version)))
 		wantStatus(t, rec, http.StatusOK, "")
 	}
@@ -160,7 +160,7 @@ func TestBackupImportForeignZip(t *testing.T) {
 		".DS_Store":                              "x",
 	})
 	got := e.importBackup(t, "alice", "", z)
-	if got.CategoriesCreated != 1 || got.DocumentsCreated != 2 || got.Failed != 6 {
+	if got.ProjectsCreated != 1 || got.DocumentsCreated != 2 || got.Failed != 6 {
 		t.Fatalf("import = %+v", got)
 	}
 	reasons := map[string]string{}
@@ -172,9 +172,9 @@ func TestBackupImportForeignZip(t *testing.T) {
 			t.Errorf("no issue for %s: %v", p, got.Issues)
 		}
 	}
-	cats := e.categoriesOf(t, "alice")
+	cats := e.projectsOf(t, "alice")
 	if len(cats) != 1 || cats[0].Name != "Moje Beleške" || cats[0].Slug != "moje-beleske" {
-		t.Fatalf("categories = %+v", cats)
+		t.Fatalf("projects = %+v", cats)
 	}
 	var titles []string
 	for _, d := range e.documentsOf(t, "alice", cats[0].ID) {
@@ -198,7 +198,7 @@ func TestBackupImportRejects(t *testing.T) {
 		t.Fatalf("body %s", rec.Body.String())
 	}
 	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/me/backup/import", "", noCSRFHeader()), http.StatusForbidden, "")
-	if cats := e.categoriesOf(t, "alice"); len(cats) != 0 {
-		t.Fatalf("categories = %+v", cats)
+	if cats := e.projectsOf(t, "alice"); len(cats) != 0 {
+		t.Fatalf("projects = %+v", cats)
 	}
 }

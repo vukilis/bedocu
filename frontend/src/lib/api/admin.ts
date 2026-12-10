@@ -5,8 +5,8 @@ import type {
   AdminCreateUserRequest,
   AdminDeleteUserResult,
   AdminUser,
-  Category,
   Page,
+  Project,
   Role,
   Session,
 } from "./types";
@@ -46,14 +46,14 @@ export function useAdminRoles() {
   return useQuery(adminRolesQueryOptions);
 }
 
-export const adminCategoriesQueryOptions = queryOptions({
-  queryKey: queryKeys.adminCategories,
+export const adminProjectsQueryOptions = queryOptions({
+  queryKey: queryKeys.adminProjects,
   queryFn: async ({ signal }) =>
-    (await api.get<{ items: Category[] }>("admin/categories", { signal })).items,
+    (await api.get<{ items: Project[] }>("admin/projects", { signal })).items,
 });
 
-export function useAdminCategories() {
-  return useQuery(adminCategoriesQueryOptions);
+export function useAdminProjects() {
+  return useQuery(adminProjectsQueryOptions);
 }
 
 export function useAdminUserSessions(userId: number, opts?: { enabled?: boolean }) {
@@ -67,7 +67,7 @@ export function useAdminUserSessions(userId: number, opts?: { enabled?: boolean 
 
 /**
  * A mutation that refreshes every admin query afterwards, plus the user's
- * own views that admin actions can change (sidebar categories, /me).
+ * own views that admin actions can change (sidebar projects, /me).
  */
 function useAdminMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
   const qc = useQueryClient();
@@ -76,7 +76,7 @@ function useAdminMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.adminAll }),
-        qc.invalidateQueries({ queryKey: queryKeys.categories }),
+        qc.invalidateQueries({ queryKey: queryKeys.projects }),
         qc.invalidateQueries({ queryKey: queryKeys.me }),
       ]),
   });
@@ -142,22 +142,14 @@ export function useDeleteRole() {
   return useAdminMutation((id: number) => api.delete<void>(`admin/roles/${id}`));
 }
 
-/** Access a role ↔ category binding gives: view (titles only) < read (content) < write. */
+/** Access a role ↔ project binding gives: view (titles only) < read (content) < write. */
 export type BindingAccess = "view" | "read" | "write";
 
-/** Upserts a role ↔ category binding at the given access level. */
+/** Upserts a role ↔ project binding at the given access level. */
 export function useSetBinding() {
   return useAdminMutation(
-    ({
-      roleId,
-      categoryId,
-      access,
-    }: {
-      roleId: number;
-      categoryId: number;
-      access: BindingAccess;
-    }) =>
-      api.put<Role>(`admin/roles/${roleId}/categories/${categoryId}`, {
+    ({ roleId, projectId, access }: { roleId: number; projectId: number; access: BindingAccess }) =>
+      api.put<Role>(`admin/roles/${roleId}/projects/${projectId}`, {
         can_view: true,
         can_read: access !== "view",
         can_write: access === "write",
@@ -166,15 +158,15 @@ export function useSetBinding() {
 }
 
 export function useDeleteBinding() {
-  return useAdminMutation(({ roleId, categoryId }: { roleId: number; categoryId: number }) =>
-    api.delete<Role>(`admin/roles/${roleId}/categories/${categoryId}`),
+  return useAdminMutation(({ roleId, projectId }: { roleId: number; projectId: number }) =>
+    api.delete<Role>(`admin/roles/${roleId}/projects/${projectId}`),
   );
 }
 
-// ---------------------------------------------------------------- categories
+// ---------------------------------------------------------------- projects
 
-export function useTransferCategory() {
+export function useTransferProject() {
   return useAdminMutation(({ id, ownerId }: { id: number; ownerId: number }) =>
-    api.put<Category>(`admin/categories/${id}/owner`, { owner_id: ownerId }),
+    api.put<Project>(`admin/projects/${id}/owner`, { owner_id: ownerId }),
   );
 }

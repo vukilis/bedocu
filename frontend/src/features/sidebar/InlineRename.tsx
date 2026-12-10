@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 interface InlineRenameProps {
   /** Current name; the input starts with it selected. */
   initial: string;
-  /** Accessible name of the input, e.g. "Rename category Docs". */
+  /** Accessible name of the input, e.g. "Rename project Docs". */
   label: string;
   maxLength?: number;
   /** Toast text when the error carries no message of its own. */

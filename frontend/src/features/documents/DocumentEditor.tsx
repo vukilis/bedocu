@@ -48,19 +48,18 @@ import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
-import { useCategories, writableCategories } from "@/lib/api/categories";
 import { useClientConfig } from "@/lib/api/config";
 import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
 import { lockHolder } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
-import type { Category, Document } from "@/lib/api/types";
+import { useProjects, writableProjects } from "@/lib/api/projects";
+import type { Document, Project } from "@/lib/api/types";
 import { documentPath } from "@/lib/doc-path";
 import { loadJSON, saveJSON } from "@/lib/storage";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
-import { CategorySelect } from "./CategorySelect";
 import { ConflictDialog } from "./ConflictDialog";
 import { ArchiveButton, IconButton } from "./DocumentActions";
 import { DocumentMenu } from "./DocumentMenu";
@@ -72,6 +71,7 @@ import { LeaveGuard } from "./LeaveGuard";
 import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
+import { ProjectSelect } from "./ProjectSelect";
 import { ShareMenu } from "./ShareMenu";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
@@ -86,20 +86,20 @@ const fieldLabel = "w-18 shrink-0 text-muted-foreground text-sm md:sr-only";
 
 interface Draft {
   title: string;
-  categoryId: number | null;
+  projectId: number | null;
   /** Folder as typed; the server slugifies it ("API docs/v2" → "api-docs/v2"). */
   folder: string;
   content: string;
 }
 
 function draftOf(d: Document): Draft {
-  return { title: d.title, categoryId: d.category_id, folder: d.folder, content: d.content };
+  return { title: d.title, projectId: d.project_id, folder: d.folder, content: d.content };
 }
 
 function sameDraft(a: Draft, b: Draft) {
   return (
     a.title === b.title &&
-    a.categoryId === b.categoryId &&
+    a.projectId === b.projectId &&
     a.folder === b.folder &&
     a.content === b.content
   );
@@ -184,7 +184,7 @@ function useViewState(onClose?: () => void) {
   return { fullscreen, setFullscreen, preview, setPreview };
 }
 
-/** Uploads a pasted, dropped or picked file into the draft's category and returns its relative Markdown link. */
+/** Uploads a pasted, dropped or picked file into the draft's project and returns its relative Markdown link. */
 function useUploader(
   draft: Draft,
   documentId: number | undefined,
@@ -194,8 +194,8 @@ function useUploader(
   ref.current = { draft, documentId, maxUploadMB };
   return async (file: File): Promise<string | null> => {
     const { draft: d, documentId: docId, maxUploadMB: max } = ref.current;
-    if (d.categoryId === null) {
-      toast.error("Choose a category before adding files.");
+    if (d.projectId === null) {
+      toast.error("Choose a project before adding files.");
       return null;
     }
     if (max && file.size > max * 1024 * 1024) {
@@ -203,7 +203,7 @@ function useUploader(
       return null;
     }
     try {
-      const a = await uploadAttachment(d.categoryId, file, docId);
+      const a = await uploadAttachment(d.projectId, file, docId);
       return uploadMarkdown(a.name, a.mime_type, relativeFromFolder(d.folder, a.path));
     } catch (err) {
       toast.error(apiErrorMessage(err, `Could not upload ${file.name}.`));
@@ -237,14 +237,14 @@ interface ShellProps {
   /**
    * Where the content's relative attachment links point (the saved location).
    * Defaults to the draft's; differs while a move to another folder or
-   * category is not saved yet (the server rebases the links on save).
+   * project is not saved yet (the server rebases the links on save).
    */
-  linkBase?: { categoryId: number | null; folder: string };
+  linkBase?: { projectId: number | null; folder: string };
   /** The saved note (absent for a new one): left out of the "@" note suggestions. */
   docId?: number;
 }
 
-/** Title / category / folder header, toolbar, Monaco + preview, footer. */
+/** Title / project / folder header, toolbar, Monaco + preview, footer. */
 function EditorShell({
   draft,
   onChange,
@@ -259,7 +259,7 @@ function EditorShell({
   docId,
 }: ShellProps) {
   const titleId = useId();
-  const categoryId = useId();
+  const projectId = useId();
   const folderId = useId();
   const ep = useEditorPrefs();
   const view = useViewState(onClose);
@@ -276,7 +276,7 @@ function EditorShell({
   const fileInput = useRef<HTMLInputElement>(null);
   const accept = useClientConfig().data?.allowed_upload_types.join(",");
   const at = linkBase ?? draft;
-  const refs = useNoteRefs(at.categoryId, at.folder, docId);
+  const refs = useNoteRefs(at.projectId, at.folder, docId);
 
   return (
     <div
@@ -288,13 +288,13 @@ function EditorShell({
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 md:px-4">
         {/* Phones: one row per field with a visible label; md+: one compact row. */}
         <div className={fieldRow}>
-          <label htmlFor={categoryId} className={fieldLabel}>
-            Category
+          <label htmlFor={projectId} className={fieldLabel}>
+            Project
           </label>
-          <CategorySelect
-            id={categoryId}
-            value={draft.categoryId}
-            onChange={(id) => onChange({ ...draftRef.current, categoryId: id })}
+          <ProjectSelect
+            id={projectId}
+            value={draft.projectId}
+            onChange={(id) => onChange({ ...draftRef.current, projectId: id })}
             disabled={readOnly}
             className="min-w-0 flex-1 md:w-48 md:flex-none"
           />
@@ -305,7 +305,7 @@ function EditorShell({
           </label>
           <FolderInput
             id={folderId}
-            categoryId={draft.categoryId}
+            projectId={draft.projectId}
             value={draft.folder}
             onChange={(folder) => onChange({ ...draftRef.current, folder })}
             readOnly={readOnly}
@@ -399,7 +399,7 @@ function EditorShell({
             <Preview
               className={cn("min-h-0 min-w-0", showEditor && "border-l")}
               source={draft.content}
-              categoryId={at.categoryId}
+              projectId={at.projectId}
               folder={at.folder}
               noteDir={refs.dir}
               mentions={refs.mentions}
@@ -458,22 +458,22 @@ function DiscardDialog({
  * Share, history and archive need a saved note, so they stay disabled.
  */
 export function NewDocumentEditor({
-  defaultCategoryId,
+  defaultProjectId,
   defaultFolder = "",
 }: {
-  defaultCategoryId?: number;
+  defaultProjectId?: number;
   defaultFolder?: string;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();
-  const categories = useCategories();
+  const projects = useProjects();
   const create = useCreateDocument();
   const config = useClientConfig();
   const ep = useEditorPrefs();
   const [draft, setDraft] = useState<Draft>({
     title: "",
-    categoryId: null,
+    projectId: null,
     folder: defaultFolder,
     content: "",
   });
@@ -481,14 +481,14 @@ export function NewDocumentEditor({
   const [pending, setPending] = useState<"save" | "done" | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
 
-  // Preselect ?category= (if writable), else the first writable category.
-  const writable = writableCategories(categories.data);
+  // Preselect ?project= (if writable), else the first writable project.
+  const writable = writableProjects(projects.data);
   const fallback =
-    writable.find((c) => c.id === defaultCategoryId)?.id ??
+    writable.find((c) => c.id === defaultProjectId)?.id ??
     writable.find((c) => c.owned)?.id ??
     writable[0]?.id ??
     null;
-  const effective: Draft = draft.categoryId === null ? { ...draft, categoryId: fallback } : draft;
+  const effective: Draft = draft.projectId === null ? { ...draft, projectId: fallback } : draft;
   const dirty = effective.title !== "" || effective.content !== "";
   const uploadFile = useUploader(effective, undefined, config.data?.max_upload_mb);
 
@@ -512,22 +512,22 @@ export function NewDocumentEditor({
   function save(then: "save" | "done") {
     const d = latest.current;
     if (create.isPending) return;
-    if (d.categoryId === null) {
-      toast.error("Choose a category first (or create one).");
+    if (d.projectId === null) {
+      toast.error("Choose a project first (or create one).");
       return;
     }
     setPending(then);
     create.mutate(
-      { category_id: d.categoryId, folder: d.folder, title: d.title, content: d.content },
+      { project_id: d.projectId, folder: d.folder, title: d.title, content: d.content },
       {
         onSuccess: (doc) => {
           leaving.current = true;
           toast.success("Saved");
           const edit = then === "save";
-          const category = categories.data?.find((c) => c.id === doc.category_id);
+          const project = projects.data?.find((c) => c.id === doc.project_id);
           void navigate(
-            category
-              ? { ...documentLink(doc, category.slug, edit), replace: true }
+            project
+              ? { ...documentLink(doc, project.slug, edit), replace: true }
               : {
                   to: "/d/$docId",
                   params: { docId: String(doc.id) },
@@ -555,7 +555,7 @@ export function NewDocumentEditor({
     else discard();
   };
 
-  const noCategory = effective.categoryId === null;
+  const noProject = effective.projectId === null;
   const needsSave = "Save the note first";
 
   return (
@@ -584,7 +584,7 @@ export function NewDocumentEditor({
               size="sm"
               variant="ghost"
               onClick={() => save("done")}
-              disabled={noCategory || create.isPending}
+              disabled={noProject || create.isPending}
               title="Save the note and open it for reading"
             >
               <BookOpenIcon />
@@ -595,7 +595,7 @@ export function NewDocumentEditor({
               size="sm"
               variant={ep.autosave ? "outline" : "default"}
               onClick={() => save("save")}
-              disabled={noCategory || create.isPending}
+              disabled={noProject || create.isPending}
               title="Save and keep editing (Ctrl/Cmd+S)"
             >
               <SaveIcon />
@@ -655,7 +655,7 @@ type SaveMode = "auto" | "explicit";
 export function DocumentEditor({ doc }: { doc: Document }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const categories = useCategories();
+  const projects = useProjects();
   const update = useUpdateDocument();
   const config = useClientConfig();
   const ep = useEditorPrefs();
@@ -695,14 +695,14 @@ export function DocumentEditor({ doc }: { doc: Document }) {
     setDraft(draftOf(doc));
   }
 
-  const category = categories.data?.find((c) => c.id === doc.category_id);
-  const readOnly = categories.isSuccess && !category?.can_write;
+  const project = projects.data?.find((c) => c.id === doc.project_id);
+  const readOnly = projects.isSuccess && !project?.can_write;
   const lock = useEditLock(doc.id, !readOnly);
   // Another editor holds the lock: no edits or saves here until it is ours.
   const locked = lock.state.status === "blocked";
   // The /docs/... path of the saved note (the URL follows it after a save).
-  const herePath = category
-    ? documentPath({ category: category.slug, folder: doc.folder, slug: doc.slug })
+  const herePath = project
+    ? documentPath({ project: project.slug, folder: doc.folder, slug: doc.slug })
     : null;
   // Uploads go to the saved location, like the links already in the content.
   const uploadFile = useUploader(base.draft, doc.id, config.data?.max_upload_mb);
@@ -744,7 +744,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         id: doc.id,
         version: v,
         title: sent.title,
-        category_id: sent.categoryId ?? doc.category_id,
+        project_id: sent.projectId ?? doc.project_id,
         folder: sent.folder,
         content: sent.content,
         autosave: mode === "auto",
@@ -760,10 +760,10 @@ export function DocumentEditor({ doc }: { doc: Document }) {
             if (d === sent) return { ...d, ...normalized };
             // Keep edits made during the save; rebase their links like the server did.
             if (saved.content === sent.content) return d;
-            const cats = qc.getQueryData<Category[]>(queryKeys.categories);
+            const cats = qc.getQueryData<Project[]>(queryKeys.projects);
             const slug = (id: number | null) => cats?.find((c) => c.id === id)?.slug;
-            const fromSlug = slug(b.draft.categoryId);
-            const toSlug = slug(saved.category_id);
+            const fromSlug = slug(b.draft.projectId);
+            const toSlug = slug(saved.project_id);
             let content = rebaseAttachmentLinks(d.content, b.draft.folder, saved.folder);
             if (fromSlug && toSlug) {
               content = rebaseNoteLinks(
@@ -849,8 +849,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   // cancels it, so nothing unsaved is left behind.
   const exitToView = () =>
     void navigate(
-      category
-        ? { ...documentLink(doc, category.slug), replace: true }
+      project
+        ? { ...documentLink(doc, project.slug), replace: true }
         : { to: "/d/$docId", params: { docId: String(doc.id) }, replace: true },
     );
   const exitRef = useRef(exitToView);
@@ -971,7 +971,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
                 )}
                 {readOnly && (
                   <p className="text-muted-foreground text-sm">
-                    Read-only: you can view this category but not edit it.
+                    Read-only: you can view this project but not edit it.
                   </p>
                 )}
               </div>

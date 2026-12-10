@@ -21,12 +21,12 @@ const (
 // SearchInput is the input of Search.
 type SearchInput struct {
 	Query string
-	// CategoryIDs is the permission filter: only documents of these
-	// categories are returned (the caller passes the user's readable set,
-	// optionally narrowed to one category). Empty = no results.
-	CategoryIDs []int64
-	Cursor      string
-	Limit       int
+	// ProjectIDs is the permission filter: only documents of these
+	// projects are returned (the caller passes the user's readable set,
+	// optionally narrowed to one project). Empty = no results.
+	ProjectIDs []int64
+	Cursor     string
+	Limit      int
 }
 
 // SnippetPart is a piece of a result excerpt; Match marks query hits.
@@ -37,28 +37,28 @@ type SnippetPart struct {
 
 // SearchHit is one search result.
 type SearchHit struct {
-	ID           int64
-	CategoryID   int64
-	CategoryName string
-	Folder       string
-	Slug         string
-	Title        string
-	UpdatedAt    int64
-	Snippet      []SnippetPart
+	ID          int64
+	ProjectID   int64
+	ProjectName string
+	Folder      string
+	Slug        string
+	Title       string
+	UpdatedAt   int64
+	Snippet     []SnippetPart
 }
 
 // searchSQL ranks matches with bm25, a title match weighing 10× a content
-// match, and filters by the readable categories inside the query, so
+// match, and filters by the readable projects inside the query, so
 // LIMIT/OFFSET pages stay correct. The excerpt is up to 16 tokens of content
 // (\x02/\x03 around hits, \x01 where text was cut).
-const searchSQL = `SELECT d.id, d.category_id, c.name, d.folder, d.slug, d.title, d.updated_at, d.path,
+const searchSQL = `SELECT d.id, d.project_id, c.name, d.folder, d.slug, d.title, d.updated_at, d.path,
        snippet(documents_fts, 1, char(2), char(3), char(1), 16)
 FROM documents_fts
 JOIN documents d ON d.id = documents_fts.rowid
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 WHERE documents_fts MATCH ?1
   AND d.archived_at IS NULL AND d.missing_at IS NULL
-  AND d.category_id IN (SELECT value FROM json_each(?2))
+  AND d.project_id IN (SELECT value FROM json_each(?2))
 ORDER BY bm25(documents_fts, 10.0, 1.0), d.id
 LIMIT ?3 OFFSET ?4`
 
@@ -105,7 +105,7 @@ func decodeOffset(c string) (int, error) {
 }
 
 // Search runs a full-text query over the active documents of
-// in.CategoryIDs, best matches first, and returns one page plus the cursor
+// in.ProjectIDs, best matches first, and returns one page plus the cursor
 // of the next one ("" = last page). Results are ranked by bm25 (corpus
 // statistics can shift between pages, so the cursor is a plain offset).
 func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, string, error) {
@@ -121,10 +121,10 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 		}
 	}
 	match := FTSQuery(in.Query)
-	if match == "" || len(in.CategoryIDs) == 0 {
+	if match == "" || len(in.ProjectIDs) == 0 {
 		return []SearchHit{}, "", nil
 	}
-	ids, err := json.Marshal(in.CategoryIDs)
+	ids, err := json.Marshal(in.ProjectIDs)
 	if err != nil {
 		return nil, "", fmt.Errorf("search: %w", err)
 	}
@@ -159,7 +159,7 @@ func (s *Service) searchRows(ctx context.Context, match, ids string, limit, offs
 	for rows.Next() {
 		var h SearchHit
 		var path, snip string
-		if err := rows.Scan(&h.ID, &h.CategoryID, &h.CategoryName, &h.Folder, &h.Slug, &h.Title, &h.UpdatedAt, &path, &snip); err != nil {
+		if err := rows.Scan(&h.ID, &h.ProjectID, &h.ProjectName, &h.Folder, &h.Slug, &h.Title, &h.UpdatedAt, &path, &snip); err != nil {
 			return nil, nil, nil, fmt.Errorf("search: %w", err)
 		}
 		hits, paths, snips = append(hits, h), append(paths, path), append(snips, snip)
