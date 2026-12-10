@@ -29,58 +29,58 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  useAdminCategories,
+  useAdminProjects,
   useAdminRoles,
   useAdminUsers,
-  useTransferCategory,
+  useTransferProject,
 } from "@/lib/api/admin";
 import { isApiError } from "@/lib/api/client";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { Category } from "@/lib/api/types";
+import type { Project } from "@/lib/api/types";
 
-/** Every category with its owner and the roles it is shared through. */
-export function CategoriesPanel() {
-  const categories = useAdminCategories();
+/** Every project with its owner and the roles it is shared through. */
+export function ProjectsPanel() {
+  const projects = useAdminProjects();
   const roles = useAdminRoles();
-  const [transfer, setTransfer] = useState<Category | null>(null);
+  const [transfer, setTransfer] = useState<Project | null>(null);
 
   const sharedVia = new Map<number, string[]>();
   for (const r of roles.data ?? []) {
     for (const b of r.bindings) {
-      const list = sharedVia.get(b.category_id) ?? [];
+      const list = sharedVia.get(b.project_id) ?? [];
       list.push(b.can_write ? `${r.name} (write)` : b.can_read ? r.name : `${r.name} (view)`);
-      sharedVia.set(b.category_id, list);
+      sharedVia.set(b.project_id, list);
     }
   }
-  const sorted = [...(categories.data ?? [])].sort((a, b) =>
+  const sorted = [...(projects.data ?? [])].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
   );
 
   return (
     <section className="flex flex-col gap-4">
       <div>
-        <h2 className="font-semibold">Categories</h2>
+        <h2 className="font-semibold">Projects</h2>
         <p className="text-muted-foreground text-sm">
-          Every category and its owner. Share one by binding a role to it (Roles tab).
+          Every project and its owner. Share one by binding a role to it (Roles tab).
         </p>
       </div>
-      {categories.isPending ? (
+      {projects.isPending ? (
         <div className="flex flex-col gap-2">
           <Skeleton className="h-10" />
           <Skeleton className="h-10" />
         </div>
-      ) : categories.isError ? (
+      ) : projects.isError ? (
         <p className="text-destructive text-sm" role="alert">
-          {apiErrorMessage(categories.error, "Could not load categories.")}
+          {apiErrorMessage(projects.error, "Could not load projects.")}
         </p>
       ) : sorted.length === 0 ? (
-        <p className="py-6 text-center text-muted-foreground text-sm">No categories yet.</p>
+        <p className="py-6 text-center text-muted-foreground text-sm">No projects yet.</p>
       ) : (
         <div className="rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Category</TableHead>
+                <TableHead>Project</TableHead>
                 <TableHead>Owner</TableHead>
                 <TableHead className="hidden md:table-cell">Shared via</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Documents</TableHead>
@@ -132,19 +132,19 @@ export function CategoriesPanel() {
       )}
       <Dialog open={transfer !== null} onOpenChange={(o) => !o && setTransfer(null)}>
         <DialogContent className="sm:max-w-sm">
-          {transfer && <TransferForm category={transfer} onDone={() => setTransfer(null)} />}
+          {transfer && <TransferForm project={transfer} onDone={() => setTransfer(null)} />}
         </DialogContent>
       </Dialog>
     </section>
   );
 }
 
-function TransferForm({ category, onDone }: { category: Category; onDone: () => void }) {
+function TransferForm({ project, onDone }: { project: Project; onDone: () => void }) {
   const id = useId();
   const users = useAdminUsers();
-  const transfer = useTransferCategory();
+  const transfer = useTransferProject();
   const [ownerId, setOwnerId] = useState("");
-  const candidates = (users.data ?? []).filter((u) => u.id !== category.owner_id);
+  const candidates = (users.data ?? []).filter((u) => u.id !== project.owner_id);
 
   return (
     <form
@@ -154,7 +154,7 @@ function TransferForm({ category, onDone }: { category: Category; onDone: () => 
         const owner = Number(ownerId);
         if (!owner) return;
         transfer.mutate(
-          { id: category.id, ownerId: owner },
+          { id: project.id, ownerId: owner },
           {
             onSuccess: (c) => {
               toast.success(`${c.name} now belongs to ${c.owner_username}`);
@@ -165,9 +165,9 @@ function TransferForm({ category, onDone }: { category: Category; onDone: () => 
       }}
     >
       <DialogHeader>
-        <DialogTitle>Transfer “{category.name}”</DialogTitle>
+        <DialogTitle>Transfer “{project.name}”</DialogTitle>
         <DialogDescription>
-          The new owner gets full access; {category.owner_username || "the current owner"} keeps
+          The new owner gets full access; {project.owner_username || "the current owner"} keeps
           access only through roles.
         </DialogDescription>
       </DialogHeader>
@@ -189,10 +189,10 @@ function TransferForm({ category, onDone }: { category: Category; onDone: () => 
       </div>
       {transfer.isError && (
         <p className="text-destructive text-sm" role="alert">
-          {/* The generic category_name_taken text speaks to the owner; here the server's is clearer. */}
-          {isApiError(transfer.error) && transfer.error.code === "category_name_taken"
+          {/* The generic project_name_taken text speaks to the owner; here the server's is clearer. */}
+          {isApiError(transfer.error) && transfer.error.code === "project_name_taken"
             ? transfer.error.message
-            : apiErrorMessage(transfer.error, "Could not transfer the category.")}
+            : apiErrorMessage(transfer.error, "Could not transfer the project.")}
         </p>
       )}
       <DialogFooter>

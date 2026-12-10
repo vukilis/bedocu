@@ -232,7 +232,7 @@ func serveUntilDone(ctx context.Context, srv *http.Server, ln net.Listener, logg
 	return nil
 }
 
-// logBootstrap records the creation of the first admin (category auth).
+// logBootstrap records the creation of the first admin (area auth).
 func logBootstrap(ctx context.Context, database *db.DB, log *audit.Service, username string) {
 	var uid int64
 	if u, err := database.Read.GetUserByUsername(ctx, strings.TrimSpace(username)); err == nil {
@@ -244,7 +244,7 @@ func logBootstrap(ctx context.Context, database *db.DB, log *audit.Service, user
 	})
 }
 
-// logShareExpired records a public link that reached its expiry (category
+// logShareExpired records a public link that reached its expiry (area
 // document, attributed to whoever created it).
 func logShareExpired(log *audit.Service) func(shares.Expired) {
 	return func(e shares.Expired) {
@@ -260,13 +260,13 @@ func logShareExpired(log *audit.Service) func(shares.Expired) {
 }
 
 // logArchiveExpired records an archived document deleted by the retention
-// job (category document, no user: the system did it).
+// job (area document, no user: the system did it).
 func logArchiveExpired(log *audit.Service, days int) func(gen.GetDocumentRow) {
 	return func(row gen.GetDocumentRow) {
 		log.Log(audit.Entry{
 			UserID: audit.Anonymous, Category: audit.CatDocument, Action: "archive_expire", TargetType: "document",
 			TargetID: audit.ID(row.ID),
-			Meta:     map[string]any{"title": row.Title, "category_id": row.CategoryID, "folder": row.Folder, "retention_days": days},
+			Meta:     map[string]any{"title": row.Title, "project_id": row.ProjectID, "folder": row.Folder, "retention_days": days},
 		})
 	}
 }

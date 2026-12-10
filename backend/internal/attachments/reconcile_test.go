@@ -15,11 +15,11 @@ import (
 func TestReconcile(t *testing.T) {
 	svc, ns, root, uid := newTestService(t, 1024)
 	ctx := context.Background()
-	cat, err := ns.CreateCategory(ctx, uid, "Pics")
+	cat, err := ns.CreateProject(ctx, uid, "Pics")
 	if err != nil {
 		t.Fatal(err)
 	}
-	uploaded, err := svc.Upload(ctx, UploadInput{CategoryID: cat.ID, UserID: uid, Name: "a.png", Body: bytes.NewReader(pngHeader)})
+	uploaded, err := svc.Upload(ctx, UploadInput{ProjectID: cat.ID, UserID: uid, Name: "a.png", Body: bytes.NewReader(pngHeader)})
 	if err != nil {
 		t.Fatal(err)
 	}

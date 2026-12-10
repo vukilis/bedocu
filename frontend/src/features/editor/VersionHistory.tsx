@@ -218,7 +218,7 @@ function VersionDialog({
                 <Preview
                   className="h-full"
                   source={full.data.content}
-                  categoryId={doc.category_id}
+                  projectId={doc.project_id}
                   folder={doc.folder}
                   syntaxTheme={syntaxTheme}
                   fontSize={fontSize}

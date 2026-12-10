@@ -310,7 +310,7 @@ func TestAvatarAPI(t *testing.T) {
 
 func TestDeleteAccountAPI(t *testing.T) {
 	e := newAccountEnv(t)
-	cat := e.createCategory(t, "alice", "Alice notes")
+	cat := e.createProject(t, "alice", "Alice notes")
 	pw := `{"password":` + jsonString(testPassword) + `}`
 
 	wantStatus(t, e.as("alice", http.MethodDelete, "/api/v1/me", `{"password":"wrong password"}`), http.StatusBadRequest, CodeWrongPassword)
@@ -324,8 +324,8 @@ func TestDeleteAccountAPI(t *testing.T) {
 	rec = e.do(http.MethodPost, "/api/v1/auth/login", `{"username":"alice","password":`+jsonString(testPassword)+`}`)
 	wantStatus(t, rec, http.StatusUnauthorized, CodeInvalidCredentials)
 
-	// The category now belongs to the admin.
-	rows, err := e.db.Read.GetCategory(context.Background(), cat.ID)
+	// The project now belongs to the admin.
+	rows, err := e.db.Read.GetProject(context.Background(), cat.ID)
 	if err != nil || rows.OwnerID != e.ids["admin"] {
 		t.Fatalf("owner after delete: %d (%v)", rows.OwnerID, err)
 	}
@@ -338,9 +338,9 @@ func TestDeleteAccountAPI(t *testing.T) {
 
 func TestBackupAPI(t *testing.T) {
 	e := newAccountEnv(t)
-	aliceCat := e.createCategory(t, "alice", "Alice")
-	bobCat := e.createCategory(t, "bob", "Bob private")
-	shared := e.createCategory(t, "bob", "Bob shared")
+	aliceCat := e.createProject(t, "alice", "Alice")
+	bobCat := e.createProject(t, "bob", "Bob private")
+	shared := e.createProject(t, "bob", "Bob shared")
 	e.grant(t, "alice", shared.ID, false)
 	e.createDocument(t, "alice", aliceCat.ID, "Plan", "# Plan")
 	e.createDocument(t, "bob", bobCat.ID, "Secret", "secret")
@@ -348,7 +348,7 @@ func TestBackupAPI(t *testing.T) {
 	archived := e.createDocument(t, "alice", aliceCat.ID, "Old", "old")
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", archived.ID), ""), http.StatusNoContent, "")
 	body, ct := multipartBody(t, "file", "pic.png", testPNG(t, 8))
-	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/categories/%d/attachments", aliceCat.ID), body, withHeader("Content-Type", ct)), http.StatusCreated, "")
+	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/attachments", aliceCat.ID), body, withHeader("Content-Type", ct)), http.StatusCreated, "")
 
 	rec := e.as("alice", http.MethodGet, "/api/v1/me/backup", "")
 	wantStatus(t, rec, http.StatusOK, "")
@@ -390,13 +390,13 @@ func TestBackupAPI(t *testing.T) {
 		t.Errorf("zip has %v, want exactly the 2 readable documents, 1 attachment and the manifest", names)
 	}
 	var man struct {
-		Categories map[string]string `json:"categories"`
-		Documents  map[string]string `json:"documents"`
+		Projects  map[string]string `json:"projects"`
+		Documents map[string]string `json:"documents"`
 	}
 	if err := json.Unmarshal([]byte(contents[notes.ManifestName]), &man); err != nil {
 		t.Fatal(err)
 	}
-	if man.Categories[aliceCat.Slug] != "Alice" || man.Documents[shared.Slug+"/shared-doc.md"] != "Shared doc" {
+	if man.Projects[aliceCat.Slug] != "Alice" || man.Documents[shared.Slug+"/shared-doc.md"] != "Shared doc" {
 		t.Errorf("manifest = %+v", man)
 	}
 	if contents[aliceCat.Slug+"/plan.md"] != "# Plan" {
@@ -412,7 +412,7 @@ func TestLogsAPI(t *testing.T) {
 	e := newAccountEnv(t)
 	// A failed login is attributed to the account it targeted.
 	wantStatus(t, e.do(http.MethodPost, "/api/v1/auth/login", `{"username":"alice","password":"wrong password"}`), http.StatusUnauthorized, "")
-	cat := e.createCategory(t, "alice", "Notes")
+	cat := e.createProject(t, "alice", "Notes")
 	doc := e.createDocument(t, "alice", cat.ID, "Doc", "x")
 	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/documents/%d?autosave=1", doc.ID),
 		`{"title":"Doc","content":"y"}`, withHeader("If-Match", "1")), http.StatusOK, "")
@@ -420,7 +420,7 @@ func TestLogsAPI(t *testing.T) {
 		`{"title":"Doc 2","content":"z"}`, withHeader("If-Match", "2")), http.StatusOK, "")
 
 	got := actions(e.logs(t, "alice", ""))
-	want := []string{"document/update", "document/create", "category/create", "auth/login_failed", "auth/login"}
+	want := []string{"document/update", "document/create", "project/create", "auth/login_failed", "auth/login"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("alice log = %v, want %v (the plain autosave must not be logged)", got, want)
 	}

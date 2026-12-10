@@ -248,6 +248,201 @@ Conventions and architecture: [AGENTS.md](AGENTS.md). Tick items with `[x]` when
   - [x] Same for `config.yaml` keys and `BEDOCU_*` env names: other spellings of a known name are matched case-insensitively with `_`/`-` ignored (`internal/config/casing.go`); YAML error line numbers are kept
 - [ ] Run a real Lighthouse audit and record the scores here. `just lighthouse <url> [session]` is ready (Lighthouse 13.7.0 via `pnpm dlx`, since nixpkgs has no package for it; system Chrome); it still has to be run on login, app shell, read view, editor and `/s/<token>`
 
+## Roadmap after v1.0.0 — one major release per track
+
+v1.0.0 is the current release (Phases 0–10). Each track below is **one major release**, worked through in order and shipped as `vN.0.0` when every unchecked item in it is done:
+
+| Track | Release | Theme |
+| --- | --- | --- |
+| 1 | **v2.0.0** | Data & content structure |
+| 2 | **v3.0.0** | Authentication & access control |
+| 3 | **v4.0.0** | Workspace settings & branding |
+| 4 | **v5.0.0** | Editor & content features |
+| 5 | **v6.0.0** | Live collaboration |
+| 6 | **v7.0.0** | Developer platform & integrations |
+| 7 | **v8.0.0** | AI |
+| 8 | **v9.0.0** | Internationalization & documentation polish |
+
+**End state: v9.0.0.** Rules for every track:
+
+- Start a track with its **decisions** (the `Decide:` items). Record each answer in AGENTS.md (dated, like the existing "decided" notes) before writing code that depends on it.
+- Work on `main`; tag `vN.0.0-rc.1`, `-rc.2`, … for testing, and `vN.0.0` once the track is done, `just lint` + `just test` pass and the docs are updated. Fixes after the release ship as `vN.0.x`; small extras that don't belong to the next track as `vN.x.0`.
+- Every new setting goes into the config struct, `config.yaml` and `.env.example`; every new table into a new numbered migration; every new user action into the audit log.
+- Keep the performance rules: new UI is lazy-loaded per route, the 150 KB initial-JS budget stays, and any frontend dependency over ~50 KB gzipped needs approval first.
+
+### v2.0.0 — Track 1: Data & content structure
+
+The foundation: everything after this depends on the new hierarchy and the database options.
+
+**Decisions first**
+
+- [x] Decide: the "No database required (plain text files)" claim conflicts with SQLite/PostgreSQL/MariaDB. Options: (a) drop the claim, (b) offer an optional flat-file storage backend, (c) keep it only as a Markdown export/import format. Recommendation: (a) + (c): documents already live as plain `.md` files under `notes/` and the backup zip is already a Markdown export/import, so reword the claim to "documents are plain Markdown files" instead of building a third storage backend
+- [x] Decide: how the existing nested **folders** (up to 8 levels) fit into Project → Collection → Category. Options: keep folders inside a category, or replace folders with the new levels. Recommendation: keep folders inside a category, so a v1 category with folders migrates without losing structure
+- [x] Decide: the v2 on-disk layout (needs approval, it changes `notes/`). Proposal: `notes/<project>/<collection>/<category>/[<folder>/...]<doc>.md`, with `_attachments/` at the project level so links survive moves inside a project
+- [x] Decide: where a v1 category lands. Proposal: each v1 category becomes a project with one default collection and one default category; its folders move under that category
+- [x] Decide: who may edit permissions from the side panel (today only admins manage roles). Proposal: admins and the project owner
+- [x] Decide: PostgreSQL/MariaDB is a stack change (needs approval). Settle the approach: one `sqlc` query set per engine vs. portable SQL, `goose` dialects, and the full-text search per engine (SQLite FTS5 / PostgreSQL `tsvector` + `unaccent` / MariaDB `FULLTEXT`), including the `đ`→`d` folding
+
+**Rename Category → Project**
+
+- [x] Migration: rename `categories` → `projects` and every `category_id` column/index/FK → `project_id` (new migration; old ones stay untouched)
+- [x] Backend: rename packages, types, queries, `rbac` actions, error codes (`category_name_taken` → `project_name_taken`), audit categories (`category` → `project`; keep reading old log entries)
+- [x] API: `/api/v1/categories/...` → `/api/v1/projects/...`; keep the old routes as deprecated aliases until the Hierarchy section ships (decided 2026-12-10)
+- [x] Frontend: routes, query keys, types in `src/lib/api/types.ts`, every UI string ("Category" → "Project")
+- [x] Backup manifest (`.bedocu.json`) and import: read both v1 and v2 manifests
+- [x] Update AGENTS.md, README.md, DOCUMENTATION.md
+
+**Hierarchy Project → Collection → Category**
+
+- [ ] Migration: `collections(id, project_id, name, slug, icon, color, position, created_at, ...)` and `categories(id, collection_id, name, slug, icon, color, position, ...)`; documents reference a category
+- [ ] Slugs unique per parent; directories renamed on disk on rename (same atomic rules as today)
+- [ ] Reconcile walks the new layout (project/collection/category/folders) and still adopts hand-made directories
+- [ ] Moves: document between categories/collections/projects (link rebasing, attachment copy, lock and `If-Match` rules as in v1); move a whole category or collection
+- [ ] Readable document paths (`/docs/<project>/<collection>/<category>/...`) and `document_paths` history, so v1 links keep resolving after the upgrade
+- [ ] Sidebar: three-level tree with a type icon per level (project, collection, category), drag and drop, inline rename, **New** menu for each level
+- [ ] Search, backlinks, backup and the Archive page show the full path
+- [ ] Remove the deprecated /api/v1/categories aliases and reuse /categories for the new level
+
+**Document types**
+
+- [ ] Migration: `documents.type` (`documentation` | `install` | `diagram`, default `documentation`); type is chosen on create and shown as an icon
+- [ ] Install procedure: command blocks (shell fences) with a copy button per block, optional step numbering and an OS/shell label
+- [ ] Schema/diagram document: stored as Markdown with a diagram fence; v2 renders the source as code, the real renderer comes in v5 (see Track 4)
+- [ ] Filter by type in the sidebar and in search
+
+**Permissions inherit downward**
+
+- [ ] Model: a role binding on a project applies to its collections and categories unless a binding on the lower level overrides it (override can narrow or widen); folders keep inheriting from their category
+- [ ] `rbac.Can` / `Visible` / `Readable` resolve the effective permission in one SQL fragment (closest binding wins); keep the 404-for-hidden rule
+- [ ] Tests: table-driven matrix of project/collection/category bindings × view/read/write
+
+**Side panel: icon, color, permissions**
+
+- [ ] Side panel (sheet) for a project, collection or category: name, icon (picker from the lucide set already bundled), color, permissions
+- [ ] Permissions tab: inherited bindings (read-only, with their source) and overrides on this level
+- [ ] Audit-log icon/color/permission changes
+
+**Databases: SQLite, PostgreSQL, MariaDB**
+
+- [ ] `database.driver` (`sqlite` | `postgres` | `mariadb`) + `database.url` in config / `BEDOCU_DB_DRIVER`, `BEDOCU_DB_URL`; SQLite stays the default
+- [ ] Driver abstraction: write/read pools per engine (SQLite keeps its single-writer pool), transactions, error mapping (unique violations, busy/deadlock retries)
+- [ ] Migrations and queries for each engine; CI runs `just test` against all three (containers in the test job)
+- [ ] Full-text search per engine with the same ranking/snippet API (`notes.FTSIndex`, `search.go`)
+- [ ] `compose.yml` profiles / overrides: `compose.postgres.yml`, `compose.mariadb.yml` with a DB service, healthcheck and volume
+- [ ] Health check and startup error messages cover an unreachable database
+- [ ] Benchmarks (`just bench`, `just loadtest`) on each engine; record the results here
+
+**Upgrade from v1**
+
+- [ ] Automatic upgrade on first v2 start: DB migrations + on-disk move of `notes/` into the new layout, with a dry run (`bedocu upgrade --dry-run`) and a backup made first
+- [ ] `bedocu migrate-db --from sqlite --to postgres|mariadb` to copy an existing instance to another engine
+- [ ] Upgrade guide in DOCUMENTATION.md (backup, upgrade, rollback, changed URLs/API, DB switch)
+- [ ] Round-trip test: v1 data dir → v2 → every note, version, attachment, share link, permission and old URL still works
+
+### v3.0.0 — Track 2: Authentication & access control
+
+**Decisions first**
+
+- [ ] Decide: the email transport for codes and magic links (SMTP settings in env; without SMTP those sign-in methods stay disabled)
+- [ ] Decide: emails become unique and verified per user (today `users.email` is optional); how existing users without an email are handled
+- [ ] Decide: which libraries (WebAuthn: e.g. `go-webauthn`; OIDC: `coreos/go-oidc` + `x/oauth2`) — each is a new dependency, say why in the commit
+- [ ] Decide: whether "Groups" replace or sit next to custom roles (proposal: groups hold people, ACL entries point at users or groups, roles stay as permission presets)
+
+**Authentication settings page**
+
+- [ ] Settings → Authentication (admin): "Manage how members sign in to your workspace and which authentication providers are enabled." One switch per method, plus provider config
+- [ ] Store provider settings in SQLite (secrets encrypted at rest with a key from env); env can pin/override them
+- [ ] Login page shows only the enabled methods; password login can be disabled only if another method works for at least one admin
+
+**Sign-in methods**
+
+- [ ] Mailer (`internal/mail`): SMTP from env, plain-text + HTML templates, async send queue, dev mode that logs mails instead
+- [ ] Email + one-time code: 6-digit code, short TTL, single use, stored hashed, shares the login rate limiter
+- [ ] Magic link (passwordless): single-use token link, same TTL/rate rules, works only in the browser that asked for it or with a confirm step
+- [ ] Passkeys (WebAuthn): Settings → Security lists passkeys with **+ Add passkey**, rename and delete; passkey login on the login page
+- [ ] OIDC provider: issuer URL, client ID/secret, scopes, claim → username/email mapping, optional auto-create of users and group mapping
+- [ ] Optional Google and GitHub OAuth (presets on top of the OIDC/OAuth code)
+- [ ] Account linking: an existing user can link/unlink external identities; never auto-link by an unverified email
+- [ ] Audit-log every sign-in method (`auth/login` with `method` in meta) and every provider change
+
+**Groups**
+
+- [ ] Admin → Groups: "Organize and manage the people on your team." Create, rename, delete, add/remove members
+- [ ] Migration: `groups`, `group_members`
+
+**Extended access control lists**
+
+- [ ] ACL entries per user **and** per group on a project, collection or category (view/read/write, plus manage), using the v2 inheritance rules
+- [ ] `rbac` resolves user + group + role entries in one SQL fragment; extend the permission test matrix
+- [ ] Side panel Permissions tab (from v2) edits these entries
+
+**Spam blacklist**
+
+- [ ] Sign-up filtering: blocked email domains/addresses and IPs, for any self-sign-up path (OIDC auto-create, invites)
+- [ ] Content filtering: blocked words/patterns for documents and comments, configurable action (reject / flag for an admin)
+- [ ] Admin → Blacklist page; audit-log blocked attempts
+
+### v4.0.0 — Track 3: Workspace settings & branding
+
+- [ ] Migration: `workspace_settings` (key/value, admin-only), exposed through `GET /api/v1/config`
+- [ ] Settings → Appearance: workspace title, description, logo, table of contents position (left/right)
+- [ ] Editable logo and logo name: upload processed like avatars (re-encoded, no SVG unless sanitized), shown in the sidebar, login page, public share page and favicon
+- [ ] More themes, plus a custom color picker for **Accent color** and **Accent text color** (contrast check against both light and dark backgrounds)
+- [ ] Themes are CSS variables only, so no extra JS ships; keep the `/theme-init.js` bootstrap (CSP, no inline script)
+- [ ] Behavior → Start view: "The screen workspace members see first when they sign in." (e.g. last opened note, a chosen project/document, search, recent changes); users may override it in preferences
+- [ ] Notification settings: per-user switches per kind (mentions, followed-note changes), delivery (in-app, email via the v3 mailer), digest; workspace defaults in config. Closes the Phase 7 follow-up "no per-user opt-out"
+- [ ] Audit-log every workspace setting change (`settings` category, old/new value in meta)
+- [ ] About page: sponsor links (GitHub Sponsors, Ko-fi `vukilis`, Buy Me a Coffee `vukilis`, PayPal `vuklekic`), plain links with no third-party scripts or widgets (CSP)
+
+### v5.0.0 — Track 4: Editor & content features
+
+- [ ] Automatic table of contents from headings, in the read view (and optionally the editor preview), placed left/right per the v4 setting; active heading highlighted while scrolling; off for short notes
+- [ ] Templates: "Help your team create consistent, accurate documentation." Template documents per workspace/project, **New from template**, placeholders (title, date, author), and the existing disabled **Templatize** menu item
+- [ ] Templates in the sidebar: a **Templates** section to create, edit and delete templates, and **New from template** in the sidebar's **New** menu next to **New Note**
+- [ ] Custom emojis: admin upload (processed like avatars), `:name:` completion in Monaco, rendered in documents; usable in comments and reactions once those exist
+- [ ] Decide: comments and reactions don't exist yet — add them to this track, or render custom emojis only in documents for now
+- [ ] Diagrams: evaluate https://pele.run/ (license, size, self-hosting, CSP: no `eval`/WASM) against alternatives; lazy-load the renderer only for notes that contain a diagram; render the v2 diagram document type
+- [ ] Link hover preview: popup with the target note's title, path and the first lines of its content (read access checked, cached by TanStack Query, delay before showing, works for note links and `/docs/...` links)
+
+### v6.0.0 — Track 5: Live collaboration
+
+- [ ] Decide: SSE (one direction, simplest with `net/http`) or WebSocket (needs a dependency or hand-written framing). Recommendation: SSE + the existing REST calls
+- [ ] Event stream endpoint (`/api/v1/events`): per-user stream, only events for notes the user can view; heartbeat, reconnect with `Last-Event-ID`; no write timeout on this route
+- [ ] Live presence: who is viewing/editing a note appears without a reload (replaces polling of presence and edit locks; keep the REST endpoints as fallback)
+- [ ] Push sidebar changes (new/renamed/moved/archived notes), lock changes and notifications over the same stream (replaces the 15 s unread poll)
+- [ ] Load test with many open streams; memory per connection recorded here
+- [ ] Decide: what the side panel calendar shows (notes by created/updated date, followed changes, dated items in notes); then build it using the stored "first day of week" preference (closes the Phase 7 follow-up)
+
+### v7.0.0 — Track 6: Developer platform & integrations
+
+- [ ] API & Access: personal API keys ("call the API and control workspace data programmatically"): **+ New API Key**, name, scopes (read/write per resource), expiry, shown once, stored hashed, last used; revoke; link to the developer docs
+- [ ] API key auth (`Authorization: Bearer`) skips the CSRF headers, keeps RBAC and rate limits; audit-log key use
+- [ ] Public API reference (OpenAPI spec generated or hand-kept, served with the developer docs)
+- [ ] Developer → Applications: register OAuth apps (client ID/secret, redirect URIs) so third parties can act on behalf of a user
+- [ ] Developer → Webhooks: endpoints per event type (document created/updated/archived, share, user), HMAC signature, retries with backoff, delivery log, test button
+- [ ] Integrations → Embeds: allow-list of embed providers (e.g. video, Figma, Git hosting), install flow per integration, rendering in the preview; CSP `frame-src` extended only for enabled ones
+- [ ] Decide: plugin model. Go plugins need cgo and WASM is excluded by the CSP rule, so options are out-of-process plugins over HTTP (webhooks + API keys + embeds) or a declarative manifest. Then implement and document it
+
+### v8.0.0 — Track 7: AI
+
+- [ ] AI settings: "Control how AI features are used in the workspace." Workspace switch (off by default), provider/model and API key, which projects AI may read
+- [ ] MCP server: toggle in AI settings; tools for search, read, create and update documents; authenticated with v7 API keys and the user's RBAC; audit-logged
+- [ ] AI Answers: generated answers in search based on workspace content the user can read, with links to the source notes
+- [ ] Decide: the paid license model for AI Answers (license key format, offline verification, what happens on expiry) and the retrieval approach (FTS-based retrieval first vs. embeddings)
+- [ ] Privacy: never send content from categories the user can't read; document what leaves the server
+
+### v9.0.0 — Track 8: Internationalization & documentation polish
+
+- [ ] Decide: i18n library (small, ICU plural support, lazy per-language chunks) and the translation workflow (files in the repo, contribution guide)
+- [ ] Extract every UI string into translation files; server error codes stay codes and the client translates them
+- [ ] 30+ languages, English and Serbian (Latin, and Cyrillic) first; language switcher in preferences plus a workspace default; RTL layout for Arabic/Hebrew
+- [ ] Dates, numbers and relative times through `Intl` with the user's language
+- [ ] Bundle budget: only the active language loads; check the 150 KB limit still holds
+- [ ] Clean, concise description for every page and settings screen
+- [ ] Full user documentation for every feature from v2–v9, and developer documentation (API, webhooks, applications, plugins, MCP)
+
+---
+
 ## Decisions (answered open questions, 2026-12-06)
 
 - **Share links:** both. The internal link (`/d/<id>`) needs a login. A **public read-only link** (`/s/<token>`) is optional per document and can be revoked → Phase 9.

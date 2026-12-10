@@ -1,23 +1,23 @@
-// Readable note URLs: /docs/<category-slug>/[<folder>/...]<doc-slug>, the
-// same path as the file under notes/ (without ".md"). Category slugs are
-// unique globally and a document slug is unique per (category, folder), so a
+// Readable note URLs: /docs/<project-slug>/[<folder>/...]<doc-slug>, the
+// same path as the file under notes/ (without ".md"). Project slugs are
+// unique globally and a document slug is unique per (project, folder), so a
 // path names one note. It is what the address bar shows for an open note;
 // unlike /d/<id>, it changes when the note is renamed or moved.
 
 export const DOCS_PREFIX = "/docs/";
 
 export interface DocumentLocation {
-  category: string;
-  /** Slug path inside the category ("" = root), e.g. "api/v2". */
+  project: string;
+  /** Slug path inside the project ("" = root), e.g. "api/v2". */
   folder: string;
   slug: string;
 }
 
-function segments({ category, folder, slug }: DocumentLocation): string[] {
-  return [category, ...(folder ? folder.split("/") : []), slug];
+function segments({ project, folder, slug }: DocumentLocation): string[] {
+  return [project, ...(folder ? folder.split("/") : []), slug];
 }
 
-/** "/docs/projekat/api/v2/plan-rada" for a note in folder "api/v2" of category "projekat". */
+/** "/docs/projekat/api/v2/plan-rada" for a note in folder "api/v2" of project "projekat". */
 export function documentPath(loc: DocumentLocation): string {
   return DOCS_PREFIX + segments(loc).map(encodeURIComponent).join("/");
 }
@@ -38,10 +38,10 @@ export function parseDocumentPath(splat: string): DocumentLocation | null {
   } catch {
     return null; // malformed %-escape
   }
-  const [category, ...rest] = segments;
+  const [project, ...rest] = segments;
   const doc = rest.pop()?.replace(/\.md$/i, "");
-  if (category === undefined || doc === undefined) return null;
+  if (project === undefined || doc === undefined) return null;
   const slug = /^[a-z0-9-]+$/;
-  if (![category, ...rest, doc].every((s) => slug.test(s))) return null;
-  return { category, folder: rest.join("/"), slug: doc };
+  if (![project, ...rest, doc].every((s) => slug.test(s))) return null;
+  return { project, folder: rest.join("/"), slug: doc };
 }

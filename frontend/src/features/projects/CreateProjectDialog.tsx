@@ -10,24 +10,24 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useCreateCategory } from "@/lib/api/categories";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { Category } from "@/lib/api/types";
+import { useCreateProject } from "@/lib/api/projects";
+import type { Project } from "@/lib/api/types";
 
-export interface CreateCategoryDialogProps {
+export interface CreateProjectDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated?: (c: Category) => void;
+  onCreated?: (c: Project) => void;
 }
 
-/** Dialog with a single name field; creates a category owned by the current user. */
-export function CreateCategoryDialog({ open, onOpenChange, onCreated }: CreateCategoryDialogProps) {
+/** Dialog with a single name field; creates a project owned by the current user. */
+export function CreateProjectDialog({ open, onOpenChange, onCreated }: CreateProjectDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         {/* Remount the form on every open so the field and error start empty. */}
         {open && (
-          <CreateCategoryForm
+          <CreateProjectForm
             onDone={(c) => {
               onOpenChange(false);
               onCreated?.(c);
@@ -39,10 +39,10 @@ export function CreateCategoryDialog({ open, onOpenChange, onCreated }: CreateCa
   );
 }
 
-function CreateCategoryForm({ onDone }: { onDone: (c: Category) => void }) {
+function CreateProjectForm({ onDone }: { onDone: (c: Project) => void }) {
   const id = useId();
   const [name, setName] = useState("");
-  const create = useCreateCategory();
+  const create = useCreateProject();
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -55,9 +55,9 @@ function CreateCategoryForm({ onDone }: { onDone: (c: Category) => void }) {
   return (
     <form className="flex flex-col gap-4" onSubmit={onSubmit}>
       <DialogHeader>
-        <DialogTitle>New category</DialogTitle>
+        <DialogTitle>New project</DialogTitle>
         <DialogDescription>
-          Categories are private to you until an admin shares them.
+          Projects are private to you until an admin shares them.
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
@@ -75,7 +75,7 @@ function CreateCategoryForm({ onDone }: { onDone: (c: Category) => void }) {
         />
         {create.isError && (
           <p className="text-destructive text-sm" role="alert">
-            {apiErrorMessage(create.error, "Could not create the category.")}
+            {apiErrorMessage(create.error, "Could not create the project.")}
           </p>
         )}
       </div>

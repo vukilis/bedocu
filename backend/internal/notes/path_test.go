@@ -145,7 +145,7 @@ func TestSafeJoin(t *testing.T) {
 }
 
 func TestPathBuildersRejectReserved(t *testing.T) {
-	bad := [][3]string{ // category, folder, document
+	bad := [][3]string{ // project, folder, document
 		{ArchiveDir, "", "x"}, {AttachmentsDir, "", "x"}, {"..", "", "x"}, {"cat", "", "../x"},
 		{"cat", "", ""}, {"", "", "doc"}, {"cat", "", "a/b"}, {"Cat", "", "doc"}, {"cat", "", "a\x00"},
 		{"cat", "..", "doc"}, {"cat", "a/../b", "doc"}, {"cat", "/abs", "doc"}, {"cat", "a/", "doc"},
@@ -160,8 +160,8 @@ func TestPathBuildersRejectReserved(t *testing.T) {
 			t.Errorf("ArchiveRel(%q, %q, %q) err = %v", b[0], b[1], b[2], err)
 		}
 	}
-	if _, err := CategoryRel(ArchiveDir); !errors.Is(err, ErrUnsafePath) {
-		t.Error("CategoryRel(.archive) accepted")
+	if _, err := ProjectRel(ArchiveDir); !errors.Is(err, ErrUnsafePath) {
+		t.Error("ProjectRel(.archive) accepted")
 	}
 	good := []struct{ cat, folder, doc, active, archive string }{
 		{"ideas", "", "todo-2", "ideas/todo-2.md", ".archive/ideas/todo-2.md"},

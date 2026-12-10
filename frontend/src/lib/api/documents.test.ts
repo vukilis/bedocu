@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchCategoryDocuments } from "./categories";
 import { ApiError, api } from "./client";
 import { conflictCurrent } from "./documents";
+import { fetchProjectDocuments } from "./projects";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -16,7 +16,7 @@ function jsonResponse(status: number, body: unknown) {
 
 const doc = {
   id: 7,
-  category_id: 1,
+  project_id: 1,
   title: "T",
   slug: "t",
   version: 3,
@@ -48,17 +48,17 @@ describe("conflictCurrent", () => {
   });
 });
 
-describe("fetchCategoryDocuments", () => {
+describe("fetchProjectDocuments", () => {
   it("follows next_cursor until the last page", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse(200, { items: [{ id: 1 }], next_cursor: "c1" }))
       .mockResolvedValueOnce(jsonResponse(200, { items: [{ id: 2 }], next_cursor: null }));
     vi.stubGlobal("fetch", fetchMock);
-    const docs = await fetchCategoryDocuments(5);
+    const docs = await fetchProjectDocuments(5);
     expect(docs.map((d) => d.id)).toEqual([1, 2]);
     expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
-      "/api/v1/categories/5/documents?limit=100&cursor=c1",
+      "/api/v1/projects/5/documents?limit=100&cursor=c1",
     );
   });
 });

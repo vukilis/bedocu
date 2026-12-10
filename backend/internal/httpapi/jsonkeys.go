@@ -83,8 +83,8 @@ func needsSnake(key []byte) bool {
 // appendSnake appends key in snake_case: a word boundary is an upper-case
 // letter after a lower-case letter or digit, or the last upper-case letter
 // of a run that a lower-case letter follows (so acronyms stay one word);
-// '-' becomes '_'. categoryId, CategoryID, category-id and CATEGORY_ID all
-// become category_id; HTMLTitle becomes html_title.
+// '-' becomes '_'. projectId, ProjectID, project-id and PROJECT_ID all
+// become project_id; HTMLTitle becomes html_title.
 func appendSnake(dst, key []byte) []byte {
 	for i, c := range key {
 		switch {

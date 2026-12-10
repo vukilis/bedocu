@@ -41,7 +41,7 @@ func newEditorEnv(t *testing.T) *notesEnv {
 
 func TestVersionsAPI(t *testing.T) {
 	e := newEditorEnv(t)
-	cat := e.createCategory(t, "alice", "Specs")
+	cat := e.createProject(t, "alice", "Specs")
 	doc := e.createDocument(t, "alice", cat.ID, "Spec", "one")
 	base := fmt.Sprintf("/api/v1/documents/%d", doc.ID)
 	rec := e.as("alice", http.MethodPut, base, `{"title":"Spec","content":"two"}`, withHeader("If-Match", "1"))
@@ -106,12 +106,12 @@ func multipartBody(t *testing.T, field, filename string, content []byte) (string
 
 func TestAttachmentsAPI(t *testing.T) {
 	e := newEditorEnv(t)
-	cat := e.createCategory(t, "alice", "Pics")
+	cat := e.createProject(t, "alice", "Pics")
 	doc := e.createDocument(t, "alice", cat.ID, "Gallery", "")
-	other := e.createCategory(t, "alice", "Other")
+	other := e.createProject(t, "alice", "Other")
 	otherDoc := e.createDocument(t, "alice", other.ID, "Else", "")
 	png := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), make([]byte, 50)...)
-	up := fmt.Sprintf("/api/v1/categories/%d/attachments", cat.ID)
+	up := fmt.Sprintf("/api/v1/projects/%d/attachments", cat.ID)
 
 	body, ct := multipartBody(t, "file", "shot.png", png)
 	rec := e.as("alice", http.MethodPost, up+"?document_id="+strconv.FormatInt(doc.ID, 10), body, withHeader("Content-Type", ct))
@@ -149,7 +149,7 @@ func TestAttachmentsAPI(t *testing.T) {
 	body, ct = multipartBody(t, "other", "x.txt", []byte("hi"))
 	wantStatus(t, e.as("alice", http.MethodPost, up, body, withHeader("Content-Type", ct)), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, e.as("alice", http.MethodPost, up, `{}`), http.StatusBadRequest, CodeBadRequest)
-	// document_id of another category.
+	// document_id of another project.
 	body, ct = multipartBody(t, "file", "a.txt", []byte("hi"))
 	wantStatus(t, e.as("alice", http.MethodPost, up+"?document_id="+strconv.FormatInt(otherDoc.ID, 10), body, withHeader("Content-Type", ct)), http.StatusNotFound, CodeNotFound)
 
@@ -160,8 +160,8 @@ func TestAttachmentsAPI(t *testing.T) {
 	e.grant(t, "bob", cat.ID, false)
 	wantStatus(t, e.as("bob", http.MethodGet, a.URL, ""), http.StatusOK, "")
 	wantStatus(t, e.as("bob", http.MethodPost, up, body, withHeader("Content-Type", ct)), http.StatusForbidden, CodeForbidden)
-	// The stored name is only valid in its own category.
-	wantStatus(t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/attachments/%s", other.ID, a.StoredName), ""), http.StatusNotFound, CodeNotFound)
+	// The stored name is only valid in its own project.
+	wantStatus(t, e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/attachments/%s", other.ID, a.StoredName), ""), http.StatusNotFound, CodeNotFound)
 }
 
 func TestClientConfigAPI(t *testing.T) {

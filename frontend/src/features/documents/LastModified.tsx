@@ -16,10 +16,10 @@ export function LastModified({
   const when = formatDateTime(at, prefs);
   const who = by ?? "deleted user";
   return (
-    <span className="min-w-0 truncate" title={`Last modified — ${when} — by ${who}`}>
-      <span className="hidden sm:inline">Last modified — </span>
+    <span className="min-w-0 truncate" title={`Last modified · ${when} · by ${who}`}>
+      <span className="hidden sm:inline">Last modified · </span>
       {when}
-      <span className="hidden sm:inline"> — by </span>
+      <span className="hidden sm:inline"> · by </span>
       <span className="sm:hidden"> · </span>
       {who}
     </span>

@@ -30,7 +30,7 @@ WHERE document_id = sqlc.arg(document_id) AND revoked_at IS NULL;
 
 -- name: GetLiveShareByToken :one
 -- The public endpoint: a live link and its active document.
-SELECT s.id, s.document_id, s.expires_at, d.category_id, d.folder, d.title, d.path, d.updated_at
+SELECT s.id, s.document_id, s.expires_at, d.project_id, d.folder, d.title, d.path, d.updated_at
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
 WHERE s.token = sqlc.arg(token) AND s.revoked_at IS NULL
@@ -42,10 +42,10 @@ WHERE s.token = sqlc.arg(token) AND s.revoked_at IS NULL
 -- (created_at, id) descending. before_id = 0 means the first page.
 SELECT s.id, s.document_id, s.token, s.created_by, s.created_at, s.expires_at,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username,
-       d.title AS document_title, d.category_id, c.name AS category_name
+       d.title AS document_title, d.project_id, c.name AS project_name
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
-JOIN categories c ON c.id = d.category_id
+JOIN projects c ON c.id = d.project_id
 LEFT JOIN users u ON u.id = s.created_by
 WHERE s.revoked_at IS NULL
   AND (s.expires_at IS NULL OR s.expires_at > CAST(sqlc.arg(now) AS INTEGER))

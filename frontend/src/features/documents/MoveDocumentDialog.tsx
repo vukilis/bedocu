@@ -10,18 +10,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { useCategories } from "@/lib/api/categories";
 import { useMoveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
+import { useProjects } from "@/lib/api/projects";
 import type { DocumentSummary } from "@/lib/api/types";
-import { CategorySelect } from "./CategorySelect";
 import { FolderInput } from "./FolderInput";
+import { ProjectSelect } from "./ProjectSelect";
 
-type MovableDocument = Pick<DocumentSummary, "id" | "title" | "version" | "category_id" | "folder">;
+type MovableDocument = Pick<DocumentSummary, "id" | "title" | "version" | "project_id" | "folder">;
 
 /**
- * "Move to…": category + folder picker for one note, the keyboard and touch
+ * "Move to…": project + folder picker for one note, the keyboard and touch
  * alternative to dragging it in the sidebar. Sends no content
  * (POST /documents/{id}/move), like the drag and drop.
  */
@@ -45,25 +45,25 @@ export function MoveDocumentDialog({
 }
 
 function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void }) {
-  const categoryId = useId();
+  const projectId = useId();
   const folderId = useId();
-  const [category, setCategory] = useState(doc.category_id);
+  const [project, setProject] = useState(doc.project_id);
   const [folder, setFolder] = useState(doc.folder);
-  const categories = useCategories();
+  const projects = useProjects();
   const move = useMoveDocument();
   // Moving a note someone else is editing is refused (423): ask up front.
   const editor = useOtherEditor(useDocumentLock(doc.id, true).data?.user);
   const title = doc.title || "Untitled";
-  const target = categories.data?.find((c) => c.id === category);
+  const target = projects.data?.find((c) => c.id === project);
   // The server slugifies the folder; compare loosely so an unchanged place is caught.
   const unchanged =
-    category === doc.category_id && folder.trim().replace(/^\/+|\/+$/g, "") === doc.folder;
+    project === doc.project_id && folder.trim().replace(/^\/+|\/+$/g, "") === doc.folder;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (unchanged || !target?.can_write || editor) return;
     move.mutate(
-      { id: doc.id, version: doc.version, category_id: category, folder: folder.trim() },
+      { id: doc.id, version: doc.version, project_id: project, folder: folder.trim() },
       {
         onSuccess: (moved) => {
           toast.success(
@@ -80,18 +80,18 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
       <DialogHeader>
         <DialogTitle>Move “{title}”</DialogTitle>
         <DialogDescription>
-          Choose a category and an optional folder. Attachment links are updated.
+          Choose a project and an optional folder. Attachment links are updated.
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
-        <Label htmlFor={categoryId}>Category</Label>
-        <CategorySelect
-          id={categoryId}
-          value={category}
+        <Label htmlFor={projectId}>Project</Label>
+        <ProjectSelect
+          id={projectId}
+          value={project}
           onChange={(id) => {
-            setCategory(id);
-            // Folders belong to one category: start at the new one's root.
-            if (id !== category) setFolder("");
+            setProject(id);
+            // Folders belong to one project: start at the new one's root.
+            if (id !== project) setFolder("");
           }}
         />
       </div>
@@ -99,7 +99,7 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
         <Label htmlFor={folderId}>Folder</Label>
         <FolderInput
           id={folderId}
-          categoryId={category}
+          projectId={project}
           value={folder}
           onChange={setFolder}
           className="w-full"

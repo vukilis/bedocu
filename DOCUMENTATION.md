@@ -16,6 +16,7 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
   - [Optional features](#optional-features)
   - [Update](#update)
+    - [Upgrading to v2](#upgrading-to-v2)
   - [Back up and restore](#back-up-and-restore)
   - [Recover the admin account](#recover-the-admin-account)
   - [Without Docker](#without-docker)
@@ -130,7 +131,7 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 
 | Host path | Container path | Contents |
 | --- | --- | --- |
-| `./notes` | `/app/notes` | Markdown files: `<category>/[<folder>/...]<doc>.md`, `_attachments/`, `.archive/` |
+| `./notes` | `/app/notes` | Markdown files: `<project>/[<folder>/...]<doc>.md`, `_attachments/`, `.archive/` |
 | `./data` | `/app/data` | `bedocu.db` (SQLite), `avatars/` |
 | `./config.yaml` (optional) | `/app/config.yaml` (read-only) | App defaults; the image has a built-in copy |
 
@@ -199,6 +200,23 @@ checkout: `git pull`, then the `compose.build.yml` command above.
 
 Database migrations run automatically on startup. Back up `notes/` and `data/`
 before updating (see below).
+
+### Upgrading to v2
+
+v2 renames **categories** to **projects**. The upgrade is automatic (migration
+`00015`); the `notes/` directory is not touched, and the activity log is rewritten
+to the new names. Scripts that use the HTTP API need changes:
+
+- Routes: `/api/v1/categories/...` → `/api/v1/projects/...` (also under
+  `/api/v1/admin/`). The old routes still answer in `v2.0.0-rc` builds with a
+  `Deprecation: true` header, but are removed in v2.0.0, where `/categories` names
+  a new level of the hierarchy.
+- JSON fields: `category_id` → `project_id` and the like, in requests and
+  responses (no fallback). Query parameters: `?project_id=`, search `?project=`.
+- Error codes: `project_name_taken`, `project_not_empty`.
+- Backups now write manifest version 2; older backup zips still import.
+
+The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Back up and restore
 

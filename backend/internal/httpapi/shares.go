@@ -17,7 +17,7 @@ import (
 )
 
 // Public read-only links (AGENTS.md "Public share links"). Managing a
-// document's links needs write access to its category (admin, owner, role
+// document's links needs write access to its project (admin, owner, role
 // can_write); admins also get a list of every live link. The public API
 // under /api/v1/public/ needs no session, is rate-limited per IP and is
 // switched off entirely (404) when sharing.public_links is false.
@@ -39,8 +39,8 @@ type ShareResponse struct {
 type AdminShareResponse struct {
 	ShareResponse
 	DocumentTitle string `json:"document_title"`
-	CategoryID    int64  `json:"category_id"`
-	CategoryName  string `json:"category_name"`
+	ProjectID     int64  `json:"project_id"`
+	ProjectName   string `json:"project_name"`
 }
 
 // CreateShareRequest is the body of POST /api/v1/documents/{id}/shares.
@@ -207,7 +207,7 @@ func handleAdminListShares(d Deps) http.HandlerFunc {
 					ID: s.ID, DocumentID: s.DocumentID, Token: s.Token, URL: shareURL(d, s.Token),
 					CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, CreatedBy: userRef(s.CreatedBy, s.CreatedByUsername),
 				},
-				DocumentTitle: s.DocumentTitle, CategoryID: s.CategoryID, CategoryName: s.CategoryName,
+				DocumentTitle: s.DocumentTitle, ProjectID: s.ProjectID, ProjectName: s.ProjectName,
 			}
 		}
 		var nextCursor *string
@@ -305,7 +305,7 @@ func handlePublicShare(d Deps) http.HandlerFunc {
 }
 
 // GET /api/v1/public/shares/{token}/attachments/{name}: only attachments the
-// shared document links to (relative links into its category's
+// shared document links to (relative links into its project's
 // _attachments/), served like the authenticated attachment route.
 func handlePublicAttachment(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -323,7 +323,7 @@ func handlePublicAttachment(d Deps) http.HandlerFunc {
 			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return
 		}
-		row, f, err := d.Attachments.Open(r.Context(), doc.CategoryID, name)
+		row, f, err := d.Attachments.Open(r.Context(), doc.ProjectID, name)
 		if errors.Is(err, attachments.ErrNotFound) {
 			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return

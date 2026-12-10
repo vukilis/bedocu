@@ -21,7 +21,7 @@ describe("note links", () => {
 
   it.each([
     ["ideas", "../../x/plan.md"], // leaves the notes root
-    ["ideas", "../plan.md"], // no category
+    ["ideas", "../plan.md"], // no project
     ["ideas", "/ideas/plan.md"],
     ["ideas", "https://x.org/a.md"],
     ["ideas", "_attachments/a.md"],
@@ -98,7 +98,7 @@ describe("rendering", () => {
 
   it("turns note links into in-app links and known @names into chips", () => {
     const html = renderMarkdown(md, "See [plan](../plan.md) @bob @Alice and `@bob` [@bob](x)", {
-      categoryId: 1,
+      projectId: 1,
       folder: "api",
       noteDir: "ideas/api",
       mentions: new Set(["bob", "alice"]),
@@ -113,7 +113,7 @@ describe("rendering", () => {
 
   it("leaves note links inert on the public page", () => {
     const html = renderMarkdown(md, "[plan](plan.md) [att](_attachments/a.md)", {
-      categoryId: null,
+      projectId: null,
       folder: "",
       attachmentBase: "/api/v1/public/shares/T/attachments/",
     });

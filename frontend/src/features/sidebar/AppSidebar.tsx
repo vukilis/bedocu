@@ -5,11 +5,11 @@ import { type MouseEvent, useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { CreateCategoryDialog } from "@/features/categories/CreateCategoryDialog";
 import { useActiveDocumentId } from "@/features/documents/links";
+import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
 import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
-import { CategoryTree } from "./CategoryTree";
-import { useExpandedCategories } from "./expanded";
+import { useExpandedProjects } from "./expanded";
+import { ProjectTree } from "./ProjectTree";
 import { SIDEBAR_ID, useSidebar } from "./sidebar-context";
 
 /**
@@ -66,8 +66,8 @@ export function AppSidebar() {
 
 function SidebarBody() {
   const [createOpen, setCreateOpen] = useState(false);
-  const { expanded, toggle, expand, prune } = useExpandedCategories();
-  useExpandActiveCategory(expand);
+  const { expanded, toggle, expand, prune } = useExpandedProjects();
+  useExpandActiveProject(expand);
 
   return (
     <>
@@ -82,20 +82,20 @@ function SidebarBody() {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="New category"
-          title="New category"
+          aria-label="New project"
+          title="New project"
           onClick={() => setCreateOpen(true)}
         >
           <FolderPlusIcon />
         </Button>
       </div>
 
-      <nav aria-label="Categories" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <CategoryTree
+      <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <ProjectTree
           expanded={expanded}
           onToggle={toggle}
           onPrune={prune}
-          onCreateCategory={() => setCreateOpen(true)}
+          onCreateProject={() => setCreateOpen(true)}
         />
       </nav>
 
@@ -107,7 +107,7 @@ function SidebarBody() {
         </Button>
       </div>
 
-      <CreateCategoryDialog
+      <CreateProjectDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreated={(c) => expand(c.id)}
@@ -117,19 +117,19 @@ function SidebarBody() {
 }
 
 /**
- * Expands the category of the document being viewed, so a deep link shows
+ * Expands the project of the document being viewed, so a deep link shows
  * where the document lives. Reads the document page's own query without
  * fetching (enabled: false still receives cache updates).
  */
-function useExpandActiveCategory(expand: (id: number) => void) {
+function useExpandActiveProject(expand: (id: number) => void) {
   const id = useActiveDocumentId();
   const doc = useQuery({ ...documentQueryOptions(id ?? 0), enabled: false });
-  // A view-only note has no data, but its 403 body carries the category.
-  const categoryId =
+  // A view-only note has no data, but its 403 body carries the project.
+  const projectId =
     id !== undefined
-      ? (doc.data?.category_id ?? viewOnlyDocument(doc.error)?.category_id)
+      ? (doc.data?.project_id ?? viewOnlyDocument(doc.error)?.project_id)
       : undefined;
   useEffect(() => {
-    if (categoryId) expand(categoryId);
-  }, [categoryId, expand]);
+    if (projectId) expand(projectId);
+  }, [projectId, expand]);
 }

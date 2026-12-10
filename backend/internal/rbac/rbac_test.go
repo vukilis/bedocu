@@ -60,7 +60,7 @@ func newFixture(t *testing.T) *fixture {
 	f.stranger = mkUser("stranger", "user", "unrelated")
 
 	mkCat := func(owner int64, name string) int64 {
-		c, err := d.Write.CreateCategory(ctx, gen.CreateCategoryParams{OwnerID: owner, Name: name, Slug: name, Now: 1})
+		c, err := d.Write.CreateProject(ctx, gen.CreateProjectParams{OwnerID: owner, Name: name, Slug: name, Now: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,11 +71,11 @@ func newFixture(t *testing.T) *fixture {
 
 	// Role grants (role management is Phase 6; plain SQL here).
 	for _, q := range []string{
-		`INSERT INTO category_permissions (role_id, category_id, can_read, can_write)
+		`INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
 		 SELECT id, ?, 0, 0 FROM roles WHERE name = 'viewers'`,
-		`INSERT INTO category_permissions (role_id, category_id, can_read, can_write)
+		`INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
 		 SELECT id, ?, 1, 0 FROM roles WHERE name = 'readers'`,
-		`INSERT INTO category_permissions (role_id, category_id, can_read, can_write)
+		`INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
 		 SELECT id, ?, 1, 1 FROM roles WHERE name = 'writers'`,
 	} {
 		if _, err := d.WriteDB.ExecContext(ctx, q, f.cat); err != nil {
@@ -102,10 +102,10 @@ func TestCan(t *testing.T) {
 		{"role read", f.reader, f.cat, map[Action]bool{View: true, Read: true}},
 		{"role write", f.writer, f.cat, map[Action]bool{View: true, Read: true, Write: true}},
 		{"no access", f.stranger, f.cat, map[Action]bool{}},
-		{"role view, other category", f.viewer, f.otherCat, map[Action]bool{}},
-		{"role read, other category", f.reader, f.otherCat, map[Action]bool{}},
-		{"admin, other category", f.admin, f.otherCat, map[Action]bool{View: true, Read: true, Write: true, Manage: true}},
-		{"admin, missing category", f.admin, 999, map[Action]bool{}},
+		{"role view, other project", f.viewer, f.otherCat, map[Action]bool{}},
+		{"role read, other project", f.reader, f.otherCat, map[Action]bool{}},
+		{"admin, other project", f.admin, f.otherCat, map[Action]bool{View: true, Read: true, Write: true, Manage: true}},
+		{"admin, missing project", f.admin, 999, map[Action]bool{}},
 		{"anonymous", nil, f.cat, map[Action]bool{}},
 	}
 	for _, tt := range tests {
@@ -128,8 +128,8 @@ func TestVisible(t *testing.T) {
 	c := New(f.d)
 	ctx := context.Background()
 
-	// A category owned by the reader sorts before the shared one.
-	if _, err := f.d.Write.CreateCategory(ctx, gen.CreateCategoryParams{OwnerID: f.reader.ID, Name: "zzz mine", Slug: "zzz", Now: 1}); err != nil {
+	// A project owned by the reader sorts before the shared one.
+	if _, err := f.d.Write.CreateProject(ctx, gen.CreateProjectParams{OwnerID: f.reader.ID, Name: "zzz mine", Slug: "zzz", Now: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -158,7 +158,7 @@ func TestVisible(t *testing.T) {
 				t.Fatal(err)
 			}
 			if len(got) != len(tt.want) {
-				t.Fatalf("got %d categories %+v, want %d", len(got), got, len(tt.want))
+				t.Fatalf("got %d projects %+v, want %d", len(got), got, len(tt.want))
 			}
 			for i, w := range tt.want {
 				g := got[i]

@@ -12,9 +12,9 @@ import { api } from "./client";
 import { queryKeys } from "./keys";
 import type {
   Backlink,
-  CategoryMember,
   NotificationCounts,
   NotificationPage,
+  ProjectMember,
   SubscriptionResponse,
 } from "./types";
 
@@ -22,7 +22,7 @@ import type {
 const UNREAD_POLL_MS = 15_000;
 const PAGE_SIZE = 30;
 
-/** Notes that link to docId, in categories I can read (read access needed). */
+/** Notes that link to docId, in projects I can read (read access needed). */
 export function useBacklinks(docId: number) {
   return useQuery({
     queryKey: queryKeys.backlinks(docId),
@@ -31,21 +31,21 @@ export function useBacklinks(docId: number) {
   });
 }
 
-export function categoryMembersQueryOptions(categoryId: number) {
+export function projectMembersQueryOptions(projectId: number) {
   return queryOptions({
-    queryKey: queryKeys.categoryMembers(categoryId),
+    queryKey: queryKeys.projectMembers(projectId),
     queryFn: async ({ signal }) =>
-      (await api.get<{ items: CategoryMember[] }>(`categories/${categoryId}/members`, { signal }))
+      (await api.get<{ items: ProjectMember[] }>(`projects/${projectId}/members`, { signal }))
         .items,
     staleTime: 5 * 60_000,
   });
 }
 
-/** Users who can read the category: who a note there can @mention (read access needed). */
-export function useCategoryMembers(categoryId: number | null, enabled = true) {
+/** Users who can read the project: who a note there can @mention (read access needed). */
+export function useProjectMembers(projectId: number | null, enabled = true) {
   return useQuery({
-    ...categoryMembersQueryOptions(categoryId ?? 0),
-    enabled: enabled && categoryId !== null && categoryId > 0,
+    ...projectMembersQueryOptions(projectId ?? 0),
+    enabled: enabled && projectId !== null && projectId > 0,
   });
 }
 

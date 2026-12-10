@@ -50,16 +50,16 @@ func unzipInto(t *testing.T, data []byte, dir string) {
 var attachmentLink = regexp.MustCompile(`\]\(([^)]*_attachments/[^)]+)\)`)
 
 // TestBackupRestoreRoundTrip: a backup unzipped into the notes/ directory of
-// a fresh instance comes back through the startup reconcile: categories,
+// a fresh instance comes back through the startup reconcile: projects,
 // folders, titles and content, attachments (whose relative links still
 // resolve) and the search index.
 func TestBackupRestoreRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	src := newAccountEnv(t)
-	cat := src.createCategory(t, "alice", "Alice Docs")
+	cat := src.createProject(t, "alice", "Alice Docs")
 	png := testPNG(t, 8)
 	body, ct := multipartBody(t, "file", "diagram.png", png)
-	rec := src.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/categories/%d/attachments", cat.ID), body, withHeader("Content-Type", ct))
+	rec := src.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/attachments", cat.ID), body, withHeader("Content-Type", ct))
 	wantStatus(t, rec, http.StatusCreated, "")
 	att := decodeBody[AttachmentResponse](t, rec)
 
@@ -69,7 +69,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 	for key, content := range want {
 		folder, title, _ := strings.Cut(key, "|")
-		rec := src.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"category_id":%d,"folder":%s,"title":%s,"content":%s}`,
+		rec := src.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"folder":%s,"title":%s,"content":%s}`,
 			cat.ID, jsonString(folder), jsonString(title), jsonString(content)))
 		wantStatus(t, rec, http.StatusCreated, "")
 	}
@@ -86,7 +86,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nst.Indexed != 2 || nst.CategoriesCreated != 1 || nst.Skipped != 0 {
+	if nst.Indexed != 2 || nst.ProjectsCreated != 1 || nst.Skipped != 0 {
 		t.Fatalf("notes reconcile = %+v", nst)
 	}
 	ast, err := dst.atts.Reconcile(ctx)
@@ -97,12 +97,12 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("attachments reconcile = %+v", ast)
 	}
 
-	// Categories found on disk belong to the first admin; nobody else sees them.
-	cats := dst.categoriesOf(t, "admin")
+	// Projects found on disk belong to the first admin; nobody else sees them.
+	cats := dst.projectsOf(t, "admin")
 	if len(cats) != 1 || cats[0].Slug != cat.Slug {
-		t.Fatalf("restored categories = %+v", cats)
+		t.Fatalf("restored projects = %+v", cats)
 	}
-	if others := dst.categoriesOf(t, "alice"); len(others) != 0 {
+	if others := dst.projectsOf(t, "alice"); len(others) != 0 {
 		t.Fatalf("alice sees %+v in the fresh instance", others)
 	}
 	restored := cats[0]
@@ -123,7 +123,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 			if !ok {
 				t.Fatalf("link %q from %q resolves to %q", m[1], d.Folder, rel)
 			}
-			rec := dst.as("admin", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/attachments/%s", restored.ID, stored), "")
+			rec := dst.as("admin", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/attachments/%s", restored.ID, stored), "")
 			wantStatus(t, rec, http.StatusOK, "")
 			if !bytes.Equal(rec.Body.Bytes(), png) || rec.Header().Get("Content-Type") != "image/png" {
 				t.Fatalf("attachment %s: %d bytes, %q", stored, rec.Body.Len(), rec.Header().Get("Content-Type"))
@@ -144,7 +144,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 
 	// A second startup changes nothing.
-	if nst, err = dst.notesSvc.Reconcile(ctx); err != nil || nst.Indexed != 0 || nst.CategoriesCreated != 0 {
+	if nst, err = dst.notesSvc.Reconcile(ctx); err != nil || nst.Indexed != 0 || nst.ProjectsCreated != 0 {
 		t.Fatalf("second notes reconcile = %+v, %v", nst, err)
 	}
 	if ast, err = dst.atts.Reconcile(ctx); err != nil || ast.Indexed != 0 {

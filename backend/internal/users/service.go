@@ -68,16 +68,16 @@ type RoleRef struct {
 
 // User is a user as the admin panel sees it.
 type User struct {
-	ID            int64
-	Username      string
-	Email         string
-	DisplayName   string
-	Roles         []RoleRef // sorted by name
-	DisabledAt    *int64
-	CreatedAt     int64
-	LastSeenAt    int64 // 0 = no live session
-	SessionCount  int64
-	CategoryCount int64 // owned categories
+	ID           int64
+	Username     string
+	Email        string
+	DisplayName  string
+	Roles        []RoleRef // sorted by name
+	DisabledAt   *int64
+	CreatedAt    int64
+	LastSeenAt   int64 // 0 = no live session
+	SessionCount int64
+	ProjectCount int64 // owned projects
 }
 
 // IsAdmin reports whether the user has the built-in admin role.
@@ -89,7 +89,7 @@ func (u User) IsAdmin() bool {
 type Config struct {
 	DB                *db.DB
 	Hasher            *auth.Hasher
-	Notes             *notes.Service // category lock for ownership transfer on delete
+	Notes             *notes.Service // project lock for ownership transfer on delete
 	PasswordMinLength int
 	// Avatars stores uploaded avatars; nil disables SetAvatar.
 	Avatars *AvatarStore
@@ -136,7 +136,7 @@ func toUser(r gen.ListUsersAdminRow) User {
 	u := User{
 		ID: r.ID, Username: r.Username, Email: r.Email, DisplayName: r.DisplayName,
 		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt,
-		SessionCount: r.SessionCount, CategoryCount: r.CategoryCount, Roles: []RoleRef{},
+		SessionCount: r.SessionCount, ProjectCount: r.ProjectCount, Roles: []RoleRef{},
 	}
 	if r.Roles != "" {
 		for p := range strings.SplitSeq(r.Roles, "\x1f") {
@@ -448,12 +448,12 @@ func (s *Service) ResetPassword(ctx context.Context, id int64, password string, 
 
 // DeleteResult reports what Delete did.
 type DeleteResult struct {
-	CategoriesTransferred int
-	NewOwnerID            int64 // 0 when no categories were transferred
+	ProjectsTransferred int
+	NewOwnerID          int64 // 0 when no projects were transferred
 }
 
-// Delete deletes user id. Their categories are transferred to the first
-// admin (see notes.TransferOwnedCategories for name collisions); documents,
+// Delete deletes user id. Their projects are transferred to the first
+// admin (see notes.TransferOwnedProjects for name collisions); documents,
 // versions and attachments stay with the user reference set to NULL, which
 // the UI shows as "deleted user". Sessions, roles and preferences go with the
 // row. actorID can't delete themselves here (that is Settings → Delete
@@ -468,7 +468,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id int64) (DeleteResult, 
 func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error) {
 	var res DeleteResult
 	var avatar string
-	err := s.notes.WithCategoryLock(func() error {
+	err := s.notes.WithProjectLock(func() error {
 		return s.db.WithTx(ctx, func(q *gen.Queries) error {
 			u, err := requireUser(ctx, q, id)
 			if err != nil {
@@ -478,21 +478,21 @@ func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error
 			if err := guardLastAdmin(ctx, q, id); err != nil {
 				return err
 			}
-			owned, err := q.ListOwnedCategories(ctx, id)
+			owned, err := q.ListOwnedProjects(ctx, id)
 			if err != nil {
-				return fmt.Errorf("list categories: %w", err)
+				return fmt.Errorf("list projects: %w", err)
 			}
 			if len(owned) > 0 {
 				to, err := q.FirstAdminIDExcept(ctx, id)
 				if err != nil {
 					// Unreachable while the last-admin guard holds.
-					return fmt.Errorf("find admin for categories: %w", err)
+					return fmt.Errorf("find admin for projects: %w", err)
 				}
-				n, err := notes.TransferOwnedCategories(ctx, q, id, to, u.Username, s.now().UnixMilli())
+				n, err := notes.TransferOwnedProjects(ctx, q, id, to, u.Username, s.now().UnixMilli())
 				if err != nil {
 					return err
 				}
-				res = DeleteResult{CategoriesTransferred: n, NewOwnerID: to}
+				res = DeleteResult{ProjectsTransferred: n, NewOwnerID: to}
 			}
 			if _, err := q.DeleteUser(ctx, id); err != nil {
 				return fmt.Errorf("delete user: %w", err)

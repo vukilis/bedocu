@@ -7,33 +7,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { readableCategories, useCategories } from "@/lib/api/categories";
+import { readableProjects, useProjects } from "@/lib/api/projects";
 
 const ALL = "0";
 
 /**
- * "All categories" or one readable category (0 = all), for list filters.
- * View-only categories are left out: their archive and attachments are hidden.
+ * "All projects" or one readable project (0 = all), for list filters.
+ * View-only projects are left out: their archive and attachments are hidden.
  */
-export function CategoryFilter({
+export function ProjectFilter({
   id,
   value,
   onChange,
 }: {
   id?: string;
   value: number;
-  onChange: (categoryId: number) => void;
+  onChange: (projectId: number) => void;
 }) {
-  const categories = readableCategories(useCategories().data);
+  const projects = readableProjects(useProjects().data);
   return (
     <Select value={String(value)} onValueChange={(v) => onChange(Number(v))}>
-      <SelectTrigger id={id} className="w-full sm:w-48" aria-label="Category">
+      <SelectTrigger id={id} className="w-full sm:w-48" aria-label="Project">
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="start">
-        <SelectItem value={ALL}>All categories</SelectItem>
-        {categories.length > 0 && <SelectSeparator />}
-        {categories.map((c) => (
+        <SelectItem value={ALL}>All projects</SelectItem>
+        {projects.length > 0 && <SelectSeparator />}
+        {projects.map((c) => (
           <SelectItem key={c.id} value={String(c.id)}>
             {c.name}
             {c.shared && <UsersIcon aria-label="shared" className="text-muted-foreground" />}

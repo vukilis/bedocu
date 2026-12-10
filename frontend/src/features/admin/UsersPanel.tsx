@@ -92,7 +92,7 @@ export function UsersPanel() {
                 <TableHead>Roles</TableHead>
                 <TableHead className="hidden sm:table-cell">Status</TableHead>
                 <TableHead className="hidden md:table-cell">Last active</TableHead>
-                <TableHead className="hidden text-right sm:table-cell">Categories</TableHead>
+                <TableHead className="hidden text-right sm:table-cell">Projects</TableHead>
                 <TableHead className="w-10">
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -143,7 +143,7 @@ export function UsersPanel() {
                     {u.last_seen_at ? formatDateTime(u.last_seen_at, prefs) : "—"}
                   </TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">
-                    {u.category_count}
+                    {u.project_count}
                   </TableCell>
                   <TableCell>
                     <UserActions
@@ -269,7 +269,7 @@ function DisableDialog({ user, open, onOpenChange }: UserDialogProps) {
           <AlertDialogTitle>Disable {user.username}?</AlertDialogTitle>
           <AlertDialogDescription>
             They are signed out everywhere right away and can't sign in until you enable the account
-            again. Their categories and documents stay as they are.
+            again. Their projects and documents stay as they are.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -311,8 +311,8 @@ function DeleteUserDialog({ user, open, onOpenChange }: UserDialogProps) {
           <AlertDialogTitle>Delete {user.username}?</AlertDialogTitle>
           <AlertDialogDescription>
             This can't be undone.{" "}
-            {user.category_count > 0
-              ? `Their ${user.category_count} ${user.category_count === 1 ? "category moves" : "categories move"} to the first admin (a name the admin already uses gets "(${user.username})" appended). `
+            {user.project_count > 0
+              ? `Their ${user.project_count} ${user.project_count === 1 ? "project moves" : "projects move"} to the first admin (a name the admin already uses gets "(${user.username})" appended). `
               : ""}
             Their documents stay and show “deleted user” as the author.
           </AlertDialogDescription>

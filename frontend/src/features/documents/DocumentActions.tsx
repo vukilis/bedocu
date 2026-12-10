@@ -14,10 +14,10 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { useCategories } from "@/lib/api/categories";
 import { useClientConfig } from "@/lib/api/config";
 import { useArchiveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
+import { useProjects } from "@/lib/api/projects";
 import type { Document } from "@/lib/api/types";
 import { documentPath } from "@/lib/doc-path";
 
@@ -53,17 +53,17 @@ export function IconButton({
 }
 
 /**
- * Copies the note's readable link (/docs/<category>/<folder>/<doc>, needs a
- * login) to the clipboard; /d/<id> until the categories are loaded.
+ * Copies the note's readable link (/docs/<project>/<folder>/<doc>, needs a
+ * login) to the clipboard; /d/<id> until the projects are loaded.
  */
-export function useCopyLink(doc: Pick<Document, "id" | "category_id" | "folder" | "slug">) {
+export function useCopyLink(doc: Pick<Document, "id" | "project_id" | "folder" | "slug">) {
   const config = useClientConfig();
-  const categories = useCategories();
+  const projects = useProjects();
   return async () => {
     const base = config.data?.base_url ?? window.location.origin;
-    const category = categories.data?.find((c) => c.id === doc.category_id);
-    const path = category
-      ? documentPath({ category: category.slug, folder: doc.folder, slug: doc.slug })
+    const project = projects.data?.find((c) => c.id === doc.project_id);
+    const path = project
+      ? documentPath({ project: project.slug, folder: doc.folder, slug: doc.slug })
       : `/d/${doc.id}`;
     const url = base + path;
     try {

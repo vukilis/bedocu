@@ -78,11 +78,11 @@ func titles(hits []SearchHit) []string {
 func TestSearch(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, _ := e.svc.CreateCategory(ctx, e.user, "Beleške")
-	other, _ := e.svc.CreateCategory(ctx, e.admin, "Admin stuff")
+	cat, _ := e.svc.CreateProject(ctx, e.user, "Beleške")
+	other, _ := e.svc.CreateProject(ctx, e.admin, "Admin stuff")
 	mk := func(catID int64, title, content string) Document {
 		t.Helper()
-		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: catID, Title: title, Content: content})
+		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: catID, Title: title, Content: content})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +99,7 @@ func TestSearch(t *testing.T) {
 		if len(cats) == 0 {
 			cats = []int64{cat.ID}
 		}
-		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, CategoryIDs: cats})
+		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, ProjectIDs: cats})
 		if err != nil {
 			t.Fatalf("search %q: %v", q, err)
 		}
@@ -136,15 +136,15 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("api nothing → %v", got)
 	}
 
-	// Permission filter is part of the query: other categories never show.
+	// Permission filter is part of the query: other projects never show.
 	if got := ids(search("secret")); len(got) != 0 {
-		t.Fatalf("hidden category leaked: %v", got)
+		t.Fatalf("hidden project leaked: %v", got)
 	}
 	if got := ids(search("secret", cat.ID, other.ID)); !slices.Equal(got, []int64{secret.ID}) {
 		t.Fatalf("with access: %v", got)
 	}
 	if hits, _, _ := e.svc.Search(ctx, SearchInput{Query: "api"}); len(hits) != 0 {
-		t.Fatalf("no categories: %v", hits)
+		t.Fatalf("no projects: %v", hits)
 	}
 
 	// Snippets: hits marked, original spelling restored (folded in the index).
@@ -155,27 +155,27 @@ func TestSearch(t *testing.T) {
 			matched = append(matched, p.Text)
 		}
 	}
-	if !slices.Equal(matched, []string{"Između"}) || h.CategoryName != "Beleške" {
+	if !slices.Equal(matched, []string{"Između"}) || h.ProjectName != "Beleške" {
 		t.Fatalf("snippet = %+v", h)
 	}
 
 	// Pagination: cursor walks the ranked list.
-	page1, next, err := e.svc.Search(ctx, SearchInput{Query: "api", CategoryIDs: []int64{cat.ID, other.ID}, Limit: 2})
+	page1, next, err := e.svc.Search(ctx, SearchInput{Query: "api", ProjectIDs: []int64{cat.ID, other.ID}, Limit: 2})
 	if err != nil || len(page1) != 2 || next == "" {
 		t.Fatalf("page1 = %v %q %v", ids(page1), next, err)
 	}
-	page2, next2, err := e.svc.Search(ctx, SearchInput{Query: "api", CategoryIDs: []int64{cat.ID, other.ID}, Limit: 2, Cursor: next})
+	page2, next2, err := e.svc.Search(ctx, SearchInput{Query: "api", ProjectIDs: []int64{cat.ID, other.ID}, Limit: 2, Cursor: next})
 	if err != nil || len(page2) != 1 || next2 != "" || slices.Contains(ids(page1), page2[0].ID) {
 		t.Fatalf("page2 = %v %q %v", ids(page2), next2, err)
 	}
 	var inv *InvalidError
-	if _, _, err := e.svc.Search(ctx, SearchInput{Query: "api", CategoryIDs: []int64{cat.ID}, Cursor: "!!"}); !errors.As(err, &inv) {
+	if _, _, err := e.svc.Search(ctx, SearchInput{Query: "api", ProjectIDs: []int64{cat.ID}, Cursor: "!!"}); !errors.As(err, &inv) {
 		t.Fatalf("bad cursor err = %v", err)
 	}
 
 	// Update re-indexes title and content; rename too.
 	if _, err := e.svc.UpdateDocument(ctx, e.user, djordje.ID, djordje.Version, UpdateInput{
-		CategoryID: cat.ID, Title: "Slava", Content: "Krsna slava kod Petra.",
+		ProjectID: cat.ID, Title: "Slava", Content: "Krsna slava kod Petra.",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,15 +218,15 @@ func TestSearch(t *testing.T) {
 func TestSearchPlainText(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, _ := e.svc.CreateCategory(ctx, e.user, "Docs")
-	d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Setup",
+	cat, _ := e.svc.CreateProject(ctx, e.user, "Docs")
+	d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Setup",
 		Content: "## Instalacija\n\nPogledaj **uputstvo** [ovde](https://hidden-host.example/path) i `između`.\n\n![shema](../_attachments/x-diagram.png)"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	search := func(q string) []SearchHit {
 		t.Helper()
-		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, CategoryIDs: []int64{cat.ID}})
+		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, ProjectIDs: []int64{cat.ID}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,12 +265,12 @@ func (e *env) ftsRows(t *testing.T) int {
 func TestSearchReconcile(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, _ := e.svc.CreateCategory(ctx, e.user, "Ideas")
-	kept, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Kept", Content: "alpha"})
-	if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Edited", Content: "beta"}); err != nil {
+	cat, _ := e.svc.CreateProject(ctx, e.user, "Ideas")
+	kept, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Kept", Content: "alpha"})
+	if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Edited", Content: "beta"}); err != nil {
 		t.Fatal(err)
 	}
-	gone, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Gone", Content: "gamma"})
+	gone, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Gone", Content: "gamma"})
 
 	// Outside the app: a new file, an edited file, a deleted file, and a
 	// lost index entry (e.g. a DB from before migration 00004).
@@ -293,7 +293,7 @@ func TestSearchReconcile(t *testing.T) {
 	}
 	find := func(q string) []string {
 		t.Helper()
-		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, CategoryIDs: []int64{cat.ID}})
+		hits, _, err := e.svc.Search(ctx, SearchInput{Query: q, ProjectIDs: []int64{cat.ID}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -320,7 +320,7 @@ func TestSearchReconcile(t *testing.T) {
 func BenchmarkSearch10k(b *testing.B) {
 	e := newEnv(b)
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Bench")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Bench")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func BenchmarkSearch10k(b *testing.B) {
 				return err
 			}
 			id, err := q.CreateDocument(ctx, gen.CreateDocumentParams{
-				CategoryID: cat.ID, Slug: slug, Title: title, Path: rel, Now: 1, ContentHash: "x",
+				ProjectID: cat.ID, Slug: slug, Title: title, Path: rel, Now: 1, ContentHash: "x",
 			})
 			if err != nil {
 				return err
@@ -360,7 +360,7 @@ func BenchmarkSearch10k(b *testing.B) {
 	for _, q := range []string{"api", "ka", "izveštaj korisnik", "dogadaj", "pretraga indeks verzija", "bench 9999", "zzz"} {
 		b.Run(q, func(b *testing.B) {
 			for b.Loop() {
-				if _, _, err := e.svc.Search(ctx, SearchInput{Query: q, CategoryIDs: []int64{cat.ID}, Limit: 20}); err != nil {
+				if _, _, err := e.svc.Search(ctx, SearchInput{Query: q, ProjectIDs: []int64{cat.ID}, Limit: 20}); err != nil {
 					b.Fatal(err)
 				}
 			}

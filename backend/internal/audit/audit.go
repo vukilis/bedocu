@@ -46,7 +46,7 @@ type Category string
 const (
 	CatAuth       Category = "auth"
 	CatDocument   Category = "document"
-	CatCategory   Category = "category"
+	CatProject    Category = "project"
 	CatSettings   Category = "settings"
 	CatAdmin      Category = "admin"
 	CatAttachment Category = "attachment"
@@ -54,7 +54,7 @@ const (
 )
 
 // Categories lists every category (filter validation, frontend contract).
-var Categories = []Category{CatAuth, CatDocument, CatCategory, CatSettings, CatAdmin, CatAttachment, CatSession}
+var Categories = []Category{CatAuth, CatDocument, CatProject, CatSettings, CatAdmin, CatAttachment, CatSession}
 
 // Tuning.
 const (

@@ -15,9 +15,9 @@ const entry = (
 describe("log labels", () => {
   it("names known and unknown actions", () => {
     expect(logLabel(entry("auth", "login"))).toBe("Signed in");
-    expect(logLabel(entry("admin", "binding_set"))).toBe("Granted a role access to a category");
+    expect(logLabel(entry("admin", "binding_set"))).toBe("Granted a role access to a project");
     expect(logLabel(entry("document", "share_create"))).toBe("Created a public link");
-    expect(logLabel(entry("category", "folder_rename"))).toBe("Renamed a folder");
+    expect(logLabel(entry("project", "folder_rename"))).toBe("Renamed a folder");
     expect(logLabel(entry("document", "future_thing"))).toBe("Future thing");
   });
 
@@ -28,9 +28,9 @@ describe("log labels", () => {
       "“A” → “B” · autosave",
     ],
     [entry("document", "update", { title: "B", from_folder: "", folder: "x" }), "“B” · moved"],
-    [entry("category", "rename", { old_name: "Old", name: "New" }), "“Old” → “New”"],
+    [entry("project", "rename", { old_name: "Old", name: "New" }), "“Old” → “New”"],
     [
-      entry("category", "folder_rename", {
+      entry("project", "folder_rename", {
         name: "Docs",
         old_folder: "api/v2",
         folder: "api/v3",
@@ -56,13 +56,13 @@ describe("log labels", () => {
     ],
     [entry("session", "revoke_others", { count: 1 }), "1 session"],
     [
-      entry("document", "backup_download", { documents: 3, attachments: 1, categories: 2 }),
+      entry("document", "backup_download", { documents: 3, attachments: 1, projects: 2 }),
       "3 documents · 1 attachment",
     ],
     [
       entry("document", "backup_import", {
         conflict: "skip",
-        categories_created: 1,
+        projects_created: 1,
         documents_created: 3,
         documents_updated: 0,
         attachments_created: 1,
@@ -71,12 +71,12 @@ describe("log labels", () => {
       "3 documents created · 1 attachment · 2 failed",
     ],
     [
-      entry("admin", "binding_set", { category_id: 4, can_read: true, can_write: false }),
+      entry("admin", "binding_set", { project_id: 4, can_read: true, can_write: false }),
       "read only",
     ],
     [
       entry("admin", "binding_set", {
-        category_id: 4,
+        project_id: 4,
         can_view: true,
         can_read: false,
         can_write: false,
@@ -84,8 +84,8 @@ describe("log labels", () => {
       "view only",
     ],
     [
-      entry("admin", "user_delete", { username: "x", categories_transferred: 2 }),
-      "@x · 2 categories transferred",
+      entry("admin", "user_delete", { username: "x", projects_transferred: 2 }),
+      "@x · 2 projects transferred",
     ],
     [entry("attachment", "upload", { name: "a.png", size_bytes: 2048 }), "“a.png” · 2.0 KB"],
     [entry("auth", "logout"), ""],

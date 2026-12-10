@@ -17,7 +17,7 @@ const (
 // user) are refused with 423 until it is released, lapses or is taken over.
 func TestDocumentLocks(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Team")
+	cat := e.createProject(t, "alice", "Team")
 	e.grant(t, "bob", cat.ID, true)
 	e.grantView(t, "admin", cat.ID) // admins see everything anyway
 	doc := e.createDocument(t, "alice", cat.ID, "Plan", "v1")
@@ -63,15 +63,15 @@ func TestDocumentLocks(t *testing.T) {
 		t.Fatalf("get = %+v", got.Lock)
 	}
 
-	// The category's document list (sidebar) shows who is editing.
-	rec = e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/categories/%d/documents", cat.ID), "")
+	// The project's document list (sidebar) shows who is editing.
+	rec = e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/documents", cat.ID), "")
 	if page := decodeBody[DocumentPage](t, rec); len(page.Items) != 1 || page.Items[0].Editing == nil || page.Items[0].Editing.Username != "alice" {
 		t.Fatalf("list = %+v", page.Items)
 	}
 
 	// Requests from no editor (sidebar move, archive) by another user are
 	// refused too (the same user passes: see locks.TestCheck).
-	moveBody := fmt.Sprintf(`{"category_id":%d,"folder":"x"}`, cat.ID)
+	moveBody := fmt.Sprintf(`{"project_id":%d,"folder":"x"}`, cat.ID)
 	wantStatus(t, e.as("bob", http.MethodPost, docPath+"/move", moveBody, withHeader("If-Match", fmt.Sprint(doc.Version))),
 		http.StatusLocked, CodeDocumentLocked)
 	wantStatus(t, e.as("bob", http.MethodDelete, docPath, ""), http.StatusLocked, CodeDocumentLocked)
@@ -106,7 +106,7 @@ func TestDocumentLocks(t *testing.T) {
 // Taking or seeing a lock needs the same access as editing or seeing the note.
 func TestDocumentLockAccess(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Private")
+	cat := e.createProject(t, "alice", "Private")
 	doc := e.createDocument(t, "alice", cat.ID, "Plan", "")
 	lockPath := fmt.Sprintf("/api/v1/documents/%d/lock", doc.ID)
 	body := fmt.Sprintf(`{"token":%q}`, bobTab)

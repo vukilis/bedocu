@@ -6,7 +6,7 @@ package gen
 
 type Attachment struct {
 	ID         int64  `json:"id"`
-	CategoryID int64  `json:"category_id"`
+	ProjectID  int64  `json:"project_id"`
 	DocumentID *int64 `json:"document_id"`
 	StoredName string `json:"stored_name"`
 	Name       string `json:"name"`
@@ -29,25 +29,9 @@ type AuditLog struct {
 	MetaJson   string `json:"meta_json"`
 }
 
-type Category struct {
-	ID        int64  `json:"id"`
-	OwnerID   int64  `json:"owner_id"`
-	Name      string `json:"name"`
-	Slug      string `json:"slug"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
-}
-
-type CategoryPermission struct {
-	RoleID     int64 `json:"role_id"`
-	CategoryID int64 `json:"category_id"`
-	CanRead    bool  `json:"can_read"`
-	CanWrite   bool  `json:"can_write"`
-}
-
 type Document struct {
 	ID          int64  `json:"id"`
-	CategoryID  int64  `json:"category_id"`
+	ProjectID   int64  `json:"project_id"`
 	Slug        string `json:"slug"`
 	Title       string `json:"title"`
 	Path        string `json:"path"`
@@ -110,7 +94,7 @@ type DocumentVersion struct {
 	CreatedBy   *int64  `json:"created_by"`
 	CreatedAt   int64   `json:"created_at"`
 	Folder      *string `json:"folder"`
-	CategoryID  *int64  `json:"category_id"`
+	ProjectID   *int64  `json:"project_id"`
 }
 
 type DocumentView struct {
@@ -135,6 +119,22 @@ type Notification struct {
 	CreatedAt  int64  `json:"created_at"`
 	ReadAt     *int64 `json:"read_at"`
 	SeenAt     *int64 `json:"seen_at"`
+}
+
+type Project struct {
+	ID        int64  `json:"id"`
+	OwnerID   int64  `json:"owner_id"`
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+type ProjectPermission struct {
+	RoleID    int64 `json:"role_id"`
+	ProjectID int64 `json:"project_id"`
+	CanRead   bool  `json:"can_read"`
+	CanWrite  bool  `json:"can_write"`
 }
 
 type Role struct {

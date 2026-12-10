@@ -2,9 +2,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { FolderPlusIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CreateCategoryDialog } from "@/features/categories/CreateCategoryDialog";
+import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
 import { PageTitle } from "@/features/topnav/slot";
-import { useCategories } from "@/lib/api/categories";
+import { useProjects } from "@/lib/api/projects";
 
 export const Route = createFileRoute("/_app/")({
   component: HomePage,
@@ -12,9 +12,9 @@ export const Route = createFileRoute("/_app/")({
 
 function HomePage() {
   const { user } = Route.useRouteContext();
-  const categories = useCategories();
+  const projects = useProjects();
   const [createOpen, setCreateOpen] = useState(false);
-  const empty = categories.data?.length === 0;
+  const empty = projects.data?.length === 0;
 
   return (
     <>
@@ -25,13 +25,13 @@ function HomePage() {
         </h2>
         <p className="text-muted-foreground text-sm">
           {empty
-            ? "Start by creating a category to hold your documents, then write your first note."
+            ? "Start by creating a project to hold your documents, then write your first note."
             : "Pick a document from the sidebar, or start a new note."}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
           {empty && (
             <Button variant="outline" onClick={() => setCreateOpen(true)}>
-              <FolderPlusIcon /> Create category
+              <FolderPlusIcon /> Create project
             </Button>
           )}
           <Button asChild>
@@ -41,7 +41,7 @@ function HomePage() {
           </Button>
         </div>
       </div>
-      <CreateCategoryDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <CreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </>
   );
 }

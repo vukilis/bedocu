@@ -13,11 +13,11 @@ func TestSubscriptionNotifications(t *testing.T) {
 	e, bob := refsEnv(t)
 	clock := time.UnixMilli(1_000_000_000)
 	e.svc.now = func() time.Time { return clock }
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Alice") // alice owns it; bob can't read it
+	cat, err := e.svc.CreateProject(ctx, e.user, "Alice") // alice owns it; bob can't read it
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "N", Content: "one"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "N", Content: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestSubscriptionNotifications(t *testing.T) {
 	}
 	save := func(uid int64, content string, quiet bool) {
 		t.Helper()
-		doc, err = e.svc.UpdateDocument(ctx, uid, doc.ID, doc.Version, UpdateInput{CategoryID: cat.ID, Title: doc.Title, Content: content, Quiet: quiet})
+		doc, err = e.svc.UpdateDocument(ctx, uid, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: doc.Title, Content: content, Quiet: quiet})
 		if err != nil {
 			t.Fatal(err)
 		}

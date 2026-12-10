@@ -21,10 +21,10 @@ func TestRecordCountsAfterGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.WriteDB.ExecContext(ctx, `INSERT INTO categories (id, name, slug, owner_id, created_at, updated_at) VALUES (1, 'C', 'c', ?, 1, 1)`, u.ID); err != nil {
+	if _, err := d.WriteDB.ExecContext(ctx, `INSERT INTO projects (id, name, slug, owner_id, created_at, updated_at) VALUES (1, 'C', 'c', ?, 1, 1)`, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.WriteDB.ExecContext(ctx, `INSERT INTO documents (id, category_id, slug, title, path, created_by, updated_by, created_at, updated_at, content_hash, version)
+	if _, err := d.WriteDB.ExecContext(ctx, `INSERT INTO documents (id, project_id, slug, title, path, created_by, updated_by, created_at, updated_at, content_hash, version)
 		VALUES (1, 1, 'd', 'D', 'c/d.md', ?, ?, 1, 1, '', 1)`, u.ID, u.ID); err != nil {
 		t.Fatal(err)
 	}

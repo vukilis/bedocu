@@ -1,5 +1,5 @@
 // Package notes is the filesystem document store: Markdown files under the
-// notes root (notes/<category-slug>/<doc-slug>.md), their SQLite metadata,
+// notes root (notes/<project-slug>/<doc-slug>.md), their SQLite metadata,
 // versions, and the startup reconcile that keeps the two in sync.
 //
 // Path safety has three layers: every name that reaches the disk is a slug
@@ -23,12 +23,12 @@ import (
 	"syscall"
 )
 
-// Reserved names inside the notes root and category directories.
+// Reserved names inside the notes root and project directories.
 const (
-	ArchiveDir     = ".archive"     // notes/.archive/<category-slug>/[<folder>/]<doc-slug>.md
-	AttachmentsDir = "_attachments" // notes/<category-slug>/_attachments/<uuid>-<name>
-	// MaxFolderDepth is the deepest folder nesting inside a category
-	// (notes/<category>/a/b/c/... has depth 3 at c).
+	ArchiveDir     = ".archive"     // notes/.archive/<project-slug>/[<folder>/]<doc-slug>.md
+	AttachmentsDir = "_attachments" // notes/<project-slug>/_attachments/<uuid>-<name>
+	// MaxFolderDepth is the deepest folder nesting inside a project
+	// (notes/<project>/a/b/c/... has depth 3 at c).
 	MaxFolderDepth = 8
 	fileExt        = ".md"
 	tmpPrefix      = ".tmp-" // in-flight atomic writes; dotfiles are ignored by reconcile
@@ -85,16 +85,16 @@ func within(root, p string) bool {
 	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
-// CategoryRel is the directory of a category, relative to the notes root.
-func CategoryRel(catSlug string) (string, error) {
+// ProjectRel is the directory of a project, relative to the notes root.
+func ProjectRel(catSlug string) (string, error) {
 	if !ValidSlug(catSlug) {
-		return "", fmt.Errorf("%w: category slug %q", ErrUnsafePath, catSlug)
+		return "", fmt.Errorf("%w: project slug %q", ErrUnsafePath, catSlug)
 	}
 	return catSlug, nil
 }
 
 // ValidFolder reports whether folder is a folder path as stored in
-// documents.folder: "" (the category root) or 1..MaxFolderDepth valid slugs
+// documents.folder: "" (the project root) or 1..MaxFolderDepth valid slugs
 // joined by "/".
 func ValidFolder(folder string) bool {
 	if folder == "" {
@@ -112,8 +112,8 @@ func ValidFolder(folder string) bool {
 	return true
 }
 
-// FolderRel is the directory of a folder inside a category, relative to the
-// notes root (the category directory itself for folder "").
+// FolderRel is the directory of a folder inside a project, relative to the
+// notes root (the project directory itself for folder "").
 func FolderRel(catSlug, folder string) (string, error) {
 	if !ValidSlug(catSlug) || !ValidFolder(folder) {
 		return "", fmt.Errorf("%w: %q/%q", ErrUnsafePath, catSlug, folder)

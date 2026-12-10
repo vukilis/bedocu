@@ -71,8 +71,8 @@ func (s *Service) GetVersion(ctx context.Context, docID, versionID int64) (gen.G
 
 // RestoreVersion saves the title and content of version versionID as the
 // document's new current state (an explicit save, so it snapshots a new
-// version). The category and folder stay; a version written in another
-// folder or category has its attachment links rebased (and the linked files
+// version). The project and folder stay; a version written in another
+// folder or project has its attachment links rebased (and the linked files
 // copied) as on a move, see UpdateDocument. Versions from before migration
 // 00009 don't know their location and are restored as written.
 // expectedVersion works as in UpdateDocument (*ConflictError when stale). The
@@ -86,11 +86,11 @@ func (s *Service) RestoreVersion(ctx context.Context, userID, docID, versionID, 
 	if err != nil {
 		return Document{}, err
 	}
-	in := UpdateInput{CategoryID: meta.CategoryID, Title: v.Title, Content: v.Content}
+	in := UpdateInput{ProjectID: meta.ProjectID, Title: v.Title, Content: v.Content}
 	if v.Folder != nil {
-		in.From = &Location{CategoryID: meta.CategoryID, Folder: *v.Folder}
-		if v.CategoryID != nil { // NULL: that category was deleted
-			in.From.CategoryID = *v.CategoryID
+		in.From = &Location{ProjectID: meta.ProjectID, Folder: *v.Folder}
+		if v.ProjectID != nil { // NULL: that project was deleted
+			in.From.ProjectID = *v.ProjectID
 		}
 	}
 	return s.UpdateDocument(ctx, userID, docID, expectedVersion, in)

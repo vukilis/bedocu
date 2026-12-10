@@ -15,12 +15,12 @@ import (
 // Backlink is a note that links to another one.
 // Keep in sync with Backlink in frontend/src/lib/api/types.ts.
 type Backlink struct {
-	ID         int64  `json:"id"`
-	CategoryID int64  `json:"category_id"`
-	Folder     string `json:"folder"`
-	Slug       string `json:"slug"`
-	Title      string `json:"title"`
-	UpdatedAt  int64  `json:"updated_at"`
+	ID        int64  `json:"id"`
+	ProjectID int64  `json:"project_id"`
+	Folder    string `json:"folder"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // BacklinksResponse is the body of GET /api/v1/documents/{id}/backlinks.
@@ -28,17 +28,17 @@ type BacklinksResponse struct {
 	Items []Backlink `json:"items"`
 }
 
-// CategoryMember is a user who can read a category (@mention autocomplete).
-// Keep in sync with CategoryMember in frontend/src/lib/api/types.ts.
-type CategoryMember struct {
+// ProjectMember is a user who can read a project (@mention autocomplete).
+// Keep in sync with ProjectMember in frontend/src/lib/api/types.ts.
+type ProjectMember struct {
 	ID          int64  `json:"id"`
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 }
 
-// CategoryMembersResponse is the body of GET /api/v1/categories/{id}/members.
-type CategoryMembersResponse struct {
-	Items []CategoryMember `json:"items"`
+// ProjectMembersResponse is the body of GET /api/v1/projects/{id}/members.
+type ProjectMembersResponse struct {
+	Items []ProjectMember `json:"items"`
 }
 
 // Notification is one entry of the notification list. Timestamps are unix ms.
@@ -87,7 +87,7 @@ type MarkReadRequest struct {
 
 func registerRefRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/documents/{id}/backlinks", handleBacklinks(d))
-	api.HandleFunc("GET /api/v1/categories/{id}/members", handleCategoryMembers(d))
+	api.HandleFunc("GET /api/v1/projects/{id}/members", handleProjectMembers(d))
 }
 
 func registerNotificationRoutes(api *http.ServeMux, d Deps) {
@@ -102,7 +102,7 @@ func registerNotificationRoutes(api *http.ServeMux, d Deps) {
 }
 
 // GET /api/v1/documents/{id}/backlinks: the notes that link to this one,
-// limited to categories the caller can read. Needs read access to the note.
+// limited to projects the caller can read. Needs read access to the note.
 func handleBacklinks(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, _, ok := authorizeDocument(w, r, d, rbac.Read)
@@ -117,30 +117,30 @@ func handleBacklinks(d Deps) http.HandlerFunc {
 		}
 		out := BacklinksResponse{Items: make([]Backlink, len(rows))}
 		for i, b := range rows {
-			out.Items[i] = Backlink{ID: b.ID, CategoryID: b.CategoryID, Folder: b.Folder, Slug: b.Slug, Title: b.Title, UpdatedAt: b.UpdatedAt}
+			out.Items[i] = Backlink{ID: b.ID, ProjectID: b.ProjectID, Folder: b.Folder, Slug: b.Slug, Title: b.Title, UpdatedAt: b.UpdatedAt}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, out)
 	}
 }
 
-// GET /api/v1/categories/{id}/members: the active users who can read the
-// category, for the editor's @mention autocomplete and the preview's mention
-// chips. Needs read access to the category.
-func handleCategoryMembers(d Deps) http.HandlerFunc {
+// GET /api/v1/projects/{id}/members: the active users who can read the
+// project, for the editor's @mention autocomplete and the preview's mention
+// chips. Needs read access to the project.
+func handleProjectMembers(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok || !authorize(w, r, d, rbac.Read, id) {
 			return
 		}
-		rows, err := d.Notes.CategoryReaders(r.Context(), id)
+		rows, err := d.Notes.ProjectReaders(r.Context(), id)
 		if err != nil {
-			internalError(w, r, d, "category members", err)
+			internalError(w, r, d, "project members", err)
 			return
 		}
-		out := CategoryMembersResponse{Items: make([]CategoryMember, len(rows))}
+		out := ProjectMembersResponse{Items: make([]ProjectMember, len(rows))}
 		for i, m := range rows {
-			out.Items[i] = CategoryMember{ID: m.ID, Username: m.Username, DisplayName: m.DisplayName}
+			out.Items[i] = ProjectMember{ID: m.ID, Username: m.Username, DisplayName: m.DisplayName}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, out)

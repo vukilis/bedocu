@@ -1,9 +1,9 @@
--- Category ownership (Phase 6): admin transfer and the transfer of a deleted
--- user's categories to the first admin.
+-- Project ownership (Phase 6): admin transfer and the transfer of a deleted
+-- user's projects to the first admin.
 
--- name: ListOwnedCategories :many
-SELECT * FROM categories WHERE owner_id = ? ORDER BY id;
+-- name: ListOwnedProjects :many
+SELECT * FROM projects WHERE owner_id = ? ORDER BY id;
 
--- name: SetCategoryOwner :exec
-UPDATE categories SET owner_id = sqlc.arg(owner_id), name = sqlc.arg(name), updated_at = sqlc.arg(now)
+-- name: SetProjectOwner :exec
+UPDATE projects SET owner_id = sqlc.arg(owner_id), name = sqlc.arg(name), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);

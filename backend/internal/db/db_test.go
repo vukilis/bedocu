@@ -5,10 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/pressly/goose/v3"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
@@ -70,8 +74,8 @@ func TestMigrationsApplied(t *testing.T) {
 	d, path := openTest(t)
 
 	want := []string{
-		"attachments", "audit_logs", "categories", "category_permissions",
-		"document_versions", "documents", "roles", "sessions", "user_preferences",
+		"attachments", "audit_logs", "document_versions", "documents",
+		"project_permissions", "projects", "roles", "sessions", "user_preferences",
 		"user_roles", "users",
 	}
 	for _, table := range want {
@@ -145,10 +149,10 @@ func TestConstraints(t *testing.T) {
 		{"username unique nocase", "INSERT INTO users (username, password_hash, created_at, updated_at, password_changed_at) VALUES ('ALICE', 'x', 0, 0, 0)", nil, true},
 		{"strict type check", "INSERT INTO users (username, password_hash, created_at, updated_at, password_changed_at) VALUES ('bob', 'x', 'now', 0, 0)", nil, true},
 		{"bad audit level", "INSERT INTO audit_logs (created_at, level, category, action) VALUES (0, 'fatal', 'auth', 'login')", nil, true},
-		{"write implies read", "INSERT INTO category_permissions (role_id, category_id, can_read, can_write) VALUES (2, 1, 0, 1)", nil, true},
-		{"category ok", "INSERT INTO categories (owner_id, name, slug, created_at, updated_at) VALUES (?, 'Ideas', 'ideas', 0, 0)", []any{uid}, false},
-		{"category name unique per owner", "INSERT INTO categories (owner_id, name, slug, created_at, updated_at) VALUES (?, 'ideas', 'ideas-2', 0, 0)", []any{uid}, true},
-		{"category slug unique globally", "INSERT INTO categories (owner_id, name, slug, created_at, updated_at) VALUES (?, 'Other', 'ideas', 0, 0)", []any{uid}, true},
+		{"write implies read", "INSERT INTO project_permissions (role_id, project_id, can_read, can_write) VALUES (2, 1, 0, 1)", nil, true},
+		{"project ok", "INSERT INTO projects (owner_id, name, slug, created_at, updated_at) VALUES (?, 'Ideas', 'ideas', 0, 0)", []any{uid}, false},
+		{"project name unique per owner", "INSERT INTO projects (owner_id, name, slug, created_at, updated_at) VALUES (?, 'ideas', 'ideas-2', 0, 0)", []any{uid}, true},
+		{"project slug unique globally", "INSERT INTO projects (owner_id, name, slug, created_at, updated_at) VALUES (?, 'Other', 'ideas', 0, 0)", []any{uid}, true},
 		{"user_roles ok", "INSERT INTO user_roles (user_id, role_id) VALUES (?, 1)", []any{uid}, false},
 	}
 	for _, tt := range tests {
@@ -161,7 +165,7 @@ func TestConstraints(t *testing.T) {
 	}
 
 	// ON DELETE CASCADE removes the user's role links.
-	if _, err := d.WriteDB.ExecContext(ctx, "DELETE FROM categories"); err != nil {
+	if _, err := d.WriteDB.ExecContext(ctx, "DELETE FROM projects"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.WriteDB.ExecContext(ctx, "DELETE FROM users WHERE id = ?", uid); err != nil {
@@ -238,5 +242,187 @@ func TestWithTxRollback(t *testing.T) {
 	}
 	if _, err := d.Read.GetRoleByName(ctx, "temp"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("role after rollback: err = %v, want sql.ErrNoRows", err)
+	}
+}
+
+// gooseAt opens the database at path without migrating it and returns a
+// goose provider over its write pool (closed by the test cleanup).
+func gooseAt(t *testing.T, path string) (*sql.DB, *goose.Provider) {
+	t.Helper()
+	pool, err := openPool(t.Context(), dsn(path, slices.Concat([]string{"journal_mode(WAL)"}, commonPragmas), true), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	fsys, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, pool, fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool, p
+}
+
+func execAll(t *testing.T, pool *sql.DB, stmts ...string) {
+	t.Helper()
+	for _, q := range stmts {
+		if _, err := pool.ExecContext(t.Context(), q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+func foreignKeyCheck(t *testing.T, pool *sql.DB) {
+	t.Helper()
+	rows, err := pool.QueryContext(t.Context(), "PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		t.Error("PRAGMA foreign_key_check reports violations")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// v1 audit rows (category area, category target, admin transfer and the
+// meta keys naming categories) and their v2 form after migration 00015.
+var auditRename = []struct{ category, action, target, meta, wantCategory, wantAction, wantTarget, wantMeta string }{
+	{"category", "create", "category", `{"name":"Ideas"}`, "project", "create", "project", `{"name":"Ideas"}`},
+	{"admin", "category_transfer", "category", `{"name":"Ideas","new_owner_id":2}`, "admin", "project_transfer", "project", `{"name":"Ideas","new_owner_id":2}`},
+	{"document", "update", "document", `{"title":"Plan","from_category_id":1,"from_folder":"","category_id":2,"folder":"api"}`,
+		"document", "update", "document", `{"title":"Plan","from_folder":"","folder":"api","project_id":2,"from_project_id":1}`},
+	{"admin", "user_delete", "user", `{"username":"bob","categories_transferred":3}`, "admin", "user_delete", "user", `{"username":"bob","projects_transferred":3}`},
+	{"document", "backup_download", "", `{"categories":2,"documents":5}`, "document", "backup_download", "", `{"documents":5,"projects":2}`},
+	{"document", "backup_import", "", `{"conflict":"skip","categories_created":1}`, "document", "backup_import", "", `{"conflict":"skip","projects_created":1}`},
+	{"auth", "login", "user", `not json`, "auth", "login", "user", `not json`},
+	{"auth", "category_transfer", "", `{}`, "auth", "category_transfer", "", `{}`}, // only the admin action is renamed
+}
+
+// TestMigrationRenameCategoryToProject: migration 00015 renames categories to
+// projects without losing data, keeps foreign keys valid, rewrites the audit
+// rows, and its Down restores the v1 schema.
+func TestMigrationRenameCategoryToProject(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), FileName)
+	pool, p := gooseAt(t, path)
+	if _, err := p.UpTo(ctx, 14); err != nil {
+		t.Fatalf("goose up to 14: %v", err)
+	}
+	execAll(t, pool,
+		`INSERT INTO users (id, username, password_hash, created_at, updated_at, password_changed_at) VALUES (10, 'alice', 'x', 0, 0, 0)`,
+		`INSERT INTO categories (id, owner_id, name, slug, created_at, updated_at) VALUES (1, 10, 'Ideas', 'ideas', 0, 0), (2, 10, 'Work', 'work', 0, 0)`,
+		`INSERT INTO category_permissions (role_id, category_id, can_read, can_write) VALUES (2, 1, 1, 1), (2, 2, 0, 0)`,
+		`INSERT INTO documents (id, category_id, slug, title, path, created_at, updated_at, folder) VALUES
+			(100, 1, 'plan', 'Plan', 'ideas/api/plan.md', 0, 0, 'api'),
+			(101, 2, 'todo', 'Todo', 'work/todo.md', 0, 0, '')`,
+		`INSERT INTO documents (id, category_id, slug, title, path, created_at, updated_at, archived_at) VALUES (102, 1, 'old', 'Old', '.archive/ideas/old.md', 0, 0, 5)`,
+		`INSERT INTO document_versions (document_id, version, title, content, content_hash, created_at, category_id, folder) VALUES (100, 1, 'Plan', 'body', 'h', 0, 1, 'api'), (101, 1, 'Todo', 'b', 'h', 0, NULL, NULL)`,
+		`INSERT INTO attachments (id, category_id, document_id, stored_name, name, mime_type, size_bytes, created_at) VALUES (7, 1, 100, 'u-a.png', 'a.png', 'image/png', 3, 0)`,
+	)
+	for _, a := range auditRename {
+		if _, err := pool.ExecContext(ctx, `INSERT INTO audit_logs (created_at, level, category, action, target_type, meta_json) VALUES (0, 'info', ?, ?, ?, ?)`,
+			a.category, a.action, a.target, a.meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("goose up: %v", err)
+	}
+	foreignKeyCheck(t, pool)
+
+	count := func(q string, want int) {
+		t.Helper()
+		var n int
+		if err := pool.QueryRowContext(ctx, q).Scan(&n); err != nil || n != want {
+			t.Errorf("%s = %d (%v), want %d", q, n, err, want)
+		}
+	}
+	count(`SELECT count(*) FROM projects WHERE (id, owner_id, name, slug) IN (VALUES (1, 10, 'Ideas', 'ideas'), (2, 10, 'Work', 'work'))`, 2)
+	count(`SELECT count(*) FROM project_permissions WHERE (role_id, project_id, can_read, can_write) IN (VALUES (2, 1, 1, 1), (2, 2, 0, 0))`, 2)
+	count(`SELECT count(*) FROM documents WHERE (id, project_id) IN (VALUES (100, 1), (101, 2), (102, 1))`, 3)
+	count(`SELECT count(*) FROM document_versions WHERE (document_id = 100 AND project_id = 1) OR (document_id = 101 AND project_id IS NULL)`, 2)
+	count(`SELECT count(*) FROM attachments WHERE id = 7 AND project_id = 1`, 1)
+	for _, idx := range []string{"project_permissions_project_id", "documents_project_id", "documents_project_title",
+		"documents_project_folder_slug", "attachments_project_created", "document_versions_project_id"} {
+		count(`SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name = '`+idx+`'`, 1)
+	}
+	// The recreated unique index still holds per (project, folder) for active documents.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO documents (project_id, slug, title, path, created_at, updated_at, folder) VALUES (1, 'plan', 'X', 'ideas/api/plan-x.md', 0, 0, 'api')`); err == nil {
+		t.Error("duplicate (project, folder, slug) accepted")
+	}
+	// Foreign keys follow the renamed tables.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO documents (project_id, slug, title, path, created_at, updated_at) VALUES (99, 'x', 'X', 'x/x.md', 0, 0)`); err == nil {
+		t.Error("document in a missing project accepted")
+	}
+	// Deleting a project still cascades to its permission rows.
+	execAll(t, pool, `DELETE FROM documents WHERE id = 101`, `DELETE FROM projects WHERE id = 2`)
+	count(`SELECT count(*) FROM project_permissions WHERE project_id = 2`, 0)
+
+	checkAudit := func() int {
+		rows, err := pool.QueryContext(ctx, `SELECT category, action, target_type, meta_json FROM audit_logs ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		i := 0
+		for ; rows.Next(); i++ {
+			var c, a, tt, m string
+			if err := rows.Scan(&c, &a, &tt, &m); err != nil {
+				t.Fatal(err)
+			}
+			w := auditRename[i]
+			if c != w.wantCategory || a != w.wantAction || tt != w.wantTarget || m != w.wantMeta {
+				t.Errorf("audit row %d = %q %q %q %s, want %q %q %q %s", i, c, a, tt, m, w.wantCategory, w.wantAction, w.wantTarget, w.wantMeta)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	if i := checkAudit(); i != len(auditRename) {
+		t.Fatalf("audit rows = %d, want %d", i, len(auditRename))
+	}
+
+	// Down restores the v1 names, and the data still lines up.
+	if _, err := p.DownTo(ctx, 14); err != nil {
+		t.Fatalf("goose down to 14: %v", err)
+	}
+	foreignKeyCheck(t, pool)
+	count(`SELECT count(*) FROM documents d JOIN categories c ON c.id = d.category_id`, 2)
+	count(`SELECT count(*) FROM category_permissions WHERE category_id = 1`, 1)
+	count(`SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name IN ('documents_category_folder_slug', 'document_versions_category_id', 'category_permissions_category_id')`, 3)
+	count(`SELECT count(*) FROM audit_logs WHERE category = 'project' OR target_type = 'project' OR action = 'project_transfer' OR meta_json LIKE '%project%'`, 0)
+	count(`SELECT count(*) FROM audit_logs WHERE action = 'category_transfer' AND category = 'admin'`, 1)
+	count(`SELECT count(*) FROM audit_logs WHERE json_valid(meta_json) AND json_extract(meta_json, '$.from_category_id') = 1 AND json_extract(meta_json, '$.category_id') = 2`, 1)
+}
+
+// TestSchemaHasNoCategory: after all migrations only audit_logs (whose
+// category column is the log area) still says "category" anywhere in the
+// schema: tables, columns, indexes, triggers.
+func TestSchemaHasNoCategory(t *testing.T) {
+	d, _ := openTest(t)
+	rows, err := d.ReadDB.QueryContext(t.Context(),
+		`SELECT type, name FROM sqlite_schema
+		 WHERE (lower(name) LIKE '%categor%' OR lower(coalesce(sql, '')) LIKE '%categor%') AND name <> 'audit_logs'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var typ, name string
+		if err := rows.Scan(&typ, &name); err != nil {
+			t.Fatal(err)
+		}
+		t.Errorf("%s %s still mentions category", typ, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 }

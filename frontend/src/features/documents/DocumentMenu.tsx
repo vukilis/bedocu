@@ -38,8 +38,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useCategories } from "@/lib/api/categories";
 import { apiErrorMessage } from "@/lib/api/errors";
+import { useProjects } from "@/lib/api/projects";
 import { useBacklinks, useSetSubscription, useSubscription } from "@/lib/api/refs";
 import type { Document } from "@/lib/api/types";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
@@ -229,7 +229,7 @@ function BacklinksSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const backlinks = useBacklinks(docId).data ?? [];
-  const categories = useCategories().data;
+  const projects = useProjects().data;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="max-h-[80dvh] gap-0 rounded-t-lg">
@@ -241,7 +241,7 @@ function BacklinksSheet({
         </SheetHeader>
         <ul className="min-h-0 flex-1 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {backlinks.map((b) => {
-            const cat = categories?.find((c) => c.id === b.category_id);
+            const cat = projects?.find((c) => c.id === b.project_id);
             if (!cat) return null;
             return (
               <li key={b.id}>

@@ -3,9 +3,9 @@ import { documentPath, documentSplat, parseDocumentPath } from "./doc-path";
 
 describe("documentPath", () => {
   it.each([
-    [{ category: "ideas", folder: "", slug: "todo" }, "/docs/ideas/todo"],
+    [{ project: "ideas", folder: "", slug: "todo" }, "/docs/ideas/todo"],
     [
-      { category: "projekat", folder: "api/v2", slug: "plan-rada" },
+      { project: "projekat", folder: "api/v2", slug: "plan-rada" },
       "/docs/projekat/api/v2/plan-rada",
     ],
   ])("%o → %s", (loc, want) => {
@@ -15,10 +15,10 @@ describe("documentPath", () => {
 
 describe("parseDocumentPath", () => {
   it.each([
-    ["ideas/todo", { category: "ideas", folder: "", slug: "todo" }],
-    ["projekat/api/v2/plan-rada", { category: "projekat", folder: "api/v2", slug: "plan-rada" }],
-    ["projekat/api/v2/plan-rada.md", { category: "projekat", folder: "api/v2", slug: "plan-rada" }],
-    ["projekat//api/plan/", { category: "projekat", folder: "api", slug: "plan" }],
+    ["ideas/todo", { project: "ideas", folder: "", slug: "todo" }],
+    ["projekat/api/v2/plan-rada", { project: "projekat", folder: "api/v2", slug: "plan-rada" }],
+    ["projekat/api/v2/plan-rada.md", { project: "projekat", folder: "api/v2", slug: "plan-rada" }],
+    ["projekat//api/plan/", { project: "projekat", folder: "api", slug: "plan" }],
   ])("%s", (splat, want) => {
     expect(parseDocumentPath(splat)).toEqual(want);
   });
@@ -31,7 +31,7 @@ describe("parseDocumentPath", () => {
   );
 
   it("round-trips", () => {
-    const loc = { category: "c-2", folder: "a/b/c", slug: "x" };
+    const loc = { project: "c-2", folder: "a/b/c", slug: "x" };
     expect(parseDocumentPath(documentPath(loc).slice("/docs/".length))).toEqual(loc);
     expect(parseDocumentPath(documentSplat(loc))).toEqual(loc);
   });

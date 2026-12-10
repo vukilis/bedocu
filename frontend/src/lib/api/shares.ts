@@ -4,7 +4,7 @@ import { queryKeys } from "./keys";
 import type { AdminShare, Page, PublicDocument, Share, ShareExpiryDays } from "./types";
 
 // Public read-only links. Managing a note's links needs write access to its
-// category; the server answers 404 for everything when public sharing is off.
+// project; the server answers 404 for everything when public sharing is off.
 
 /** Live public links of a note (at most one today). */
 export function useDocumentShares(docId: number, opts?: { enabled?: boolean }) {

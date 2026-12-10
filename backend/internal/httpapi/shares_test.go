@@ -62,7 +62,7 @@ func (e *shareEnv) anon(method, path string) *http.Response {
 
 func TestSharesAPI(t *testing.T) {
 	e := newShareEnv(t, true, 1000)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "# Guide\nHello")
 	base := fmt.Sprintf("/api/v1/documents/%d/shares", doc.ID)
 
@@ -119,7 +119,7 @@ func TestSharesAPI(t *testing.T) {
 	rec = e.as("admin", http.MethodGet, "/api/v1/admin/shares", "")
 	wantStatus(t, rec, http.StatusOK, "")
 	al := decodeBody[struct{ Items []AdminShareResponse }](t, rec)
-	if len(al.Items) != 1 || al.Items[0].DocumentTitle != "Guide v2" || al.Items[0].CategoryName != "Docs" {
+	if len(al.Items) != 1 || al.Items[0].DocumentTitle != "Guide v2" || al.Items[0].ProjectName != "Docs" {
 		t.Fatalf("admin list = %+v", al)
 	}
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/admin/shares", ""), http.StatusForbidden, "")
@@ -157,7 +157,7 @@ func TestSharesAPI(t *testing.T) {
 
 func TestShareExpiry(t *testing.T) {
 	e := newShareEnv(t, true, 1000)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "x")
 	s := decodeBody[ShareResponse](t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/documents/%d/shares", doc.ID), `{"expires_in_days":1}`))
 	pub := "/api/v1/public/shares/" + s.Token
@@ -178,18 +178,18 @@ func TestShareExpiry(t *testing.T) {
 
 func TestPublicShareAttachments(t *testing.T) {
 	e := newShareEnv(t, true, 1000)
-	cat := e.createCategory(t, "alice", "Pics")
+	cat := e.createProject(t, "alice", "Pics")
 	png := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), make([]byte, 50)...)
 	up := func(name string) AttachmentResponse {
 		body, ct := multipartBody(t, "file", name, png)
-		rec := e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/categories/%d/attachments", cat.ID), body, withHeader("Content-Type", ct))
+		rec := e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/attachments", cat.ID), body, withHeader("Content-Type", ct))
 		wantStatus(t, rec, http.StatusCreated, "")
 		return decodeBody[AttachmentResponse](t, rec)
 	}
 	linked, unlinked, fenced := up("a.png"), up("b.png"), up("c.png")
 	content := "![a](../" + linked.Path + ")\n\n```\n![c](../" + fenced.Path + ")\n```\n"
 	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"category_id":%d,"folder":"sub","title":"Gallery","content":%s}`, cat.ID, jsonString(content)))
+		fmt.Sprintf(`{"project_id":%d,"folder":"sub","title":"Gallery","content":%s}`, cat.ID, jsonString(content)))
 	wantStatus(t, rec, http.StatusCreated, "")
 	doc := decodeBody[DocumentResponse](t, rec)
 	s := decodeBody[ShareResponse](t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/documents/%d/shares", doc.ID), `{}`))
@@ -207,7 +207,7 @@ func TestPublicShareAttachments(t *testing.T) {
 
 func TestPublicSharingDisabled(t *testing.T) {
 	e := newShareEnv(t, false, 1000)
-	cat := e.createCategory(t, "alice", "Docs")
+	cat := e.createProject(t, "alice", "Docs")
 	doc := e.createDocument(t, "alice", cat.ID, "Guide", "x")
 	s, err := e.shares.Create(context.Background(), e.ids["alice"], doc.ID, 0)
 	if err != nil {
@@ -237,8 +237,8 @@ func TestPublicRateLimit(t *testing.T) {
 
 func TestSearchAPI(t *testing.T) {
 	e := newNotesEnv(t)
-	cat := e.createCategory(t, "alice", "Beleške")
-	other := e.createCategory(t, "alice", "Other")
+	cat := e.createProject(t, "alice", "Beleške")
+	other := e.createProject(t, "alice", "Other")
 	d1 := e.createDocument(t, "alice", cat.ID, "Između nas", "Đorđe piše dokumentaciju.")
 	d2 := e.createDocument(t, "alice", other.ID, "Drugo", "dokumentacija za API")
 
@@ -258,23 +258,23 @@ func TestSearchAPI(t *testing.T) {
 	if got := ids(search("alice", "q=dokument")); len(got) != 2 {
 		t.Fatalf("alice all: %v", got)
 	}
-	if got := ids(search("alice", fmt.Sprintf("q=dokument&category=%d", other.ID))); !slices.Equal(got, []int64{d2.ID}) {
-		t.Fatalf("category filter: %v", got)
+	if got := ids(search("alice", fmt.Sprintf("q=dokument&project=%d", other.ID))); !slices.Equal(got, []int64{d2.ID}) {
+		t.Fatalf("project filter: %v", got)
 	}
 	p := search("alice", "q=dorde")
-	if !slices.Equal(ids(p), []int64{d1.ID}) || p.Items[0].CategoryName != "Beleške" || p.Items[0].Title != "Između nas" {
+	if !slices.Equal(ids(p), []int64{d1.ID}) || p.Items[0].ProjectName != "Beleške" || p.Items[0].Title != "Između nas" {
 		t.Fatalf("dorde: %+v", p)
 	}
 	if got := ids(search("alice", "q=")); len(got) != 0 {
 		t.Fatalf("empty: %v", got)
 	}
 
-	// Hidden categories never match, even when asked for by id.
+	// Hidden projects never match, even when asked for by id.
 	if got := ids(search("bob", "q=dokument")); len(got) != 0 {
 		t.Fatalf("bob sees: %v", got)
 	}
-	if got := ids(search("bob", fmt.Sprintf("q=dokument&category=%d", cat.ID))); len(got) != 0 {
-		t.Fatalf("bob category: %v", got)
+	if got := ids(search("bob", fmt.Sprintf("q=dokument&project=%d", cat.ID))); len(got) != 0 {
+		t.Fatalf("bob project: %v", got)
 	}
 	e.grant(t, "bob", cat.ID, false)
 	if got := ids(search("bob", "q=dokument")); !slices.Equal(got, []int64{d1.ID}) {
@@ -294,6 +294,6 @@ func TestSearchAPI(t *testing.T) {
 	}
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/search?q=x&cursor=%21", ""), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/search?q=x&limit=0", ""), http.StatusBadRequest, CodeBadRequest)
-	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/search?q=x&category=abc", ""), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/search?q=x&project=abc", ""), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, e.do(http.MethodGet, "/api/v1/search?q=x", ""), http.StatusUnauthorized, "")
 }

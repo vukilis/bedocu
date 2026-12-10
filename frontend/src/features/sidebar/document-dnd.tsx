@@ -19,17 +19,17 @@ import type { DocumentSummary } from "@/lib/api/types";
 /** dataTransfer type of a dragged sidebar document (its id). */
 const MIME = "application/x-bedocu-document";
 
-/** A collapsed category/folder opens after the pointer rests on it this long. */
+/** A collapsed project/folder opens after the pointer rests on it this long. */
 const EXPAND_DELAY_MS = 600;
 
-/** Where a document can be dropped: a category's root or one of its folders. */
+/** Where a document can be dropped: a project's root or one of its folders. */
 export interface DropTarget {
-  categoryId: number;
-  /** "" = category root. */
+  projectId: number;
+  /** "" = project root. */
   folder: string;
   /** Shown in the toast, e.g. "Docs" or "Docs / api/v2". */
   label: string;
-  /** The user can write the category (others never accept a drop). */
+  /** The user can write the project (others never accept a drop). */
   writable: boolean;
 }
 
@@ -45,17 +45,17 @@ interface DndContextValue {
 
 const DndContext = createContext<DndContextValue | null>(null);
 
-function targetKey(t: Pick<DropTarget, "categoryId" | "folder">): string {
-  return `${t.categoryId}:${t.folder}`;
+function targetKey(t: Pick<DropTarget, "projectId" | "folder">): string {
+  return `${t.projectId}:${t.folder}`;
 }
 
-/** Can doc be dropped on t? Not on its own place, and only into writable categories. */
-export function canDrop(doc: Pick<DocumentSummary, "category_id" | "folder">, t: DropTarget) {
-  return t.writable && !(t.categoryId === doc.category_id && t.folder === doc.folder);
+/** Can doc be dropped on t? Not on its own place, and only into writable projects. */
+export function canDrop(doc: Pick<DocumentSummary, "project_id" | "folder">, t: DropTarget) {
+  return t.writable && !(t.projectId === doc.project_id && t.folder === doc.folder);
 }
 
 /**
- * Drag and drop of sidebar documents onto categories and folders (native
+ * Drag and drop of sidebar documents onto projects and folders (native
  * HTML5 DnD, no library). The dragged note is kept in state, since drag
  * events other than drop can't read dataTransfer contents.
  */
@@ -85,7 +85,7 @@ export function DocumentDndProvider({ children }: { children: ReactNode }) {
           {
             id: doc.id,
             version: doc.version,
-            category_id: target.categoryId,
+            project_id: target.projectId,
             folder: target.folder,
           },
           {
@@ -125,7 +125,7 @@ export function useDocumentDrag(doc: DocumentSummary, writable: boolean) {
 }
 
 /**
- * Drop-target props for a category or folder <li> (it contains its child
+ * Drop-target props for a project or folder <li> (it contains its child
  * rows, so the innermost folder under the pointer wins). onExpand opens a
  * collapsed target after the pointer rests on it.
  */
@@ -147,7 +147,7 @@ export function useDropTarget(target: DropTarget, open: boolean, onExpand: () =>
   const props = {
     onDragOver: (e: DragEvent<HTMLElement>) => {
       if (!dragging || !e.dataTransfer.types.includes(MIME)) return;
-      e.stopPropagation(); // an outer category/folder must not take it too
+      e.stopPropagation(); // an outer project/folder must not take it too
       setOver(key);
       if (!accepts) {
         e.dataTransfer.dropEffect = "none";

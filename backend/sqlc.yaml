@@ -19,9 +19,9 @@ sql:
         overrides:
           - column: roles.builtin
             go_type: bool
-          - column: category_permissions.can_read
+          - column: project_permissions.can_read
             go_type: bool
-          - column: category_permissions.can_write
+          - column: project_permissions.can_write
             go_type: bool
           - column: user_preferences.autosave
             go_type:

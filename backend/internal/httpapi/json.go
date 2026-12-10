@@ -21,8 +21,8 @@ const (
 	CodeAccountDisabled    = "account_disabled"    // login: correct password, disabled account
 
 	CodePreconditionRequired = "precondition_required" // 428: document save without If-Match
-	CodeCategoryNameTaken    = "category_name_taken"   // 409: owner already has a category with this name
-	CodeCategoryNotEmpty     = "category_not_empty"    // 409: delete of a category with documents
+	CodeProjectNameTaken     = "project_name_taken"    // 409: owner already has a project with this name
+	CodeProjectNotEmpty      = "project_not_empty"     // 409: delete of a project with documents
 	CodeFolderTaken          = "folder_taken"          // 409: folder rename onto an existing folder
 	CodeVersionConflict      = "version_conflict"      // 409: stale If-Match; body also has "current"
 
@@ -38,7 +38,7 @@ const (
 
 	CodeShareExists = "share_exists" // 409: the document already has a live public link
 
-	CodeViewOnly = "view_only" // 403: document content in a view-only category; body also has "document"
+	CodeViewOnly = "view_only" // 403: document content in a view-only project; body also has "document"
 
 	CodeDocumentLocked = "document_locked" // 423: another editor holds the edit lock; body also has "lock"
 )

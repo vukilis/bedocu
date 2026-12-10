@@ -132,7 +132,7 @@ func handleChangePassword(d Deps) http.HandlerFunc {
 	}
 }
 
-// DELETE /api/v1/me {"password"}: deletes the account (owned categories go
+// DELETE /api/v1/me {"password"}: deletes the account (owned projects go
 // to the first admin), ends the session and clears the cookie.
 func handleDeleteAccount(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +153,7 @@ func handleDeleteAccount(d Deps) http.HandlerFunc {
 			UserID: audit.Anonymous, Category: audit.CatSettings, Action: "account_delete",
 			TargetType: "user", TargetID: audit.ID(cur.ID),
 			Meta: map[string]any{
-				"username": cur.Username, "categories_transferred": res.CategoriesTransferred,
+				"username": cur.Username, "projects_transferred": res.ProjectsTransferred,
 				"new_owner_id": res.NewOwnerID,
 			},
 		})
@@ -357,18 +357,18 @@ func registerBackupRoutes(api *http.ServeMux, d Deps) {
 const backupFileDeadline = 2 * time.Minute
 
 // GET /api/v1/me/backup: streams a zip of every document the user can read
-// plus those categories' attachments (see notes.WriteBackup).
+// plus those projects' attachments (see notes.WriteBackup).
 func handleBackup(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
-		readable, err := d.RBAC.Readable(r.Context(), u) // content only: view-only categories are left out
+		readable, err := d.RBAC.Readable(r.Context(), u) // content only: view-only projects are left out
 		if err != nil {
-			internalError(w, r, d, "backup: readable categories", err)
+			internalError(w, r, d, "backup: readable projects", err)
 			return
 		}
-		cats := make([]notes.BackupCategory, len(readable))
+		cats := make([]notes.BackupProject, len(readable))
 		for i, c := range readable {
-			cats[i] = notes.BackupCategory{ID: c.ID, Name: c.Name, Slug: c.Slug}
+			cats[i] = notes.BackupProject{ID: c.ID, Name: c.Name, Slug: c.Slug}
 		}
 		h := w.Header()
 		h.Set("Content-Type", "application/zip")
@@ -379,7 +379,7 @@ func handleBackup(d Deps) http.HandlerFunc {
 		st, err := d.Notes.WriteBackup(r.Context(), w, cats, func() {
 			_ = rc.SetWriteDeadline(time.Now().Add(backupFileDeadline))
 		})
-		meta := map[string]any{"categories": len(cats), "documents": st.Documents, "attachments": st.Attachments, "skipped": st.Skipped}
+		meta := map[string]any{"projects": len(cats), "documents": st.Documents, "attachments": st.Attachments, "skipped": st.Skipped}
 		if err != nil {
 			// Headers are gone: the client sees a truncated download.
 			d.Logger.ErrorContext(r.Context(), "backup", "err", err)

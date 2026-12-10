@@ -13,7 +13,7 @@ import (
 )
 
 // Admin API (Phase 6). Every route is admin-only (auth.RequireAdmin: 403 for
-// regular users). Every mutating action is audit-logged under category
+// regular users). Every mutating action is audit-logged under project
 // "admin", attributed to the acting admin (see logAdmin).
 
 // RoleRefResponse is a role assigned to a user.
@@ -25,18 +25,18 @@ type RoleRefResponse struct {
 // AdminUserResponse is one user in the admin panel.
 // Keep in sync with AdminUser in frontend/src/lib/api/types.ts.
 type AdminUserResponse struct {
-	ID            int64             `json:"id"`
-	Username      string            `json:"username"`
-	Email         string            `json:"email"`
-	DisplayName   string            `json:"display_name"`
-	Roles         []RoleRefResponse `json:"roles"`
-	IsAdmin       bool              `json:"is_admin"`
-	Disabled      bool              `json:"disabled"`
-	DisabledAt    *int64            `json:"disabled_at"`
-	CreatedAt     int64             `json:"created_at"`
-	LastSeenAt    *int64            `json:"last_seen_at"` // null = no live session
-	SessionCount  int64             `json:"session_count"`
-	CategoryCount int64             `json:"category_count"`
+	ID           int64             `json:"id"`
+	Username     string            `json:"username"`
+	Email        string            `json:"email"`
+	DisplayName  string            `json:"display_name"`
+	Roles        []RoleRefResponse `json:"roles"`
+	IsAdmin      bool              `json:"is_admin"`
+	Disabled     bool              `json:"disabled"`
+	DisabledAt   *int64            `json:"disabled_at"`
+	CreatedAt    int64             `json:"created_at"`
+	LastSeenAt   *int64            `json:"last_seen_at"` // null = no live session
+	SessionCount int64             `json:"session_count"`
+	ProjectCount int64             `json:"project_count"`
 }
 
 // AdminCreateUserRequest is the body of POST /admin/users.
@@ -60,7 +60,7 @@ func adminUserResponse(u users.User) AdminUserResponse {
 	return AdminUserResponse{
 		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName, Roles: roles,
 		IsAdmin: u.IsAdmin(), Disabled: u.DisabledAt != nil, DisabledAt: u.DisabledAt, CreatedAt: u.CreatedAt,
-		LastSeenAt: lastSeen, SessionCount: u.SessionCount, CategoryCount: u.CategoryCount,
+		LastSeenAt: lastSeen, SessionCount: u.SessionCount, ProjectCount: u.ProjectCount,
 	}
 }
 
@@ -83,11 +83,11 @@ func registerAdminRoutes(api *http.ServeMux, d Deps) {
 	h("POST /api/v1/admin/roles", handleAdminCreateRole(d))
 	h("PATCH /api/v1/admin/roles/{id}", handleAdminUpdateRole(d))
 	h("DELETE /api/v1/admin/roles/{id}", handleAdminDeleteRole(d))
-	h("PUT /api/v1/admin/roles/{id}/categories/{cid}", handleAdminSetBinding(d))
-	h("DELETE /api/v1/admin/roles/{id}/categories/{cid}", handleAdminDeleteBinding(d))
+	h("PUT /api/v1/admin/roles/{id}/projects/{pid}", handleAdminSetBinding(d))
+	h("DELETE /api/v1/admin/roles/{id}/projects/{pid}", handleAdminDeleteBinding(d))
 
-	h("GET /api/v1/admin/categories", handleAdminListCategories(d))
-	h("PUT /api/v1/admin/categories/{id}/owner", handleAdminTransferCategory(d))
+	h("GET /api/v1/admin/projects", handleAdminListProjects(d))
+	h("PUT /api/v1/admin/projects/{id}/owner", handleAdminTransferProject(d))
 }
 
 // writeAdminError maps users / rbac / notes errors to API errors.
@@ -96,7 +96,7 @@ func writeAdminError(w http.ResponseWriter, r *http.Request, d Deps, what string
 	var rinv *rbac.InvalidError
 	switch {
 	case errors.Is(err, users.ErrNotFound), errors.Is(err, users.ErrSessionNotFound),
-		errors.Is(err, rbac.ErrRoleNotFound), errors.Is(err, rbac.ErrCategoryNotFound),
+		errors.Is(err, rbac.ErrRoleNotFound), errors.Is(err, rbac.ErrProjectNotFound),
 		errors.Is(err, notes.ErrNotFound):
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 	case errors.Is(err, users.ErrUsernameTaken):
@@ -114,7 +114,7 @@ func writeAdminError(w http.ResponseWriter, r *http.Request, d Deps, what string
 	case errors.Is(err, notes.ErrUserNotFound):
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, "the new owner does not exist")
 	case errors.Is(err, notes.ErrNameTaken):
-		WriteError(w, http.StatusConflict, CodeCategoryNameTaken, "The new owner already has a category with this name. Rename one of them first.")
+		WriteError(w, http.StatusConflict, CodeProjectNameTaken, "The new owner already has a project with this name. Rename one of them first.")
 	case errors.As(err, &uinv):
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, uinv.Msg)
 	case errors.As(err, &rinv):
@@ -303,12 +303,12 @@ func handleAdminDeleteUser(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "user_delete", "user", id, map[string]any{
-			"username": target.Username, "categories_transferred": res.CategoriesTransferred, "new_owner_id": res.NewOwnerID,
+			"username": target.Username, "projects_transferred": res.ProjectsTransferred, "new_owner_id": res.NewOwnerID,
 		})
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, map[string]any{
-			"categories_transferred": res.CategoriesTransferred,
-			"new_owner_id":           res.NewOwnerID,
+			"projects_transferred": res.ProjectsTransferred,
+			"new_owner_id":         res.NewOwnerID,
 		})
 	}
 }

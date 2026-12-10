@@ -46,7 +46,7 @@ export function useResolveDocumentPath(splat: string, enabled: boolean) {
 function toSummary(d: Document): DocumentSummary {
   return {
     id: d.id,
-    category_id: d.category_id,
+    project_id: d.project_id,
     folder: d.folder,
     title: d.title,
     slug: d.slug,
@@ -56,9 +56,9 @@ function toSummary(d: Document): DocumentSummary {
   };
 }
 
-/** Patches a document's summary in its category list without a refetch. */
+/** Patches a document's summary in its project list without a refetch. */
 function patchSummary(qc: QueryClient, d: Document) {
-  qc.setQueryData<DocumentSummary[]>(queryKeys.categoryDocuments(d.category_id), (old) =>
+  qc.setQueryData<DocumentSummary[]>(queryKeys.projectDocuments(d.project_id), (old) =>
     old?.map((s) => (s.id === d.id ? toSummary(d) : s)),
   );
 }
@@ -69,8 +69,8 @@ export function useCreateDocument() {
     mutationFn: (body: CreateDocumentRequest) => api.post<Document>("documents", body),
     onSuccess: (doc) => {
       qc.setQueryData(queryKeys.document(doc.id), doc);
-      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
-      void qc.invalidateQueries({ queryKey: queryKeys.categories }); // document_count
+      void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
     },
   });
 }
@@ -98,13 +98,13 @@ export function useUpdateDocument() {
     onSuccess: (doc) => {
       const prev = qc.getQueryData<Document>(queryKeys.document(doc.id));
       qc.setQueryData(queryKeys.document(doc.id), doc);
-      if (!prev || prev.category_id !== doc.category_id) {
+      if (!prev || prev.project_id !== doc.project_id) {
         // Moved (or unknown origin): both lists and the counts change.
-        void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
-        void qc.invalidateQueries({ queryKey: queryKeys.categories });
+        void qc.invalidateQueries({ queryKey: queryKeys.projectDocumentsAll });
+        void qc.invalidateQueries({ queryKey: queryKeys.projects });
       } else if (prev.title !== doc.title) {
         // Sort order by title may change.
-        void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
+        void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
       } else {
         patchSummary(qc, doc);
       }
@@ -119,7 +119,7 @@ export interface MoveDocumentVars extends MoveDocumentRequest {
 }
 
 /**
- * Moves a document to another category/folder without sending its content
+ * Moves a document to another project/folder without sending its content
  * (sidebar drag and drop). A stale version (e.g. an autosave landed after the
  * list was fetched) is retried once at the current version: the move only
  * changes the note's place, so it can't overwrite anyone's edit.
@@ -142,14 +142,14 @@ export function useMoveDocument() {
     },
     onSuccess: (doc) => {
       qc.setQueryData(queryKeys.document(doc.id), doc);
-      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
-      void qc.invalidateQueries({ queryKey: queryKeys.categories }); // document_count
+      void qc.invalidateQueries({ queryKey: queryKeys.projectDocumentsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
     },
     onError: (err, vars) => {
       // Someone is editing it (423): the sidebar list learns who, and locks the row.
       const holder = lockHolder(err);
       if (holder) {
-        void qc.invalidateQueries({ queryKey: queryKeys.categoryDocumentsAll });
+        void qc.invalidateQueries({ queryKey: queryKeys.projectDocumentsAll });
         qc.setQueryData(queryKeys.documentLock(vars.id), { lock: holder });
       }
     },
@@ -159,17 +159,17 @@ export function useMoveDocument() {
 export function useArchiveDocument() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (doc: Pick<DocumentSummary, "id" | "category_id">) =>
+    mutationFn: (doc: Pick<DocumentSummary, "id" | "project_id">) =>
       api.delete<void>(`documents/${doc.id}`),
     onSuccess: (_data, doc) => {
       qc.removeQueries({ queryKey: queryKeys.document(doc.id) });
-      void qc.invalidateQueries({ queryKey: queryKeys.categoryDocuments(doc.category_id) });
-      void qc.invalidateQueries({ queryKey: queryKeys.categories });
+      void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.projects });
     },
   });
 }
 
-/** The document's summary from a 403 view_only error (view-only category), or null for any other error. */
+/** The document's summary from a 403 view_only error (view-only project), or null for any other error. */
 export function viewOnlyDocument(error: unknown): DocumentSummary | null {
   if (!isApiError(error) || error.code !== "view_only") return null;
   const body = error.body;

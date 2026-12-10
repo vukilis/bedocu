@@ -29,15 +29,15 @@ func userRef(id *int64, username string) *UserRef {
 // DocumentSummary is a document in a list (no content). Timestamps are unix ms.
 // Keep in sync with DocumentSummary in frontend/src/lib/api/types.ts.
 type DocumentSummary struct {
-	ID         int64    `json:"id"`
-	CategoryID int64    `json:"category_id"`
-	Folder     string   `json:"folder"` // slug path inside the category, "" = root, e.g. "api/v2"
-	Title      string   `json:"title"`
-	Slug       string   `json:"slug"`
-	Version    int64    `json:"version"`
-	UpdatedAt  int64    `json:"updated_at"`
-	UpdatedBy  *UserRef `json:"updated_by"`
-	// Editing is who holds the note's edit lock; set only in category
+	ID        int64    `json:"id"`
+	ProjectID int64    `json:"project_id"`
+	Folder    string   `json:"folder"` // slug path inside the project, "" = root, e.g. "api/v2"
+	Title     string   `json:"title"`
+	Slug      string   `json:"slug"`
+	Version   int64    `json:"version"`
+	UpdatedAt int64    `json:"updated_at"`
+	UpdatedBy *UserRef `json:"updated_by"`
+	// Editing is who holds the note's edit lock; set only in project
 	// document lists (the sidebar), omitted when nobody is editing.
 	Editing *UserRef `json:"editing,omitempty"`
 }
@@ -59,7 +59,7 @@ type DocumentResponse struct {
 }
 
 // ViewOnlyBody is the 403 body of GET /documents/{id} for a user who can see
-// the category (view-only role binding) but not read its content: the error
+// the project (view-only role binding) but not read its content: the error
 // envelope plus the document's summary, so the client can show the title.
 type ViewOnlyBody struct {
 	Error    ErrorDetail     `json:"error"`
@@ -75,24 +75,24 @@ type VersionConflictBody struct {
 
 // CreateDocumentRequest is the body of POST /api/v1/documents.
 type CreateDocumentRequest struct {
-	CategoryID int64  `json:"category_id"`
-	Folder     string `json:"folder"` // free text, slugified per segment ("API docs/v2" → "api-docs/v2")
-	Title      string `json:"title"`
-	Content    string `json:"content"`
+	ProjectID int64  `json:"project_id"`
+	Folder    string `json:"folder"` // free text, slugified per segment ("API docs/v2" → "api-docs/v2")
+	Title     string `json:"title"`
+	Content   string `json:"content"`
 }
 
 // UpdateDocumentRequest is the body of PUT /api/v1/documents/{id}.
 type UpdateDocumentRequest struct {
-	CategoryID int64   `json:"category_id"` // 0/absent: keep the current category
-	Folder     *string `json:"folder"`      // absent/null: keep the current folder; "" = category root
-	Title      string  `json:"title"`
-	Content    string  `json:"content"`
+	ProjectID int64   `json:"project_id"` // 0/absent: keep the current project
+	Folder    *string `json:"folder"`     // absent/null: keep the current folder; "" = project root
+	Title     string  `json:"title"`
+	Content   string  `json:"content"`
 }
 
 // MoveDocumentRequest is the body of POST /api/v1/documents/{id}/move.
 type MoveDocumentRequest struct {
-	CategoryID int64  `json:"category_id"` // 0/absent: keep the current category
-	Folder     string `json:"folder"`      // target folder; "" = category root
+	ProjectID int64  `json:"project_id"` // 0/absent: keep the current project
+	Folder    string `json:"folder"`     // target folder; "" = project root
 }
 
 // maxDocumentBody is the raw request body limit for document saves. JSON
@@ -103,7 +103,7 @@ func maxDocumentBody(svc *notes.Service) int64 { return 4*svc.MaxContentBytes() 
 func documentResponse(doc notes.Document) DocumentResponse {
 	return DocumentResponse{
 		DocumentSummary: DocumentSummary{
-			ID: doc.ID, CategoryID: doc.CategoryID, Folder: doc.Folder, Title: doc.Title, Slug: doc.Slug, Version: doc.Version,
+			ID: doc.ID, ProjectID: doc.ProjectID, Folder: doc.Folder, Title: doc.Title, Slug: doc.Slug, Version: doc.Version,
 			UpdatedAt: doc.UpdatedAt, UpdatedBy: userRef(doc.UpdatedBy, doc.UpdatedByUsername),
 		},
 		Content:   doc.Content,
@@ -130,7 +130,7 @@ func registerDocumentRoutes(api *http.ServeMux, d Deps) {
 }
 
 // authorizeDocument loads document id's metadata and checks act on its
-// category. Missing, archived and hidden documents are all 404.
+// project. Missing, archived and hidden documents are all 404.
 func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (id int64, meta gen.GetDocumentRow, ok bool) {
 	id, ok = pathID(w, r)
 	if !ok {
@@ -141,7 +141,7 @@ func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.
 		writeNotesError(w, r, d, "load document", err)
 		return 0, meta, false
 	}
-	if !authorize(w, r, d, act, meta.CategoryID) {
+	if !authorize(w, r, d, act, meta.ProjectID) {
 		return 0, meta, false
 	}
 	return id, meta, true
@@ -152,7 +152,7 @@ type ResolvedDocumentResponse struct {
 	ID int64 `json:"id"`
 }
 
-// GET /api/v1/documents/resolve?path=<category>/[<folder>/...]<doc>[.md]:
+// GET /api/v1/documents/resolve?path=<project>/[<folder>/...]<doc>[.md]:
 // the note a readable /docs/... link names, also after it was renamed or
 // moved (the client then shows it at its current path). Needs view access;
 // a hidden or unknown path is 404.
@@ -165,12 +165,12 @@ func handleResolveDocumentPath(d Deps) http.HandlerFunc {
 		}
 		docSlug := strings.TrimSuffix(parts[len(parts)-1], ".md")
 		folder := strings.Join(parts[1:len(parts)-1], "/")
-		id, categoryID, err := d.Notes.ResolvePath(r.Context(), parts[0], folder, docSlug)
+		id, projectID, err := d.Notes.ResolvePath(r.Context(), parts[0], folder, docSlug)
 		if err != nil {
 			writeNotesError(w, r, d, "resolve document path", err)
 			return
 		}
-		if !authorize(w, r, d, rbac.View, categoryID) {
+		if !authorize(w, r, d, rbac.View, projectID) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -186,7 +186,7 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if ok, err := d.RBAC.Can(r.Context(), auth.UserFromContext(r.Context()), rbac.Read, meta.CategoryID); err != nil {
+		if ok, err := d.RBAC.Can(r.Context(), auth.UserFromContext(r.Context()), rbac.Read, meta.ProjectID); err != nil {
 			internalError(w, r, d, "rbac", err)
 			return
 		} else if !ok {
@@ -194,7 +194,7 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 			WriteJSON(w, http.StatusForbidden, ViewOnlyBody{
 				Error: ErrorDetail{Code: CodeViewOnly, Message: "you can see this document but not its content"},
 				Document: DocumentSummary{
-					ID: meta.ID, CategoryID: meta.CategoryID, Folder: meta.Folder, Title: meta.Title, Slug: meta.Slug,
+					ID: meta.ID, ProjectID: meta.ProjectID, Folder: meta.Folder, Title: meta.Title, Slug: meta.Slug,
 					Version: meta.Version, UpdatedAt: meta.UpdatedAt, UpdatedBy: userRef(meta.UpdatedBy, meta.UpdatedByUsername),
 				},
 			})
@@ -209,23 +209,23 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 	}
 }
 
-// POST /api/v1/documents: requires write on the category.
+// POST /api/v1/documents: requires write on the project.
 func handleCreateDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req CreateDocumentRequest
 		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
 			return
 		}
-		if req.CategoryID <= 0 {
-			WriteError(w, http.StatusBadRequest, CodeBadRequest, "category_id is required")
+		if req.ProjectID <= 0 {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "project_id is required")
 			return
 		}
-		if !authorize(w, r, d, rbac.Write, req.CategoryID) {
+		if !authorize(w, r, d, rbac.Write, req.ProjectID) {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
 		doc, err := d.Notes.CreateDocument(r.Context(), u.ID, notes.CreateInput{
-			CategoryID: req.CategoryID, Folder: req.Folder, Title: req.Title, Content: req.Content,
+			ProjectID: req.ProjectID, Folder: req.Folder, Title: req.Title, Content: req.Content,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "create document", err)
@@ -233,7 +233,7 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
-			Meta: map[string]any{"title": doc.Title, "category_id": doc.CategoryID, "folder": doc.Folder},
+			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "folder": doc.Folder},
 		})
 		writeDocument(w, http.StatusCreated, doc)
 	}
@@ -249,7 +249,7 @@ func parseIfMatch(v string) (int64, bool) {
 }
 
 // PUT /api/v1/documents/{id} with If-Match: <version>. Requires write on the
-// document's category and, when moving, on the target category.
+// document's project and, when moving, on the target project.
 // ?autosave=1 applies the version_interval rule to the version snapshot.
 func handleUpdateDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -261,15 +261,15 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		fromCategory := before.CategoryID
+		fromProject := before.ProjectID
 		var req UpdateDocumentRequest
 		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
 			return
 		}
-		if req.CategoryID <= 0 {
-			req.CategoryID = fromCategory
+		if req.ProjectID <= 0 {
+			req.ProjectID = fromProject
 		}
-		if req.CategoryID != fromCategory && !authorize(w, r, d, rbac.Write, req.CategoryID) {
+		if req.ProjectID != fromProject && !authorize(w, r, d, rbac.Write, req.ProjectID) {
 			return
 		}
 		if !checkLock(w, r, d, id) {
@@ -279,7 +279,7 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		autosave := r.URL.Query().Get("autosave")
 		isAutosave := autosave == "1" || autosave == "true"
 		doc, err := d.Notes.UpdateDocument(r.Context(), u.ID, id, version, notes.UpdateInput{
-			CategoryID: req.CategoryID, Folder: req.Folder, Title: req.Title, Content: req.Content,
+			ProjectID: req.ProjectID, Folder: req.Folder, Title: req.Title, Content: req.Content,
 			Autosave: isAutosave,
 		})
 		var ce *notes.ConflictError
@@ -297,8 +297,8 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 }
 
 // POST /api/v1/documents/{id}/move with If-Match: <version>: moves the
-// document to another category and/or folder without sending its content
-// (sidebar drag and drop). Requires write on both categories.
+// document to another project and/or folder without sending its content
+// (sidebar drag and drop). Requires write on both projects.
 func handleMoveDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		version, ok := requireIfMatch(w, r)
@@ -313,17 +313,17 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 16<<10, &req) {
 			return
 		}
-		if req.CategoryID <= 0 {
-			req.CategoryID = before.CategoryID
+		if req.ProjectID <= 0 {
+			req.ProjectID = before.ProjectID
 		}
-		if req.CategoryID != before.CategoryID && !authorize(w, r, d, rbac.Write, req.CategoryID) {
+		if req.ProjectID != before.ProjectID && !authorize(w, r, d, rbac.Write, req.ProjectID) {
 			return
 		}
 		if !checkLock(w, r, d, id) {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, req.CategoryID, req.Folder)
+		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, req.ProjectID, req.Folder)
 		var ce *notes.ConflictError
 		if errors.As(err, &ce) {
 			writeVersionConflict(w, ce)
@@ -338,7 +338,7 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 	}
 }
 
-// DELETE /api/v1/documents/{id}: archive (requires write on the category).
+// DELETE /api/v1/documents/{id}: archive (requires write on the project).
 func handleArchiveDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, meta, ok := authorizeDocument(w, r, d, rbac.Write)
@@ -355,7 +355,7 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "archive", TargetType: "document", TargetID: audit.ID(id),
-			Meta: map[string]any{"title": meta.Title, "category_id": meta.CategoryID},
+			Meta: map[string]any{"title": meta.Title, "project_id": meta.ProjectID},
 		})
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -366,7 +366,7 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 // saves are always logged.
 func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc notes.Document, autosave bool) {
 	renamed := before.Title != doc.Title
-	moved := before.CategoryID != doc.CategoryID || before.Folder != doc.Folder
+	moved := before.ProjectID != doc.ProjectID || before.Folder != doc.Folder
 	if autosave && !renamed && !moved {
 		return
 	}
@@ -375,8 +375,8 @@ func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc n
 		meta["old_title"] = before.Title
 	}
 	if moved {
-		meta["from_category_id"], meta["from_folder"] = before.CategoryID, before.Folder
-		meta["category_id"], meta["folder"] = doc.CategoryID, doc.Folder
+		meta["from_project_id"], meta["from_folder"] = before.ProjectID, before.Folder
+		meta["project_id"], meta["folder"] = doc.ProjectID, doc.Folder
 	}
 	if autosave {
 		meta["autosave"] = true

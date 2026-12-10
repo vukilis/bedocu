@@ -3,7 +3,7 @@
 // internal/notes in the transaction that saves a note (an @mention, see
 // notes/refs.go, kind "mention") or a change to a note the user subscribed to
 // (notes/subscriptions.go, kind "change"; migration 00013). A notification is listed only while its note is active and
-// its user can still read the note's category.
+// its user can still read the note's project.
 package notify
 
 import (

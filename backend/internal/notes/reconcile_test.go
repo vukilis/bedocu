@@ -22,9 +22,9 @@ func TestReconcile(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 
-	cat, _ := e.svc.CreateCategory(ctx, e.user, "Ideas")
-	tracked, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Tracked", Content: "same"})
-	gone, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Gone", Content: "bye"})
+	cat, _ := e.svc.CreateProject(ctx, e.user, "Ideas")
+	tracked, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Tracked", Content: "same"})
+	gone, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Gone", Content: "bye"})
 
 	// Hand-made content.
 	writeFile(t, filepath.Join(e.root, "ideas", "hand-made.md"), "intro\n\n```\n# not this\n```\n# Hand Made Title #\nbody")
@@ -56,7 +56,7 @@ func TestReconcile(t *testing.T) {
 		t.Fatal(err)
 	}
 	// SearchRemoved: the missing file's index entry is dropped.
-	want := ReconcileStats{CategoriesCreated: 1, Indexed: 3, ChangedOnDisk: 1, MarkedMissing: 1, Renamed: 2, Skipped: 2, SearchRemoved: 1}
+	want := ReconcileStats{ProjectsCreated: 1, Indexed: 3, ChangedOnDisk: 1, MarkedMissing: 1, Renamed: 2, Skipped: 2, SearchRemoved: 1}
 	if st != want {
 		t.Fatalf("stats = %+v, want %+v", st, want)
 	}
@@ -77,8 +77,8 @@ func TestReconcile(t *testing.T) {
 		t.Fatal("file not renamed to its slug")
 	}
 
-	// Directory → category owned by the first admin, renamed to its slug.
-	cats, err := e.d.Read.ListCategories(ctx)
+	// Directory → project owned by the first admin, renamed to its slug.
+	cats, err := e.d.Read.ListProjects(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,12 +87,12 @@ func TestReconcile(t *testing.T) {
 		if c.Slug == "projekti-dj" {
 			found = true
 			if c.OwnerID != e.admin || c.Name != "Projekti Đ" {
-				t.Fatalf("reconciled category = %+v", c)
+				t.Fatalf("reconciled project = %+v", c)
 			}
 		}
 	}
 	if !found {
-		t.Fatalf("category not created: %+v", cats)
+		t.Fatalf("project not created: %+v", cats)
 	}
 
 	// Outside edit: new content visible, version bumped.
@@ -110,7 +110,7 @@ func TestReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.CategoriesCreated+st.Indexed+st.ChangedOnDisk+st.MarkedMissing+st.Renamed+st.Reappeared != 0 || st.Unchanged != 4 {
+	if st.ProjectsCreated+st.Indexed+st.ChangedOnDisk+st.MarkedMissing+st.Renamed+st.Reappeared != 0 || st.Unchanged != 4 {
 		t.Fatalf("second run = %+v", st)
 	}
 
@@ -147,7 +147,7 @@ func TestReconcileWithoutAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Skipped != 1 || st.CategoriesCreated != 0 {
+	if st.Skipped != 1 || st.ProjectsCreated != 0 {
 		t.Fatalf("stats = %+v", st)
 	}
 }

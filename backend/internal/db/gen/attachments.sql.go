@@ -9,30 +9,30 @@ import (
 	"context"
 )
 
-const copyAttachmentToCategory = `-- name: CopyAttachmentToCategory :exec
-INSERT INTO attachments (category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)
+const copyAttachmentToProject = `-- name: CopyAttachmentToProject :exec
+INSERT INTO attachments (project_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)
 SELECT ?1, ?2, a.stored_name, a.name, a.mime_type, a.size_bytes, a.uploaded_by, ?3
 FROM attachments a
-WHERE a.category_id = ?4 AND a.stored_name = ?5
-ON CONFLICT (category_id, stored_name) DO NOTHING
+WHERE a.project_id = ?4 AND a.stored_name = ?5
+ON CONFLICT (project_id, stored_name) DO NOTHING
 `
 
-type CopyAttachmentToCategoryParams struct {
-	ToCategoryID   int64  `json:"to_category_id"`
-	DocumentID     *int64 `json:"document_id"`
-	Now            int64  `json:"now"`
-	FromCategoryID int64  `json:"from_category_id"`
-	StoredName     string `json:"stored_name"`
+type CopyAttachmentToProjectParams struct {
+	ToProjectID   int64  `json:"to_project_id"`
+	DocumentID    *int64 `json:"document_id"`
+	Now           int64  `json:"now"`
+	FromProjectID int64  `json:"from_project_id"`
+	StoredName    string `json:"stored_name"`
 }
 
-// Records a copy of an attachment in another category (a document moved
+// Records a copy of an attachment in another project (a document moved
 // there and took its linked files along). An existing row is kept.
-func (q *Queries) CopyAttachmentToCategory(ctx context.Context, arg CopyAttachmentToCategoryParams) error {
-	_, err := q.db.ExecContext(ctx, copyAttachmentToCategory,
-		arg.ToCategoryID,
+func (q *Queries) CopyAttachmentToProject(ctx context.Context, arg CopyAttachmentToProjectParams) error {
+	_, err := q.db.ExecContext(ctx, copyAttachmentToProject,
+		arg.ToProjectID,
 		arg.DocumentID,
 		arg.Now,
-		arg.FromCategoryID,
+		arg.FromProjectID,
 		arg.StoredName,
 	)
 	return err
@@ -40,14 +40,14 @@ func (q *Queries) CopyAttachmentToCategory(ctx context.Context, arg CopyAttachme
 
 const createAttachment = `-- name: CreateAttachment :one
 
-INSERT INTO attachments (category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)
+INSERT INTO attachments (project_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
         ?6, ?7, ?8)
-RETURNING id, category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at
+RETURNING id, project_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at
 `
 
 type CreateAttachmentParams struct {
-	CategoryID int64  `json:"category_id"`
+	ProjectID  int64  `json:"project_id"`
 	DocumentID *int64 `json:"document_id"`
 	StoredName string `json:"stored_name"`
 	Name       string `json:"name"`
@@ -57,10 +57,10 @@ type CreateAttachmentParams struct {
 	Now        int64  `json:"now"`
 }
 
-// Attachments: files under notes/<category-slug>/_attachments/<stored_name>.
+// Attachments: files under notes/<project-slug>/_attachments/<stored_name>.
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error) {
 	row := q.db.QueryRowContext(ctx, createAttachment,
-		arg.CategoryID,
+		arg.ProjectID,
 		arg.DocumentID,
 		arg.StoredName,
 		arg.Name,
@@ -72,7 +72,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 	var i Attachment
 	err := row.Scan(
 		&i.ID,
-		&i.CategoryID,
+		&i.ProjectID,
 		&i.DocumentID,
 		&i.StoredName,
 		&i.Name,
@@ -97,7 +97,7 @@ func (q *Queries) DeleteAttachment(ctx context.Context, id int64) (int64, error)
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT id, category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at FROM attachments WHERE id = ?
+SELECT id, project_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at FROM attachments WHERE id = ?
 `
 
 func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, error) {
@@ -105,7 +105,7 @@ func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, erro
 	var i Attachment
 	err := row.Scan(
 		&i.ID,
-		&i.CategoryID,
+		&i.ProjectID,
 		&i.DocumentID,
 		&i.StoredName,
 		&i.Name,
@@ -118,21 +118,21 @@ func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, erro
 }
 
 const getAttachmentByName = `-- name: GetAttachmentByName :one
-SELECT id, category_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at FROM attachments
-WHERE category_id = ?1 AND stored_name = ?2
+SELECT id, project_id, document_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at FROM attachments
+WHERE project_id = ?1 AND stored_name = ?2
 `
 
 type GetAttachmentByNameParams struct {
-	CategoryID int64  `json:"category_id"`
+	ProjectID  int64  `json:"project_id"`
 	StoredName string `json:"stored_name"`
 }
 
 func (q *Queries) GetAttachmentByName(ctx context.Context, arg GetAttachmentByNameParams) (Attachment, error) {
-	row := q.db.QueryRowContext(ctx, getAttachmentByName, arg.CategoryID, arg.StoredName)
+	row := q.db.QueryRowContext(ctx, getAttachmentByName, arg.ProjectID, arg.StoredName)
 	var i Attachment
 	err := row.Scan(
 		&i.ID,
-		&i.CategoryID,
+		&i.ProjectID,
 		&i.DocumentID,
 		&i.StoredName,
 		&i.Name,
@@ -145,26 +145,26 @@ func (q *Queries) GetAttachmentByName(ctx context.Context, arg GetAttachmentByNa
 }
 
 const listAttachments = `-- name: ListAttachments :many
-SELECT a.id, a.category_id, a.document_id, a.stored_name, a.name, a.mime_type, a.size_bytes,
+SELECT a.id, a.project_id, a.document_id, a.stored_name, a.name, a.mime_type, a.size_bytes,
        a.uploaded_by, a.created_at,
-       c.name AS category_name,
+       c.name AS project_name,
        CAST(COALESCE(d.title, '') AS TEXT) AS document_title,
        CAST(d.id IS NOT NULL AND d.archived_at IS NOT NULL AS INTEGER) AS document_archived,
        CAST(COALESCE(u.username, '') AS TEXT) AS uploaded_by_username,
        CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-           SELECT 1 FROM category_permissions cp
+           SELECT 1 FROM project_permissions cp
            JOIN user_roles ur ON ur.role_id = cp.role_id
-           WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
+           WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_write = 1
        ) AS INTEGER) AS can_write
 FROM attachments a
-JOIN categories c ON c.id = a.category_id
-LEFT JOIN documents d ON d.id = a.document_id AND d.category_id = a.category_id
+JOIN projects c ON c.id = a.project_id
+LEFT JOIN documents d ON d.id = a.document_id AND d.project_id = a.project_id
 LEFT JOIN users u ON u.id = a.uploaded_by
-WHERE (0 = CAST(?3 AS INTEGER) OR a.category_id = ?3)
+WHERE (0 = CAST(?3 AS INTEGER) OR a.project_id = ?3)
   AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
   ))
   AND (0 = CAST(?4 AS INTEGER)
        OR a.created_at < ?5
@@ -174,17 +174,17 @@ LIMIT ?6
 `
 
 type ListAttachmentsParams struct {
-	UserID     int64 `json:"user_id"`
-	IsAdmin    int64 `json:"is_admin"`
-	CategoryID int64 `json:"category_id"`
-	BeforeID   int64 `json:"before_id"`
-	BeforeAt   int64 `json:"before_at"`
-	Lim        int64 `json:"lim"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	ProjectID int64 `json:"project_id"`
+	BeforeID  int64 `json:"before_id"`
+	BeforeAt  int64 `json:"before_at"`
+	Lim       int64 `json:"lim"`
 }
 
 type ListAttachmentsRow struct {
 	ID                 int64  `json:"id"`
-	CategoryID         int64  `json:"category_id"`
+	ProjectID          int64  `json:"project_id"`
 	DocumentID         *int64 `json:"document_id"`
 	StoredName         string `json:"stored_name"`
 	Name               string `json:"name"`
@@ -192,7 +192,7 @@ type ListAttachmentsRow struct {
 	SizeBytes          int64  `json:"size_bytes"`
 	UploadedBy         *int64 `json:"uploaded_by"`
 	CreatedAt          int64  `json:"created_at"`
-	CategoryName       string `json:"category_name"`
+	ProjectName        string `json:"project_name"`
 	DocumentTitle      string `json:"document_title"`
 	DocumentArchived   int64  `json:"document_archived"`
 	UploadedByUsername string `json:"uploaded_by_username"`
@@ -200,15 +200,15 @@ type ListAttachmentsRow struct {
 }
 
 // Attachments in the user's readable set (the predicate of permissions.sql),
-// newest first, keyset-paginated by (created_at, id). category_id = 0: every
-// readable category; before_id = 0: the first page. The document is joined
-// only while it is in the attachment's own category, so a document moved to
-// a category the user can't see never leaks its title.
+// newest first, keyset-paginated by (created_at, id). project_id = 0: every
+// readable project; before_id = 0: the first page. The document is joined
+// only while it is in the attachment's own project, so a document moved to
+// a project the user can't see never leaks its title.
 func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]ListAttachmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAttachments,
 		arg.UserID,
 		arg.IsAdmin,
-		arg.CategoryID,
+		arg.ProjectID,
 		arg.BeforeID,
 		arg.BeforeAt,
 		arg.Lim,
@@ -222,7 +222,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 		var i ListAttachmentsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.CategoryID,
+			&i.ProjectID,
 			&i.DocumentID,
 			&i.StoredName,
 			&i.Name,
@@ -230,7 +230,7 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.SizeBytes,
 			&i.UploadedBy,
 			&i.CreatedAt,
-			&i.CategoryName,
+			&i.ProjectName,
 			&i.DocumentTitle,
 			&i.DocumentArchived,
 			&i.UploadedByUsername,
@@ -249,13 +249,13 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 	return items, nil
 }
 
-const listCategoryAttachmentNames = `-- name: ListCategoryAttachmentNames :many
-SELECT stored_name FROM attachments WHERE category_id = ? ORDER BY stored_name
+const listProjectAttachmentNames = `-- name: ListProjectAttachmentNames :many
+SELECT stored_name FROM attachments WHERE project_id = ? ORDER BY stored_name
 `
 
-// Stored names of a category's attachments, for the backup zip.
-func (q *Queries) ListCategoryAttachmentNames(ctx context.Context, categoryID int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listCategoryAttachmentNames, categoryID)
+// Stored names of a project's attachments, for the backup zip.
+func (q *Queries) ListProjectAttachmentNames(ctx context.Context, projectID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectAttachmentNames, projectID)
 	if err != nil {
 		return nil, err
 	}

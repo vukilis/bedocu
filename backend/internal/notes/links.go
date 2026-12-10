@@ -7,10 +7,10 @@ import (
 )
 
 // Documents link to attachments relative to their own file
-// (AGENTS.md): "_attachments/x.png" from the category root,
+// (AGENTS.md): "_attachments/x.png" from the project root,
 // "../../_attachments/x.png" from folder "api/v2". When a document moves to
 // another folder those links must gain or lose "../"; when it moves to
-// another category the files must be copied along (see UpdateDocument).
+// another project the files must be copied along (see UpdateDocument).
 
 var (
 	// Inline links and images: ](target) or ](<target>).
@@ -22,7 +22,7 @@ var (
 )
 
 // attachmentName returns the stored name a link target points to when it
-// resolves, from a document in folder, to <category>/_attachments/<name>.
+// resolves, from a document in folder, to <project>/_attachments/<name>.
 // Targets with a scheme, an absolute path or anything else return "".
 func attachmentName(folder, target string) (name, suffix string) {
 	t := target
@@ -52,7 +52,7 @@ func attachmentLink(folder, name string) string {
 // RebaseAttachmentLinks rewrites the attachment links of a document that
 // moves from folder from to folder to, and returns the stored names of every
 // attachment it links to (in order of first use). Links inside fenced code
-// blocks and links that don't resolve into the category's _attachments/ are
+// blocks and links that don't resolve into the project's _attachments/ are
 // left alone.
 func RebaseAttachmentLinks(content, from, to string) (string, []string) {
 	if !strings.Contains(content, AttachmentsDir+"/") {

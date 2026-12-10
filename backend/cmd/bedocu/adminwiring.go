@@ -13,7 +13,7 @@ import (
 
 // newUsersService builds the user-management service (admin panel and
 // self-service settings). It shares the auth service's password hasher (and
-// its concurrency cap) and the notes service's category lock (ownership
+// its concurrency cap) and the notes service's project lock (ownership
 // transfer on user delete). The returned close func releases the avatars
 // directory handle.
 func newUsersService(cfg *config.Config, database *db.DB, authSvc *auth.Service, notesSvc *notes.Service, logger *slog.Logger) (*users.Service, func() error, error) {

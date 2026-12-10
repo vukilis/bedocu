@@ -26,7 +26,7 @@ import type {
 export const BACKUP_URL = "/api/v1/me/backup";
 
 /**
- * Imports a backup zip (as BACKUP_URL makes it). Folders become categories:
+ * Imports a backup zip (as BACKUP_URL makes it). Folders become projects:
  * an existing one you can write when the slug matches, otherwise a new one.
  */
 export function useImportBackup() {
@@ -37,7 +37,7 @@ export function useImportBackup() {
     onSettled: () =>
       Promise.all(
         [
-          queryKeys.categories,
+          queryKeys.projects,
           queryKeys.documentsAll,
           queryKeys.attachmentsAll,
           ["search"],

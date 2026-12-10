@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
@@ -13,9 +14,9 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
-// CategoryResponse is one category as the current user sees it.
-// Keep in sync with Category in frontend/src/lib/api/types.ts.
-type CategoryResponse struct {
+// ProjectResponse is one project as the current user sees it.
+// Keep in sync with Project in frontend/src/lib/api/types.ts.
+type ProjectResponse struct {
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
 	Slug          string `json:"slug"`
@@ -29,25 +30,25 @@ type CategoryResponse struct {
 	DocumentCount int64  `json:"document_count"`
 }
 
-// CategoryRequest is the body of POST /categories and PATCH /categories/{id}.
-type CategoryRequest struct {
+// ProjectRequest is the body of POST /projects and PATCH /projects/{id}.
+type ProjectRequest struct {
 	Name string `json:"name"`
 }
 
-func categoryResponse(c rbac.VisibleCategory) CategoryResponse {
-	return CategoryResponse{
+func projectResponse(c rbac.VisibleProject) ProjectResponse {
+	return ProjectResponse{
 		ID: c.ID, Name: c.Name, Slug: c.Slug, OwnerID: c.OwnerID, OwnerUsername: c.OwnerUsername,
 		Owned: c.Owned, Shared: c.Shared, CanRead: c.CanRead, CanWrite: c.CanWrite, CanManage: c.CanManage, DocumentCount: c.DocumentCount,
 	}
 }
 
-func registerCategoryRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/categories", handleListCategories(d))
-	api.HandleFunc("POST /api/v1/categories", handleCreateCategory(d))
-	api.HandleFunc("PATCH /api/v1/categories/{id}", handleRenameCategory(d))
-	api.HandleFunc("DELETE /api/v1/categories/{id}", handleDeleteCategory(d))
-	api.HandleFunc("GET /api/v1/categories/{id}/documents", handleListCategoryDocuments(d))
-	api.HandleFunc("POST /api/v1/categories/{id}/folders/rename", handleRenameFolder(d))
+func registerProjectRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/projects", handleListProjects(d))
+	api.HandleFunc("POST /api/v1/projects", handleCreateProject(d))
+	api.HandleFunc("PATCH /api/v1/projects/{id}", handleRenameProject(d))
+	api.HandleFunc("DELETE /api/v1/projects/{id}", handleDeleteProject(d))
+	api.HandleFunc("GET /api/v1/projects/{id}/documents", handleListProjectDocuments(d))
+	api.HandleFunc("POST /api/v1/projects/{id}/folders/rename", handleRenameFolder(d))
 }
 
 // pathID parses the {id} path value; ok=false means a 404 was written.
@@ -75,11 +76,11 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool
 	return true
 }
 
-// authorize checks act on a category. It answers 404 when the user cannot
+// authorize checks act on a project. It answers 404 when the user cannot
 // even read it (existence must not leak) and 403 when they can read it but
 // not perform act. ok=false means a response was written.
-func authorize(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, categoryID int64) bool {
-	a, err := d.RBAC.Access(r.Context(), auth.UserFromContext(r.Context()), categoryID)
+func authorize(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, projectID int64) bool {
+	a, err := d.RBAC.Access(r.Context(), auth.UserFromContext(r.Context()), projectID)
 	switch {
 	case err != nil:
 		internalError(w, r, d, "rbac", err)
@@ -106,9 +107,9 @@ func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string
 	case errors.Is(err, notes.ErrNotFound):
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 	case errors.Is(err, notes.ErrNameTaken):
-		WriteError(w, http.StatusConflict, CodeCategoryNameTaken, "you already have a category with this name")
+		WriteError(w, http.StatusConflict, CodeProjectNameTaken, "you already have a project with this name")
 	case errors.Is(err, notes.ErrNotEmpty):
-		WriteError(w, http.StatusConflict, CodeCategoryNotEmpty, "the category still has documents (including archived ones) or other files")
+		WriteError(w, http.StatusConflict, CodeProjectNotEmpty, "the project still has documents (including archived ones) or other files")
 	case errors.Is(err, notes.ErrFolderTaken):
 		WriteError(w, http.StatusConflict, CodeFolderTaken, "a folder with this name already exists here")
 	case errors.As(err, &inv):
@@ -118,11 +119,11 @@ func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string
 	}
 }
 
-// writeCategory answers with category id as the current user sees it.
-func writeCategory(w http.ResponseWriter, r *http.Request, d Deps, status int, id int64) {
+// writeProject answers with project id as the current user sees it.
+func writeProject(w http.ResponseWriter, r *http.Request, d Deps, status int, id int64) {
 	c, ok, err := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
 	if err != nil {
-		internalError(w, r, d, "load category", err)
+		internalError(w, r, d, "load project", err)
 		return
 	}
 	if !ok {
@@ -130,55 +131,55 @@ func writeCategory(w http.ResponseWriter, r *http.Request, d Deps, status int, i
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, status, categoryResponse(c))
+	WriteJSON(w, status, projectResponse(c))
 }
 
-// GET /api/v1/categories: the visible set, owned first, then by name.
-func handleListCategories(d Deps) http.HandlerFunc {
+// GET /api/v1/projects: the visible set, owned first, then by name.
+func handleListProjects(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		list, err := d.RBAC.Visible(r.Context(), auth.UserFromContext(r.Context()))
 		if err != nil {
-			internalError(w, r, d, "list categories", err)
+			internalError(w, r, d, "list projects", err)
 			return
 		}
-		items := make([]CategoryResponse, len(list))
+		items := make([]ProjectResponse, len(list))
 		for i, c := range list {
-			items[i] = categoryResponse(c)
+			items[i] = projectResponse(c)
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
 }
 
-// POST /api/v1/categories: any user may create a category; they own it.
-func handleCreateCategory(d Deps) http.HandlerFunc {
+// POST /api/v1/projects: any user may create a project; they own it.
+func handleCreateProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req CategoryRequest
+		var req ProjectRequest
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		c, err := d.Notes.CreateCategory(r.Context(), u.ID, req.Name)
+		c, err := d.Notes.CreateProject(r.Context(), u.ID, req.Name)
 		if err != nil {
-			writeNotesError(w, r, d, "create category", err)
+			writeNotesError(w, r, d, "create project", err)
 			return
 		}
 		record(d, r, audit.Entry{
-			Category: audit.CatCategory, Action: "create", TargetType: "category", TargetID: audit.ID(c.ID),
+			Category: audit.CatProject, Action: "create", TargetType: "project", TargetID: audit.ID(c.ID),
 			Meta: map[string]any{"name": c.Name},
 		})
-		writeCategory(w, r, d, http.StatusCreated, c.ID)
+		writeProject(w, r, d, http.StatusCreated, c.ID)
 	}
 }
 
-// PATCH /api/v1/categories/{id}: rename (owner or admin).
-func handleRenameCategory(d Deps) http.HandlerFunc {
+// PATCH /api/v1/projects/{id}: rename (owner or admin).
+func handleRenameProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok {
 			return
 		}
-		var req CategoryRequest
+		var req ProjectRequest
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
@@ -186,22 +187,22 @@ func handleRenameCategory(d Deps) http.HandlerFunc {
 			return
 		}
 		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
-		c, err := d.Notes.RenameCategory(r.Context(), id, req.Name)
+		c, err := d.Notes.RenameProject(r.Context(), id, req.Name)
 		if err != nil {
-			writeNotesError(w, r, d, "rename category", err)
+			writeNotesError(w, r, d, "rename project", err)
 			return
 		}
 		if old.Name != c.Name {
 			record(d, r, audit.Entry{
-				Category: audit.CatCategory, Action: "rename", TargetType: "category", TargetID: audit.ID(id),
+				Category: audit.CatProject, Action: "rename", TargetType: "project", TargetID: audit.ID(id),
 				Meta: map[string]any{"old_name": old.Name, "name": c.Name},
 			})
 		}
-		writeCategory(w, r, d, http.StatusOK, id)
+		writeProject(w, r, d, http.StatusOK, id)
 	}
 }
 
-// RenameFolderRequest is the body of POST /categories/{id}/folders/rename.
+// RenameFolderRequest is the body of POST /projects/{id}/folders/rename.
 type RenameFolderRequest struct {
 	Folder string `json:"folder"` // current path, e.g. "api/v2"
 	Name   string `json:"name"`   // new last segment, slugified ("V 3" → "v-3")
@@ -213,8 +214,8 @@ type RenameFolderResponse struct {
 	Folder string `json:"folder"`
 }
 
-// POST /api/v1/categories/{id}/folders/rename: rename a folder's last
-// segment; its documents follow (write access to the category).
+// POST /api/v1/projects/{id}/folders/rename: rename a folder's last
+// segment; its documents follow (write access to the project).
 func handleRenameFolder(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
@@ -237,7 +238,7 @@ func handleRenameFolder(d Deps) http.HandlerFunc {
 			c, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
 			old, _ := notes.CleanFolder(req.Folder)
 			record(d, r, audit.Entry{
-				Category: audit.CatCategory, Action: "folder_rename", TargetType: "category", TargetID: audit.ID(id),
+				Category: audit.CatProject, Action: "folder_rename", TargetType: "project", TargetID: audit.ID(id),
 				Meta: map[string]any{"name": c.Name, "old_folder": old, "folder": folder, "documents": n},
 			})
 		}
@@ -246,28 +247,28 @@ func handleRenameFolder(d Deps) http.HandlerFunc {
 	}
 }
 
-// DELETE /api/v1/categories/{id}: delete if empty (owner or admin).
-func handleDeleteCategory(d Deps) http.HandlerFunc {
+// DELETE /api/v1/projects/{id}: delete if empty (owner or admin).
+func handleDeleteProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok || !authorize(w, r, d, rbac.Manage, id) {
 			return
 		}
 		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
-		if err := d.Notes.DeleteCategory(r.Context(), id); err != nil {
-			writeNotesError(w, r, d, "delete category", err)
+		if err := d.Notes.DeleteProject(r.Context(), id); err != nil {
+			writeNotesError(w, r, d, "delete project", err)
 			return
 		}
 		record(d, r, audit.Entry{
-			Category: audit.CatCategory, Action: "delete", TargetType: "category", TargetID: audit.ID(id),
+			Category: audit.CatProject, Action: "delete", TargetType: "project", TargetID: audit.ID(id),
 			Meta: map[string]any{"name": old.Name},
 		})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
-// GET /api/v1/categories/{id}/documents?cursor=&limit=
-func handleListCategoryDocuments(d Deps) http.HandlerFunc {
+// GET /api/v1/projects/{id}/documents?cursor=&limit=
+func handleListProjectDocuments(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		// View is enough: the list carries titles, never content.
@@ -291,7 +292,7 @@ func handleListCategoryDocuments(d Deps) http.HandlerFunc {
 		items := make([]DocumentSummary, len(rows))
 		for i, row := range rows {
 			items[i] = DocumentSummary{
-				ID: row.ID, CategoryID: row.CategoryID, Folder: row.Folder, Title: row.Title, Slug: row.Slug,
+				ID: row.ID, ProjectID: row.ProjectID, Folder: row.Folder, Title: row.Title, Slug: row.Slug,
 				Version: row.Version, UpdatedAt: row.UpdatedAt, UpdatedBy: userRef(row.UpdatedBy, row.UpdatedByUsername),
 			}
 			if d.Locks != nil {
@@ -307,4 +308,41 @@ func handleListCategoryDocuments(d Deps) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, DocumentPage{Items: items, NextCursor: nextCursor})
 	}
+}
+
+// registerDeprecatedCategoryAliases keeps the v1 "category" paths working
+// after the rename to "project" (v2.0.0). Each old path is served by the
+// handler of its successor (the request is re-dispatched on api with the
+// path rewritten), so auth, RBAC and the feature gates stay identical, and
+// the response carries Deprecation and Link: rel="successor-version".
+// All aliases live here; they go away when the Hierarchy section ships.
+func registerDeprecatedCategoryAliases(api *http.ServeMux) {
+	aliases := []struct{ pattern, from, to string }{
+		{"/api/v1/categories", "/api/v1/categories", "/api/v1/projects"},
+		{"/api/v1/categories/", "/api/v1/categories/", "/api/v1/projects/"},
+		{"/api/v1/admin/categories", "/api/v1/admin/categories", "/api/v1/admin/projects"},
+		{"/api/v1/admin/categories/", "/api/v1/admin/categories/", "/api/v1/admin/projects/"},
+		{"/api/v1/admin/roles/{id}/categories/{cid}", "/categories/", "/projects/"},
+	}
+	for _, a := range aliases {
+		api.Handle(a.pattern, deprecated(func(old string) string {
+			return strings.Replace(old, a.from, a.to, 1)
+		}, api))
+	}
+}
+
+// deprecated serves a deprecated alias: it marks the response with
+// Deprecation and a Link to the successor path, then hands the request,
+// rewritten to that path, to next.
+func deprecated(successor func(path string) string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := successor(r.URL.Path)
+		w.Header().Set("Deprecation", "true")
+		w.Header().Set("Link", "<"+path+`>; rel="successor-version"`)
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = path
+		r2.URL.RawPath = ""
+		r2.RequestURI = r2.URL.RequestURI()
+		next.ServeHTTP(w, r2)
+	})
 }

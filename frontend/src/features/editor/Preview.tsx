@@ -20,7 +20,7 @@ const DEBOUNCE_MS = 150;
 
 export interface PreviewProps {
   source: string;
-  categoryId: number | null;
+  projectId: number | null;
   folder: string;
   syntaxTheme: string;
   /** px (note_text_size preference). */
@@ -36,9 +36,9 @@ export interface PreviewProps {
   className?: string;
   /** Debounce in ms before re-rendering after `source` changes; 0 renders right away (read view). */
   delay?: number;
-  /** Serve attachments from this URL prefix instead of the category API (public share page). */
+  /** Serve attachments from this URL prefix instead of the project API (public share page). */
   attachmentBase?: string;
-  /** The note's directory under notes/ ("<category-slug>/<folder>"): links to other notes work in-app. */
+  /** The note's directory under notes/ ("<project-slug>/<folder>"): links to other notes work in-app. */
   noteDir?: string;
   /** Lower-case usernames shown as mention chips. */
   mentions?: ReadonlySet<string>;
@@ -58,7 +58,7 @@ interface HighlightState {
 
 export default function Preview({
   source,
-  categoryId,
+  projectId,
   folder,
   syntaxTheme,
   fontSize,
@@ -116,7 +116,7 @@ export default function Preview({
     const render = () => {
       const s = hl.current;
       s.missing.clear();
-      const env: RenderEnv = { categoryId, folder, attachmentBase, noteDir, mentions, me };
+      const env: RenderEnv = { projectId, folder, attachmentBase, noteDir, mentions, me };
       setHtml(DOMPurify.sanitize(renderMarkdown(md, source, env), { ADD_ATTR: ["target"] }));
       if (s.missing.size > 0) {
         const theme = s.theme;
@@ -138,7 +138,7 @@ export default function Preview({
   }, [
     md,
     source,
-    categoryId,
+    projectId,
     folder,
     attachmentBase,
     noteDir,

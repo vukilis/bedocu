@@ -9,14 +9,14 @@ LEFT JOIN users cu ON cu.id = d.created_by
 LEFT JOIN users uu ON uu.id = d.updated_by
 WHERE d.id = ?;
 
--- name: ListCategoryDocuments :many
--- Active documents of a category, keyset-paginated by (title NOCASE, id).
+-- name: ListProjectDocuments :many
+-- Active documents of a project, keyset-paginated by (title NOCASE, id).
 -- after_id = 0 means the first page.
-SELECT d.id, d.category_id, d.folder, d.title, d.slug, d.version, d.updated_at, d.updated_by,
+SELECT d.id, d.project_id, d.folder, d.title, d.slug, d.version, d.updated_at, d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username
 FROM documents d
 LEFT JOIN users u ON u.id = d.updated_by
-WHERE d.category_id = sqlc.arg(category_id) AND d.archived_at IS NULL
+WHERE d.project_id = sqlc.arg(project_id) AND d.archived_at IS NULL
   AND (0 = CAST(sqlc.arg(after_id) AS INTEGER)
        OR d.title > sqlc.arg(after_title) COLLATE NOCASE
        OR (d.title = sqlc.arg(after_title) COLLATE NOCASE AND d.id > sqlc.arg(after_id)))
@@ -26,30 +26,30 @@ LIMIT sqlc.arg(lim);
 -- name: DocumentSlugTaken :one
 SELECT EXISTS (
     SELECT 1 FROM documents
-    WHERE category_id = sqlc.arg(category_id) AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
+    WHERE project_id = sqlc.arg(project_id) AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
       AND archived_at IS NULL
 ) AS taken;
 
 -- name: GetActiveDocumentBySlug :one
--- The active document at (category, folder, slug), for backup import.
+-- The active document at (project, folder, slug), for backup import.
 SELECT id, title, version, content_hash, missing_at FROM documents
-WHERE category_id = sqlc.arg(category_id) AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
+WHERE project_id = sqlc.arg(project_id) AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
   AND archived_at IS NULL;
 
 -- name: DocumentPathTaken :one
 SELECT EXISTS (SELECT 1 FROM documents WHERE path = ?) AS taken;
 
 -- name: CreateDocument :one
-INSERT INTO documents (category_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
+INSERT INTO documents (project_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
                        content_hash, version, file_size, file_mtime)
-VALUES (sqlc.arg(category_id), sqlc.arg(folder), sqlc.arg(slug), sqlc.arg(title), sqlc.arg(path), sqlc.arg(user_id), sqlc.arg(user_id),
+VALUES (sqlc.arg(project_id), sqlc.arg(folder), sqlc.arg(slug), sqlc.arg(title), sqlc.arg(path), sqlc.arg(user_id), sqlc.arg(user_id),
         sqlc.arg(now), sqlc.arg(now), sqlc.arg(content_hash), 1, sqlc.arg(file_size), sqlc.arg(file_mtime))
 RETURNING id;
 
 -- name: UpdateDocument :execrows
 -- Optimistic concurrency: only applies when the row is still at expected_version.
 UPDATE documents
-SET category_id = sqlc.arg(category_id), folder = sqlc.arg(folder), slug = sqlc.arg(slug), title = sqlc.arg(title), path = sqlc.arg(path),
+SET project_id = sqlc.arg(project_id), folder = sqlc.arg(folder), slug = sqlc.arg(slug), title = sqlc.arg(title), path = sqlc.arg(path),
     updated_by = sqlc.arg(user_id), updated_at = sqlc.arg(now), content_hash = sqlc.arg(content_hash),
     version = version + 1, file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime), missing_at = NULL
 WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NULL;
@@ -66,10 +66,10 @@ ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
 -- name: CreateDocumentVersion :exec
--- category_id and folder: where the content was written (its attachment links are relative to it).
-INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, category_id, folder)
+-- project_id and folder: where the content was written (its attachment links are relative to it).
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, folder)
 VALUES (sqlc.arg(document_id), sqlc.arg(version), sqlc.arg(title), sqlc.arg(content), sqlc.arg(content_hash),
-        sqlc.arg(user_id), sqlc.arg(now), sqlc.arg(category_id), sqlc.arg(folder));
+        sqlc.arg(user_id), sqlc.arg(now), sqlc.arg(project_id), sqlc.arg(folder));
 
 -- name: PruneDocumentVersions :execrows
 -- Keep only the newest keep versions of a document.
@@ -83,7 +83,7 @@ WHERE document_versions.document_id = sqlc.arg(document_id)
   );
 
 -- name: ListDocumentsForReconcile :many
-SELECT id, category_id, title, path, archived_at, missing_at, content_hash, file_size, file_mtime
+SELECT id, project_id, title, path, archived_at, missing_at, content_hash, file_size, file_mtime
 FROM documents;
 
 -- name: SetDocumentMissing :exec
@@ -103,30 +103,30 @@ SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file
 WHERE id = sqlc.arg(id);
 
 -- name: ListBackupDocuments :many
--- Active documents of a category whose file is present, for the backup zip.
--- path is relative to the notes root (<category>/[<folder>/]<doc>.md).
+-- Active documents of a project whose file is present, for the backup zip.
+-- path is relative to the notes root (<project>/[<folder>/]<doc>.md).
 SELECT id, path, title FROM documents
-WHERE category_id = ? AND archived_at IS NULL AND missing_at IS NULL
+WHERE project_id = ? AND archived_at IS NULL AND missing_at IS NULL
 ORDER BY path;
 
 -- name: CountFolderDocuments :one
 -- Active documents in folder (non-empty) or any folder below it.
 SELECT COUNT(*) FROM documents
-WHERE category_id = sqlc.arg(category_id) AND archived_at IS NULL
+WHERE project_id = sqlc.arg(project_id) AND archived_at IS NULL
   AND (folder = sqlc.arg(folder)
        OR substr(folder, 1, length(CAST(sqlc.arg(folder) AS TEXT)) + 1) = sqlc.arg(folder) || '/');
 
 -- name: RenameFolder :execrows
 -- After a folder directory rename: move the active documents in old_folder
 -- and below it to new_folder (same depth), rewrite their paths
--- (old_prefix/new_prefix: "<category-slug>/<folder>/") and bump their
+-- (old_prefix/new_prefix: "<project-slug>/<folder>/") and bump their
 -- version, so an open editor's stale save conflicts instead of moving the
 -- note back. Archived documents keep their folder for restore.
 UPDATE documents
 SET folder  = sqlc.arg(new_folder) || substr(folder, length(CAST(sqlc.arg(old_folder) AS TEXT)) + 1),
     path    = sqlc.arg(new_prefix) || substr(path, length(CAST(sqlc.arg(old_prefix) AS TEXT)) + 1),
     version = version + 1
-WHERE category_id = sqlc.arg(category_id) AND archived_at IS NULL
+WHERE project_id = sqlc.arg(project_id) AND archived_at IS NULL
   AND (folder = sqlc.arg(old_folder)
        OR substr(folder, 1, length(CAST(sqlc.arg(old_folder) AS TEXT)) + 1) = sqlc.arg(old_folder) || '/')
   AND substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT))) = sqlc.arg(old_prefix);

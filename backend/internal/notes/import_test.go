@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -71,5 +72,74 @@ func TestParseImportConflict(t *testing.T) {
 	}
 	if _, err := ParseImportConflict("merge"); err == nil {
 		t.Error("merge accepted")
+	}
+}
+
+// TestImportManifestVersions: a v1 manifest names the project map
+// "categories", a v2 manifest "projects"; both set the project name and the
+// titles. An unknown version is reported and the files still import.
+func TestImportManifestVersions(t *testing.T) {
+	for _, tc := range []struct {
+		name, manifest  string
+		project, title  string
+		wantManifestErr bool
+	}{
+		{"v1", `{"version":1,"categories":{"ideas":"My Ideas"},"documents":{"ideas/plan.md":"The Plan"}}`, "My Ideas", "The Plan", false},
+		{"v2", `{"version":2,"projects":{"ideas":"My Ideas"},"documents":{"ideas/plan.md":"The Plan"}}`, "My Ideas", "The Plan", false},
+		{"v2 ignores categories", `{"version":2,"categories":{"ideas":"Old"},"documents":{}}`, "ideas", "plan", false},
+		{"unknown version", `{"version":3,"projects":{"ideas":"My Ideas"}}`, "ideas", "plan", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			zr := testZip(t, "ideas/plan.md", "body\n", ManifestName, tc.manifest)
+			st, err := e.svc.ImportBackup(ctx, ImportInput{UserID: e.user, Zip: zr, Conflict: ImportSkip, MaxBytes: 1 << 20})
+			if err != nil || st.ProjectsCreated != 1 || st.DocumentsCreated != 1 {
+				t.Fatalf("import: %+v, %v", st, err)
+			}
+			if gotErr := st.Failed == 1 && strings.Contains(st.Issues[0].Reason, "manifest"); gotErr != tc.wantManifestErr {
+				t.Fatalf("manifest issue = %v, want %v (%+v)", gotErr, tc.wantManifestErr, st.Issues)
+			}
+			projects, err := e.d.Read.ListOwnedProjects(ctx, e.user)
+			if err != nil || len(projects) != 1 || projects[0].Name != tc.project {
+				t.Fatalf("projects = %+v, %v; want name %q", projects, err, tc.project)
+			}
+			var title string
+			if err := e.d.ReadDB.QueryRowContext(ctx, "SELECT title FROM documents").Scan(&title); err != nil || title != tc.title {
+				t.Fatalf("title = %q, %v; want %q", title, err, tc.title)
+			}
+		})
+	}
+}
+
+// TestBackupManifestV2: the backup writes a version 2 manifest with a
+// "projects" map.
+func TestBackupManifestV2(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p, err := e.svc.CreateProject(ctx, e.user, "My Ideas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err := e.svc.WriteBackup(ctx, &buf, []BackupProject{{ID: p.ID, Slug: p.Slug, Name: p.Name}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := zr.File[len(zr.File)-1]
+	rc, err := f.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(rc).Decode(&raw); err != nil || f.Name != ManifestName {
+		t.Fatalf("manifest %s: %v", f.Name, err)
+	}
+	if string(raw["version"]) != "2" || string(raw["projects"]) != `{"`+p.Slug+`":"My Ideas"}` || raw["categories"] != nil {
+		t.Fatalf("manifest = %s", raw)
 	}
 }

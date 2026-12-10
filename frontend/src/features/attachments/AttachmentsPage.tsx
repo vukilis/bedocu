@@ -24,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CategoryFilter } from "@/features/categories/CategoryFilter";
+import { ProjectFilter } from "@/features/projects/ProjectFilter";
 import { formatBytes } from "@/features/settings/log-labels";
 import { PageTitle } from "@/features/topnav/slot";
 import { useAttachments, useDeleteAttachment } from "@/lib/api/attachments";
@@ -35,11 +35,11 @@ import { formatDateTime } from "@/lib/datetime";
 
 const isImage = (a: AttachmentListItem) => a.mime_type.startsWith("image/");
 
-/** Every attachment in the readable categories: preview, download, delete. Uploads happen in the editor. */
+/** Every attachment in the readable projects: preview, download, delete. Uploads happen in the editor. */
 export function AttachmentsPage() {
   const id = useId();
-  const [categoryId, setCategoryId] = useState(0);
-  const list = useAttachments(categoryId);
+  const [projectId, setProjectId] = useState(0);
+  const list = useAttachments(projectId);
   const prefs = usePreferences().data;
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   // Kept after closing so the dialog contents survive their close animations.
@@ -54,15 +54,15 @@ export function AttachmentsPage() {
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <p className="max-w-prose text-muted-foreground text-sm">
-            Files attached to notes in the categories you can read. To add one, open a note in the
+            Files attached to notes in the projects you can read. To add one, open a note in the
             editor and use the paperclip button, or paste or drop the file into it.
           </p>
           <div className="flex w-full items-end gap-2 sm:w-auto">
             <div className="flex w-full flex-col gap-1.5 sm:w-auto">
-              <Label htmlFor={`${id}-category`} className="text-xs">
-                Category
+              <Label htmlFor={`${id}-project`} className="text-xs">
+                Project
               </Label>
-              <CategoryFilter id={`${id}-category`} value={categoryId} onChange={setCategoryId} />
+              <ProjectFilter id={`${id}-project`} value={projectId} onChange={setProjectId} />
             </div>
           </div>
         </div>
@@ -83,7 +83,7 @@ export function AttachmentsPage() {
               <PaperclipIcon className="size-6 text-muted-foreground" aria-hidden="true" />
             </div>
             <p className="text-muted-foreground text-sm">
-              {categoryId ? "No attachments in this category." : "No attachments yet."}
+              {projectId ? "No attachments in this project." : "No attachments yet."}
             </p>
           </div>
         ) : (
@@ -135,7 +135,7 @@ export function AttachmentsPage() {
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="break-all font-medium">{a.name}</span>
                           <span className="break-words text-muted-foreground text-xs">
-                            {formatBytes(a.size_bytes)} · {a.category_name}
+                            {formatBytes(a.size_bytes)} · {a.project_name}
                             {/* Hidden columns below md / lg: the upload date and the document. */}
                             <span className="md:hidden">
                               {" · "}

@@ -9,90 +9,26 @@ import (
 	"context"
 )
 
-const categoryAccess = `-- name: CategoryAccess :one
-
-SELECT
-    CAST(c.owner_id = ?1 AS INTEGER) AS owned,
-    CAST(EXISTS (
-        SELECT 1 FROM category_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id
-    ) AS INTEGER) AS role_view,
-    CAST(EXISTS (
-        SELECT 1 FROM category_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
-    ) AS INTEGER) AS role_read,
-    CAST(EXISTS (
-        SELECT 1 FROM category_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
-    ) AS INTEGER) AS role_write
-FROM categories c
-WHERE c.id = ?2
-`
-
-type CategoryAccessParams struct {
-	UserID     int64 `json:"user_id"`
-	CategoryID int64 `json:"category_id"`
-}
-
-type CategoryAccessRow struct {
-	Owned     int64 `json:"owned"`
-	RoleView  int64 `json:"role_view"`
-	RoleRead  int64 `json:"role_read"`
-	RoleWrite int64 `json:"role_write"`
-}
-
-// RBAC: the visible / readable / writable category sets. These are the
-// canonical access predicates (see AGENTS.md "Permissions"); every list that
-// must be permission-filtered uses one of them on categories c, for a user U
-// with admin flag A:
-//
-//	visible:   A OR c.owner_id = U OR <a role of U has any binding on c>
-//	           (the category and its document titles: sidebar, doc lists)
-//	readable:  A OR c.owner_id = U OR <a role of U grants can_read on c>
-//	           (document content: search, backup, archive, attachments)
-//	writable:  A OR c.owner_id = U OR <a role of U grants can_write on c>
-//	manage:    A OR c.owner_id = U
-//
-// A category_permissions row is itself the view grant: can_read = 0 with
-// can_write = 0 is a view-only binding (titles, no content).
-//
-// Go callers go through internal/rbac, never these queries directly.
-// Access flags of one category for one user (no row = category does not exist).
-func (q *Queries) CategoryAccess(ctx context.Context, arg CategoryAccessParams) (CategoryAccessRow, error) {
-	row := q.db.QueryRowContext(ctx, categoryAccess, arg.UserID, arg.CategoryID)
-	var i CategoryAccessRow
-	err := row.Scan(
-		&i.Owned,
-		&i.RoleView,
-		&i.RoleRead,
-		&i.RoleWrite,
-	)
-	return i, err
-}
-
-const listReadableCategoryIDs = `-- name: ListReadableCategoryIDs :many
+const listReadableProjectIDs = `-- name: ListReadableProjectIDs :many
 SELECT c.id
-FROM categories c
+FROM projects c
 WHERE c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
   )
 ORDER BY c.id
 `
 
-type ListReadableCategoryIDsParams struct {
+type ListReadableProjectIDsParams struct {
 	UserID  int64 `json:"user_id"`
 	IsAdmin int64 `json:"is_admin"`
 }
 
 // Just the ids of the readable set (content access; view-only bindings are
 // left out), for permission filters inside other queries (search).
-func (q *Queries) ListReadableCategoryIDs(ctx context.Context, arg ListReadableCategoryIDsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listReadableCategoryIDs, arg.UserID, arg.IsAdmin)
+func (q *Queries) ListReadableProjectIDs(ctx context.Context, arg ListReadableProjectIDsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listReadableProjectIDs, arg.UserID, arg.IsAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -114,45 +50,45 @@ func (q *Queries) ListReadableCategoryIDs(ctx context.Context, arg ListReadableC
 	return items, nil
 }
 
-const listVisibleCategories = `-- name: ListVisibleCategories :many
+const listVisibleProjects = `-- name: ListVisibleProjects :many
 SELECT
     c.id, c.name, c.slug, c.owner_id,
     CAST(COALESCE(u.username, '') AS TEXT) AS owner_username,
     CAST(c.owner_id = ?1 AS INTEGER) AS owned,
     CAST(EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id
     ) AS INTEGER) AS role_view,
     CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_read = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
     ) AS INTEGER) AS can_read,
     CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id AND cp.can_write = 1
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_write = 1
     ) AS INTEGER) AS can_write,
-    (SELECT COUNT(*) FROM documents d WHERE d.category_id = c.id AND d.archived_at IS NULL) AS document_count
-FROM categories c
+    (SELECT COUNT(*) FROM documents d WHERE d.project_id = c.id AND d.archived_at IS NULL) AS document_count
+FROM projects c
 LEFT JOIN users u ON u.id = c.owner_id
 WHERE (0 = CAST(?3 AS INTEGER) OR c.id = ?3)
   AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM category_permissions cp
+        SELECT 1 FROM project_permissions cp
         JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.category_id = c.id
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id
   ))
 ORDER BY owned DESC, c.name, c.id
 `
 
-type ListVisibleCategoriesParams struct {
+type ListVisibleProjectsParams struct {
 	UserID  int64 `json:"user_id"`
 	IsAdmin int64 `json:"is_admin"`
 	OnlyID  int64 `json:"only_id"`
 }
 
-type ListVisibleCategoriesRow struct {
+type ListVisibleProjectsRow struct {
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
 	Slug          string `json:"slug"`
@@ -166,17 +102,17 @@ type ListVisibleCategoriesRow struct {
 }
 
 // The visible set (owned + any role binding; admin: all) with the
-// per-category flags the sidebar needs. only_id (0 = all) restricts it to one
-// category. Sorted owned first, then by name (NOCASE column collation).
-func (q *Queries) ListVisibleCategories(ctx context.Context, arg ListVisibleCategoriesParams) ([]ListVisibleCategoriesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listVisibleCategories, arg.UserID, arg.IsAdmin, arg.OnlyID)
+// per-project flags the sidebar needs. only_id (0 = all) restricts it to one
+// project. Sorted owned first, then by name (NOCASE column collation).
+func (q *Queries) ListVisibleProjects(ctx context.Context, arg ListVisibleProjectsParams) ([]ListVisibleProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listVisibleProjects, arg.UserID, arg.IsAdmin, arg.OnlyID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListVisibleCategoriesRow{}
+	items := []ListVisibleProjectsRow{}
 	for rows.Next() {
-		var i ListVisibleCategoriesRow
+		var i ListVisibleProjectsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -200,4 +136,68 @@ func (q *Queries) ListVisibleCategories(ctx context.Context, arg ListVisibleCate
 		return nil, err
 	}
 	return items, nil
+}
+
+const projectAccess = `-- name: ProjectAccess :one
+
+SELECT
+    CAST(c.owner_id = ?1 AS INTEGER) AS owned,
+    CAST(EXISTS (
+        SELECT 1 FROM project_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id
+    ) AS INTEGER) AS role_view,
+    CAST(EXISTS (
+        SELECT 1 FROM project_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
+    ) AS INTEGER) AS role_read,
+    CAST(EXISTS (
+        SELECT 1 FROM project_permissions cp
+        JOIN user_roles ur ON ur.role_id = cp.role_id
+        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_write = 1
+    ) AS INTEGER) AS role_write
+FROM projects c
+WHERE c.id = ?2
+`
+
+type ProjectAccessParams struct {
+	UserID    int64 `json:"user_id"`
+	ProjectID int64 `json:"project_id"`
+}
+
+type ProjectAccessRow struct {
+	Owned     int64 `json:"owned"`
+	RoleView  int64 `json:"role_view"`
+	RoleRead  int64 `json:"role_read"`
+	RoleWrite int64 `json:"role_write"`
+}
+
+// RBAC: the visible / readable / writable project sets. These are the
+// canonical access predicates (see AGENTS.md "Permissions"); every list that
+// must be permission-filtered uses one of them on projects c, for a user U
+// with admin flag A:
+//
+//	visible:   A OR c.owner_id = U OR <a role of U has any binding on c>
+//	           (the project and its document titles: sidebar, doc lists)
+//	readable:  A OR c.owner_id = U OR <a role of U grants can_read on c>
+//	           (document content: search, backup, archive, attachments)
+//	writable:  A OR c.owner_id = U OR <a role of U grants can_write on c>
+//	manage:    A OR c.owner_id = U
+//
+// A project_permissions row is itself the view grant: can_read = 0 with
+// can_write = 0 is a view-only binding (titles, no content).
+//
+// Go callers go through internal/rbac, never these queries directly.
+// Access flags of one project for one user (no row = project does not exist).
+func (q *Queries) ProjectAccess(ctx context.Context, arg ProjectAccessParams) (ProjectAccessRow, error) {
+	row := q.db.QueryRowContext(ctx, projectAccess, arg.UserID, arg.ProjectID)
+	var i ProjectAccessRow
+	err := row.Scan(
+		&i.Owned,
+		&i.RoleView,
+		&i.RoleRead,
+		&i.RoleWrite,
+	)
+	return i, err
 }

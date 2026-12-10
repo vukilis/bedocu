@@ -70,7 +70,7 @@ image platform="":
       echo "docker load -i tmp/image-$arch.tar"
     fi
 
-# Go benchmarks for the hot endpoints (document save, document and category lists).
+# Go benchmarks for the hot endpoints (document save, document and project lists).
 bench:
     cd backend && go test ./internal/httpapi -run '^$' -bench . -benchmem
 

@@ -26,10 +26,10 @@ const LABELS: Record<string, string> = {
   "document/share_create": "Created a public link",
   "document/share_revoke": "Revoked a public link",
   "document/share_expire": "A public link expired",
-  "category/create": "Created a category",
-  "category/rename": "Renamed a category",
-  "category/delete": "Deleted a category",
-  "category/folder_rename": "Renamed a folder",
+  "project/create": "Created a project",
+  "project/rename": "Renamed a project",
+  "project/delete": "Deleted a project",
+  "project/folder_rename": "Renamed a folder",
   "settings/profile_update": "Updated the profile",
   "settings/username_change": "Changed the username",
   "settings/password_change": "Changed the password",
@@ -52,9 +52,9 @@ const LABELS: Record<string, string> = {
   "admin/role_create": "Created a role",
   "admin/role_update": "Renamed a role",
   "admin/role_delete": "Deleted a role",
-  "admin/binding_set": "Granted a role access to a category",
-  "admin/binding_delete": "Removed a role's access to a category",
-  "admin/category_transfer": "Transferred a category",
+  "admin/binding_set": "Granted a role access to a project",
+  "admin/binding_delete": "Removed a role's access to a project",
+  "admin/project_transfer": "Transferred a project",
   "admin/share_revoke": "Revoked a public link",
 };
 
@@ -96,7 +96,7 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
   const roles = list(m.roles);
   if (roles) parts.push(`roles: ${roles.join(", ")}`);
   if (typeof m.reason === "string") parts.push(m.reason.replaceAll("_", " "));
-  if (typeof m.from_folder === "string" || typeof m.from_category_id === "number")
+  if (typeof m.from_folder === "string" || typeof m.from_project_id === "number")
     parts.push("moved");
   if (m.autosave === true) parts.push("autosave");
   if (e.action === "lock_takeover" && str(m.from)) parts.push(`from @${str(m.from)}`);
@@ -115,8 +115,8 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     parts.push(plural(m.documents, "document"));
     if (typeof m.attachments === "number") parts.push(plural(m.attachments, "attachment"));
   }
-  if (typeof m.categories_transferred === "number" && m.categories_transferred > 0) {
-    parts.push(`${plural(m.categories_transferred, "category", "categories")} transferred`);
+  if (typeof m.projects_transferred === "number" && m.projects_transferred > 0) {
+    parts.push(`${plural(m.projects_transferred, "project", "projects")} transferred`);
   }
   if (typeof m.can_write === "boolean") {
     parts.push(

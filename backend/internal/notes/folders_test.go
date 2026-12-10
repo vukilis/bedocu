@@ -22,13 +22,13 @@ func (e *env) exists(t *testing.T, rel string) bool {
 func TestDocumentFolders(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Backend")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Backend")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Create in a folder: input is slugified per segment.
-	auth, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Folder: " API docs / v2 ", Title: "Auth", Content: "a"})
+	auth, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Folder: " API docs / v2 ", Title: "Auth", Content: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,14 +40,14 @@ func TestDocumentFolders(t *testing.T) {
 	}
 
 	// The same title in another folder keeps its slug; in the same folder it is suffixed.
-	root, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Title: "Auth", Content: "r"})
+	root, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Auth", Content: "r"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if root.Folder != "" || root.Path != "backend/auth.md" {
 		t.Fatalf("root doc folder/path = %q / %q", root.Folder, root.Path)
 	}
-	dup, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Folder: "api-docs/v2", Title: "Auth", Content: "d"})
+	dup, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Folder: "api-docs/v2", Title: "Auth", Content: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,12 +56,12 @@ func TestDocumentFolders(t *testing.T) {
 	}
 
 	// Invalid folder input is rejected before touching the disk.
-	if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Folder: "a/../b", Title: "x"}); err == nil {
+	if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Folder: "a/../b", Title: "x"}); err == nil {
 		t.Fatal("folder with .. accepted")
 	}
 
 	// Moving to another folder moves the file; the emptied folders are pruned.
-	moved, err := e.svc.UpdateDocument(ctx, e.user, dup.ID, dup.Version, UpdateInput{CategoryID: cat.ID, Folder: strPtr("guides"), Title: "Auth", Content: "d"})
+	moved, err := e.svc.UpdateDocument(ctx, e.user, dup.ID, dup.Version, UpdateInput{ProjectID: cat.ID, Folder: strPtr("guides"), Title: "Auth", Content: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestDocumentFolders(t *testing.T) {
 	}
 
 	// Folder nil keeps the folder; a title-only change stays in the folder.
-	renamed, err := e.svc.UpdateDocument(ctx, e.user, auth.ID, auth.Version, UpdateInput{CategoryID: cat.ID, Title: "Login", Content: "a"})
+	renamed, err := e.svc.UpdateDocument(ctx, e.user, auth.ID, auth.Version, UpdateInput{ProjectID: cat.ID, Title: "Login", Content: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestDocumentFolders(t *testing.T) {
 		t.Fatalf("renamed path = %q", renamed.Path)
 	}
 	// Moving the last document out to the root prunes api-docs/v2 and api-docs.
-	toRoot, err := e.svc.UpdateDocument(ctx, e.user, renamed.ID, renamed.Version, UpdateInput{CategoryID: cat.ID, Folder: strPtr(""), Title: "Login", Content: "a"})
+	toRoot, err := e.svc.UpdateDocument(ctx, e.user, renamed.ID, renamed.Version, UpdateInput{ProjectID: cat.ID, Folder: strPtr(""), Title: "Login", Content: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +95,11 @@ func TestDocumentFolders(t *testing.T) {
 		t.Fatal("empty folders not pruned")
 	}
 	if !e.exists(t, "backend") {
-		t.Fatal("category directory was pruned")
+		t.Fatal("project directory was pruned")
 	}
 
 	// No-op save with the same folder keeps the version.
-	same, err := e.svc.UpdateDocument(ctx, e.user, moved.ID, moved.Version, UpdateInput{CategoryID: cat.ID, Folder: strPtr("Guides"), Title: "Auth", Content: "d"})
+	same, err := e.svc.UpdateDocument(ctx, e.user, moved.ID, moved.Version, UpdateInput{ProjectID: cat.ID, Folder: strPtr("Guides"), Title: "Auth", Content: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,30 +125,30 @@ func TestDocumentFolders(t *testing.T) {
 	}
 }
 
-func TestDeleteCategoryRemovesEmptyFolders(t *testing.T) {
+func TestDeleteProjectRemovesEmptyFolders(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Tmp")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Tmp")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(e.root, "tmp", "a", "b"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.DeleteCategory(ctx, cat.ID); err != nil {
+	if err := e.svc.DeleteProject(ctx, cat.ID); err != nil {
 		t.Fatalf("delete with empty folders: %v", err)
 	}
 	if e.exists(t, "tmp") {
-		t.Fatal("category dir still there")
+		t.Fatal("project dir still there")
 	}
 
-	// An untracked file in a folder keeps the category.
-	cat2, err := e.svc.CreateCategory(ctx, e.user, "Keep")
+	// An untracked file in a folder keeps the project.
+	cat2, err := e.svc.CreateProject(ctx, e.user, "Keep")
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(e.root, "keep", "a", "notes.txt"), "x")
-	if err := e.svc.DeleteCategory(ctx, cat2.ID); !errors.Is(err, ErrNotEmpty) {
+	if err := e.svc.DeleteProject(ctx, cat2.ID); !errors.Is(err, ErrNotEmpty) {
 		t.Fatalf("delete with untracked file: err = %v, want ErrNotEmpty", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestDeleteCategoryRemovesEmptyFolders(t *testing.T) {
 func TestReconcileFolders(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Docs")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Docs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,13 +214,13 @@ func TestReconcileFolders(t *testing.T) {
 func TestRenameFolder(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	cat, err := e.svc.CreateCategory(ctx, e.user, "Docs")
+	cat, err := e.svc.CreateProject(ctx, e.user, "Docs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	mk := func(folder, title string) Document {
 		t.Helper()
-		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{CategoryID: cat.ID, Folder: folder, Title: title, Content: title})
+		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Folder: folder, Title: title, Content: title})
 		if err != nil {
 			t.Fatal(err)
 		}
