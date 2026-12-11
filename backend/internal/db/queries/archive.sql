@@ -5,7 +5,10 @@
 -- permissions.sql), newest archived first, keyset-paginated by
 -- (archived_at, id). project_id = 0: every readable project; before_id = 0:
 -- the first page. updated_by is who archived it (ArchiveDocument sets it).
-SELECT d.id, d.project_id, d.folder, d.title, d.slug,
+SELECT d.id, d.project_id, d.collection_id, d.folder,
+       CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
+       d.title, d.slug,
        CAST(d.archived_at AS INTEGER) AS archived_at,
        d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
@@ -17,6 +20,7 @@ SELECT d.id, d.project_id, d.folder, d.title, d.slug,
        ) AS INTEGER) AS can_write
 FROM documents d
 JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.archived_at IS NOT NULL
   AND (0 = CAST(sqlc.arg(project_id) AS INTEGER) OR d.project_id = sqlc.arg(project_id))

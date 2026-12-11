@@ -3,13 +3,14 @@ import { DOCS_PREFIX, documentSplat } from "@/lib/doc-path";
 
 interface LinkableDocument {
   id: number;
-  folder: string;
+  /** Directory relative to the project: [<collection>/][<folder>]. */
+  dir: string;
   slug: string;
 }
 
 /**
  * Router options for a note at its readable path
- * (/docs/<project>/[<folder>/...]<doc>, `?edit=true` for the editor). The id
+ * (/docs/<project>/[<collection>/[<folder>/...]]<doc>, `?edit=true` for the editor). The id
  * rides along in history state, so the entry still opens the note after a
  * rename or move, and the open page can follow it to the new path.
  */
@@ -18,7 +19,7 @@ export function documentLink(doc: LinkableDocument, projectSlug: string, edit = 
   return {
     to: "/docs/$" as const,
     params: {
-      _splat: documentSplat({ project: projectSlug, folder: doc.folder, slug: doc.slug }),
+      _splat: documentSplat({ project: projectSlug, dir: doc.dir, slug: doc.slug }),
     },
     search,
     state: { docId: doc.id },

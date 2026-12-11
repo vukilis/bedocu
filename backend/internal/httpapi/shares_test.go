@@ -189,7 +189,7 @@ func TestPublicShareAttachments(t *testing.T) {
 	linked, unlinked, fenced := up("a.png"), up("b.png"), up("c.png")
 	content := "![a](../" + linked.Path + ")\n\n```\n![c](../" + fenced.Path + ")\n```\n"
 	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"project_id":%d,"folder":"sub","title":"Gallery","content":%s}`, cat.ID, jsonString(content)))
+		fmt.Sprintf(`{%s,"title":"Gallery","content":%s}`, e.locationJSON(t, cat.ID, "sub"), jsonString(content)))
 	wantStatus(t, rec, http.StatusCreated, "")
 	doc := decodeBody[DocumentResponse](t, rec)
 	s := decodeBody[ShareResponse](t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/documents/%d/shares", doc.ID), `{}`))

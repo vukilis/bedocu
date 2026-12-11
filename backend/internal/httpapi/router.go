@@ -113,6 +113,7 @@ func NewRouter(d Deps) http.Handler {
 	if d.Notes != nil && d.RBAC != nil {
 		registerProjectRoutes(api, d)
 		registerDocumentRoutes(api, d)
+		registerCollectionRoutes(api, d)
 		registerVersionRoutes(api, d)
 		registerArchiveRoutes(api, d)
 		registerRefRoutes(api, d)
@@ -156,7 +157,6 @@ func NewRouter(d Deps) http.Handler {
 	}
 	// Unauthenticated: public share API + the /s/<token> page (404 when off).
 	registerPublicRoutes(mux, d, spa)
-	registerDeprecatedCategoryAliases(api)
 
 	mux.Handle("/api/", protectAPI(api, d))
 

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useProjects } from "@/lib/api/projects";
 import { useBacklinks } from "@/lib/api/refs";
+import { locationLabel } from "@/lib/location-label";
 import { documentLink } from "./links";
 
 /**
@@ -38,7 +39,11 @@ export function BacklinksButton({ docId }: { docId: number }) {
                 >
                   <span className="block truncate font-medium">{b.title || "Untitled"}</span>
                   <span className="block truncate text-muted-foreground text-xs">
-                    {b.folder ? `${cat.name} / ${b.folder}` : cat.name}
+                    {locationLabel({
+                      projectName: cat.name,
+                      collectionName: b.collection_name,
+                      folder: b.folder,
+                    })}
                   </span>
                 </Link>
               </li>

@@ -144,8 +144,10 @@ const maxFolderInput = 1024
 
 // CleanFolder turns user input such as "API docs / v2" into a folder path
 // as stored in documents.folder ("api-docs/v2"): segments are slugified and
-// empty ones dropped, so "" or "/" mean the project root. ".." is refused.
-func CleanFolder(s string) (string, error) {
+// empty ones dropped, so "" or "/" mean the collection root. ".." is refused.
+func CleanFolder(s string) (string, error) { return cleanSlugPath(s, MaxFolderDepth) }
+
+func cleanSlugPath(s string, maxDepth int) (string, error) {
 	s = strings.TrimSpace(s)
 	if !utf8.ValidString(s) {
 		return "", invalid("folder is not valid UTF-8")
@@ -167,7 +169,7 @@ func CleanFolder(s string) (string, error) {
 		}
 		parts = append(parts, Slugify(p, "folder"))
 	}
-	if len(parts) > MaxFolderDepth {
+	if len(parts) > maxDepth {
 		return "", invalid("folder is nested deeper than %d levels", MaxFolderDepth)
 	}
 	return strings.Join(parts, "/"), nil
@@ -415,13 +417,12 @@ func (s *Service) removeEmptyDirs(rel string, depth int) {
 }
 
 // pruneEmptyFolders removes the folder directories above the file rel that
-// became empty, up to but excluding the project directory (active or
-// archive). Caller holds mu.
+// became empty. It stops at the collection directory of an active note (a
+// collection's directory stays while its row exists) and at the project
+// directory under the archive. Caller holds mu.
 func (s *Service) pruneEmptyFolders(ctx context.Context, rel string) {
-	keep := 1 // <cat>/...
-	if strings.HasPrefix(rel, ArchiveDir+"/") {
-		keep = 2 // .archive/<cat>/...
-	}
+	// <project>/<collection>/... and .archive/<project>/...: two slashes.
+	const keep = 2
 	for dir := path.Dir(rel); strings.Count(dir, "/") >= keep; dir = path.Dir(dir) {
 		if err := s.store.Remove(dir); err != nil {
 			if !isNotEmpty(err) {
@@ -434,24 +435,25 @@ func (s *Service) pruneEmptyFolders(ctx context.Context, rel string) {
 
 // ---------------------------------------------------------------- documents
 
-// allocDocSlug returns the first free document slug base, base-2, ... in
-// folder of project catID (directory catSlug). keep, if non-empty, is the
-// document's current slug in that folder and is returned when it matches
-// base. Caller holds mu.
-func (s *Service) allocDocSlug(ctx context.Context, catID int64, catSlug, folder, base, keep string) (string, error) {
+// allocDocSlug returns the first free document slug base, base-2, ... at
+// place p. keep, if non-empty, is the document's current slug there and is
+// returned when it matches base. Caller holds mu.
+func (s *Service) allocDocSlug(ctx context.Context, p place, base, keep string) (string, error) {
 	if keep != "" && slugMatches(keep, base) {
 		return keep, nil
 	}
 	for n := 1; n < maxSuffix; n++ {
 		cand := withSuffix(base, n)
-		taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{ProjectID: catID, Folder: folder, Slug: cand})
+		taken, err := s.db.Read.DocumentSlugTaken(ctx, gen.DocumentSlugTakenParams{
+			ProjectID: p.project.ID, CollectionKey: p.collectionKey(), Folder: p.folder, Slug: cand,
+		})
 		if err != nil {
 			return "", fmt.Errorf("doc slug taken: %w", err)
 		}
 		if taken {
 			continue
 		}
-		rel, err := DocumentRel(catSlug, folder, cand)
+		rel, err := DocumentRel(p.project.Slug, p.dir, cand)
 		if err != nil {
 			return "", err
 		}
@@ -498,12 +500,12 @@ func (s *Service) DocumentMeta(ctx context.Context, id int64) (gen.GetDocumentRo
 }
 
 // ResolvePath finds the active document a readable /docs/... link names:
-// the one at (catSlug, folder, docSlug) now, else the last one that lived
+// the one at (projectSlug, dir, docSlug) now, else the last one that lived
 // there before a rename or move (document_paths). It returns the document's
 // id and project for the caller's permission check; an invalid path is
 // ErrNotFound, like an unknown one.
-func (s *Service) ResolvePath(ctx context.Context, catSlug, folder, docSlug string) (id, projectID int64, err error) {
-	rel, err := DocumentRel(catSlug, folder, docSlug)
+func (s *Service) ResolvePath(ctx context.Context, projectSlug, dir, docSlug string) (id, projectID int64, err error) {
+	rel, err := DocumentRel(projectSlug, dir, docSlug)
 	if err != nil {
 		return 0, 0, ErrNotFound
 	}
@@ -583,11 +585,10 @@ func (s *Service) ListDocuments(ctx context.Context, projectID int64, cursor str
 
 // CreateInput is the input of CreateDocument.
 type CreateInput struct {
-	ProjectID int64
-	// Folder is raw user input ("API docs/v2"); see CleanFolder.
-	Folder  string
-	Title   string
-	Content string
+	// Location: Folder is raw user input ("API docs/v2"); see CleanFolder.
+	Location Location
+	Title    string
+	Content  string
 	// Quiet: mentions notify nobody (backup import).
 	Quiet bool
 }
@@ -608,25 +609,25 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	if err := s.checkContent(in.Content); err != nil {
 		return Document{}, err
 	}
-	folder, err := CleanFolder(in.Folder)
-	if err != nil {
+	loc := in.Location
+	if loc.Folder, err = CleanFolder(loc.Folder); err != nil {
 		return Document{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cat, err := s.db.Read.GetProject(ctx, in.ProjectID)
+	p, err := resolveLocation(ctx, s.db.Read, loc)
 	if err != nil {
-		return Document{}, notFound(err)
+		return Document{}, err
 	}
 	if slugBase == "" {
 		slugBase = Slugify(title, "untitled")
 	}
-	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, slugBase, "")
+	slug, err := s.allocDocSlug(ctx, p, slugBase, "")
 	if err != nil {
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}
-	rel, err := DocumentRel(cat.Slug, folder, slug)
+	rel, err := DocumentRel(p.project.Slug, p.dir, slug)
 	if err != nil {
 		return Document{}, err
 	}
@@ -647,15 +648,15 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
-			ProjectID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
-			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
+			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Path: rel,
+			UserID: uid, Now: now, ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 		})
 		if err != nil {
 			return err
 		}
 		if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
-			ProjectID: &cat.ID, Folder: &folder,
+			ProjectID: &p.project.ID, Dir: &p.dir,
 		}); err != nil {
 			return err
 		}
@@ -676,27 +677,20 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 
 // UpdateInput is the input of UpdateDocument.
 type UpdateInput struct {
-	ProjectID int64
-	// Folder is raw user input (see CleanFolder); nil keeps the current folder.
-	Folder  *string
-	Title   string
-	Content string
+	// Location is where the document goes (Folder is raw user input, see
+	// CleanFolder); nil keeps the current location.
+	Location *Location
+	Title    string
+	Content  string
 	// Autosave: snapshot a version only if the newest one is older than
 	// Options.VersionInterval (explicit saves always snapshot changed content).
 	Autosave bool
-	// From is the location Content was written for (its relative attachment
-	// links resolve from there); nil means the document's current location.
-	// RestoreVersion sets it to the version's location.
-	From *Location
+	// From is where Content was written (its relative attachment links
+	// resolve from there); nil means the document's current location.
+	// RestoreVersion sets it to the version's project and dir.
+	From *Origin
 	// Quiet: mentions and subscriptions notify nobody (backup import).
 	Quiet bool
-}
-
-// Location is where a document's content lives: a project and a folder
-// inside it ("" = the project root).
-type Location struct {
-	ProjectID int64
-	Folder    string
 }
 
 // UpdateDocument saves a document if it is still at expectedVersion
@@ -715,13 +709,13 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	if err := s.checkContent(in.Content); err != nil {
 		return Document{}, err
 	}
-	var newFolder *string
-	if in.Folder != nil {
-		f, err := CleanFolder(*in.Folder)
-		if err != nil {
+	var target *Location
+	if in.Location != nil {
+		loc := *in.Location
+		if loc.Folder, err = CleanFolder(loc.Folder); err != nil {
 			return Document{}, err
 		}
-		newFolder = &f
+		target = &loc
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -733,36 +727,35 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	if cur.Version != expectedVersion {
 		return Document{}, &ConflictError{Current: cur}
 	}
-	folder := cur.Folder
-	if newFolder != nil {
-		folder = *newFolder
+	if target == nil {
+		target = &Location{ProjectID: cur.ProjectID, CollectionID: cur.CollectionID, Folder: cur.Folder}
 	}
-	from := Location{ProjectID: cur.ProjectID, Folder: cur.Folder}
+	p, err := resolveLocation(ctx, s.db.Read, *target)
+	if err != nil {
+		return Document{}, err
+	}
+	from := Origin{ProjectID: cur.ProjectID, Dir: cur.Dir}
 	if in.From != nil {
 		from = *in.From
 	}
-	// Content written for another folder gets its relative attachment links
-	// rebased; for another project, the linked files are copied along below
-	// (the originals stay: other documents may link to them).
+	// Content written for another directory gets its relative attachment
+	// links rebased (by depth); for another project, the linked files are
+	// copied along below (the originals stay: other documents may link to them).
 	var linked []string
-	if folder != from.Folder || in.ProjectID != from.ProjectID {
-		in.Content, linked = RebaseAttachmentLinks(in.Content, from.Folder, folder)
-	}
-	cat, err := s.db.Read.GetProject(ctx, in.ProjectID)
-	if err != nil {
-		return Document{}, notFound(err)
+	if p.dir != from.Dir || p.project.ID != from.ProjectID {
+		in.Content, linked = RebaseAttachmentLinks(in.Content, from.Dir, p.dir)
 	}
 	// Note links: rebased like attachment links, and healed when they point
 	// at a path a note has left.
-	toDir, err := FolderRel(cat.Slug, folder)
+	toDir, err := DirRel(p.project.Slug, p.dir)
 	if err != nil {
 		return Document{}, err
 	}
 	fromDir := toDir
 	if from.ProjectID == cur.ProjectID {
-		fromDir, err = FolderRel(strings.SplitN(cur.Path, "/", 2)[0], from.Folder)
+		fromDir, err = DirRel(strings.SplitN(cur.Path, "/", 2)[0], from.Dir)
 	} else if fc, ferr := s.db.Read.GetProject(ctx, from.ProjectID); ferr == nil {
-		fromDir, err = FolderRel(fc.Slug, from.Folder)
+		fromDir, err = DirRel(fc.Slug, from.Dir)
 	} else if !errors.Is(ferr, sql.ErrNoRows) {
 		err = ferr
 	}
@@ -777,13 +770,14 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	}
 	data := []byte(in.Content)
 	hash := hashContent(data)
-	if title == cur.Title && in.ProjectID == cur.ProjectID && folder == cur.Folder && hash == cur.ContentHash && !cur.Missing {
+	sameLocation := p.project.ID == cur.ProjectID && sameID(p.collectionID(), cur.CollectionID) && p.folder == cur.Folder
+	if title == cur.Title && sameLocation && hash == cur.ContentHash && !cur.Missing {
 		// Nothing to save; keep the version. An explicit save still records a
 		// snapshot if autosaves skipped this content (snapshotVersion dedups).
 		if !in.Autosave {
 			err := s.db.WithTx(ctx, func(q *gen.Queries) error {
 				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false,
-					Location{ProjectID: cur.ProjectID, Folder: cur.Folder})
+					Origin{ProjectID: cur.ProjectID, Dir: cur.Dir})
 			})
 			if err != nil {
 				return Document{}, fmt.Errorf("update document: snapshot: %w", err)
@@ -793,21 +787,21 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	}
 
 	keep := ""
-	if cat.ID == cur.ProjectID && folder == cur.Folder {
+	if sameLocation {
 		keep = cur.Slug
 	}
-	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, folder, Slugify(title, "untitled"), keep)
+	slug, err := s.allocDocSlug(ctx, p, Slugify(title, "untitled"), keep)
 	if err != nil {
 		return Document{}, fmt.Errorf("update document: %w", err)
 	}
-	rel, err := DocumentRel(cat.Slug, folder, slug)
+	rel, err := DocumentRel(p.project.Slug, p.dir, slug)
 	if err != nil {
 		return Document{}, err
 	}
 	moved := rel != cur.Path
 
 	var attachments, copied []string
-	if cat.ID != from.ProjectID && len(linked) > 0 {
+	if p.project.ID != from.ProjectID && len(linked) > 0 {
 		oldCat, err := s.db.Read.GetProject(ctx, from.ProjectID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows) && in.From != nil:
@@ -815,7 +809,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		case err != nil:
 			return Document{}, fmt.Errorf("update document: %w", err)
 		default:
-			if attachments, copied, err = s.copyLinkedAttachments(ctx, oldCat, cat, linked); err != nil {
+			if attachments, copied, err = s.copyLinkedAttachments(ctx, oldCat, p.project, linked); err != nil {
 				return Document{}, fmt.Errorf("update document: %w", err)
 			}
 		}
@@ -850,7 +844,8 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	newVersion := cur.Version + 1
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
-			ProjectID: cat.ID, Folder: folder, Slug: slug, Title: title, Path: rel, UserID: uid, Now: now,
+			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Path: rel,
+			UserID: uid, Now: now,
 			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 			ID: id, ExpectedVersion: expectedVersion,
 		})
@@ -862,7 +857,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		}
 		for _, name := range attachments {
 			if err := q.CopyAttachmentToProject(ctx, gen.CopyAttachmentToProjectParams{
-				ToProjectID: cat.ID, DocumentID: &id, Now: now, FromProjectID: from.ProjectID, StoredName: name,
+				ToProjectID: p.project.ID, DocumentID: &id, Now: now, FromProjectID: from.ProjectID, StoredName: name,
 			}); err != nil {
 				return err
 			}
@@ -883,8 +878,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 				return err
 			}
 		}
-		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave,
-			Location{ProjectID: cat.ID, Folder: folder})
+		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave, p.origin())
 	})
 	if err != nil {
 		restore()
@@ -917,12 +911,12 @@ func actorOf(uid *int64, quiet bool) *int64 {
 }
 
 // MoveDocument moves a document at expectedVersion (otherwise *ConflictError)
-// to another project and/or folder, keeping its title and content (apart
-// from the rebased attachment links, see UpdateDocument). A move alone is not a
-// content edit, so the version snapshot follows the autosave rule. folder is
-// raw user input (see CleanFolder). A document whose file is missing can't be
-// moved. The caller has checked write access to both projects.
-func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion, projectID int64, folder string) (Document, error) {
+// to loc (another project, collection and/or folder), keeping its title and
+// content (apart from the rebased links, see UpdateDocument). A move alone is
+// not a content edit, so the version snapshot follows the autosave rule.
+// loc.Folder is raw user input (see CleanFolder). A document whose file is
+// missing can't be moved. The caller has checked write access to both projects.
+func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion int64, loc Location) (Document, error) {
 	cur, err := s.GetDocument(ctx, id)
 	if err != nil {
 		return Document{}, err
@@ -936,7 +930,7 @@ func (s *Service) MoveDocument(ctx context.Context, userID, id, expectedVersion,
 	// UpdateDocument re-checks the version under the write lock, so a save
 	// between here and there is a conflict, never a lost edit.
 	return s.UpdateDocument(ctx, userID, id, expectedVersion, UpdateInput{
-		ProjectID: projectID, Folder: &folder, Title: cur.Title, Content: cur.Content, Autosave: true,
+		Location: &loc, Title: cur.Title, Content: cur.Content, Autosave: true,
 	})
 }
 
@@ -945,8 +939,8 @@ var errStaleRow = errors.New("document row changed concurrently")
 // snapshotVersion records a document_versions row per AGENTS.md: skip if the
 // content equals the newest version; on autosave also skip if the newest
 // version is younger than VersionInterval. Then prune to MaxVersionsPerDoc.
-// loc is where content was written, so a restore can rebase its links.
-func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, loc Location) error {
+// at is where content was written, so a restore can rebase its links.
+func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, at Origin) error {
 	last, err := q.LatestDocumentVersion(ctx, docID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -962,7 +956,7 @@ func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, ve
 	}
 	if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 		DocumentID: docID, Version: version, Title: title, Content: content, ContentHash: hash, UserID: uid, Now: now,
-		ProjectID: &loc.ProjectID, Folder: &loc.Folder,
+		ProjectID: &at.ProjectID, Dir: &at.Dir,
 	}); err != nil {
 		return err
 	}
@@ -977,7 +971,8 @@ func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, ve
 }
 
 // ArchiveDocument moves an active document to
-// notes/.archive/<cat>/[<folder>/]<doc>.md and sets archived_at. The caller has checked write access.
+// notes/.archive/<project>/[<dir>/]<doc>.md and sets archived_at (the
+// collection and folder stay in the row, so a restore puts it back). The caller has checked write access.
 func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -993,13 +988,13 @@ func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
 	if err != nil {
 		return fmt.Errorf("archive document: %w", err)
 	}
-	// Free archive path: .archive/<cat>/<folder>/<slug>.md, -2, -3, ... if taken.
+	// Free archive path: .archive/<project>/<dir>/<slug>.md, -2, -3, ... if taken.
 	var dest string
 	for n := 1; ; n++ {
 		if n >= maxSuffix {
 			return fmt.Errorf("archive document: no free archive path for %q", row.Slug)
 		}
-		cand, err := ArchiveRel(cat.Slug, row.Folder, withSuffix(row.Slug, n))
+		cand, err := ArchiveRel(cat.Slug, row.Dir, withSuffix(row.Slug, n))
 		if err != nil {
 			return err
 		}

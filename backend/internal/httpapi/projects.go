@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
@@ -48,7 +47,6 @@ func registerProjectRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("PATCH /api/v1/projects/{id}", handleRenameProject(d))
 	api.HandleFunc("DELETE /api/v1/projects/{id}", handleDeleteProject(d))
 	api.HandleFunc("GET /api/v1/projects/{id}/documents", handleListProjectDocuments(d))
-	api.HandleFunc("POST /api/v1/projects/{id}/folders/rename", handleRenameFolder(d))
 }
 
 // pathID parses the {id} path value; ok=false means a 404 was written.
@@ -110,8 +108,14 @@ func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string
 		WriteError(w, http.StatusConflict, CodeProjectNameTaken, "you already have a project with this name")
 	case errors.Is(err, notes.ErrNotEmpty):
 		WriteError(w, http.StatusConflict, CodeProjectNotEmpty, "the project still has documents (including archived ones) or other files")
+	case errors.Is(err, notes.ErrCollectionNameTaken):
+		WriteError(w, http.StatusConflict, CodeCollectionNameTaken, "the project already has a collection with this name")
+	case errors.Is(err, notes.ErrCollectionNotEmpty):
+		WriteError(w, http.StatusConflict, CodeCollectionNotEmpty, "the collection still has documents (including archived ones) or other files")
 	case errors.Is(err, notes.ErrFolderTaken):
 		WriteError(w, http.StatusConflict, CodeFolderTaken, "a folder with this name already exists here")
+	case errors.Is(err, notes.ErrInvalidLocation):
+		WriteError(w, http.StatusBadRequest, CodeInvalidLocation, "the collection is not part of the project, or a folder has no collection")
 	case errors.As(err, &inv):
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, inv.Msg)
 	default:
@@ -202,51 +206,6 @@ func handleRenameProject(d Deps) http.HandlerFunc {
 	}
 }
 
-// RenameFolderRequest is the body of POST /projects/{id}/folders/rename.
-type RenameFolderRequest struct {
-	Folder string `json:"folder"` // current path, e.g. "api/v2"
-	Name   string `json:"name"`   // new last segment, slugified ("V 3" → "v-3")
-}
-
-// RenameFolderResponse carries the folder's new path.
-// Keep in sync with RenameFolderResponse in frontend/src/lib/api/types.ts.
-type RenameFolderResponse struct {
-	Folder string `json:"folder"`
-}
-
-// POST /api/v1/projects/{id}/folders/rename: rename a folder's last
-// segment; its documents follow (write access to the project).
-func handleRenameFolder(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := pathID(w, r)
-		if !ok {
-			return
-		}
-		var req RenameFolderRequest
-		if !decodeJSON(w, r, 4<<10, &req) {
-			return
-		}
-		if !authorize(w, r, d, rbac.Write, id) {
-			return
-		}
-		folder, n, err := d.Notes.RenameFolder(r.Context(), id, req.Folder, req.Name)
-		if err != nil {
-			writeNotesError(w, r, d, "rename folder", err)
-			return
-		}
-		if n > 0 {
-			c, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
-			old, _ := notes.CleanFolder(req.Folder)
-			record(d, r, audit.Entry{
-				Category: audit.CatProject, Action: "folder_rename", TargetType: "project", TargetID: audit.ID(id),
-				Meta: map[string]any{"name": c.Name, "old_folder": old, "folder": folder, "documents": n},
-			})
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, RenameFolderResponse{Folder: folder})
-	}
-}
-
 // DELETE /api/v1/projects/{id}: delete if empty (owner or admin).
 func handleDeleteProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +251,8 @@ func handleListProjectDocuments(d Deps) http.HandlerFunc {
 		items := make([]DocumentSummary, len(rows))
 		for i, row := range rows {
 			items[i] = DocumentSummary{
-				ID: row.ID, ProjectID: row.ProjectID, Folder: row.Folder, Title: row.Title, Slug: row.Slug,
+				ID: row.ID, ProjectID: row.ProjectID, CollectionID: row.CollectionID, Folder: row.Folder, Dir: row.Dir,
+				Title: row.Title, Slug: row.Slug,
 				Version: row.Version, UpdatedAt: row.UpdatedAt, UpdatedBy: userRef(row.UpdatedBy, row.UpdatedByUsername),
 			}
 			if d.Locks != nil {
@@ -308,41 +268,4 @@ func handleListProjectDocuments(d Deps) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, DocumentPage{Items: items, NextCursor: nextCursor})
 	}
-}
-
-// registerDeprecatedCategoryAliases keeps the v1 "category" paths working
-// after the rename to "project" (v2.0.0). Each old path is served by the
-// handler of its successor (the request is re-dispatched on api with the
-// path rewritten), so auth, RBAC and the feature gates stay identical, and
-// the response carries Deprecation and Link: rel="successor-version".
-// All aliases live here; they go away when the Hierarchy section ships.
-func registerDeprecatedCategoryAliases(api *http.ServeMux) {
-	aliases := []struct{ pattern, from, to string }{
-		{"/api/v1/categories", "/api/v1/categories", "/api/v1/projects"},
-		{"/api/v1/categories/", "/api/v1/categories/", "/api/v1/projects/"},
-		{"/api/v1/admin/categories", "/api/v1/admin/categories", "/api/v1/admin/projects"},
-		{"/api/v1/admin/categories/", "/api/v1/admin/categories/", "/api/v1/admin/projects/"},
-		{"/api/v1/admin/roles/{id}/categories/{cid}", "/categories/", "/projects/"},
-	}
-	for _, a := range aliases {
-		api.Handle(a.pattern, deprecated(func(old string) string {
-			return strings.Replace(old, a.from, a.to, 1)
-		}, api))
-	}
-}
-
-// deprecated serves a deprecated alias: it marks the response with
-// Deprecation and a Link to the successor path, then hands the request,
-// rewritten to that path, to next.
-func deprecated(successor func(path string) string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := successor(r.URL.Path)
-		w.Header().Set("Deprecation", "true")
-		w.Header().Set("Link", "<"+path+`>; rel="successor-version"`)
-		r2 := r.Clone(r.Context())
-		r2.URL.Path = path
-		r2.URL.RawPath = ""
-		r2.RequestURI = r2.URL.RequestURI()
-		next.ServeHTTP(w, r2)
-	})
 }

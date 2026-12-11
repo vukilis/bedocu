@@ -1,16 +1,16 @@
-import { Link } from "@tanstack/react-router";
-import {
-  ChevronRightIcon,
-  EyeIcon,
-  FileTextIcon,
-  FolderIcon,
-  FolderInputIcon,
-  FolderOpenIcon,
-  FolderPlusIcon,
-  LockIcon,
-  MoreHorizontalIcon,
-  UsersIcon,
-} from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import BriefcaseIcon from "lucide-react/icons/briefcase";
+import ChevronRightIcon from "lucide-react/icons/chevron-right";
+import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
+import EyeIcon from "lucide-react/icons/eye";
+import FileTextIcon from "lucide-react/icons/file-text";
+import FolderIcon from "lucide-react/icons/folder";
+import FolderInputIcon from "lucide-react/icons/folder-input";
+import FolderOpenIcon from "lucide-react/icons/folder-open";
+import FolderPlusIcon from "lucide-react/icons/folder-plus";
+import LayersIcon from "lucide-react/icons/layers";
+import LockIcon from "lucide-react/icons/lock";
+import UsersIcon from "lucide-react/icons/users";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -32,6 +32,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { documentLink, useActiveDocumentId } from "@/features/documents/links";
 import { MoveDocumentDialog } from "@/features/documents/MoveDocumentDialog";
 import { ProjectActionsMenu } from "@/features/projects/ProjectActionsMenu";
+import { useMe } from "@/lib/api/auth";
+import { useCollections, useCreateCollection, useRenameCollection } from "@/lib/api/collections";
 import { useOtherEditor } from "@/lib/api/locks";
 import {
   useProjectDocuments,
@@ -41,9 +43,25 @@ import {
 } from "@/lib/api/projects";
 import type { DocumentSummary, Project, UserRef } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
-import { DocumentDndProvider, useDocumentDrag, useDropTarget } from "./document-dnd";
-import { useExpandedFolders } from "./expanded";
-import { buildFolderTree, type FolderNode, folderAncestors, folderPaths } from "./folder-tree";
+import { CollectionActionsMenu, FolderActionsMenu } from "./CollectionActionsMenu";
+import {
+  DocumentDndProvider,
+  useCollectionDrag,
+  useDocumentDrag,
+  useDropTarget,
+  useFolderDrag,
+} from "./document-dnd";
+import { useExpandedTree } from "./expanded";
+import { joinFolder } from "./folder-move";
+import {
+  buildProjectTree,
+  type CollectionNode,
+  nodeEditors,
+  type TreeNode,
+  treeAncestors,
+  treeKey,
+  treeKeys,
+} from "./folder-tree";
 import { InlineRename } from "./InlineRename";
 
 interface ProjectTreeProps {
@@ -172,6 +190,14 @@ interface ProjectCtx {
   writable: boolean;
 }
 
+/** Shows a row's "⋯" menu on hover/focus (always on touch screens, which have no hover). */
+const revealRowMenu =
+  "absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-has-data-[state=open]/row:opacity-100 pointer-coarse:opacity-100";
+
+/** Row button of a collection or folder. */
+const nodeRowClass =
+  "flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50";
+
 function ProjectItem({
   project,
   open,
@@ -183,6 +209,7 @@ function ProjectItem({
 }) {
   const listId = useId();
   const manage = project.can_manage;
+  const hasMenu = manage || project.can_write;
   // Count and the "⋯" menu share one slot: the count gives way to the menu on
   // hover/focus (touch screens have no hover, so the menu is always shown there).
   const revealMenu =
@@ -190,9 +217,16 @@ function ProjectItem({
   const hideCount =
     "group-hover/cat:opacity-0 group-focus-within/cat:opacity-0 group-has-data-[state=open]/cat:opacity-0 pointer-coarse:opacity-0";
   // Dropping anywhere on the project (header or its root-level rows) moves
-  // a dragged note to the project root; folders inside take precedence.
+  // a dragged note to the project root, or a dragged collection into the
+  // project; collections and folders inside take precedence for notes.
   const drop = useDropTarget(
-    { projectId: project.id, folder: "", label: project.name, writable: project.can_write },
+    {
+      projectId: project.id,
+      collectionId: null,
+      folder: "",
+      label: project.name,
+      writable: project.can_write,
+    },
     open,
     onToggle,
   );
@@ -204,6 +238,8 @@ function ProjectItem({
   };
   const rename = useRowRename(manage);
   const renameProject = useRenameProject();
+  // An input row for a new collection, from the "⋯" menu's New → Collection.
+  const [creating, setCreating] = useState(false);
   const chevron = (
     <ChevronRightIcon
       aria-hidden="true"
@@ -213,6 +249,9 @@ function ProjectItem({
       )}
     />
   );
+  const icon = (
+    <BriefcaseIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+  );
 
   return (
     <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
@@ -220,6 +259,7 @@ function ProjectItem({
         {rename.editing ? (
           <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 pl-1.5">
             {chevron}
+            {icon}
             <InlineRename
               initial={project.name}
               label={`Rename project ${project.name}`}
@@ -239,6 +279,7 @@ function ProjectItem({
             className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 text-left font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             {chevron}
+            {icon}
             <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
               {project.name}
             </span>
@@ -265,45 +306,98 @@ function ProjectItem({
           <span
             className={cn(
               "pointer-events-none px-1 text-muted-foreground text-xs tabular-nums transition-opacity",
-              manage && hideCount,
+              hasMenu && hideCount,
             )}
             aria-hidden="true"
           >
             {project.document_count}
           </span>
-          {manage && (
+          {hasMenu && (
             <div className={cn("opacity-0 transition-opacity", revealMenu)}>
-              <ProjectActionsMenu project={project} onRename={rename.start} />
+              <ProjectActionsMenu
+                project={project}
+                onRename={rename.start}
+                onNewCollection={() => {
+                  setCreating(true);
+                  if (!open) onToggle();
+                }}
+              />
             </div>
           )}
         </div>
       </div>
-      {open && <DocumentList id={listId} project={cat} count={project.document_count} />}
+      {open && (
+        <DocumentList
+          id={listId}
+          project={cat}
+          count={project.document_count}
+          creating={creating}
+          onCreatingDone={() => setCreating(false)}
+        />
+      )}
     </li>
   );
 }
 
-function DocumentList({ id, project, count }: { id: string; project: ProjectCtx; count: number }) {
-  // Mounted only while the project is expanded, so documents load lazily.
+function DocumentList({
+  id,
+  project,
+  count,
+  creating,
+  onCreatingDone,
+}: {
+  id: string;
+  project: ProjectCtx;
+  count: number;
+  /** Show the new-collection input row. */
+  creating: boolean;
+  onCreatingDone: () => void;
+}) {
+  // Mounted only while the project is expanded, so documents and
+  // collections load lazily.
   const docs = useProjectDocuments(project.id);
-  const tree = useMemo(() => (docs.data ? buildFolderTree(docs.data) : null), [docs.data]);
-  const folders = useExpandedFolders(project.id);
-  const { expandAll, prune } = folders;
+  const collections = useCollections(project.id);
+  const tree = useMemo(
+    () => (docs.data ? buildProjectTree(docs.data, collections.data) : null),
+    [docs.data, collections.data],
+  );
+  const loaded = tree !== null && !collections.isPending;
+  const expanded = useExpandedTree(project.id);
+  const { expandAll, prune } = expanded;
 
-  // Forget folders that are gone, once the list has loaded.
+  // Forget collections and folders that are gone, once both lists have loaded.
   useEffect(() => {
-    if (tree) prune(folderPaths(tree));
-  }, [tree, prune]);
+    if (tree && loaded) prune(treeKeys(tree));
+  }, [tree, loaded, prune]);
 
-  // Open the folders above the active document (deep link, or after a move).
+  // Open the collection and folders above the active document (deep link, or after a move).
   const activeId = useActiveDocumentId();
-  const activeFolder = docs.data?.find((d) => d.id === activeId)?.folder;
+  const active = docs.data?.find((d) => d.id === activeId);
+  const activeKeys = active ? treeAncestors(active.collection_id, active.folder).join("\n") : "";
   useEffect(() => {
-    if (activeFolder) expandAll(folderAncestors(activeFolder));
-  }, [activeFolder, expandAll]);
+    if (activeKeys) expandAll(activeKeys.split("\n"));
+  }, [activeKeys, expandAll]);
+
+  const createCollection = useCreateCollection();
+  const newRow = creating && (
+    <li className="flex h-7 items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+      <LayersIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      <InlineRename
+        initial=""
+        label={`New collection in ${project.name}`}
+        maxLength={100}
+        errorText="Could not create the collection."
+        onCommit={async (name) => {
+          const c = await createCollection.mutateAsync({ projectId: project.id, name });
+          expanded.expand(treeKey(c.id));
+        }}
+        onDone={onCreatingDone}
+      />
+    </li>
+  );
 
   let body: ReactNode;
-  if (docs.isPending) {
+  if (docs.isPending || (collections.isPending && !creating)) {
     body = Array.from({ length: Math.min(Math.max(count, 1), 3) }, (_, i) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
       <li key={i} className="flex h-7 items-center gap-2 px-2">
@@ -324,17 +418,25 @@ function DocumentList({ id, project, count }: { id: string; project: ProjectCtx;
         </button>
       </li>
     );
-  } else if (!tree || docs.data.length === 0) {
+  } else if (!tree || (tree.docs.length === 0 && tree.collections.length === 0 && !creating)) {
     body = <li className="px-2 py-1 text-muted-foreground text-xs">No documents</li>;
   } else {
+    const rowProps = {
+      project,
+      expanded: expanded.expanded,
+      onToggle: expanded.toggle,
+      onRenamed: expanded.rename,
+    };
     body = (
-      <FolderContents
-        node={tree}
-        project={project}
-        expanded={folders.expanded}
-        onToggle={folders.toggle}
-        onRenamed={folders.rename}
-      />
+      <>
+        {tree.docs.map((d) => (
+          <DocumentItem key={d.id} doc={d} project={project} />
+        ))}
+        {tree.collections.map((c) => (
+          <CollectionItem key={c.key} node={c} {...rowProps} />
+        ))}
+        {newRow}
+      </>
     );
   }
 
@@ -345,48 +447,100 @@ function DocumentList({ id, project, count }: { id: string; project: ProjectCtx;
   );
 }
 
-/** A folder's sub-folders (first) and documents, as <li> items. */
-interface FolderRowProps {
+/** What collection and folder rows share. */
+interface NodeRowProps {
   project: ProjectCtx;
   expanded: ReadonlySet<string>;
-  onToggle: (path: string) => void;
-  /** A folder was renamed from one path to another (keeps it expanded). */
+  onToggle: (key: string) => void;
+  /** A folder's key changed by a rename (keeps it and its sub-folders expanded). */
   onRenamed: (from: string, to: string) => void;
 }
 
-function FolderContents({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
-  const { project } = rest;
+/**
+ * Input row for a new folder (New → Folder / Subfolder). Folders are
+ * implicit (one exists while it holds a note), so the name leads to a new
+ * note there: /new with the folder filled in.
+ */
+function NewFolderRow({
+  project,
+  node,
+  onDone,
+}: {
+  project: ProjectCtx;
+  node: TreeNode;
+  onDone: () => void;
+}) {
+  const navigate = useNavigate();
+  const where = node.folder ? `folder ${node.folder}` : `collection ${node.name}`;
+  return (
+    <li className="flex h-7 items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+      <FolderPlusIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      <InlineRename
+        initial=""
+        label={`New folder in ${where}`}
+        maxLength={200}
+        errorText="Could not open the new note."
+        onCommit={(name) =>
+          navigate({
+            to: "/new",
+            search: {
+              project: project.id,
+              collection: node.collectionId,
+              folder: joinFolder(node.folder, name),
+            },
+          })
+        }
+        onDone={onDone}
+      />
+    </li>
+  );
+}
+
+/** A collection's or folder's sub-folders (first) and documents, as <li> items. */
+function NodeContents({
+  node,
+  creatingFolder,
+  onCreatingDone,
+  ...rest
+}: NodeRowProps & { node: TreeNode; creatingFolder: boolean; onCreatingDone: () => void }) {
+  const newRow = creatingFolder && (
+    <NewFolderRow project={rest.project} node={node} onDone={onCreatingDone} />
+  );
+  if (node.folders.length === 0 && node.docs.length === 0) {
+    return newRow || <li className="px-2 py-1 text-muted-foreground text-xs">Empty</li>;
+  }
   return (
     <>
+      {newRow}
       {node.folders.map((f) => (
-        <FolderItem key={f.path} node={f} {...rest} />
+        <FolderItem key={f.key} node={f} {...rest} />
       ))}
       {node.docs.map((d) => (
-        <DocumentItem key={d.id} doc={d} project={project} />
+        <DocumentItem key={d.id} doc={d} project={rest.project} />
       ))}
     </>
   );
 }
 
-function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
-  const { project, expanded, onToggle, onRenamed } = rest;
-  const listId = useId();
-  const open = expanded.has(node.path);
-  const Icon = open ? FolderOpenIcon : FolderIcon;
-  const drop = useDropTarget(
-    {
-      projectId: project.id,
-      folder: node.path,
-      label: `${project.name} / ${node.path}`,
-      writable: project.writable,
+/**
+ * The New → Folder input row of a collection or folder: start() shows it
+ * (opening the node first).
+ */
+function useNewFolder(open: boolean, toggle: () => void) {
+  const [creating, setCreating] = useState(false);
+  return {
+    creating,
+    start: () => {
+      setCreating(true);
+      if (!open) toggle();
     },
-    open,
-    () => onToggle(node.path),
-  );
-  // Folders are implicit, so anyone who can write the project may rename one.
-  const rename = useRowRename(project.writable);
-  const renameFolder = useRenameFolder();
-  const icons = (
+    done: () => setCreating(false),
+  };
+}
+
+/** Chevron + type icon of a collection or folder row. */
+function NodeIcons({ open, icon }: { open: boolean; icon: ReactNode }) {
+  return (
     <>
       <ChevronRightIcon
         aria-hidden="true"
@@ -395,8 +549,36 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
           open && "rotate-90",
         )}
       />
-      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      {icon}
     </>
+  );
+}
+
+function CollectionItem({ node, ...rest }: NodeRowProps & { node: CollectionNode }) {
+  const { project, expanded, onToggle } = rest;
+  const listId = useId();
+  const open = expanded.has(node.key);
+  const { collection } = node;
+  const drop = useDropTarget(
+    {
+      projectId: project.id,
+      collectionId: node.collectionId,
+      folder: "",
+      label: `${project.name} / ${node.name}`,
+      writable: project.writable,
+    },
+    open,
+    () => onToggle(node.key),
+  );
+  // Anyone who can write the project manages its collections. A node
+  // known only from a note's dir (no list row yet) has no actions.
+  const manage = project.writable && collection !== null;
+  const rename = useRowRename(manage);
+  const renameCollection = useRenameCollection();
+  const drag = useCollectionDrag(collection, project.writable && !rename.editing);
+  const newFolder = useNewFolder(open, () => onToggle(node.key));
+  const icons = (
+    <NodeIcons open={open} icon={<LayersIcon className="size-3.5 shrink-0" aria-hidden="true" />} />
   );
   return (
     <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
@@ -405,37 +587,148 @@ function FolderItem({ node, ...rest }: FolderRowProps & { node: FolderNode }) {
           {icons}
           <InlineRename
             initial={node.name}
-            label={`Rename folder ${node.path}`}
+            label={`Rename collection ${node.name}`}
+            maxLength={100}
+            errorText="Could not rename the collection."
+            onCommit={(name) => renameCollection.mutateAsync({ id: node.collectionId, name })}
+            onDone={rename.done}
+          />
+        </div>
+      ) : (
+        <div className="group/row relative">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={listId}
+            {...rename.rowProps(() => onToggle(node.key))}
+            {...drag}
+            className={cn(nodeRowClass, "font-medium", manage && "pr-8")}
+          >
+            {icons}
+            <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
+              {node.name}
+            </span>
+          </button>
+          {manage && (
+            <div className={revealRowMenu}>
+              <CollectionActionsMenu
+                collection={collection}
+                onRename={rename.start}
+                onNewFolder={newFolder.start}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {open && (
+        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+          <NodeContents
+            node={node}
+            creatingFolder={newFolder.creating}
+            onCreatingDone={newFolder.done}
+            {...rest}
+          />
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
+  const { project, expanded, onToggle, onRenamed } = rest;
+  const listId = useId();
+  const open = expanded.has(node.key);
+  const Icon = open ? FolderOpenIcon : FolderIcon;
+  const drop = useDropTarget(
+    {
+      projectId: project.id,
+      collectionId: node.collectionId,
+      folder: node.folder,
+      label: `${project.name} / ${node.folder}`,
+      writable: project.writable,
+    },
+    open,
+    () => onToggle(node.key),
+  );
+  // Folders are implicit, so anyone who can write the project may rename or move one.
+  const rename = useRowRename(project.writable);
+  const renameFolder = useRenameFolder();
+  const newFolder = useNewFolder(open, () => onToggle(node.key));
+  // Moving a folder another user edits a note in is refused (423).
+  const me = useMe().data;
+  const editor = nodeEditors(node).find((u) => u.id !== me?.id) ?? null;
+  const drag = useFolderDrag(
+    { projectId: project.id, collectionId: node.collectionId, folder: node.folder },
+    project.writable && !rename.editing && !editor,
+  );
+  const icons = (
+    <NodeIcons open={open} icon={<Icon className="size-3.5 shrink-0" aria-hidden="true" />} />
+  );
+  return (
+    <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
+      {rename.editing ? (
+        <div className="flex h-7 w-full items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+          {icons}
+          <InlineRename
+            initial={node.name}
+            label={`Rename folder ${node.folder}`}
             errorText="Could not rename the folder."
             onCommit={async (name) => {
               const { folder } = await renameFolder.mutateAsync({
                 projectId: project.id,
-                folder: node.path,
+                collectionId: node.collectionId,
+                folder: node.folder,
                 name,
               });
-              onRenamed(node.path, folder);
+              onRenamed(node.key, treeKey(node.collectionId, folder));
             }}
             onDone={rename.done}
           />
         </div>
       ) : (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={listId}
-          {...rename.rowProps(() => onToggle(node.path))}
-          title={node.path}
-          className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-        >
-          {icons}
-          <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
-            {node.name}
-          </span>
-        </button>
+        <div className="group/row relative">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={listId}
+            {...rename.rowProps(() => onToggle(node.key))}
+            {...drag}
+            title={node.folder}
+            className={cn(nodeRowClass, project.writable && "pr-8")}
+          >
+            {icons}
+            <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
+              {node.name}
+            </span>
+          </button>
+          {project.writable && (
+            <div className={revealRowMenu}>
+              <FolderActionsMenu
+                projectId={project.id}
+                collectionId={node.collectionId}
+                folder={node.folder}
+                editor={editor}
+                onRename={rename.start}
+                onNewFolder={newFolder.start}
+                onMoved={(res) => {
+                  // Keep it (and its sub-folders) expanded where it landed.
+                  if (res.project_id === project.id) {
+                    onRenamed(node.key, treeKey(res.collection_id, res.folder));
+                  }
+                }}
+              />
+            </div>
+          )}
+        </div>
       )}
       {open && (
         <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
-          <FolderContents node={node} {...rest} />
+          <NodeContents
+            node={node}
+            creatingFolder={newFolder.creating}
+            onCreatingDone={newFolder.done}
+            {...rest}
+          />
         </ul>
       )}
     </li>

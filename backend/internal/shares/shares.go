@@ -241,7 +241,7 @@ type PublicDocument struct {
 	ShareID    int64
 	DocumentID int64
 	ProjectID  int64
-	Folder     string
+	Dir        string // relative to the project ([<collection>/][<folder>])
 	Title      string
 	Content    string
 	UpdatedAt  int64
@@ -269,7 +269,7 @@ func (s *Service) Resolve(ctx context.Context, token string) (PublicDocument, er
 		return PublicDocument{}, fmt.Errorf("shares: resolve: %w", err)
 	}
 	return PublicDocument{
-		ShareID: row.ID, DocumentID: doc.ID, ProjectID: doc.ProjectID, Folder: doc.Folder,
+		ShareID: row.ID, DocumentID: doc.ID, ProjectID: doc.ProjectID, Dir: doc.Dir,
 		Title: doc.Title, Content: doc.Content, UpdatedAt: doc.UpdatedAt, ExpiresAt: row.ExpiresAt,
 	}, nil
 }
@@ -278,7 +278,7 @@ func (s *Service) Resolve(ctx context.Context, token string) (PublicDocument, er
 // storedName (relative link into its project's _attachments/, outside
 // fenced code). Only those attachments are served through the link.
 func (p PublicDocument) LinkedAttachment(storedName string) bool {
-	_, linked := notes.RebaseAttachmentLinks(p.Content, p.Folder, p.Folder)
+	_, linked := notes.RebaseAttachmentLinks(p.Content, p.Dir, p.Dir)
 	return slices.Contains(linked, storedName)
 }
 

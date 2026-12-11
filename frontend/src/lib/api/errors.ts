@@ -10,6 +10,12 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "The project still has documents (including archived ones). Move or delete them first.";
     case "folder_taken":
       return "A folder with this name already exists here.";
+    case "collection_name_taken":
+      return "This project already has a collection with this name.";
+    case "collection_not_empty":
+      return "The collection still has documents (including archived ones). Move or delete them first.";
+    case "invalid_location":
+      return "A folder must be inside a collection. Choose a collection first.";
     case "version_conflict":
       return "Someone else saved this document in the meantime.";
     case "username_taken":

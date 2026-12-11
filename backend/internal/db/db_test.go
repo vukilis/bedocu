@@ -331,8 +331,8 @@ func TestMigrationRenameCategoryToProject(t *testing.T) {
 		}
 	}
 
-	if _, err := p.Up(ctx); err != nil {
-		t.Fatalf("goose up: %v", err)
+	if _, err := p.UpTo(ctx, 15); err != nil {
+		t.Fatalf("goose up to 15: %v", err)
 	}
 	foreignKeyCheck(t, pool)
 
@@ -425,4 +425,122 @@ func TestSchemaHasNoCategory(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// countRows fails the test unless query q returns want.
+func countRows(t *testing.T, pool *sql.DB, q string, want int) {
+	t.Helper()
+	var n int
+	if err := pool.QueryRowContext(t.Context(), q).Scan(&n); err != nil || n != want {
+		t.Errorf("%s = %d (%v), want %d", q, n, err, want)
+	}
+}
+
+// TestMigrationHierarchy: migration 00016 turns every first-level folder of a
+// v1 project (active and archived notes) into a collection, keeps the rest
+// of the path in folder, leaves paths and versions alone, and its Down
+// restores the v1 folders.
+func TestMigrationHierarchy(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), FileName)
+	pool, p := gooseAt(t, path)
+	if _, err := p.UpTo(ctx, 15); err != nil {
+		t.Fatalf("goose up to 15: %v", err)
+	}
+	execAll(t, pool,
+		`INSERT INTO users (id, username, password_hash, created_at, updated_at, password_changed_at) VALUES (10, 'alice', 'x', 0, 0, 0)`,
+		`INSERT INTO projects (id, owner_id, name, slug, created_at, updated_at) VALUES (1, 10, 'Ideas', 'ideas', 0, 0), (2, 10, 'Work', 'work', 0, 0)`,
+		`INSERT INTO documents (id, project_id, slug, title, path, created_at, updated_at, folder) VALUES
+			(100, 1, 'root', 'Root', 'ideas/root.md', 0, 0, ''),
+			(101, 1, 'plan', 'Plan', 'ideas/api-docs/plan.md', 0, 0, 'api-docs'),
+			(102, 1, 'deep', 'Deep', 'ideas/a/b/c/deep.md', 0, 0, 'a/b/c'),
+			(103, 1, 'plan', 'Plan', 'ideas/a/plan.md', 0, 0, 'a'),
+			(104, 2, 'plan', 'Plan', 'work/a/b/plan.md', 0, 0, 'a/b')`,
+		`INSERT INTO documents (id, project_id, slug, title, path, created_at, updated_at, folder, archived_at) VALUES
+			(105, 1, 'old', 'Old', '.archive/ideas/z/y/old.md', 0, 0, 'z/y', 5),
+			(106, 2, 'gone', 'Gone', '.archive/work/gone.md', 0, 0, '', 5)`,
+		`INSERT INTO document_versions (document_id, version, title, content, content_hash, created_at, project_id, folder) VALUES
+			(102, 1, 'Deep', 'body', 'h', 0, 1, 'a/b/c'), (100, 1, 'Root', 'b', 'h', 0, 1, ''), (101, 1, 'Plan', 'b', 'h', 0, NULL, NULL)`,
+	)
+
+	if _, err := p.UpTo(ctx, 16); err != nil {
+		t.Fatalf("goose up to 16: %v", err)
+	}
+	foreignKeyCheck(t, pool)
+
+	count := func(q string, want int) { t.Helper(); countRows(t, pool, q, want) }
+	// One collection per (project, first segment), named after the slug.
+	count(`SELECT count(*) FROM collections`, 4)
+	count(`SELECT count(*) FROM collections WHERE (project_id, slug, name, position) IN (VALUES
+		(1, 'a', 'A', 0), (1, 'api-docs', 'Api docs', 1), (1, 'z', 'Z', 2), (2, 'a', 'A', 0))`, 4)
+	count(`SELECT count(*) FROM collections WHERE project_id = 1 AND slug = 'z' AND created_at > 0 AND updated_at = created_at`, 1)
+	// Documents: collection set, first segment stripped, paths unchanged.
+	for _, c := range []struct {
+		id                 int
+		collection, folder string // collection slug, "" = project root
+		path               string
+	}{
+		{100, "", "", "ideas/root.md"},
+		{101, "api-docs", "", "ideas/api-docs/plan.md"},
+		{102, "a", "b/c", "ideas/a/b/c/deep.md"},
+		{103, "a", "", "ideas/a/plan.md"},
+		{104, "a", "b", "work/a/b/plan.md"},
+		{105, "z", "y", ".archive/ideas/z/y/old.md"},
+		{106, "", "", ".archive/work/gone.md"},
+	} {
+		var coll, folder, p string
+		err := pool.QueryRowContext(ctx, `SELECT COALESCE(c.slug, ''), d.folder, d.path FROM documents d
+			LEFT JOIN collections c ON c.id = d.collection_id AND c.project_id = d.project_id WHERE d.id = ?`, c.id).Scan(&coll, &folder, &p)
+		if err != nil || coll != c.collection || folder != c.folder || p != c.path {
+			t.Errorf("document %d = %q %q %q (%v), want %q %q %q", c.id, coll, folder, p, err, c.collection, c.folder, c.path)
+		}
+	}
+	count(`SELECT count(*) FROM documents d JOIN collections c ON c.id = d.collection_id WHERE c.project_id <> d.project_id`, 0)
+	// Versions keep their project-relative directory, now called dir.
+	count(`SELECT count(*) FROM document_versions WHERE (document_id = 102 AND dir = 'a/b/c') OR (document_id = 100 AND dir = '')
+		OR (document_id = 101 AND dir IS NULL)`, 3)
+	count(`SELECT count(*) FROM pragma_table_info('projects') WHERE name IN ('icon', 'color')`, 2)
+
+	// The location triggers reject a folder without a collection and a
+	// collection of another project, on insert and update.
+	for _, q := range []string{
+		`INSERT INTO documents (project_id, slug, title, path, created_at, updated_at, folder) VALUES (1, 'x', 'X', 'ideas/f/x.md', 0, 0, 'f')`,
+		`INSERT INTO documents (project_id, collection_id, slug, title, path, created_at, updated_at) VALUES (1, (SELECT id FROM collections WHERE project_id = 2), 'x', 'X', 'ideas/a/x.md', 0, 0)`,
+		`INSERT INTO documents (project_id, collection_id, slug, title, path, created_at, updated_at) VALUES (1, 999, 'x', 'X', 'ideas/q/x.md', 0, 0)`,
+		`UPDATE documents SET folder = 'f' WHERE id = 100`,
+		`UPDATE documents SET collection_id = NULL WHERE id = 102`,
+		`UPDATE documents SET project_id = 2 WHERE id = 103`,
+	} {
+		_, err := pool.ExecContext(ctx, q)
+		if err == nil || !strings.Contains(err.Error(), "invalid document location") {
+			t.Errorf("%s: err = %v, want invalid document location", q, err)
+		}
+	}
+	// Valid locations pass: project root, collection root, folder.
+	execAll(t, pool,
+		`INSERT INTO documents (project_id, slug, title, path, created_at, updated_at) VALUES (1, 'n1', 'N', 'ideas/n1.md', 0, 0)`,
+		`INSERT INTO documents (project_id, collection_id, slug, title, path, created_at, updated_at) VALUES (1, (SELECT id FROM collections WHERE project_id = 1 AND slug = 'a'), 'n2', 'N', 'ideas/a/n2.md', 0, 0)`,
+		`INSERT INTO documents (project_id, collection_id, folder, slug, title, path, created_at, updated_at) VALUES (1, (SELECT id FROM collections WHERE project_id = 1 AND slug = 'a'), 'x/y', 'n3', 'N', 'ideas/a/x/y/n3.md', 0, 0)`,
+		`UPDATE documents SET collection_id = NULL, folder = '' WHERE id = 102`,
+	)
+	// One active slug per (project, collection, folder); the project root is one key.
+	for _, q := range []string{
+		`INSERT INTO documents (project_id, slug, title, path, created_at, updated_at) VALUES (1, 'root', 'R', 'ideas/root-x.md', 0, 0)`,
+		`INSERT INTO documents (project_id, collection_id, slug, title, path, created_at, updated_at) VALUES (1, (SELECT id FROM collections WHERE project_id = 1 AND slug = 'a'), 'plan', 'P', 'ideas/a/plan-x.md', 0, 0)`,
+	} {
+		if _, err := pool.ExecContext(ctx, q); err == nil {
+			t.Errorf("%s: duplicate slug accepted", q)
+		}
+	}
+	execAll(t, pool, `INSERT INTO documents (project_id, slug, title, path, created_at, updated_at) VALUES (1, 'plan', 'P', 'ideas/plan.md', 0, 0)`)
+	execAll(t, pool, `DELETE FROM documents WHERE id > 106`, `UPDATE documents SET collection_id = (SELECT id FROM collections WHERE project_id = 1 AND slug = 'a'), folder = 'b/c' WHERE id = 102`)
+
+	// Down restores the v1 folders and schema.
+	if _, err := p.DownTo(ctx, 15); err != nil {
+		t.Fatalf("goose down to 15: %v", err)
+	}
+	foreignKeyCheck(t, pool)
+	count(`SELECT count(*) FROM documents WHERE (id, folder) IN (VALUES (100, ''), (101, 'api-docs'), (102, 'a/b/c'), (103, 'a'), (104, 'a/b'), (105, 'z/y'), (106, ''))`, 7)
+	count(`SELECT count(*) FROM sqlite_schema WHERE name IN ('collections', 'documents_location_insert', 'documents_location_update')`, 0)
+	count(`SELECT count(*) FROM document_versions WHERE document_id = 102 AND folder = 'a/b/c'`, 1)
 }

@@ -51,11 +51,15 @@ WHERE id = sqlc.arg(id);
 
 -- name: ListBacklinks :many
 -- Active notes that link to document_id, in projects the user can read.
-SELECT s.id, s.project_id, s.folder, s.slug, s.title, s.updated_at
+SELECT s.id, s.project_id, s.collection_id, s.folder,
+       CAST(trim(COALESCE(co.slug, '') || '/' || s.folder, '/') AS TEXT) AS dir,
+       CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
+       s.slug, s.title, s.updated_at
 FROM documents t
 JOIN document_links l ON l.target_path = t.path
 JOIN documents s ON s.id = l.source_id
 JOIN projects c ON c.id = s.project_id
+LEFT JOIN collections co ON co.id = s.collection_id
 WHERE t.id = sqlc.arg(document_id) AND s.id <> t.id AND s.archived_at IS NULL
   AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR EXISTS (
         SELECT 1 FROM project_permissions cp

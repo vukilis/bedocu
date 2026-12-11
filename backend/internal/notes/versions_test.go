@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/locks"
 )
 
 func TestVersionHistory(t *testing.T) {
@@ -16,14 +19,14 @@ func TestVersionHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Doc", Content: "v1"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Doc", Content: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 2; i <= 5; i++ {
 		e.tick(time.Second)
 		if doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{
-			ProjectID: cat.ID, Title: "Doc", Content: fmt.Sprintf("v%d", i),
+			Title: "Doc", Content: fmt.Sprintf("v%d", i),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -99,12 +102,12 @@ func TestExplicitSaveSnapshotsAutosavedContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Doc", Content: "v1"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Doc", Content: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.tick(time.Second)
-	in := UpdateInput{ProjectID: cat.ID, Title: "Doc", Content: "v2", Autosave: true}
+	in := UpdateInput{Title: "Doc", Content: "v2", Autosave: true}
 	if doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, in); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +125,93 @@ func TestExplicitSaveSnapshotsAutosavedContent(t *testing.T) {
 		}
 		if n := e.versions(t, doc.ID); n != 2 {
 			t.Fatalf("versions %d, want 2", n)
+		}
+	}
+}
+
+// TestRestoreVersionAfterCollectionChanges: versions keep the project and
+// dir they were written in when their collection is renamed or moved, and
+// that is what a restore needs. Their links are relative to that origin, so
+// the restore rebases them from there (note links heal through the path
+// history), and an attachment only an old version links is copied from the
+// project it was uploaded to. Rewriting the version's origin to the
+// collection's new place would point such links at the wrong project.
+func TestRestoreVersionAfterCollectionChanges(t *testing.T) {
+	e := newEnv(t)
+	e.svc.opts.MaxVersionsPerDoc = 0 // keep all
+	ctx := context.Background()
+	a := e.project(t, "Alpha")
+	b := e.project(t, "Beta")
+	e.attach(t, a, "u1-a.png")
+	e.attach(t, a, "u2-b.png")
+	c, err := e.svc.CreateCollection(ctx, e.user, a.ID, "Docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.doc(t, at(a.ID, nil, ""), "Home", "h")
+	e.doc(t, at(a.ID, &c.ID, "sub"), "Sib", "s")
+	v1Content := "![a](../../_attachments/u1-a.png) ![b](../../_attachments/u2-b.png) [home](../../home.md) [s](sib.md)"
+	doc := e.doc(t, at(a.ID, &c.ID, "sub"), "Note", v1Content)
+	rows, _, err := e.svc.ListVersions(ctx, doc.ID, "", 0)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("versions %v %v", rows, err)
+	}
+	v1 := rows[0].ID
+	// The current content links only u1-a, so only that one moves along.
+	edit := func() {
+		t.Helper()
+		e.tick(time.Second)
+		if doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{Title: "Note", Content: "![a](../../_attachments/u1-a.png)"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore := func() Document {
+		t.Helper()
+		e.tick(time.Second)
+		d, err := e.svc.RestoreVersion(ctx, e.user, doc.ID, v1, doc.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc = d
+		return d
+	}
+	edit()
+
+	// Rename: same project, same depth; the links come back as written and
+	// nothing is copied.
+	if c, err = e.svc.RenameCollection(ctx, e.user, c.ID, "Guides"); err != nil || c.Slug != "guides" {
+		t.Fatalf("rename: %+v, %v", c, err)
+	}
+	if got := restore(); got.Path != "alpha/guides/sub/note.md" || got.Content != v1Content {
+		t.Fatalf("after rename: %q %q", got.Path, got.Content)
+	}
+	if e.exists(t, "beta/_attachments") {
+		t.Fatal("restore after rename copied attachments")
+	}
+	edit()
+
+	// Move to Beta: the move copies u1-a; the restore copies u2-b from Alpha
+	// and leaves the copied u1-a alone; the home link points back to Alpha.
+	always := func(int64) (locks.Lock, bool) { return locks.Lock{}, true }
+	if _, err := e.svc.MoveCollection(ctx, e.user, c.ID, b.ID, always); err != nil {
+		t.Fatal(err)
+	}
+	if doc, err = e.svc.GetDocument(ctx, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !e.exists(t, "beta/_attachments/u1-a.png") || e.exists(t, "beta/_attachments/u2-b.png") {
+		t.Fatal("move copied the wrong attachments")
+	}
+	want := "![a](../../_attachments/u1-a.png) ![b](../../_attachments/u2-b.png) [home](../../../alpha/home.md) [s](sib.md)"
+	if got := restore(); got.Path != "beta/guides/sub/note.md" || got.Content != want {
+		t.Fatalf("after move: %q %q", got.Path, got.Content)
+	}
+	for _, name := range []string{"u1-a.png", "u2-b.png"} {
+		if !e.exists(t, "beta/_attachments/"+name) || !e.exists(t, "alpha/_attachments/"+name) {
+			t.Fatalf("%s: not in both projects", name)
+		}
+		if _, err := e.d.Read.GetAttachmentByName(ctx, gen.GetAttachmentByNameParams{ProjectID: b.ID, StoredName: name}); err != nil {
+			t.Fatalf("%s: no row in Beta: %v", name, err)
 		}
 	}
 }

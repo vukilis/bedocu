@@ -8,9 +8,11 @@ import (
 
 // Documents link to attachments relative to their own file
 // (AGENTS.md): "_attachments/x.png" from the project root,
-// "../../_attachments/x.png" from folder "api/v2". When a document moves to
-// another folder those links must gain or lose "../"; when it moves to
+// "../../_attachments/x.png" from dir "api/v2" (collection "api", folder
+// "v2"); _attachments/ is at the project level. When a document moves to
+// another depth those links must gain or lose "../"; when it moves to
 // another project the files must be copied along (see UpdateDocument).
+// The "folder" arguments below are dirs relative to the project.
 
 var (
 	// Inline links and images: ](target) or ](<target>).

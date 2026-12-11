@@ -27,7 +27,7 @@ const createProject = `-- name: CreateProject :one
 
 INSERT INTO projects (owner_id, name, slug, created_at, updated_at)
 VALUES (?1, ?2, ?3, ?4, ?4)
-RETURNING id, owner_id, name, slug, created_at, updated_at
+RETURNING id, owner_id, name, slug, created_at, updated_at, icon, color
 `
 
 type CreateProjectParams struct {
@@ -53,6 +53,8 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Icon,
+		&i.Color,
 	)
 	return i, err
 }
@@ -81,7 +83,7 @@ func (q *Queries) FirstAdminID(ctx context.Context) (int64, error) {
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, owner_id, name, slug, created_at, updated_at FROM projects WHERE id = ?
+SELECT id, owner_id, name, slug, created_at, updated_at, icon, color FROM projects WHERE id = ?
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -94,12 +96,14 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Icon,
+		&i.Color,
 	)
 	return i, err
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, owner_id, name, slug, created_at, updated_at FROM projects ORDER BY id
+SELECT id, owner_id, name, slug, created_at, updated_at, icon, color FROM projects ORDER BY id
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -118,6 +122,8 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.Slug,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Icon,
+			&i.Color,
 		); err != nil {
 			return nil, err
 		}

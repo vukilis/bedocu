@@ -34,19 +34,33 @@ var storedExts = map[string]bool{
 }
 
 // WriteBackup streams a zip of every active document and every attachment
-// of cats to w, using the on-disk layout (<project>/[<folder>/]<doc>.md,
+// of cats to w, using the on-disk layout
+// (<project>/[<collection>/[<folder>/...]]<doc>.md,
 // <project>/_attachments/<stored-name>), so unzipping it into an empty
 // notes directory and restarting restores it; ImportBackup reads it back.
-// ManifestName, written last, keeps project names and document titles.
+// ManifestName, written last, keeps project and collection names and
+// document titles.
 // Nothing is buffered on disk.
 // beforeFile (may be nil) runs before each file, e.g. to extend the
 // response's write deadline. The caller has filtered cats by read access.
 func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupProject, beforeFile func()) (BackupStats, error) {
 	var st BackupStats
 	zw := zip.NewWriter(w)
-	man := backupManifest{Version: manifestVersion, Projects: map[string]string{}, Documents: map[string]string{}}
+	man := backupManifest{
+		Version: manifestVersion, Projects: map[string]string{},
+		Collections: map[string]string{}, Documents: map[string]string{},
+	}
 	for _, c := range cats {
 		man.Projects[c.Slug] = c.Name
+		// Every collection, empty ones too: the import recreates them from
+		// the manifest even when no file of the zip lies in them.
+		colls, err := s.db.Read.ListProjectCollections(ctx, c.ID)
+		if err != nil {
+			return st, fmt.Errorf("backup: list collections: %w", err)
+		}
+		for _, co := range colls {
+			man.Collections[c.Slug+"/"+co.Slug] = co.Name
+		}
 		docs, err := s.db.Read.ListBackupDocuments(ctx, c.ID)
 		if err != nil {
 			return st, fmt.Errorf("backup: list documents: %w", err)

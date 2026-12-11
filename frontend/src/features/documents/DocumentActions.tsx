@@ -53,17 +53,17 @@ export function IconButton({
 }
 
 /**
- * Copies the note's readable link (/docs/<project>/<folder>/<doc>, needs a
+ * Copies the note's readable link (/docs/<project>/<dir>/<doc>, needs a
  * login) to the clipboard; /d/<id> until the projects are loaded.
  */
-export function useCopyLink(doc: Pick<Document, "id" | "project_id" | "folder" | "slug">) {
+export function useCopyLink(doc: Pick<Document, "id" | "project_id" | "dir" | "slug">) {
   const config = useClientConfig();
   const projects = useProjects();
   return async () => {
     const base = config.data?.base_url ?? window.location.origin;
     const project = projects.data?.find((c) => c.id === doc.project_id);
     const path = project
-      ? documentPath({ project: project.slug, folder: doc.folder, slug: doc.slug })
+      ? documentPath({ project: project.slug, dir: doc.dir, slug: doc.slug })
       : `/d/${doc.id}`;
     const url = base + path;
     try {

@@ -87,8 +87,11 @@ export function useRenameProject() {
 }
 
 export interface RenameFolderVars {
+  /** The project the collection is in (its document list is patched). */
   projectId: number;
-  /** Current folder path, e.g. "api/v2". */
+  /** The collection the folder is in; folders exist only inside one. */
+  collectionId: number;
+  /** Current folder path inside the collection, e.g. "api/v2". */
   folder: string;
   /** New last segment; the server slugifies it ("V 3" → "v-3"). */
   name: string;
@@ -97,18 +100,26 @@ export interface RenameFolderVars {
 /**
  * Renames a folder's last segment; its documents (and sub-folders) follow.
  * The documents get a new version and a new path, so open notes refetch.
+ * Answers the folder's new path inside the collection.
  */
 export function useRenameFolder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ projectId, ...body }: RenameFolderVars) =>
-      api.post<RenameFolderResponse>(`projects/${projectId}/folders/rename`, body),
-    onSuccess: ({ folder }, { projectId, folder: from }) => {
+    mutationFn: ({ collectionId, folder, name }: RenameFolderVars) =>
+      api.post<RenameFolderResponse>(`collections/${collectionId}/folders/rename`, {
+        folder,
+        name,
+      }),
+    onSuccess: ({ folder }, { projectId, collectionId, folder: from }) => {
       // Patch the list right away so the tree doesn't flash the old folder.
       qc.setQueryData<DocumentSummary[]>(queryKeys.projectDocuments(projectId), (old) =>
         old?.map((d) => {
+          if (d.collection_id !== collectionId) return d;
           const f = renameFolderPath(d.folder, from, folder);
-          return f === d.folder ? d : { ...d, folder: f, version: d.version + 1 };
+          if (f === d.folder) return d;
+          // dir = <collection-slug>/<folder>; folder was non-empty, so is the new one.
+          const dir = d.dir.slice(0, d.dir.length - d.folder.length) + f;
+          return { ...d, folder: f, dir, version: d.version + 1 };
         }),
       );
       void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(projectId) });

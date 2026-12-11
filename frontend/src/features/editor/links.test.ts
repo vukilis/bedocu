@@ -6,26 +6,21 @@ describe("resolveAttachmentUrl", () => {
     [
       "project API",
       "../_attachments/1-a.png",
-      { projectId: 4, folder: "x" },
+      { projectId: 4, dir: "x" },
       "/api/v1/projects/4/attachments/1-a.png",
     ],
     [
       "public share base",
       "../../_attachments/1-a.png",
-      { projectId: null, folder: "a/b", attachmentBase: "/api/v1/public/shares/T/attachments/" },
+      { projectId: null, dir: "a/b", attachmentBase: "/api/v1/public/shares/T/attachments/" },
       "/api/v1/public/shares/T/attachments/1-a.png",
     ],
-    [
-      "no location",
-      "_attachments/1-a.png",
-      { projectId: null, folder: "" },
-      "_attachments/1-a.png",
-    ],
-    ["outside _attachments", "../other.md", { projectId: 4, folder: "x" }, "../other.md"],
+    ["no location", "_attachments/1-a.png", { projectId: null, dir: "" }, "_attachments/1-a.png"],
+    ["outside _attachments", "../other.md", { projectId: 4, dir: "x" }, "../other.md"],
     [
       "absolute",
       "https://example.com/_attachments/a",
-      { projectId: 4, folder: "" },
+      { projectId: 4, dir: "" },
       "https://example.com/_attachments/a",
     ],
   ])("%s", (_name, href, env, want) => {
@@ -70,6 +65,20 @@ describe("rebaseAttachmentLinks", () => {
       "",
       "x",
       "```md\n![a](_attachments/1-a.png)\n```\n![b](../_attachments/2-b.png)",
+    ],
+    [
+      "project root into a collection folder",
+      "![a](_attachments/1-a.png)",
+      "",
+      "guide/api",
+      "![a](../../_attachments/1-a.png)",
+    ],
+    [
+      "between collections at the same depth",
+      "![a](../../_attachments/1-a.png)",
+      "guide/api",
+      "ref/v2",
+      "![a](../../_attachments/1-a.png)",
     ],
     [
       "outside links untouched",

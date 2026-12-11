@@ -29,7 +29,7 @@ on a Raspberry Pi, a NAS or the smallest VPS.
 - **A real editor.** Monaco (the editor behind VS Code) with a Markdown toolbar,
   live preview, syntax-highlighted code blocks, fullscreen mode and autosave.
 - **Your data stays readable.** Documents are plain Markdown files organized
-  in projects and nested folders. Copy the `notes/` directory and you have
+  in projects, collections and nested folders. Copy the `notes/` directory and you have
   everything.
 - **Nothing gets lost.** Every save can become a version you can restore.
   Archived notes can be brought back, and edit locks stop two people from

@@ -11,7 +11,7 @@ function renderEnv(env: Env | undefined): RenderEnv | undefined {
   return env?.bedocu as RenderEnv | undefined;
 }
 
-/** Renders src for a document located at env (project + folder). */
+/** Renders src for a document located at env (project + dir). */
 export function renderMarkdown(md: MD, src: string, env: RenderEnv): string {
   return md.render(src, { bedocu: env });
 }

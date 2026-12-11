@@ -25,8 +25,11 @@ type SearchInput struct {
 	// projects are returned (the caller passes the user's readable set,
 	// optionally narrowed to one project). Empty = no results.
 	ProjectIDs []int64
-	Cursor     string
-	Limit      int
+	// CollectionID narrows the results to one collection (nil = no
+	// filter). It does not widen access: ProjectIDs still applies.
+	CollectionID *int64
+	Cursor       string
+	Limit        int
 }
 
 // SnippetPart is a piece of a result excerpt; Match marks query hits.
@@ -40,25 +43,34 @@ type SearchHit struct {
 	ID          int64
 	ProjectID   int64
 	ProjectName string
-	Folder      string
-	Slug        string
-	Title       string
-	UpdatedAt   int64
-	Snippet     []SnippetPart
+	// CollectionID: nil = the project root; CollectionName is "" then.
+	CollectionID   *int64
+	CollectionName string
+	Folder         string // inside the collection
+	Dir            string // relative to the project ([<collection>/][<folder>])
+	Slug           string
+	Title          string
+	UpdatedAt      int64
+	Snippet        []SnippetPart
 }
 
 // searchSQL ranks matches with bm25, a title match weighing 10× a content
-// match, and filters by the readable projects inside the query, so
-// LIMIT/OFFSET pages stay correct. The excerpt is up to 16 tokens of content
+// match, and filters by the readable projects (and the optional collection,
+// ?5) inside the query, so LIMIT/OFFSET pages stay correct. Both filters
+// are checked on the documents row each FTS match fetches by its primary
+// key, so neither scans documents. The excerpt is up to 16 tokens of content
 // (\x02/\x03 around hits, \x01 where text was cut).
-const searchSQL = `SELECT d.id, d.project_id, c.name, d.folder, d.slug, d.title, d.updated_at, d.path,
+const searchSQL = `SELECT d.id, d.project_id, c.name, d.collection_id, COALESCE(co.name, ''), d.folder,
+       trim(COALESCE(co.slug, '') || '/' || d.folder, '/'), d.slug, d.title, d.updated_at, d.path,
        snippet(documents_fts, 1, char(2), char(3), char(1), 16)
 FROM documents_fts
 JOIN documents d ON d.id = documents_fts.rowid
 JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
 WHERE documents_fts MATCH ?1
   AND d.archived_at IS NULL AND d.missing_at IS NULL
   AND d.project_id IN (SELECT value FROM json_each(?2))
+  AND (?5 IS NULL OR d.collection_id = ?5)
 ORDER BY bm25(documents_fts, 10.0, 1.0), d.id
 LIMIT ?3 OFFSET ?4`
 
@@ -128,7 +140,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 	if err != nil {
 		return nil, "", fmt.Errorf("search: %w", err)
 	}
-	hits, paths, snips, err := s.searchRows(ctx, match, string(ids), limit+1, offset)
+	hits, paths, snips, err := s.searchRows(ctx, match, string(ids), in.CollectionID, limit+1, offset)
 	if err != nil {
 		return nil, "", err
 	}
@@ -147,8 +159,8 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 
 // searchRows runs searchSQL; paths and snips (raw snippet() output) are
 // parallel to hits.
-func (s *Service) searchRows(ctx context.Context, match, ids string, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
-	rows, err := s.db.ReadDB.QueryContext(ctx, searchSQL, match, ids, limit, offset)
+func (s *Service) searchRows(ctx context.Context, match, ids string, collectionID *int64, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
+	rows, err := s.db.ReadDB.QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search: %w", err)
 	}
@@ -159,7 +171,7 @@ func (s *Service) searchRows(ctx context.Context, match, ids string, limit, offs
 	for rows.Next() {
 		var h SearchHit
 		var path, snip string
-		if err := rows.Scan(&h.ID, &h.ProjectID, &h.ProjectName, &h.Folder, &h.Slug, &h.Title, &h.UpdatedAt, &path, &snip); err != nil {
+		if err := rows.Scan(&h.ID, &h.ProjectID, &h.ProjectName, &h.CollectionID, &h.CollectionName, &h.Folder, &h.Dir, &h.Slug, &h.Title, &h.UpdatedAt, &path, &snip); err != nil {
 			return nil, nil, nil, fmt.Errorf("search: %w", err)
 		}
 		hits, paths, snips = append(hits, h), append(paths, path), append(snips, snip)

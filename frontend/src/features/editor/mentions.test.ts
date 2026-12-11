@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   mapLinkTargets,
+  noteDir,
   noteHref,
   noteLinkTarget,
   rebaseNoteLinks,
@@ -39,6 +40,20 @@ describe("note links", () => {
   ])("relative link from %s to %s", (dir, path, want) => {
     expect(relativeNoteLink(dir, path)).toBe(want);
     expect(noteLinkTarget(dir, want)?.path).toBe(path);
+  });
+
+  it("accepts a collection plus the deepest folder, not deeper", () => {
+    const deepest = "p/guide/a/b/c/d/e/f/g/h"; // project, collection, 8 folders
+    expect(noteLinkTarget(deepest, "plan.md")?.path).toBe(`${deepest}/plan.md`);
+    expect(noteLinkTarget(deepest, "i/plan.md")).toBeNull();
+  });
+
+  it("resolves links between notes in collections", () => {
+    const from = noteDir("ideas", "guide/api");
+    expect(from).toBe("ideas/guide/api");
+    expect(noteDir("ideas", "")).toBe("ideas");
+    expect(relativeNoteLink(from, "ideas/ref/plan.md")).toBe("../../ref/plan.md");
+    expect(noteHref(from, "../../ref/plan.md")).toBe("/docs/ideas/ref/plan");
   });
 
   it("maps to in-app URLs", () => {
@@ -99,7 +114,7 @@ describe("rendering", () => {
   it("turns note links into in-app links and known @names into chips", () => {
     const html = renderMarkdown(md, "See [plan](../plan.md) @bob @Alice and `@bob` [@bob](x)", {
       projectId: 1,
-      folder: "api",
+      dir: "api",
       noteDir: "ideas/api",
       mentions: new Set(["bob", "alice"]),
       me: "alice",
@@ -114,7 +129,7 @@ describe("rendering", () => {
   it("leaves note links inert on the public page", () => {
     const html = renderMarkdown(md, "[plan](plan.md) [att](_attachments/a.md)", {
       projectId: null,
-      folder: "",
+      dir: "",
       attachmentBase: "/api/v1/public/shares/T/attachments/",
     });
     expect(html).toContain("<a>plan</a>");

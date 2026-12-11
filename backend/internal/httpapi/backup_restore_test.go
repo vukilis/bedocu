@@ -63,14 +63,15 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	wantStatus(t, rec, http.StatusCreated, "")
 	att := decodeBody[AttachmentResponse](t, rec)
 
-	want := map[string]string{ // folder|title → content
+	want := map[string]string{ // dir|title → content: project root, collection root, folder
 		"|Project Plan":    "# Project Plan\n\nThe zebra migration starts on Monday.\n",
+		"api|Overview":     "# Overview\n\n![diagram](../_attachments/" + att.StoredName + ")\n\nThe okapi lives here.\n",
 		"api/v2|Endpoints": "# Endpoints\n\n![diagram](../../_attachments/" + att.StoredName + ")\n\nSee the quokka section.\n",
 	}
 	for key, content := range want {
 		folder, title, _ := strings.Cut(key, "|")
-		rec := src.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"folder":%s,"title":%s,"content":%s}`,
-			cat.ID, jsonString(folder), jsonString(title), jsonString(content)))
+		rec := src.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{%s,"title":%s,"content":%s}`,
+			src.locationJSON(t, cat.ID, folder), jsonString(title), jsonString(content)))
 		wantStatus(t, rec, http.StatusCreated, "")
 	}
 	rec = src.as("alice", http.MethodGet, "/api/v1/me/backup", "")
@@ -86,7 +87,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nst.Indexed != 2 || nst.ProjectsCreated != 1 || nst.Skipped != 0 {
+	if nst.Indexed != 3 || nst.ProjectsCreated != 1 || nst.Skipped != 0 {
 		t.Fatalf("notes reconcile = %+v", nst)
 	}
 	ast, err := dst.atts.Reconcile(ctx)
@@ -110,7 +111,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	docs := dst.documentsOf(t, "admin", restored.ID)
 	var got []string
 	for _, d := range docs {
-		key := d.Folder + "|" + d.Title
+		key := d.Dir + "|" + d.Title
 		got = append(got, key)
 		doc := decodeBody[DocumentResponse](t, dst.as("admin", http.MethodGet, fmt.Sprintf("/api/v1/documents/%d", d.ID), ""))
 		if doc.Content != want[key] {
@@ -118,10 +119,10 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 		}
 		// Every relative attachment link resolves to a servable attachment.
 		for _, m := range attachmentLink.FindAllStringSubmatch(doc.Content, -1) {
-			rel := path.Join(d.Folder, m[1])
+			rel := path.Join(d.Dir, m[1])
 			stored, ok := strings.CutPrefix(rel, "_attachments/")
 			if !ok {
-				t.Fatalf("link %q from %q resolves to %q", m[1], d.Folder, rel)
+				t.Fatalf("link %q from %q resolves to %q", m[1], d.Dir, rel)
 			}
 			rec := dst.as("admin", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/attachments/%s", restored.ID, stored), "")
 			wantStatus(t, rec, http.StatusOK, "")
@@ -131,12 +132,12 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if !slices.Equal(got, []string{"api/v2|Endpoints", "|Project Plan"}) {
+	if !slices.Equal(got, []string{"api/v2|Endpoints", "api|Overview", "|Project Plan"}) {
 		t.Fatalf("restored documents = %v", got)
 	}
 
 	// The search index was rebuilt from the files.
-	for word, title := range map[string]string{"zebra": "Project Plan", "quokka": "Endpoints"} {
+	for word, title := range map[string]string{"zebra": "Project Plan", "quokka": "Endpoints", "okapi": "Overview"} {
 		page := decodeBody[SearchPage](t, dst.as("admin", http.MethodGet, "/api/v1/search?q="+word, ""))
 		if len(page.Items) != 1 || page.Items[0].Title != title {
 			t.Fatalf("search %q = %+v", word, page.Items)

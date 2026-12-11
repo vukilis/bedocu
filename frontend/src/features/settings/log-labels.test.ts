@@ -18,6 +18,10 @@ describe("log labels", () => {
     expect(logLabel(entry("admin", "binding_set"))).toBe("Granted a role access to a project");
     expect(logLabel(entry("document", "share_create"))).toBe("Created a public link");
     expect(logLabel(entry("project", "folder_rename"))).toBe("Renamed a folder");
+    expect(logLabel(entry("project", "collection_create"))).toBe("Created a collection");
+    expect(logLabel(entry("project", "collection_move"))).toBe(
+      "Moved a collection to another project",
+    );
     expect(logLabel(entry("document", "future_thing"))).toBe("Future thing");
   });
 
@@ -37,6 +41,18 @@ describe("log labels", () => {
         documents: 2,
       }),
       "“Docs” · “api/v2” → “api/v3” · 2 documents",
+    ],
+    [
+      entry("project", "folder_move", {
+        project: "Docs",
+        collection: "Guide",
+        folder: "api/v2",
+        to_project: "Ops",
+        to_collection: "Runbooks",
+        new_folder: "v2",
+        moved: 3,
+      }),
+      "“Docs / Guide / api/v2” → “Ops / Runbooks / v2” · 3 documents",
     ],
     [
       entry("settings", "username_change", {
@@ -88,6 +104,65 @@ describe("log labels", () => {
       "@x · 2 projects transferred",
     ],
     [entry("attachment", "upload", { name: "a.png", size_bytes: 2048 }), "“a.png” · 2.0 KB"],
+    [
+      entry("project", "folder_rename", {
+        name: "Docs",
+        collection_id: 3,
+        collection: "Guide",
+        old_folder: "api",
+        folder: "ref",
+        documents: 1,
+      }),
+      "“Docs / Guide” · “api” → “ref” · 1 document",
+    ],
+    [
+      entry("project", "collection_create", { name: "Guide", project_id: 2, project: "Docs" }),
+      "“Guide” · in “Docs”",
+    ],
+    [
+      entry("project", "collection_rename", {
+        old_name: "Guide",
+        name: "Handbook",
+        project_id: 2,
+        project_name: "Docs",
+      }),
+      "“Guide” → “Handbook” · in “Docs”",
+    ],
+    [
+      entry("project", "collection_move", {
+        name: "Guide",
+        from_project_id: 2,
+        from_project: "Docs",
+        project_id: 5,
+        project: "Wiki",
+      }),
+      "“Guide” · “Docs” → “Wiki”",
+    ],
+    [entry("project", "collection_delete", { name: "Old", project_id: 2 }), "“Old”"],
+    [
+      entry("document", "update", {
+        title: "B",
+        from_project_id: 1,
+        from_collection_id: null,
+        from_folder: "",
+        project_id: 1,
+        collection_id: 4,
+        folder: "",
+      }),
+      "“B” · moved",
+    ],
+    [
+      entry("document", "create", { title: "A", project_id: 1, collection_id: 4, folder: "x" }),
+      "“A”",
+    ],
+    [
+      entry("document", "backup_import", {
+        collections_created: 2,
+        documents_created: 3,
+        documents_updated: 0,
+      }),
+      "3 documents created · 2 collections created",
+    ],
     [entry("auth", "logout"), ""],
   ])("describes %o", (e, want) => {
     expect(logDetails(e)).toBe(want);

@@ -129,16 +129,16 @@ func TestRestoreIntoFolder(t *testing.T) {
 	e := newAccountEnv(t)
 	cat := e.createProject(t, "alice", "Docs")
 	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"project_id":%d,"folder":"api/v2","title":"Ref","content":"x"}`, cat.ID))
+		fmt.Sprintf(`{%s,"title":"Ref","content":"x"}`, e.locationJSON(t, cat.ID, "api/v2")))
 	wantStatus(t, rec, http.StatusCreated, "")
 	doc := decodeBody[DocumentResponse](t, rec)
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
-	if e.exists("docs/api") || !e.exists(".archive/docs/api/v2/ref.md") {
+	if e.exists("docs/api/v2") || !e.exists("docs/api") || !e.exists(".archive/docs/api/v2/ref.md") {
 		t.Fatal("archive layout")
 	}
 	rec = e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/archive/%d/restore", doc.ID), "")
 	wantStatus(t, rec, http.StatusOK, "")
-	if got := decodeBody[DocumentResponse](t, rec); got.Folder != "api/v2" || !e.exists("docs/api/v2/ref.md") || e.exists(".archive/docs/api") {
+	if got := decodeBody[DocumentResponse](t, rec); got.Folder != "v2" || got.Dir != "api/v2" || !e.exists("docs/api/v2/ref.md") || e.exists(".archive/docs/api") {
 		t.Fatalf("restored: %+v", got)
 	}
 }

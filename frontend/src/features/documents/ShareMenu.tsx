@@ -34,7 +34,7 @@ import type { Document, ShareExpiryDays } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { IconButton, useCopyLink } from "./DocumentActions";
 
-type ShareDoc = Pick<Document, "id" | "project_id" | "folder" | "slug" | "title">;
+type ShareDoc = Pick<Document, "id" | "project_id" | "dir" | "slug" | "title">;
 
 const EXPIRY: { days: ShareExpiryDays; label: string }[] = [
   { days: 0, label: "Never" },

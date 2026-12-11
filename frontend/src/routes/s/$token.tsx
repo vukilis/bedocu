@@ -78,7 +78,7 @@ function PublicSharePage() {
                 className="min-h-0 flex-1"
                 source={doc.data.content}
                 projectId={null}
-                folder={doc.data.folder}
+                dir={doc.data.dir}
                 attachmentBase={publicAttachmentBase(token)}
                 syntaxTheme={resolvedTheme === "dark" ? "github-dark" : "github-light"}
                 fontSize={16}

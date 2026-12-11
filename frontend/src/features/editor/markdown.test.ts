@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { folderDepth, relativeFromFolder, resolveAttachmentUrl } from "./links";
+import { dirDepth, relativeFromDir, resolveAttachmentUrl } from "./links";
 import { createMarkdown, renderMarkdown } from "./markdown";
 
-const env = (folder: string) => ({ projectId: 7, folder });
+const env = (dir: string) => ({ projectId: 7, dir });
 
 describe("relative attachment links", () => {
   it.each([
@@ -10,9 +10,11 @@ describe("relative attachment links", () => {
     ["api", 1, "../_attachments/a.png"],
     ["api/v2", 2, "../../_attachments/a.png"],
     [" api / v2 /", 2, "../../_attachments/a.png"],
-  ])("folder %j", (folder, depth, link) => {
-    expect(folderDepth(folder)).toBe(depth);
-    expect(relativeFromFolder(folder, "_attachments/a.png")).toBe(link);
+    // A collection counts as a level: dir = <collection>/<folder>.
+    ["guide/api/v2", 3, "../../../_attachments/a.png"],
+  ])("dir %j", (dir, depth, link) => {
+    expect(dirDepth(dir)).toBe(depth);
+    expect(relativeFromDir(dir, "_attachments/a.png")).toBe(link);
   });
 
   it.each([
@@ -26,12 +28,13 @@ describe("relative attachment links", () => {
     ["#anchor", "", "#anchor"],
     ["other-doc.md", "", "other-doc.md"],
     ["_attachments/sub/a.png", "", "_attachments/sub/a.png"],
-  ])("resolves %s from %j", (href, folder, want) => {
-    expect(resolveAttachmentUrl(href, env(folder))).toBe(want);
+    ["../../../_attachments/a.png", "guide/api/v2", "/api/v1/projects/7/attachments/a.png"],
+  ])("resolves %s from %j", (href, dir, want) => {
+    expect(resolveAttachmentUrl(href, env(dir))).toBe(want);
   });
 
   it("leaves links alone without a project", () => {
-    expect(resolveAttachmentUrl("_attachments/a.png", { projectId: null, folder: "" })).toBe(
+    expect(resolveAttachmentUrl("_attachments/a.png", { projectId: null, dir: "" })).toBe(
       "_attachments/a.png",
     );
   });

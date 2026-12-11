@@ -37,48 +37,50 @@ func (q *Queries) ArchiveDocument(ctx context.Context, arg ArchiveDocumentParams
 
 const countFolderDocuments = `-- name: CountFolderDocuments :one
 SELECT COUNT(*) FROM documents
-WHERE project_id = ?1 AND archived_at IS NULL
+WHERE collection_id = ?1 AND archived_at IS NULL
   AND (folder = ?2
        OR substr(folder, 1, length(CAST(?2 AS TEXT)) + 1) = ?2 || '/')
 `
 
 type CountFolderDocumentsParams struct {
-	ProjectID int64  `json:"project_id"`
-	Folder    string `json:"folder"`
+	CollectionID *int64 `json:"collection_id"`
+	Folder       string `json:"folder"`
 }
 
-// Active documents in folder (non-empty) or any folder below it.
+// Active documents of a collection in folder (non-empty) or any folder below it.
 func (q *Queries) CountFolderDocuments(ctx context.Context, arg CountFolderDocumentsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countFolderDocuments, arg.ProjectID, arg.Folder)
+	row := q.db.QueryRowContext(ctx, countFolderDocuments, arg.CollectionID, arg.Folder)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const createDocument = `-- name: CreateDocument :one
-INSERT INTO documents (project_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
+INSERT INTO documents (project_id, collection_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
                        content_hash, version, file_size, file_mtime)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6,
-        ?7, ?7, ?8, 1, ?9, ?10)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7,
+        ?8, ?8, ?9, 1, ?10, ?11)
 RETURNING id
 `
 
 type CreateDocumentParams struct {
-	ProjectID   int64  `json:"project_id"`
-	Folder      string `json:"folder"`
-	Slug        string `json:"slug"`
-	Title       string `json:"title"`
-	Path        string `json:"path"`
-	UserID      *int64 `json:"user_id"`
-	Now         int64  `json:"now"`
-	ContentHash string `json:"content_hash"`
-	FileSize    int64  `json:"file_size"`
-	FileMtime   int64  `json:"file_mtime"`
+	ProjectID    int64  `json:"project_id"`
+	CollectionID *int64 `json:"collection_id"`
+	Folder       string `json:"folder"`
+	Slug         string `json:"slug"`
+	Title        string `json:"title"`
+	Path         string `json:"path"`
+	UserID       *int64 `json:"user_id"`
+	Now          int64  `json:"now"`
+	ContentHash  string `json:"content_hash"`
+	FileSize     int64  `json:"file_size"`
+	FileMtime    int64  `json:"file_mtime"`
 }
 
 func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createDocument,
 		arg.ProjectID,
+		arg.CollectionID,
 		arg.Folder,
 		arg.Slug,
 		arg.Title,
@@ -95,7 +97,7 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 }
 
 const createDocumentVersion = `-- name: CreateDocumentVersion :exec
-INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, folder)
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, dir)
 VALUES (?1, ?2, ?3, ?4, ?5,
         ?6, ?7, ?8, ?9)
 `
@@ -109,10 +111,11 @@ type CreateDocumentVersionParams struct {
 	UserID      *int64  `json:"user_id"`
 	Now         int64   `json:"now"`
 	ProjectID   *int64  `json:"project_id"`
-	Folder      *string `json:"folder"`
+	Dir         *string `json:"dir"`
 }
 
-// project_id and folder: where the content was written (its attachment links are relative to it).
+// project_id and dir: where the content was written (its attachment links
+// are relative to it); dir is relative to the project ([<collection>/][<folder>]).
 func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) error {
 	_, err := q.db.ExecContext(ctx, createDocumentVersion,
 		arg.DocumentID,
@@ -123,7 +126,7 @@ func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentV
 		arg.UserID,
 		arg.Now,
 		arg.ProjectID,
-		arg.Folder,
+		arg.Dir,
 	)
 	return err
 }
@@ -142,19 +145,27 @@ func (q *Queries) DocumentPathTaken(ctx context.Context, path string) (bool, err
 const documentSlugTaken = `-- name: DocumentSlugTaken :one
 SELECT EXISTS (
     SELECT 1 FROM documents
-    WHERE project_id = ?1 AND folder = ?2 AND slug = ?3
+    WHERE project_id = ?1 AND IFNULL(collection_id, 0) = CAST(?2 AS INTEGER)
+      AND folder = ?3 AND slug = ?4
       AND archived_at IS NULL
 ) AS taken
 `
 
 type DocumentSlugTakenParams struct {
-	ProjectID int64  `json:"project_id"`
-	Folder    string `json:"folder"`
-	Slug      string `json:"slug"`
+	ProjectID     int64  `json:"project_id"`
+	CollectionKey int64  `json:"collection_key"`
+	Folder        string `json:"folder"`
+	Slug          string `json:"slug"`
 }
 
+// collection_key: the collection id, 0 = the project root (index documents_location_slug).
 func (q *Queries) DocumentSlugTaken(ctx context.Context, arg DocumentSlugTakenParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, documentSlugTaken, arg.ProjectID, arg.Folder, arg.Slug)
+	row := q.db.QueryRowContext(ctx, documentSlugTaken,
+		arg.ProjectID,
+		arg.CollectionKey,
+		arg.Folder,
+		arg.Slug,
+	)
 	var taken bool
 	err := row.Scan(&taken)
 	return taken, err
@@ -162,14 +173,16 @@ func (q *Queries) DocumentSlugTaken(ctx context.Context, arg DocumentSlugTakenPa
 
 const getActiveDocumentBySlug = `-- name: GetActiveDocumentBySlug :one
 SELECT id, title, version, content_hash, missing_at FROM documents
-WHERE project_id = ?1 AND folder = ?2 AND slug = ?3
+WHERE project_id = ?1 AND IFNULL(collection_id, 0) = CAST(?2 AS INTEGER)
+  AND folder = ?3 AND slug = ?4
   AND archived_at IS NULL
 `
 
 type GetActiveDocumentBySlugParams struct {
-	ProjectID int64  `json:"project_id"`
-	Folder    string `json:"folder"`
-	Slug      string `json:"slug"`
+	ProjectID     int64  `json:"project_id"`
+	CollectionKey int64  `json:"collection_key"`
+	Folder        string `json:"folder"`
+	Slug          string `json:"slug"`
 }
 
 type GetActiveDocumentBySlugRow struct {
@@ -180,9 +193,15 @@ type GetActiveDocumentBySlugRow struct {
 	MissingAt   *int64 `json:"missing_at"`
 }
 
-// The active document at (project, folder, slug), for backup import.
+// The active document at (project, collection, folder, slug), for backup
+// import. collection_key: the collection id, 0 = the project root.
 func (q *Queries) GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocumentBySlugParams) (GetActiveDocumentBySlugRow, error) {
-	row := q.db.QueryRowContext(ctx, getActiveDocumentBySlug, arg.ProjectID, arg.Folder, arg.Slug)
+	row := q.db.QueryRowContext(ctx, getActiveDocumentBySlug,
+		arg.ProjectID,
+		arg.CollectionKey,
+		arg.Folder,
+		arg.Slug,
+	)
 	var i GetActiveDocumentBySlugRow
 	err := row.Scan(
 		&i.ID,
@@ -196,10 +215,13 @@ func (q *Queries) GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocu
 
 const getDocument = `-- name: GetDocument :one
 
-SELECT d.id, d.project_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder,
+SELECT d.id, d.project_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder, d.collection_id,
+       CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
        CAST(COALESCE(cu.username, '') AS TEXT) AS created_by_username,
        CAST(COALESCE(uu.username, '') AS TEXT) AS updated_by_username
 FROM documents d
+LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users cu ON cu.id = d.created_by
 LEFT JOIN users uu ON uu.id = d.updated_by
 WHERE d.id = ?
@@ -222,11 +244,15 @@ type GetDocumentRow struct {
 	FileSize          int64  `json:"file_size"`
 	FileMtime         int64  `json:"file_mtime"`
 	Folder            string `json:"folder"`
+	CollectionID      *int64 `json:"collection_id"`
+	Dir               string `json:"dir"`
+	CollectionName    string `json:"collection_name"`
 	CreatedByUsername string `json:"created_by_username"`
 	UpdatedByUsername string `json:"updated_by_username"`
 }
 
 // Documents: metadata of the Markdown files under notes/ and their versions.
+// dir: the directory relative to the project ([<collection>/][<folder>]).
 func (q *Queries) GetDocument(ctx context.Context, id int64) (GetDocumentRow, error) {
 	row := q.db.QueryRowContext(ctx, getDocument, id)
 	var i GetDocumentRow
@@ -247,6 +273,9 @@ func (q *Queries) GetDocument(ctx context.Context, id int64) (GetDocumentRow, er
 		&i.FileSize,
 		&i.FileMtime,
 		&i.Folder,
+		&i.CollectionID,
+		&i.Dir,
+		&i.CollectionName,
 		&i.CreatedByUsername,
 		&i.UpdatedByUsername,
 	)
@@ -285,7 +314,7 @@ type ListBackupDocumentsRow struct {
 }
 
 // Active documents of a project whose file is present, for the backup zip.
-// path is relative to the notes root (<project>/[<folder>/]<doc>.md).
+// path is relative to the notes root (<project>/[<collection>/[<folder>/]]<doc>.md).
 func (q *Queries) ListBackupDocuments(ctx context.Context, projectID int64) ([]ListBackupDocumentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBackupDocuments, projectID)
 	if err != nil {
@@ -309,60 +338,13 @@ func (q *Queries) ListBackupDocuments(ctx context.Context, projectID int64) ([]L
 	return items, nil
 }
 
-const listDocumentsForReconcile = `-- name: ListDocumentsForReconcile :many
-SELECT id, project_id, title, path, archived_at, missing_at, content_hash, file_size, file_mtime
-FROM documents
-`
-
-type ListDocumentsForReconcileRow struct {
-	ID          int64  `json:"id"`
-	ProjectID   int64  `json:"project_id"`
-	Title       string `json:"title"`
-	Path        string `json:"path"`
-	ArchivedAt  *int64 `json:"archived_at"`
-	MissingAt   *int64 `json:"missing_at"`
-	ContentHash string `json:"content_hash"`
-	FileSize    int64  `json:"file_size"`
-	FileMtime   int64  `json:"file_mtime"`
-}
-
-func (q *Queries) ListDocumentsForReconcile(ctx context.Context) ([]ListDocumentsForReconcileRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDocumentsForReconcile)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListDocumentsForReconcileRow{}
-	for rows.Next() {
-		var i ListDocumentsForReconcileRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectID,
-			&i.Title,
-			&i.Path,
-			&i.ArchivedAt,
-			&i.MissingAt,
-			&i.ContentHash,
-			&i.FileSize,
-			&i.FileMtime,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listProjectDocuments = `-- name: ListProjectDocuments :many
-SELECT d.id, d.project_id, d.folder, d.title, d.slug, d.version, d.updated_at, d.updated_by,
+SELECT d.id, d.project_id, d.collection_id, d.folder,
+       CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       d.title, d.slug, d.version, d.updated_at, d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username
 FROM documents d
+LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.project_id = ?1 AND d.archived_at IS NULL
   AND (0 = CAST(?2 AS INTEGER)
@@ -382,7 +364,9 @@ type ListProjectDocumentsParams struct {
 type ListProjectDocumentsRow struct {
 	ID                int64  `json:"id"`
 	ProjectID         int64  `json:"project_id"`
+	CollectionID      *int64 `json:"collection_id"`
 	Folder            string `json:"folder"`
+	Dir               string `json:"dir"`
 	Title             string `json:"title"`
 	Slug              string `json:"slug"`
 	Version           int64  `json:"version"`
@@ -410,7 +394,9 @@ func (q *Queries) ListProjectDocuments(ctx context.Context, arg ListProjectDocum
 		if err := rows.Scan(
 			&i.ID,
 			&i.ProjectID,
+			&i.CollectionID,
 			&i.Folder,
+			&i.Dir,
 			&i.Title,
 			&i.Slug,
 			&i.Version,
@@ -429,6 +415,51 @@ func (q *Queries) ListProjectDocuments(ctx context.Context, arg ListProjectDocum
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveFolderDocuments = `-- name: MoveFolderDocuments :execrows
+UPDATE documents
+SET project_id    = ?1,
+    collection_id = ?2,
+    folder        = ?3 || substr(folder, length(CAST(?4 AS TEXT)) + 1),
+    path          = ?5 || substr(path, length(CAST(?6 AS TEXT)) + 1),
+    version       = version + 1
+WHERE collection_id = ?7 AND archived_at IS NULL
+  AND (folder = ?4
+       OR substr(folder, 1, length(CAST(?4 AS TEXT)) + 1) = ?4 || '/')
+  AND substr(path, 1, length(CAST(?6 AS TEXT))) = ?6
+`
+
+type MoveFolderDocumentsParams struct {
+	ProjectID      int64  `json:"project_id"`
+	ToCollectionID *int64 `json:"to_collection_id"`
+	NewFolder      string `json:"new_folder"`
+	OldFolder      string `json:"old_folder"`
+	NewPrefix      string `json:"new_prefix"`
+	OldPrefix      string `json:"old_prefix"`
+	CollectionID   *int64 `json:"collection_id"`
+}
+
+// After a folder directory move (MoveFolder): the active documents of
+// collection collection_id in old_folder and below it move to collection
+// to_collection_id of project project_id, folder new_folder (any depth), and
+// their paths are rewritten (old_prefix/new_prefix: "<project>/<collection>/<folder>/").
+// The version is bumped so an open editor's stale save conflicts. Archived
+// documents keep their folder for restore.
+func (q *Queries) MoveFolderDocuments(ctx context.Context, arg MoveFolderDocumentsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveFolderDocuments,
+		arg.ProjectID,
+		arg.ToCollectionID,
+		arg.NewFolder,
+		arg.OldFolder,
+		arg.NewPrefix,
+		arg.OldPrefix,
+		arg.CollectionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const pruneDocumentVersions = `-- name: PruneDocumentVersions :execrows
@@ -461,23 +492,23 @@ UPDATE documents
 SET folder  = ?1 || substr(folder, length(CAST(?2 AS TEXT)) + 1),
     path    = ?3 || substr(path, length(CAST(?4 AS TEXT)) + 1),
     version = version + 1
-WHERE project_id = ?5 AND archived_at IS NULL
+WHERE collection_id = ?5 AND archived_at IS NULL
   AND (folder = ?2
        OR substr(folder, 1, length(CAST(?2 AS TEXT)) + 1) = ?2 || '/')
   AND substr(path, 1, length(CAST(?4 AS TEXT))) = ?4
 `
 
 type RenameFolderParams struct {
-	NewFolder string `json:"new_folder"`
-	OldFolder string `json:"old_folder"`
-	NewPrefix string `json:"new_prefix"`
-	OldPrefix string `json:"old_prefix"`
-	ProjectID int64  `json:"project_id"`
+	NewFolder    string `json:"new_folder"`
+	OldFolder    string `json:"old_folder"`
+	NewPrefix    string `json:"new_prefix"`
+	OldPrefix    string `json:"old_prefix"`
+	CollectionID *int64 `json:"collection_id"`
 }
 
-// After a folder directory rename: move the active documents in old_folder
-// and below it to new_folder (same depth), rewrite their paths
-// (old_prefix/new_prefix: "<project-slug>/<folder>/") and bump their
+// After a folder directory rename: move the active documents of a collection
+// in old_folder and below it to new_folder (same depth), rewrite their paths
+// (old_prefix/new_prefix: "<project>/<collection>/<folder>/") and bump their
 // version, so an open editor's stale save conflicts instead of moving the
 // note back. Archived documents keep their folder for restore.
 func (q *Queries) RenameFolder(ctx context.Context, arg RenameFolderParams) (int64, error) {
@@ -486,7 +517,7 @@ func (q *Queries) RenameFolder(ctx context.Context, arg RenameFolderParams) (int
 		arg.OldFolder,
 		arg.NewPrefix,
 		arg.OldPrefix,
-		arg.ProjectID,
+		arg.CollectionID,
 	)
 	if err != nil {
 		return 0, err
@@ -555,14 +586,15 @@ func (q *Queries) SetDocumentMissing(ctx context.Context, arg SetDocumentMissing
 
 const updateDocument = `-- name: UpdateDocument :execrows
 UPDATE documents
-SET project_id = ?1, folder = ?2, slug = ?3, title = ?4, path = ?5,
-    updated_by = ?6, updated_at = ?7, content_hash = ?8,
-    version = version + 1, file_size = ?9, file_mtime = ?10, missing_at = NULL
-WHERE id = ?11 AND version = ?12 AND archived_at IS NULL
+SET project_id = ?1, collection_id = ?2, folder = ?3, slug = ?4, title = ?5, path = ?6,
+    updated_by = ?7, updated_at = ?8, content_hash = ?9,
+    version = version + 1, file_size = ?10, file_mtime = ?11, missing_at = NULL
+WHERE id = ?12 AND version = ?13 AND archived_at IS NULL
 `
 
 type UpdateDocumentParams struct {
 	ProjectID       int64  `json:"project_id"`
+	CollectionID    *int64 `json:"collection_id"`
 	Folder          string `json:"folder"`
 	Slug            string `json:"slug"`
 	Title           string `json:"title"`
@@ -580,6 +612,7 @@ type UpdateDocumentParams struct {
 func (q *Queries) UpdateDocument(ctx context.Context, arg UpdateDocumentParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateDocument,
 		arg.ProjectID,
+		arg.CollectionID,
 		arg.Folder,
 		arg.Slug,
 		arg.Title,

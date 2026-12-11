@@ -56,6 +56,17 @@ const (
 // Categories lists every category (filter validation, frontend contract).
 var Categories = []Category{CatAuth, CatDocument, CatProject, CatSettings, CatAdmin, CatAttachment, CatSession}
 
+// Collection actions (v2.0.0 hierarchy): logged in area CatProject with
+// target type TargetCollection. Keep the labels in
+// frontend/src/features/settings/log-labels.ts in sync.
+const (
+	TargetCollection       = "collection"
+	ActionCollectionCreate = "collection_create"
+	ActionCollectionRename = "collection_rename"
+	ActionCollectionMove   = "collection_move"
+	ActionCollectionDelete = "collection_delete"
+)
+
 // Tuning.
 const (
 	BatchSize     = 100

@@ -28,7 +28,7 @@ func TestArchiveRestorePurge(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Plan", Content: "body"})
+			doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Plan", Content: "body"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestPurgeExpired(t *testing.T) {
 	}
 	mk := func(title string) Document {
 		t.Helper()
-		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: title, Content: "body"})
+		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: title, Content: "body"})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -14,14 +14,18 @@ import (
 // ArchivedDocumentResponse is one entry of the archive list. Timestamps are unix ms.
 // Keep in sync with ArchivedDocument in frontend/src/lib/api/types.ts.
 type ArchivedDocumentResponse struct {
-	ID          int64    `json:"id"`
-	ProjectID   int64    `json:"project_id"`
-	ProjectName string   `json:"project_name"`
-	Folder      string   `json:"folder"`
-	Title       string   `json:"title"`
-	Slug        string   `json:"slug"`
-	ArchivedAt  int64    `json:"archived_at"`
-	ArchivedBy  *UserRef `json:"archived_by"` // null = deleted user
+	ID          int64  `json:"id"`
+	ProjectID   int64  `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	// CollectionID: null = the project root; CollectionName is "" then.
+	CollectionID   *int64   `json:"collection_id"`
+	CollectionName string   `json:"collection_name"`
+	Folder         string   `json:"folder"` // inside the collection
+	Dir            string   `json:"dir"`    // relative to the project: [<collection>/][<folder>]
+	Title          string   `json:"title"`
+	Slug           string   `json:"slug"`
+	ArchivedAt     int64    `json:"archived_at"`
+	ArchivedBy     *UserRef `json:"archived_by"` // null = deleted user
 	// CanWrite: the user may restore and permanently delete it.
 	CanWrite bool `json:"can_write"`
 }
@@ -78,7 +82,8 @@ func handleListArchive(d Deps) http.HandlerFunc {
 		items := make([]ArchivedDocumentResponse, len(rows))
 		for i, row := range rows {
 			items[i] = ArchivedDocumentResponse{
-				ID: row.ID, ProjectID: row.ProjectID, ProjectName: row.ProjectName, Folder: row.Folder,
+				ID: row.ID, ProjectID: row.ProjectID, ProjectName: row.ProjectName,
+				CollectionID: row.CollectionID, CollectionName: row.CollectionName, Folder: row.Folder, Dir: row.Dir,
 				Title: row.Title, Slug: row.Slug, ArchivedAt: row.ArchivedAt,
 				ArchivedBy: userRef(row.UpdatedBy, row.UpdatedByUsername), CanWrite: row.CanWrite == 1,
 			}
@@ -127,7 +132,7 @@ func handleRestoreDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "restore", TargetType: "document", TargetID: audit.ID(doc.ID),
-			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "folder": doc.Folder},
+			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "collection_id": doc.CollectionID, "folder": doc.Folder},
 		})
 		writeDocument(w, http.StatusOK, doc)
 	}
@@ -148,7 +153,7 @@ func handlePurgeDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "delete", TargetType: "document", TargetID: audit.ID(meta.ID),
-			Meta: map[string]any{"title": meta.Title, "project_id": meta.ProjectID, "folder": meta.Folder},
+			Meta: map[string]any{"title": meta.Title, "project_id": meta.ProjectID, "collection_id": meta.CollectionID, "folder": meta.Folder},
 		})
 		w.WriteHeader(http.StatusNoContent)
 	}

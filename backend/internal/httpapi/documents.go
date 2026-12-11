@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -29,9 +30,14 @@ func userRef(id *int64, username string) *UserRef {
 // DocumentSummary is a document in a list (no content). Timestamps are unix ms.
 // Keep in sync with DocumentSummary in frontend/src/lib/api/types.ts.
 type DocumentSummary struct {
-	ID        int64    `json:"id"`
-	ProjectID int64    `json:"project_id"`
-	Folder    string   `json:"folder"` // slug path inside the project, "" = root, e.g. "api/v2"
+	ID        int64 `json:"id"`
+	ProjectID int64 `json:"project_id"`
+	// CollectionID: null = the project root.
+	CollectionID *int64 `json:"collection_id"`
+	// Folder is the slug path inside the collection, "" = its root, e.g. "api/v2".
+	Folder string `json:"folder"`
+	// Dir is the directory relative to the project: [<collection-slug>/][<folder>].
+	Dir       string   `json:"dir"`
 	Title     string   `json:"title"`
 	Slug      string   `json:"slug"`
 	Version   int64    `json:"version"`
@@ -75,24 +81,85 @@ type VersionConflictBody struct {
 
 // CreateDocumentRequest is the body of POST /api/v1/documents.
 type CreateDocumentRequest struct {
-	ProjectID int64  `json:"project_id"`
-	Folder    string `json:"folder"` // free text, slugified per segment ("API docs/v2" → "api-docs/v2")
-	Title     string `json:"title"`
-	Content   string `json:"content"`
+	ProjectID    int64  `json:"project_id"`
+	CollectionID *int64 `json:"collection_id"` // absent/null: the project root
+	Folder       string `json:"folder"`        // inside the collection; free text, slugified per segment ("API docs/v2" → "api-docs/v2")
+	Title        string `json:"title"`
+	Content      string `json:"content"`
 }
 
 // UpdateDocumentRequest is the body of PUT /api/v1/documents/{id}.
 type UpdateDocumentRequest struct {
-	ProjectID int64   `json:"project_id"` // 0/absent: keep the current project
-	Folder    *string `json:"folder"`     // absent/null: keep the current folder; "" = project root
-	Title     string  `json:"title"`
-	Content   string  `json:"content"`
+	ProjectID int64 `json:"project_id"` // 0/absent: keep the current project
+	// CollectionID: absent keeps the current collection (when the project
+	// stays); null = the project root.
+	CollectionID optionalID `json:"collection_id"`
+	Folder       *string    `json:"folder"` // absent/null: keep the current folder (when the collection stays); "" = collection root
+	Title        string     `json:"title"`
+	Content      string     `json:"content"`
 }
 
 // MoveDocumentRequest is the body of POST /api/v1/documents/{id}/move.
 type MoveDocumentRequest struct {
-	ProjectID int64  `json:"project_id"` // 0/absent: keep the current project
-	Folder    string `json:"folder"`     // target folder; "" = project root
+	ProjectID    int64      `json:"project_id"`    // 0/absent: keep the current project
+	CollectionID optionalID `json:"collection_id"` // as in UpdateDocumentRequest
+	Folder       string     `json:"folder"`        // target folder inside the collection; "" = its root
+}
+
+// optionalID is a JSON id that tells absent (Set false) from null (Set,
+// Value nil).
+type optionalID struct {
+	Set   bool
+	Value *int64
+}
+
+func (o *optionalID) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var v int64
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
+// requestLocation is the target location of a save or move of the document
+// before: projectID (0 = the current one), the collection (absent: the
+// current one if the project stays, else the project root) and the folder
+// (nil: the current one if the collection stays, else its root). It reports
+// false when nothing names a new location.
+func requestLocation(before gen.GetDocumentRow, projectID int64, coll optionalID, folder *string) (notes.Location, bool) {
+	if projectID <= 0 {
+		projectID = before.ProjectID
+	}
+	if projectID == before.ProjectID && !coll.Set && folder == nil {
+		return notes.Location{}, false
+	}
+	loc := notes.Location{ProjectID: projectID}
+	switch {
+	case coll.Set:
+		loc.CollectionID = coll.Value
+	case projectID == before.ProjectID:
+		loc.CollectionID = before.CollectionID
+	}
+	switch {
+	case folder != nil:
+		loc.Folder = *folder
+	case sameCollection(loc.CollectionID, before.CollectionID) && projectID == before.ProjectID:
+		loc.Folder = before.Folder
+	}
+	return loc, true
+}
+
+func sameCollection(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // maxDocumentBody is the raw request body limit for document saves. JSON
@@ -103,7 +170,8 @@ func maxDocumentBody(svc *notes.Service) int64 { return 4*svc.MaxContentBytes() 
 func documentResponse(doc notes.Document) DocumentResponse {
 	return DocumentResponse{
 		DocumentSummary: DocumentSummary{
-			ID: doc.ID, ProjectID: doc.ProjectID, Folder: doc.Folder, Title: doc.Title, Slug: doc.Slug, Version: doc.Version,
+			ID: doc.ID, ProjectID: doc.ProjectID, CollectionID: doc.CollectionID, Folder: doc.Folder, Dir: doc.Dir,
+			Title: doc.Title, Slug: doc.Slug, Version: doc.Version,
 			UpdatedAt: doc.UpdatedAt, UpdatedBy: userRef(doc.UpdatedBy, doc.UpdatedByUsername),
 		},
 		Content:   doc.Content,
@@ -152,7 +220,7 @@ type ResolvedDocumentResponse struct {
 	ID int64 `json:"id"`
 }
 
-// GET /api/v1/documents/resolve?path=<project>/[<folder>/...]<doc>[.md]:
+// GET /api/v1/documents/resolve?path=<project>/[<collection>/[<folder>/...]]<doc>[.md]:
 // the note a readable /docs/... link names, also after it was renamed or
 // moved (the client then shows it at its current path). Needs view access;
 // a hidden or unknown path is 404.
@@ -164,8 +232,8 @@ func handleResolveDocumentPath(d Deps) http.HandlerFunc {
 			return
 		}
 		docSlug := strings.TrimSuffix(parts[len(parts)-1], ".md")
-		folder := strings.Join(parts[1:len(parts)-1], "/")
-		id, projectID, err := d.Notes.ResolvePath(r.Context(), parts[0], folder, docSlug)
+		dir := strings.Join(parts[1:len(parts)-1], "/")
+		id, projectID, err := d.Notes.ResolvePath(r.Context(), parts[0], dir, docSlug)
 		if err != nil {
 			writeNotesError(w, r, d, "resolve document path", err)
 			return
@@ -194,7 +262,8 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 			WriteJSON(w, http.StatusForbidden, ViewOnlyBody{
 				Error: ErrorDetail{Code: CodeViewOnly, Message: "you can see this document but not its content"},
 				Document: DocumentSummary{
-					ID: meta.ID, ProjectID: meta.ProjectID, Folder: meta.Folder, Title: meta.Title, Slug: meta.Slug,
+					ID: meta.ID, ProjectID: meta.ProjectID, CollectionID: meta.CollectionID, Folder: meta.Folder, Dir: meta.Dir,
+					Title: meta.Title, Slug: meta.Slug,
 					Version: meta.Version, UpdatedAt: meta.UpdatedAt, UpdatedBy: userRef(meta.UpdatedBy, meta.UpdatedByUsername),
 				},
 			})
@@ -225,7 +294,8 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 		}
 		u := auth.UserFromContext(r.Context())
 		doc, err := d.Notes.CreateDocument(r.Context(), u.ID, notes.CreateInput{
-			ProjectID: req.ProjectID, Folder: req.Folder, Title: req.Title, Content: req.Content,
+			Location: notes.Location{ProjectID: req.ProjectID, CollectionID: req.CollectionID, Folder: req.Folder},
+			Title:    req.Title, Content: req.Content,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "create document", err)
@@ -233,7 +303,7 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
-			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "folder": doc.Folder},
+			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "collection_id": doc.CollectionID, "folder": doc.Folder},
 		})
 		writeDocument(w, http.StatusCreated, doc)
 	}
@@ -278,10 +348,11 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		u := auth.UserFromContext(r.Context())
 		autosave := r.URL.Query().Get("autosave")
 		isAutosave := autosave == "1" || autosave == "true"
-		doc, err := d.Notes.UpdateDocument(r.Context(), u.ID, id, version, notes.UpdateInput{
-			ProjectID: req.ProjectID, Folder: req.Folder, Title: req.Title, Content: req.Content,
-			Autosave: isAutosave,
-		})
+		in := notes.UpdateInput{Title: req.Title, Content: req.Content, Autosave: isAutosave}
+		if loc, ok := requestLocation(before, req.ProjectID, req.CollectionID, req.Folder); ok {
+			in.Location = &loc
+		}
+		doc, err := d.Notes.UpdateDocument(r.Context(), u.ID, id, version, in)
 		var ce *notes.ConflictError
 		if errors.As(err, &ce) {
 			writeVersionConflict(w, ce)
@@ -323,7 +394,8 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, req.ProjectID, req.Folder)
+		loc, _ := requestLocation(before, req.ProjectID, req.CollectionID, &req.Folder)
+		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, loc)
 		var ce *notes.ConflictError
 		if errors.As(err, &ce) {
 			writeVersionConflict(w, ce)
@@ -366,7 +438,7 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 // saves are always logged.
 func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc notes.Document, autosave bool) {
 	renamed := before.Title != doc.Title
-	moved := before.ProjectID != doc.ProjectID || before.Folder != doc.Folder
+	moved := before.ProjectID != doc.ProjectID || !sameCollection(before.CollectionID, doc.CollectionID) || before.Folder != doc.Folder
 	if autosave && !renamed && !moved {
 		return
 	}
@@ -375,8 +447,8 @@ func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc n
 		meta["old_title"] = before.Title
 	}
 	if moved {
-		meta["from_project_id"], meta["from_folder"] = before.ProjectID, before.Folder
-		meta["project_id"], meta["folder"] = doc.ProjectID, doc.Folder
+		meta["from_project_id"], meta["from_collection_id"], meta["from_folder"] = before.ProjectID, before.CollectionID, before.Folder
+		meta["project_id"], meta["collection_id"], meta["folder"] = doc.ProjectID, doc.CollectionID, doc.Folder
 	}
 	if autosave {
 		meta["autosave"] = true

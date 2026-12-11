@@ -30,6 +30,11 @@ const LABELS: Record<string, string> = {
   "project/rename": "Renamed a project",
   "project/delete": "Deleted a project",
   "project/folder_rename": "Renamed a folder",
+  "project/folder_move": "Moved a folder",
+  "project/collection_create": "Created a collection",
+  "project/collection_rename": "Renamed a collection",
+  "project/collection_move": "Moved a collection to another project",
+  "project/collection_delete": "Deleted a collection",
   "settings/profile_update": "Updated the profile",
   "settings/username_change": "Changed the username",
   "settings/password_change": "Changed the password",
@@ -86,8 +91,43 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     return false;
   };
 
+  const isCollection = e.category === "project" && e.action.startsWith("collection_");
+  // Project and collection names; older entries and some actions carry only ids.
+  const projectName = str(m.project_name) ?? str(m.project);
+  const collectionName = str(m.collection_name) ?? str(m.collection);
+
   if (!renamed("old_title", "title") && str(m.title)) parts.push(`“${str(m.title)}”`);
-  if (!renamed("old_name", "name") && str(m.name)) parts.push(`“${str(m.name)}”`);
+  if (e.category === "project" && e.action === "folder_move") {
+    // "Project / Collection / a/b" → "Project / Collection / c/b", 3 documents.
+    const at = (p: unknown, c: unknown, f: unknown) =>
+      [str(p), str(c), str(f)].filter((x): x is string => !!x).join(" / ");
+    const from = at(m.project, m.collection, m.folder);
+    const to = at(m.to_project, m.to_collection, m.new_folder);
+    if (from && to) parts.push(`“${from}” → “${to}”`);
+    if (typeof m.moved === "number") parts.push(plural(m.moved, "document"));
+    return parts.join(" · ");
+  }
+  if (isCollection) {
+    // name/old_name are the collection's; say which project it is in.
+    if (!renamed("old_name", "name") && (str(m.name) ?? collectionName))
+      parts.push(`“${str(m.name) ?? collectionName}”`);
+    if (e.action === "collection_move") {
+      const from = str(m.from_project_name) ?? str(m.from_project);
+      if (from && projectName) parts.push(`“${from}” → “${projectName}”`);
+      else if (projectName) parts.push(`to “${projectName}”`);
+    } else if (projectName) {
+      parts.push(`in “${projectName}”`);
+    }
+  } else {
+    if (!renamed("old_name", "name") && str(m.name)) {
+      // A folder rename names the project and the collection the folder is in.
+      parts.push(
+        collectionName && e.action === "folder_rename"
+          ? `“${str(m.name)} / ${collectionName}”`
+          : `“${str(m.name)}”`,
+      );
+    }
+  }
   renamed("old_folder", "folder");
   if (!renamed("old_username", "new_username") && str(m.username))
     parts.push(`@${str(m.username)}`);
@@ -96,13 +136,21 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
   const roles = list(m.roles);
   if (roles) parts.push(`roles: ${roles.join(", ")}`);
   if (typeof m.reason === "string") parts.push(m.reason.replaceAll("_", " "));
-  if (typeof m.from_folder === "string" || typeof m.from_project_id === "number")
+  if (
+    !isCollection &&
+    (typeof m.from_folder === "string" ||
+      typeof m.from_project_id === "number" ||
+      "from_collection_id" in m)
+  )
     parts.push("moved");
   if (m.autosave === true) parts.push("autosave");
   if (e.action === "lock_takeover" && str(m.from)) parts.push(`from @${str(m.from)}`);
   if (typeof m.count === "number") parts.push(plural(m.count, "session"));
   if (typeof m.documents_created === "number") {
     parts.push(`${plural(m.documents_created, "document")} created`);
+    if (typeof m.collections_created === "number" && m.collections_created > 0) {
+      parts.push(`${plural(m.collections_created, "collection")} created`);
+    }
     if (typeof m.documents_updated === "number" && m.documents_updated > 0) {
       parts.push(`${m.documents_updated} updated`);
     }

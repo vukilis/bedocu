@@ -266,7 +266,7 @@ func TestDeleteTransfersProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.notes.CreateDocument(ctx, alice.ID, notes.CreateInput{ProjectID: plans.ID, Title: "Q1", Content: "x"})
+	doc, err := e.notes.CreateDocument(ctx, alice.ID, notes.CreateInput{Location: notes.Location{ProjectID: plans.ID}, Title: "Q1", Content: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

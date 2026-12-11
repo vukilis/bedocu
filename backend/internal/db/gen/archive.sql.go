@@ -25,7 +25,10 @@ func (q *Queries) DeleteArchivedDocument(ctx context.Context, id int64) (int64, 
 
 const listArchivedDocuments = `-- name: ListArchivedDocuments :many
 
-SELECT d.id, d.project_id, d.folder, d.title, d.slug,
+SELECT d.id, d.project_id, d.collection_id, d.folder,
+       CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
+       d.title, d.slug,
        CAST(d.archived_at AS INTEGER) AS archived_at,
        d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
@@ -37,6 +40,7 @@ SELECT d.id, d.project_id, d.folder, d.title, d.slug,
        ) AS INTEGER) AS can_write
 FROM documents d
 JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.archived_at IS NOT NULL
   AND (0 = CAST(?3 AS INTEGER) OR d.project_id = ?3)
@@ -64,7 +68,10 @@ type ListArchivedDocumentsParams struct {
 type ListArchivedDocumentsRow struct {
 	ID                int64  `json:"id"`
 	ProjectID         int64  `json:"project_id"`
+	CollectionID      *int64 `json:"collection_id"`
 	Folder            string `json:"folder"`
+	Dir               string `json:"dir"`
+	CollectionName    string `json:"collection_name"`
 	Title             string `json:"title"`
 	Slug              string `json:"slug"`
 	ArchivedAt        int64  `json:"archived_at"`
@@ -98,7 +105,10 @@ func (q *Queries) ListArchivedDocuments(ctx context.Context, arg ListArchivedDoc
 		if err := rows.Scan(
 			&i.ID,
 			&i.ProjectID,
+			&i.CollectionID,
 			&i.Folder,
+			&i.Dir,
+			&i.CollectionName,
 			&i.Title,
 			&i.Slug,
 			&i.ArchivedAt,

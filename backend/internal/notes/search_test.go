@@ -82,7 +82,7 @@ func TestSearch(t *testing.T) {
 	other, _ := e.svc.CreateProject(ctx, e.admin, "Admin stuff")
 	mk := func(catID int64, title, content string) Document {
 		t.Helper()
-		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: catID, Title: title, Content: content})
+		d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: catID}, Title: title, Content: content})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func TestSearch(t *testing.T) {
 
 	// Update re-indexes title and content; rename too.
 	if _, err := e.svc.UpdateDocument(ctx, e.user, djordje.ID, djordje.Version, UpdateInput{
-		ProjectID: cat.ID, Title: "Slava", Content: "Krsna slava kod Petra.",
+		Title: "Slava", Content: "Krsna slava kod Petra.",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestSearchPlainText(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	cat, _ := e.svc.CreateProject(ctx, e.user, "Docs")
-	d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Setup",
+	d, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Setup",
 		Content: "## Instalacija\n\nPogledaj **uputstvo** [ovde](https://hidden-host.example/path) i `između`.\n\n![shema](../_attachments/x-diagram.png)"})
 	if err != nil {
 		t.Fatal(err)
@@ -266,11 +266,11 @@ func TestSearchReconcile(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	cat, _ := e.svc.CreateProject(ctx, e.user, "Ideas")
-	kept, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Kept", Content: "alpha"})
-	if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Edited", Content: "beta"}); err != nil {
+	kept, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Kept", Content: "alpha"})
+	if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Edited", Content: "beta"}); err != nil {
 		t.Fatal(err)
 	}
-	gone, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "Gone", Content: "gamma"})
+	gone, _ := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "Gone", Content: "gamma"})
 
 	// Outside the app: a new file, an edited file, a deleted file, and a
 	// lost index entry (e.g. a DB from before migration 00004).
@@ -365,5 +365,100 @@ func BenchmarkSearch10k(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// TestSearchCollections: hits of notes at a collection root and in a
+// folder carry the collection and the dir; project-root hits have neither.
+// The collection filter narrows the results but never widens access.
+func TestSearchCollections(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p, _ := e.svc.CreateProject(ctx, e.user, "Docs")
+	other, _ := e.svc.CreateProject(ctx, e.admin, "Admin")
+	api := e.coll(t, p, "api-docs")
+	guides := e.coll(t, p, "guides")
+	hidden := e.coll(t, other, "api-docs")
+	for _, d := range []struct {
+		loc   Location
+		title string
+	}{
+		{at(p.ID, nil, ""), "Root walrus"},
+		{at(p.ID, api, ""), "Collection walrus"},
+		{at(p.ID, api, "v2/beta"), "Folder walrus"},
+		{at(p.ID, guides, ""), "Guide walrus"},
+		{at(other.ID, hidden, ""), "Hidden walrus"},
+	} {
+		if _, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: d.loc, Title: d.title, Content: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type hit struct {
+		title, coll, folder, dir string
+		collID                   int64
+	}
+	for _, tc := range []struct {
+		name     string
+		projects []int64
+		coll     *int64
+		want     []hit
+	}{
+		{"all", []int64{p.ID}, nil, []hit{
+			{"Collection walrus", "Api docs", "", "api-docs", *api},
+			{"Folder walrus", "Api docs", "v2/beta", "api-docs/v2/beta", *api},
+			{"Guide walrus", "Guides", "", "guides", *guides},
+			{"Root walrus", "", "", "", 0},
+		}},
+		{"collection", []int64{p.ID}, api, []hit{
+			{"Collection walrus", "Api docs", "", "api-docs", *api},
+			{"Folder walrus", "Api docs", "v2/beta", "api-docs/v2/beta", *api},
+		}},
+		{"collection of an unreadable project", []int64{p.ID}, hidden, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hits, _, err := e.svc.Search(ctx, SearchInput{Query: "walrus", ProjectIDs: tc.projects, CollectionID: tc.coll})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []hit
+			for _, h := range hits {
+				var id int64
+				if h.CollectionID != nil {
+					id = *h.CollectionID
+				}
+				if h.ProjectID != p.ID || h.ProjectName != "Docs" {
+					t.Fatalf("hit %+v", h)
+				}
+				got = append(got, hit{h.Title, h.CollectionName, h.Folder, h.Dir, id})
+			}
+			slices.SortFunc(got, func(a, b hit) int { return strings.Compare(a.title, b.title) })
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("hits = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestSearchCollectionFilterPlan: the collection filter is checked on the
+// row each match fetches by primary key; documents is never scanned.
+func TestSearchCollectionFilterPlan(t *testing.T) {
+	e := newEnv(t)
+	rows, err := e.d.ReadDB.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if detail == "SCAN d" || strings.HasPrefix(detail, "SCAN d ") || strings.HasPrefix(detail, "SCAN documents ") {
+			t.Fatalf("plan scans documents: %s", detail)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 }

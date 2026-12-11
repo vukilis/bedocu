@@ -266,7 +266,7 @@ func logArchiveExpired(log *audit.Service, days int) func(gen.GetDocumentRow) {
 		log.Log(audit.Entry{
 			UserID: audit.Anonymous, Category: audit.CatDocument, Action: "archive_expire", TargetType: "document",
 			TargetID: audit.ID(row.ID),
-			Meta:     map[string]any{"title": row.Title, "project_id": row.ProjectID, "folder": row.Folder, "retention_days": days},
+			Meta:     map[string]any{"title": row.Title, "project_id": row.ProjectID, "collection_id": row.CollectionID, "folder": row.Folder, "retention_days": days},
 		})
 	}
 }

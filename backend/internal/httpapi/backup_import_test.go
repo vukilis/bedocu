@@ -69,8 +69,8 @@ func TestBackupImportRoundTrip(t *testing.T) {
 	wantStatus(t, rec, http.StatusCreated, "")
 	att := decodeBody[AttachmentResponse](t, rec)
 	plan := e.createDocument(t, "alice", cat.ID, "Project Plan", "# Plan\n")
-	rec = e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"folder":"api","title":"Deep","content":%s}`,
-		cat.ID, jsonString("![p](../_attachments/"+att.StoredName+")")))
+	rec = e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{%s,"title":"Deep","content":%s}`,
+		e.locationJSON(t, cat.ID, "api"), jsonString("![p](../_attachments/"+att.StoredName+")")))
 	wantStatus(t, rec, http.StatusCreated, "")
 
 	rec = e.as("alice", http.MethodGet, "/api/v1/me/backup", "")
@@ -89,7 +89,7 @@ func TestBackupImportRoundTrip(t *testing.T) {
 	docs := e.documentsOf(t, "bob", cats[0].ID)
 	var titles []string
 	for _, d := range docs {
-		titles = append(titles, d.Folder+"|"+d.Title)
+		titles = append(titles, d.Dir+"|"+d.Title)
 	}
 	slices.Sort(titles)
 	if !slices.Equal(titles, []string{"api|Deep", "|Project Plan"}) {
@@ -178,7 +178,7 @@ func TestBackupImportForeignZip(t *testing.T) {
 	}
 	var titles []string
 	for _, d := range e.documentsOf(t, "alice", cats[0].ID) {
-		titles = append(titles, d.Folder+"|"+d.Slug+"|"+d.Title)
+		titles = append(titles, d.Dir+"|"+d.Slug+"|"+d.Title)
 	}
 	slices.Sort(titles)
 	if !slices.Equal(titles, []string{"pod-folder|a|a", "|ideja-jedan|Prva ideja"}) {

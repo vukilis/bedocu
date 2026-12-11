@@ -24,7 +24,9 @@ services:
     image: ${BEDOCU_IMAGE:-ghcr.io/vukilis/bedocu:latest}
     user: "${UID:-65532}:${GID:-65532}"
     ports:
-      - "8080:8080"
+      # Follows BEDOCU_PORT from .env (host:container); change the left side
+      # to publish on another host port.
+      - "${BEDOCU_PORT:-8080}:${BEDOCU_PORT:-8080}"
     env_file: .env
     volumes:
       - ./notes:/app/notes

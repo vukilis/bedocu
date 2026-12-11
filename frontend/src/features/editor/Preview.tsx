@@ -21,7 +21,8 @@ const DEBOUNCE_MS = 150;
 export interface PreviewProps {
   source: string;
   projectId: number | null;
-  folder: string;
+  /** The note's directory relative to the project ([<collection>/][<folder>]): resolves relative attachment links. */
+  dir: string;
   syntaxTheme: string;
   /** px (note_text_size preference). */
   fontSize: number;
@@ -38,7 +39,7 @@ export interface PreviewProps {
   delay?: number;
   /** Serve attachments from this URL prefix instead of the project API (public share page). */
   attachmentBase?: string;
-  /** The note's directory under notes/ ("<project-slug>/<folder>"): links to other notes work in-app. */
+  /** The note's directory under notes/ ("<project-slug>/<dir>"): links to other notes work in-app. */
   noteDir?: string;
   /** Lower-case usernames shown as mention chips. */
   mentions?: ReadonlySet<string>;
@@ -59,7 +60,7 @@ interface HighlightState {
 export default function Preview({
   source,
   projectId,
-  folder,
+  dir,
   syntaxTheme,
   fontSize,
   scrollRef,
@@ -116,7 +117,7 @@ export default function Preview({
     const render = () => {
       const s = hl.current;
       s.missing.clear();
-      const env: RenderEnv = { projectId, folder, attachmentBase, noteDir, mentions, me };
+      const env: RenderEnv = { projectId, dir, attachmentBase, noteDir, mentions, me };
       setHtml(DOMPurify.sanitize(renderMarkdown(md, source, env), { ADD_ATTR: ["target"] }));
       if (s.missing.size > 0) {
         const theme = s.theme;
@@ -139,7 +140,7 @@ export default function Preview({
     md,
     source,
     projectId,
-    folder,
+    dir,
     attachmentBase,
     noteDir,
     mentions,

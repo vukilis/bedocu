@@ -37,7 +37,7 @@ import {
   noteDir,
   rebaseAttachmentLinks,
   rebaseNoteLinks,
-  relativeFromFolder,
+  relativeFromDir,
   uploadMarkdown,
 } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
@@ -48,6 +48,7 @@ import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
+import { useCollections } from "@/lib/api/collections";
 import { useClientConfig } from "@/lib/api/config";
 import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -56,7 +57,7 @@ import { lockHolder } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
 import { useProjects, writableProjects } from "@/lib/api/projects";
 import type { Document, Project } from "@/lib/api/types";
-import { documentPath } from "@/lib/doc-path";
+import { documentPath, locationDir } from "@/lib/doc-path";
 import { loadJSON, saveJSON } from "@/lib/storage";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -65,13 +66,12 @@ import { ArchiveButton, IconButton } from "./DocumentActions";
 import { DocumentMenu } from "./DocumentMenu";
 import { DocumentStats } from "./DocumentStats";
 import { useEditLock } from "./edit-lock";
-import { FolderInput } from "./FolderInput";
 import { LastModified } from "./LastModified";
 import { LeaveGuard } from "./LeaveGuard";
+import { LocationPicker, type LocationPickerClasses } from "./LocationPicker";
 import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
-import { ProjectSelect } from "./ProjectSelect";
 import { ShareMenu } from "./ShareMenu";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
@@ -83,23 +83,59 @@ const PREVIEW_KEY = "editor.preview";
 // Editor header fields: labelled rows on phones, one compact row from md up.
 const fieldRow = "flex w-full items-center gap-2 md:contents";
 const fieldLabel = "w-18 shrink-0 text-muted-foreground text-sm md:sr-only";
+const headerFields: LocationPickerClasses = {
+  field: fieldRow,
+  label: cn(fieldLabel, "font-normal"),
+  project: "min-w-0 flex-1 md:w-44 md:flex-none",
+  collection: "min-w-0 flex-1 md:w-40 md:flex-none",
+  folder: "min-w-0 flex-1 md:w-36 md:flex-none",
+};
 
 interface Draft {
   title: string;
   projectId: number | null;
-  /** Folder as typed; the server slugifies it ("API docs/v2" → "api-docs/v2"). */
+  /** null = the project root. */
+  collectionId: number | null;
+  /**
+   * Folder inside the collection as typed; the server slugifies it
+   * ("API docs/v2" → "api-docs/v2"). Needs a collection.
+   */
   folder: string;
   content: string;
 }
 
+/** Where a note's relative links are written for: project + dir ([<collection>/][<folder>]). */
+interface LinkBase {
+  projectId: number | null;
+  dir: string;
+}
+
 function draftOf(d: Document): Draft {
-  return { title: d.title, projectId: d.project_id, folder: d.folder, content: d.content };
+  return {
+    title: d.title,
+    projectId: d.project_id,
+    collectionId: d.collection_id,
+    folder: d.folder,
+    content: d.content,
+  };
+}
+
+/** The editor's base: the saved note's version, its draft and its dir (from the server). */
+interface Base {
+  version: number;
+  draft: Draft;
+  dir: string;
+}
+
+function baseOf(d: Document): Base {
+  return { version: d.version, draft: draftOf(d), dir: d.dir };
 }
 
 function sameDraft(a: Draft, b: Draft) {
   return (
     a.title === b.title &&
     a.projectId === b.projectId &&
+    a.collectionId === b.collectionId &&
     a.folder === b.folder &&
     a.content === b.content
   );
@@ -184,16 +220,16 @@ function useViewState(onClose?: () => void) {
   return { fullscreen, setFullscreen, preview, setPreview };
 }
 
-/** Uploads a pasted, dropped or picked file into the draft's project and returns its relative Markdown link. */
+/** Uploads a pasted, dropped or picked file into the project of `at` and returns its relative Markdown link. */
 function useUploader(
-  draft: Draft,
+  at: LinkBase,
   documentId: number | undefined,
   maxUploadMB: number | undefined,
 ) {
-  const ref = useRef({ draft, documentId, maxUploadMB });
-  ref.current = { draft, documentId, maxUploadMB };
+  const ref = useRef({ at, documentId, maxUploadMB });
+  ref.current = { at, documentId, maxUploadMB };
   return async (file: File): Promise<string | null> => {
-    const { draft: d, documentId: docId, maxUploadMB: max } = ref.current;
+    const { at: d, documentId: docId, maxUploadMB: max } = ref.current;
     if (d.projectId === null) {
       toast.error("Choose a project before adding files.");
       return null;
@@ -204,12 +240,25 @@ function useUploader(
     }
     try {
       const a = await uploadAttachment(d.projectId, file, docId);
-      return uploadMarkdown(a.name, a.mime_type, relativeFromFolder(d.folder, a.path));
+      return uploadMarkdown(a.name, a.mime_type, relativeFromDir(d.dir, a.path));
     } catch (err) {
       toast.error(apiErrorMessage(err, `Could not upload ${file.name}.`));
       return null;
     }
   };
+}
+
+/**
+ * Where the content's relative links point: `base` (the saved location) if
+ * given, else the draft's location, whose dir needs the collection's slug.
+ */
+function useLinkBase(draft: Draft, base?: LinkBase): LinkBase {
+  const collections = useCollections(draft.projectId, {
+    enabled: base === undefined && draft.collectionId !== null,
+  }).data;
+  if (base) return base;
+  const slug = collections?.find((c) => c.id === draft.collectionId)?.slug;
+  return { projectId: draft.projectId, dir: locationDir(slug, draft.folder) };
 }
 
 function EditorSkeleton() {
@@ -239,12 +288,12 @@ interface ShellProps {
    * Defaults to the draft's; differs while a move to another folder or
    * project is not saved yet (the server rebases the links on save).
    */
-  linkBase?: { projectId: number | null; folder: string };
+  linkBase?: LinkBase;
   /** The saved note (absent for a new one): left out of the "@" note suggestions. */
   docId?: number;
 }
 
-/** Title / project / folder header, toolbar, Monaco + preview, footer. */
+/** Title / project / collection / folder header, toolbar, Monaco + preview, footer. */
 function EditorShell({
   draft,
   onChange,
@@ -259,8 +308,6 @@ function EditorShell({
   docId,
 }: ShellProps) {
   const titleId = useId();
-  const projectId = useId();
-  const folderId = useId();
   const ep = useEditorPrefs();
   const view = useViewState(onClose);
   const wide = useMediaQuery(DESKTOP_QUERY);
@@ -275,8 +322,8 @@ function EditorShell({
   const format = (a: FormatAction) => handle.current?.format(a);
   const fileInput = useRef<HTMLInputElement>(null);
   const accept = useClientConfig().data?.allowed_upload_types.join(",");
-  const at = linkBase ?? draft;
-  const refs = useNoteRefs(at.projectId, at.folder, docId);
+  const at = useLinkBase(draft, linkBase);
+  const refs = useNoteRefs(at.projectId, at.dir, docId);
 
   return (
     <div
@@ -287,31 +334,23 @@ function EditorShell({
     >
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 md:px-4">
         {/* Phones: one row per field with a visible label; md+: one compact row. */}
-        <div className={fieldRow}>
-          <label htmlFor={projectId} className={fieldLabel}>
-            Project
-          </label>
-          <ProjectSelect
-            id={projectId}
-            value={draft.projectId}
-            onChange={(id) => onChange({ ...draftRef.current, projectId: id })}
-            disabled={readOnly}
-            className="min-w-0 flex-1 md:w-48 md:flex-none"
-          />
-        </div>
-        <div className={fieldRow}>
-          <label htmlFor={folderId} className={fieldLabel}>
-            Folder
-          </label>
-          <FolderInput
-            id={folderId}
-            projectId={draft.projectId}
-            value={draft.folder}
-            onChange={(folder) => onChange({ ...draftRef.current, folder })}
-            readOnly={readOnly}
-            className="min-w-0 flex-1 md:w-40 md:flex-none"
-          />
-        </div>
+        <LocationPicker
+          value={{
+            project_id: draft.projectId,
+            collection_id: draft.collectionId,
+            folder: draft.folder,
+          }}
+          onChange={(loc) =>
+            onChange({
+              ...draftRef.current,
+              projectId: loc.project_id,
+              collectionId: loc.collection_id,
+              folder: loc.folder,
+            })
+          }
+          readOnly={readOnly}
+          classes={headerFields}
+        />
         <div className={fieldRow}>
           <label htmlFor={titleId} className={fieldLabel}>
             Title
@@ -400,7 +439,7 @@ function EditorShell({
               className={cn("min-h-0 min-w-0", showEditor && "border-l")}
               source={draft.content}
               projectId={at.projectId}
-              folder={at.folder}
+              dir={at.dir}
               noteDir={refs.dir}
               mentions={refs.mentions}
               me={refs.me}
@@ -459,9 +498,12 @@ function DiscardDialog({
  */
 export function NewDocumentEditor({
   defaultProjectId,
+  defaultCollectionId,
   defaultFolder = "",
 }: {
   defaultProjectId?: number;
+  /** Only used together with defaultProjectId (a collection belongs to one project). */
+  defaultCollectionId?: number;
   defaultFolder?: string;
 }) {
   const navigate = useNavigate();
@@ -474,7 +516,8 @@ export function NewDocumentEditor({
   const [draft, setDraft] = useState<Draft>({
     title: "",
     projectId: null,
-    folder: defaultFolder,
+    collectionId: null,
+    folder: "",
     content: "",
   });
   // Which button started the save in flight ("Done" also leaves the editor).
@@ -488,9 +531,29 @@ export function NewDocumentEditor({
     writable.find((c) => c.owned)?.id ??
     writable[0]?.id ??
     null;
-  const effective: Draft = draft.projectId === null ? { ...draft, projectId: fallback } : draft;
+  // ?collection= applies only to the ?project= it belongs to, and only once
+  // that project's collections confirm it; ?folder= needs the collection.
+  const defaultCollections = useCollections(defaultProjectId ?? null, {
+    enabled: defaultCollectionId !== undefined,
+  }).data;
+  const presetCollection =
+    fallback !== null &&
+    fallback === defaultProjectId &&
+    defaultCollections?.some((c) => c.id === defaultCollectionId)
+      ? (defaultCollectionId ?? null)
+      : null;
+  const effective: Draft =
+    draft.projectId === null
+      ? {
+          ...draft,
+          projectId: fallback,
+          collectionId: presetCollection,
+          folder: presetCollection === null ? "" : defaultFolder,
+        }
+      : draft;
   const dirty = effective.title !== "" || effective.content !== "";
-  const uploadFile = useUploader(effective, undefined, config.data?.max_upload_mb);
+  const at = useLinkBase(effective);
+  const uploadFile = useUploader(at, undefined, config.data?.max_upload_mb);
 
   useWarnOnUnload(dirty && !create.isSuccess);
   // Set once the note is created (opening it isn't "leaving") or when Close
@@ -518,7 +581,13 @@ export function NewDocumentEditor({
     }
     setPending(then);
     create.mutate(
-      { project_id: d.projectId, folder: d.folder, title: d.title, content: d.content },
+      {
+        project_id: d.projectId,
+        collection_id: d.collectionId,
+        folder: d.folder,
+        title: d.title,
+        content: d.content,
+      },
       {
         onSuccess: (doc) => {
           leaving.current = true;
@@ -661,10 +730,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   const ep = useEditorPrefs();
 
   // base = the server state the draft is built on (its version goes into If-Match).
-  const [base, setBase] = useState<{ version: number; draft: Draft }>(() => ({
-    version: doc.version,
-    draft: draftOf(doc),
-  }));
+  const [base, setBase] = useState<Base>(() => baseOf(doc));
   const [draft, setDraft] = useState<Draft>(() => draftOf(doc));
   const [conflict, setConflict] = useState<Document | null>(null);
   const [saving, setSaving] = useState(false);
@@ -691,7 +757,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
 
   // A newer server version (refetch, another tab) replaces a clean draft.
   if (doc.version > base.version && !dirty) {
-    setBase({ version: doc.version, draft: draftOf(doc) });
+    setBase(baseOf(doc));
     setDraft(draftOf(doc));
   }
 
@@ -702,10 +768,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   const locked = lock.state.status === "blocked";
   // The /docs/... path of the saved note (the URL follows it after a save).
   const herePath = project
-    ? documentPath({ project: project.slug, folder: doc.folder, slug: doc.slug })
+    ? documentPath({ project: project.slug, dir: doc.dir, slug: doc.slug })
     : null;
   // Uploads go to the saved location, like the links already in the content.
-  const uploadFile = useUploader(base.draft, doc.id, config.data?.max_upload_mb);
+  const linkBase: LinkBase = { projectId: base.draft.projectId, dir: base.dir };
+  const uploadFile = useUploader(linkBase, doc.id, config.data?.max_upload_mb);
 
   useWarnOnUnload(dirty);
 
@@ -745,6 +812,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         version: v,
         title: sent.title,
         project_id: sent.projectId ?? doc.project_id,
+        collection_id: sent.collectionId,
         folder: sent.folder,
         content: sent.content,
         autosave: mode === "auto",
@@ -754,8 +822,13 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         onSuccess: (saved) => {
           // The server normalizes the title (trim, "Untitled"), slugifies the
           // folder and, on a move, rebases attachment links in the content.
-          const normalized = { title: saved.title, folder: saved.folder, content: saved.content };
-          setBase({ version: saved.version, draft: { ...sent, ...normalized } });
+          const normalized = {
+            title: saved.title,
+            collectionId: saved.collection_id,
+            folder: saved.folder,
+            content: saved.content,
+          };
+          setBase({ version: saved.version, draft: { ...sent, ...normalized }, dir: saved.dir });
           setDraft((d) => {
             if (d === sent) return { ...d, ...normalized };
             // Keep edits made during the save; rebase their links like the server did.
@@ -764,12 +837,12 @@ export function DocumentEditor({ doc }: { doc: Document }) {
             const slug = (id: number | null) => cats?.find((c) => c.id === id)?.slug;
             const fromSlug = slug(b.draft.projectId);
             const toSlug = slug(saved.project_id);
-            let content = rebaseAttachmentLinks(d.content, b.draft.folder, saved.folder);
+            let content = rebaseAttachmentLinks(d.content, b.dir, saved.dir);
             if (fromSlug && toSlug) {
               content = rebaseNoteLinks(
                 content,
-                noteDir(fromSlug, b.draft.folder),
-                noteDir(toSlug, saved.folder),
+                noteDir(fromSlug, b.dir),
+                noteDir(toSlug, saved.dir),
               );
             }
             return { ...d, content };
@@ -894,7 +967,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         uploadFile={uploadFile}
         onSave={() => save("explicit")}
         onClose={close}
-        linkBase={base.draft}
+        linkBase={linkBase}
         docId={doc.id}
         actions={
           <>
@@ -1003,7 +1076,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         fontSize={ep.fontSize}
         dark={ep.dark}
         onRestored={(saved) => {
-          setBase({ version: saved.version, draft: draftOf(saved) });
+          setBase(baseOf(saved));
           setDraft(draftOf(saved));
           setFailed(null);
           unversioned.current = false;
@@ -1032,7 +1105,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         }}
         onTakeTheirs={() => {
           if (conflict) {
-            setBase({ version: conflict.version, draft: draftOf(conflict) });
+            setBase(baseOf(conflict));
             setDraft(draftOf(conflict));
           }
           setConflict(null);

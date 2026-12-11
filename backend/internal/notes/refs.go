@@ -70,7 +70,7 @@ func noteTarget(dir, target string) (abs, suffix string, ok bool) {
 	}
 	abs = path.Clean(path.Join(dir, t))
 	segs := strings.Split(abs, "/")
-	if len(segs) < 2 || len(segs) > MaxFolderDepth+2 {
+	if len(segs) < 2 || len(segs) > MaxFolderDepth+3 { // project, collection, folders, file
 		return "", "", false
 	}
 	last := len(segs) - 1

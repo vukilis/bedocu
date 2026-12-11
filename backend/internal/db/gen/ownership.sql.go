@@ -11,7 +11,7 @@ import (
 
 const listOwnedProjects = `-- name: ListOwnedProjects :many
 
-SELECT id, owner_id, name, slug, created_at, updated_at FROM projects WHERE owner_id = ? ORDER BY id
+SELECT id, owner_id, name, slug, created_at, updated_at, icon, color FROM projects WHERE owner_id = ? ORDER BY id
 `
 
 // Project ownership (Phase 6): admin transfer and the transfer of a deleted
@@ -32,6 +32,8 @@ func (q *Queries) ListOwnedProjects(ctx context.Context, ownerID int64) ([]Proje
 			&i.Slug,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Icon,
+			&i.Color,
 		); err != nil {
 			return nil, err
 		}

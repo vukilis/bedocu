@@ -15,9 +15,10 @@ ORDER BY v.created_at DESC, v.id DESC
 LIMIT sqlc.arg(lim);
 
 -- name: GetDocumentVersion :one
--- project_id/folder are NULL for versions written before migration 00009.
+-- project_id/dir are NULL for versions written before migration 00009; dir is
+-- relative to the project ([<collection>/][<folder>]).
 SELECT v.id, v.document_id, v.version, v.title, v.content, v.content_hash, v.created_by, v.created_at,
-       v.project_id, v.folder,
+       v.project_id, v.dir,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username
 FROM document_versions v
 LEFT JOIN users u ON u.id = v.created_by
