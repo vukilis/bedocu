@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## v2.1.1
+
+### Added
+
+- `branding/`: source logo assets (light and dark logo SVG, mark SVG and
+  180/192/512 px PNGs) for the README, Docker Hub and GHCR.
+
 ## v2.1.0
 
 ### Added
