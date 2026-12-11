@@ -47,7 +47,9 @@ function toSummary(d: Document): DocumentSummary {
   return {
     id: d.id,
     project_id: d.project_id,
+    collection_id: d.collection_id,
     folder: d.folder,
+    dir: d.dir,
     title: d.title,
     slug: d.slug,
     version: d.version,

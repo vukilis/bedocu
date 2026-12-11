@@ -62,6 +62,10 @@ export const queryKeys = {
   backlinks: (docId: number) => ["documents", docId, "backlinks"] as const,
   /** GET /documents/{id}/subscription (do I follow the note?). */
   subscription: (docId: number) => ["documents", docId, "subscription"] as const,
+  /** Prefix of every per-project collection list. */
+  collectionsAll: ["collections"] as const,
+  /** GET /projects/{id}/collections. */
+  collections: (projectId: number) => ["collections", projectId] as const,
   /** GET /projects/{id}/members (users who can read it: @mentions). */
   projectMembers: (projectId: number) => ["projectMembers", projectId] as const,
   /** Prefix of every notification query (list + unread count). */

@@ -42,6 +42,7 @@ import { apiErrorMessage } from "@/lib/api/errors";
 import { useProjects } from "@/lib/api/projects";
 import { useBacklinks, useSetSubscription, useSubscription } from "@/lib/api/refs";
 import type { Document } from "@/lib/api/types";
+import { locationLabel } from "@/lib/location-label";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { ArchiveDialog } from "./DocumentActions";
 import { documentLink } from "./links";
@@ -254,7 +255,11 @@ function BacklinksSheet({
                     {b.title || "Untitled"}
                   </span>
                   <span className="block break-words text-muted-foreground text-xs">
-                    {b.folder ? `${cat.name} / ${b.folder}` : cat.name}
+                    {locationLabel({
+                      projectName: cat.name,
+                      collectionName: b.collection_name,
+                      folder: b.folder,
+                    })}
                   </span>
                 </Link>
               </li>

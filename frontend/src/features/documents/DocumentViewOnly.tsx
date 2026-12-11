@@ -21,7 +21,7 @@ export function DocumentViewOnly({ doc }: { doc: DocumentSummary }) {
       <PageTitle>{title}</PageTitle>
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex flex-col border-b px-3 py-2 md:px-4">
-          <DocumentBreadcrumb projectId={doc.project_id} folder={doc.folder} />
+          <DocumentBreadcrumb doc={doc} />
           <h1 className="truncate font-semibold text-lg leading-7">{title}</h1>
         </div>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">

@@ -280,6 +280,7 @@ The foundation: everything after this depends on the new hierarchy and the datab
 - [x] Decide: how the existing nested **folders** (up to 8 levels) fit into Project → Collection → Category. Options: keep folders inside a category, or replace folders with the new levels. Recommendation: keep folders inside a category, so a v1 category with folders migrates without losing structure
 - [x] Decide: the v2 on-disk layout (needs approval, it changes `notes/`). Proposal: `notes/<project>/<collection>/<category>/[<folder>/...]<doc>.md`, with `_attachments/` at the project level so links survive moves inside a project
 - [x] Decide: where a v1 category lands. Proposal: each v1 category becomes a project with one default collection and one default category; its folders move under that category
+- [x] **Revised 2026-12-10:** the hierarchy is Project → Collection → Folder → Document, with no Category level. Folders live inside a collection, documents may sit at any level, and a v1 first-level folder becomes a collection in SQL, so no file moves (supersedes the three items above)
 - [x] Decide: who may edit permissions from the side panel (today only admins manage roles). Proposal: admins and the project owner
 - [x] Decide: PostgreSQL/MariaDB is a stack change (needs approval). Settle the approach: one `sqlc` query set per engine vs. portable SQL, `goose` dialects, and the full-text search per engine (SQLite FTS5 / PostgreSQL `tsvector` + `unaccent` / MariaDB `FULLTEXT`), including the `đ`→`d` folding
 
@@ -292,16 +293,24 @@ The foundation: everything after this depends on the new hierarchy and the datab
 - [x] Backup manifest (`.bedocu.json`) and import: read both v1 and v2 manifests
 - [x] Update AGENTS.md, README.md, DOCUMENTATION.md
 
-**Hierarchy Project → Collection → Category**
+**Hierarchy Project → Collection → Folder → Document** (revised 2026-12-10: no Category level; documents may live at the project root, a collection root or in a folder; folders only inside a collection)
 
-- [ ] Migration: `collections(id, project_id, name, slug, icon, color, position, created_at, ...)` and `categories(id, collection_id, name, slug, icon, color, position, ...)`; documents reference a category
-- [ ] Slugs unique per parent; directories renamed on disk on rename (same atomic rules as today)
-- [ ] Reconcile walks the new layout (project/collection/category/folders) and still adopts hand-made directories
-- [ ] Moves: document between categories/collections/projects (link rebasing, attachment copy, lock and `If-Match` rules as in v1); move a whole category or collection
-- [ ] Readable document paths (`/docs/<project>/<collection>/<category>/...`) and `document_paths` history, so v1 links keep resolving after the upgrade
-- [ ] Sidebar: three-level tree with a type icon per level (project, collection, category), drag and drop, inline rename, **New** menu for each level
-- [ ] Search, backlinks, backup and the Archive page show the full path
-- [ ] Remove the deprecated /api/v1/categories aliases and reuse /categories for the new level
+- [x] Migration `00016`: `collections(id, project_id, name, slug, icon, color, position, created_at, updated_at)`, `projects.icon/color`, `documents.collection_id` (nullable; `folder` must be `''` without a collection), `document_versions.folder` → `dir`; v1 data converted in SQL: each first-level folder becomes a collection, no file moves
+- [x] Collection slugs unique per project, names unique per project; renaming a collection renames its directory (same atomic rules as today)
+- [x] Reconcile walks the new layout (project/collection/folders) and adopts hand-made directories as collections
+- [x] Moves: document between projects/collections/folders (link rebasing, attachment copy, lock and `If-Match` rules as in v1); move a whole collection to another project (`POST /collections/{id}/move`, 423 if another user edits a note in it)
+- [x] Move a folder as a whole (to another collection or project)
+- [x] Readable document paths (`/docs/<project>/<collection>/<folder>/...`) keep resolving through `document_paths`
+- [x] Sidebar: tree with a type icon per level (project, collection, folder), drag and drop, inline rename, **New** menu for each level
+- [x] Search, backlinks, backup and the Archive page show the full path (`lib/location-label.ts`; backup manifest v2 gains a `collections` map; search `?collection=`)
+- [x] Remove the deprecated /api/v1/categories aliases
+- [x] Docs: AGENTS.md rules, DOCUMENTATION.md "Upgrading from v1", CHANGELOG v2.0.0 (breaking + added), README describe the hierarchy
+- [x] Browser check of the hierarchy UI: sidebar New submenu and inline new-collection row, collection rename/move/delete, drag a collection onto another project, LocationPicker in the editor header (four fields on md screens), Move dialog, breadcrumb popovers
+- [x] Collection select in the LocationPicker: "+ New collection…" option like the project select
+- [x] Merge the three collection-creating helpers (`notes.CreateCollection`, `createDirCollection`, `createImportCollection`) into one
+- [x] Version history: snapshots taken before a collection move keep the old project; a restore copies attachments back from it (works, but consider rebasing). Decided 2026-12-11: keep the origin, links are relative to where the version was written (`TestRestoreVersionAfterCollectionChanges`)
+- [ ] Sidebar: keep a dragged folder's expanded state where it lands (the Move dialog already does)
+- [ ] Browser check not yet done for collection rename/delete from the row menu, the breadcrumb popovers and the editor header on md screens
 
 **Document types**
 
@@ -312,13 +321,13 @@ The foundation: everything after this depends on the new hierarchy and the datab
 
 **Permissions inherit downward**
 
-- [ ] Model: a role binding on a project applies to its collections and categories unless a binding on the lower level overrides it (override can narrow or widen); folders keep inheriting from their category
+- [ ] Model: a role binding on a project applies to its collections unless a binding on the collection overrides it (override can narrow or widen); folders keep inheriting from their collection
 - [ ] `rbac.Can` / `Visible` / `Readable` resolve the effective permission in one SQL fragment (closest binding wins); keep the 404-for-hidden rule
-- [ ] Tests: table-driven matrix of project/collection/category bindings × view/read/write
+- [ ] Tests: table-driven matrix of project/collection bindings × view/read/write
 
 **Side panel: icon, color, permissions**
 
-- [ ] Side panel (sheet) for a project, collection or category: name, icon (picker from the lucide set already bundled), color, permissions
+- [ ] Side panel (sheet) for a project or collection: name, icon (picker from the lucide set already bundled), color, permissions
 - [ ] Permissions tab: inherited bindings (read-only, with their source) and overrides on this level
 - [ ] Audit-log icon/color/permission changes
 
@@ -334,7 +343,7 @@ The foundation: everything after this depends on the new hierarchy and the datab
 
 **Upgrade from v1**
 
-- [ ] Automatic upgrade on first v2 start: DB migrations + on-disk move of `notes/` into the new layout, with a dry run (`bedocu upgrade --dry-run`) and a backup made first
+- [ ] Automatic upgrade on first v2 start: DB migrations only (the hierarchy needs no on-disk move, see `00016`); recommend a backup in the upgrade guide
 - [ ] `bedocu migrate-db --from sqlite --to postgres|mariadb` to copy an existing instance to another engine
 - [ ] Upgrade guide in DOCUMENTATION.md (backup, upgrade, rollback, changed URLs/API, DB switch)
 - [ ] Round-trip test: v1 data dir → v2 → every note, version, attachment, share link, permission and old URL still works
@@ -372,7 +381,7 @@ The foundation: everything after this depends on the new hierarchy and the datab
 
 **Extended access control lists**
 
-- [ ] ACL entries per user **and** per group on a project, collection or category (view/read/write, plus manage), using the v2 inheritance rules
+- [ ] ACL entries per user **and** per group on a project or collection (view/read/write, plus manage), using the v2 inheritance rules
 - [ ] `rbac` resolves user + group + role entries in one SQL fragment; extend the permission test matrix
 - [ ] Side panel Permissions tab (from v2) edits these entries
 

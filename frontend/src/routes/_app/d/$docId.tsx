@@ -7,7 +7,7 @@ import type { DocumentSummary } from "@/lib/api/types";
 
 // /d/<id>: the stable link to a note (search hits, archive, attachments,
 // shares). It redirects to the note's readable path, /docs/<project>/
-// [<folder>/...]<doc>, which is what the address bar shows. Only a note that
+// [<collection>/[<folder>/...]]<doc>, which is what the address bar shows. Only a note that
 // can't be shown there (not found, load error) renders here.
 
 // docId is a plain string param (links pass { docId: String(id) }); parsed here.

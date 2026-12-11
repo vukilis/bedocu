@@ -30,9 +30,12 @@ WHERE document_id = sqlc.arg(document_id) AND revoked_at IS NULL;
 
 -- name: GetLiveShareByToken :one
 -- The public endpoint: a live link and its active document.
-SELECT s.id, s.document_id, s.expires_at, d.project_id, d.folder, d.title, d.path, d.updated_at
+SELECT s.id, s.document_id, s.expires_at, d.project_id,
+       CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       d.title, d.path, d.updated_at
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
+LEFT JOIN collections co ON co.id = d.collection_id
 WHERE s.token = sqlc.arg(token) AND s.revoked_at IS NULL
   AND (s.expires_at IS NULL OR s.expires_at > CAST(sqlc.arg(now) AS INTEGER))
   AND d.archived_at IS NULL;

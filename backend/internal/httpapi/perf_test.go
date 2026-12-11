@@ -235,7 +235,7 @@ func TestLoadConcurrentAutosave(t *testing.T) {
 	}
 
 	for i, n := range docs {
-		rel, err := notes.DocumentRel(n.cat.Slug, n.doc.Folder, n.doc.Slug)
+		rel, err := notes.DocumentRel(n.cat.Slug, n.doc.Dir, n.doc.Slug)
 		if err != nil {
 			t.Fatal(err)
 		}

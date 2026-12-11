@@ -17,6 +17,9 @@ var (
 	// ErrFolderTaken: the target folder of a folder rename already holds
 	// documents or exists on disk.
 	ErrFolderTaken = errors.New("folder name taken")
+	// ErrInvalidLocation: a document location names a collection of another
+	// project (or none that exists), or a folder without a collection.
+	ErrInvalidLocation = errors.New("invalid document location")
 )
 
 // InvalidError is a validation failure; Msg is safe to show to the user.

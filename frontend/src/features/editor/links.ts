@@ -4,15 +4,18 @@
 /** Where a document lives, to resolve relative attachment links. */
 export interface RenderEnv {
   projectId: number | null;
-  /** Slug path inside the project ("" = root). */
-  folder: string;
+  /**
+   * The note's directory relative to the project ("" = its root):
+   * [<collection-slug>/][<folder>], e.g. "guide/api/v2".
+   */
+  dir: string;
   /**
    * URL prefix that serves attachments by stored name instead of the
    * project API (public share pages: /api/v1/public/shares/<token>/attachments/).
    */
   attachmentBase?: string;
   /**
-   * The note's directory under notes/ ("<project-slug>/<folder>"): relative
+   * The note's directory under notes/ ("<project-slug>/<dir>"): relative
    * links to other notes' .md files become in-app /docs/... links. Unset on
    * the public share page, where such links are rendered without a target.
    */
@@ -24,16 +27,17 @@ export interface RenderEnv {
 }
 
 /**
- * Number of "../" a document in `folder` needs to reach its project root
+ * Number of "../" a document in `dir` (relative to the project, collection
+ * included) needs to reach its project root, where _attachments/ lives
  * (AGENTS.md: attachments are linked relative to the document file).
  */
-export function folderDepth(folder: string): number {
-  return folder.split("/").filter((s) => s.trim() !== "").length;
+export function dirDepth(dir: string): number {
+  return dir.split("/").filter((s) => s.trim() !== "").length;
 }
 
-/** The relative Markdown link from a document in `folder` to a project path like "_attachments/x.png". */
-export function relativeFromFolder(folder: string, projectPath: string): string {
-  return "../".repeat(folderDepth(folder)) + projectPath;
+/** The relative Markdown link from a document in `dir` to a project path like "_attachments/x.png". */
+export function relativeFromDir(dir: string, projectPath: string): string {
+  return "../".repeat(dirDepth(dir)) + projectPath;
 }
 
 const ATTACHMENTS_PREFIX = "/c/_attachments/";
@@ -53,7 +57,7 @@ export function resolveAttachmentUrl(href: string, env: RenderEnv | undefined): 
   }
   let url: URL;
   try {
-    const base = `http://x/c/${env.folder ? `${env.folder.replace(/\/+$/, "")}/` : ""}`;
+    const base = `http://x/c/${env.dir ? `${env.dir.replace(/\/+$/, "")}/` : ""}`;
     url = new URL(href, base);
   } catch {
     return href;
@@ -89,15 +93,15 @@ const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
 const INLINE_LINK_RE = /(\]\(\s*)(<[^>\n]*>|[^\s)]+)/g;
 const REF_DEF_RE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/;
 
-/** The stored name a link from `folder` points to in the project's _attachments/, or null. */
-function attachmentTarget(folder: string, target: string): { name: string; suffix: string } | null {
+/** The stored name a link from `dir` points to in the project's _attachments/, or null. */
+function attachmentTarget(dir: string, target: string): { name: string; suffix: string } | null {
   const cut = target.search(/[?#]/);
   const path = cut >= 0 ? target.slice(0, cut) : target;
   const suffix = cut >= 0 ? target.slice(cut) : "";
   if (!path.includes("_attachments/") || path.startsWith("/") || path.includes(":")) return null;
   let pathname: string;
   try {
-    pathname = new URL(path, `http://x/c/${folder ? `${folder}/` : ""}`).pathname;
+    pathname = new URL(path, `http://x/c/${dir ? `${dir}/` : ""}`).pathname;
   } catch {
     return null;
   }
@@ -107,8 +111,8 @@ function attachmentTarget(folder: string, target: string): { name: string; suffi
 }
 
 /**
- * Rewrites the attachment links of a document that moves from folder `from`
- * to folder `to`. Mirrors notes.RebaseAttachmentLinks on the server, which
+ * Rewrites the attachment links of a document that moves from dir `from`
+ * to dir `to` (both relative to the project, collection included). Mirrors notes.RebaseAttachmentLinks on the server, which
  * does the same on save; the client uses it for text typed while that save
  * was in flight.
  */
@@ -116,7 +120,7 @@ export function rebaseAttachmentLinks(content: string, from: string, to: string)
   if (from === to || !content.includes("_attachments/")) return content;
   return mapLinkTargets(content, (target) => {
     const t = attachmentTarget(from, target);
-    return t ? relativeFromFolder(to, `_attachments/${t.name}`) + t.suffix : null;
+    return t ? relativeFromDir(to, `_attachments/${t.name}`) + t.suffix : null;
   });
 }
 
@@ -167,14 +171,17 @@ export function mapLinkTargets(content: string, fn: (target: string) => string |
 // ---------------------------------------------------------------- note links
 // A note links to another with a relative link to its file
 // ("../api/plan.md"), resolved against the note's directory under notes/
-// ("<project-slug>/<folder>"). Mirrors internal/notes/refs.go.
+// ("<project-slug>/<dir>"). Mirrors internal/notes/refs.go.
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_FOLDER_DEPTH = 8;
 
-/** The directory of a note in project `projectSlug`, folder `folder` ("ideas/api"). */
-export function noteDir(projectSlug: string, folder: string): string {
-  return folder ? `${projectSlug}/${folder}` : projectSlug;
+/**
+ * The directory under notes/ of a note in project `projectSlug` whose dir
+ * (relative to the project, collection included) is `dir` ("ideas/guide/api").
+ */
+export function noteDir(projectSlug: string, dir: string): string {
+  return dir ? `${projectSlug}/${dir}` : projectSlug;
 }
 
 /**
@@ -197,7 +204,8 @@ export function noteLinkTarget(
       out.pop();
     } else out.push(seg);
   }
-  if (out.length < 2 || out.length > MAX_FOLDER_DEPTH + 2) return null;
+  // project, collection, folders, file
+  if (out.length < 2 || out.length > MAX_FOLDER_DEPTH + 3) return null;
   const last = out.length - 1;
   out[last] = (out[last] ?? "").slice(0, -3);
   if (!out.every((s) => SLUG_RE.test(s))) return null;

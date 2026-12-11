@@ -120,17 +120,17 @@ func TestLinksFollowMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := e.svc.CreateDocument(ctx, e.admin, CreateInput{ProjectID: ideas.ID, Folder: "api", Title: "Plan", Content: "x"})
+	target, err := e.svc.CreateDocument(ctx, e.admin, CreateInput{Location: at(ideas.ID, e.coll(t, ideas, "api"), "v1"), Title: "Plan", Content: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	src, err := e.svc.CreateDocument(ctx, e.admin, CreateInput{
-		ProjectID: other.ID, Title: "Src", Content: "See [plan](../ideas/api/plan.md#top) and [self](src.md).\n```\n[code](../ideas/api/plan.md)\n```\n",
+		Location: Location{ProjectID: other.ID}, Title: "Src", Content: "See [plan](../ideas/api/v1/plan.md#top) and [self](src.md).\n```\n[code](../ideas/api/v1/plan.md)\n```\n",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.links(t, src.ID); !reflect.DeepEqual(got, []string{"ideas/api/plan.md", "other/src.md"}) {
+	if got := e.links(t, src.ID); !reflect.DeepEqual(got, []string{"ideas/api/v1/plan.md", "other/src.md"}) {
 		t.Fatalf("links = %q", got)
 	}
 	back, err := e.svc.Backlinks(ctx, target.ID, e.admin, true)
@@ -143,12 +143,12 @@ func TestLinksFollowMoves(t *testing.T) {
 	}
 
 	// Rename the target: the linking file follows; code blocks don't.
-	target, err = e.svc.UpdateDocument(ctx, e.admin, target.ID, target.Version, UpdateInput{ProjectID: ideas.ID, Title: "Roadmap", Content: "x"})
+	target, err = e.svc.UpdateDocument(ctx, e.admin, target.ID, target.Version, UpdateInput{Title: "Roadmap", Content: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := e.file(t, "other/src.md")
-	if want := "See [plan](../ideas/api/roadmap.md#top) and [self](src.md).\n```\n[code](../ideas/api/plan.md)\n```\n"; body != want {
+	if want := "See [plan](../ideas/api/v1/roadmap.md#top) and [self](src.md).\n```\n[code](../ideas/api/v1/plan.md)\n```\n"; body != want {
 		t.Fatalf("after rename:\n%s", body)
 	}
 	if back, _ := e.svc.Backlinks(ctx, target.ID, e.admin, true); len(back) != 1 {
@@ -160,17 +160,17 @@ func TestLinksFollowMoves(t *testing.T) {
 	}
 
 	// Rename the folder and the project.
-	if _, _, err := e.svc.RenameFolder(ctx, ideas.ID, "api", "API v2"); err != nil {
+	if _, _, err := e.svc.RenameFolder(ctx, *e.collBySlug(t, ideas.ID, "api"), "v1", "V 2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.RenameProject(ctx, ideas.ID, "Projects"); err != nil {
 		t.Fatal(err)
 	}
 	body, _ = e.file(t, "other/src.md")
-	if !strings.Contains(body, "[plan](../projects/api-v2/roadmap.md#top)") {
+	if !strings.Contains(body, "[plan](../projects/api/v-2/roadmap.md#top)") {
 		t.Fatalf("after folder + project rename:\n%s", body)
 	}
-	if got := e.links(t, src.ID); !reflect.DeepEqual(got, []string{"other/src.md", "projects/api-v2/roadmap.md"}) {
+	if got := e.links(t, src.ID); !reflect.DeepEqual(got, []string{"other/src.md", "projects/api/v-2/roadmap.md"}) {
 		t.Fatalf("links = %q", got)
 	}
 
@@ -179,11 +179,11 @@ func TestLinksFollowMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved, err := e.svc.MoveDocument(ctx, e.admin, src.ID, src.Version, other.ID, "deep/er")
+	moved, err := e.svc.MoveDocument(ctx, e.admin, src.ID, src.Version, at(other.ID, e.coll(t, other, "deep"), "er"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(moved.Content, "[plan](../../../projects/api-v2/roadmap.md#top)") {
+	if !strings.Contains(moved.Content, "[plan](../../../projects/api/v-2/roadmap.md#top)") {
 		t.Fatalf("moved content:\n%s", moved.Content)
 	}
 	body, _ = e.file(t, "other/deep/er/src.md")
@@ -192,12 +192,12 @@ func TestLinksFollowMoves(t *testing.T) {
 	}
 
 	// A stale editor saves the old link: the save heals it.
-	stale := "[old](../../../ideas/api/plan.md)"
-	saved, err := e.svc.UpdateDocument(ctx, e.admin, moved.ID, moved.Version, UpdateInput{ProjectID: other.ID, Title: "Src", Content: stale})
+	stale := "[old](../../../ideas/api/v1/plan.md)"
+	saved, err := e.svc.UpdateDocument(ctx, e.admin, moved.ID, moved.Version, UpdateInput{Title: "Src", Content: stale})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Content != "[old](../../../projects/api-v2/roadmap.md)" {
+	if saved.Content != "[old](../../../projects/api/v-2/roadmap.md)" {
 		t.Fatalf("healed = %q", saved.Content)
 	}
 }
@@ -209,7 +209,7 @@ func TestMentionNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{ProjectID: cat.ID, Title: "N", Content: "hi @admin @bob @alice"})
+	doc, err := e.svc.CreateDocument(ctx, e.user, CreateInput{Location: Location{ProjectID: cat.ID}, Title: "N", Content: "hi @admin @bob @alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("self mention notified: %d", n)
 	}
 	// Saving again does not stack another unread notification.
-	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: "N", Content: "hi @admin again @bob"})
+	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{Title: "N", Content: "hi @admin again @bob"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("admin notifications after resave = %d", n)
 	}
 	// Removing the mention takes the unread notification with it.
-	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: "N", Content: "hi @adm"})
+	doc, err = e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{Title: "N", Content: "hi @adm"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("admin notifications after removal = %d", n)
 	}
 	// Quiet saves (import) record the mention but notify nobody.
-	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{ProjectID: cat.ID, Title: "N", Content: "@admin", Quiet: true}); err != nil {
+	if _, err := e.svc.UpdateDocument(ctx, e.user, doc.ID, doc.Version, UpdateInput{Title: "N", Content: "@admin", Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
 	if n := e.notifications(t, e.admin); n != 0 {

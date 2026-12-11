@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useSearch } from "@/lib/api/search";
 import type { SearchHit, SnippetPart } from "@/lib/api/types";
+import { locationLabel } from "@/lib/location-label";
 import { cn } from "@/lib/utils";
 import { highlightTitle } from "./highlight";
 
@@ -195,7 +196,11 @@ export function SearchPalette({
                     )}
                   </span>
                   <span className="truncate text-muted-foreground text-xs">
-                    {[hit.project_name, ...(hit.folder ? hit.folder.split("/") : [])].join(" / ")}
+                    {locationLabel({
+                      projectName: hit.project_name,
+                      collectionName: hit.collection_name,
+                      folder: hit.folder,
+                    })}
                   </span>
                   <Snippet hit={hit} />
                 </div>

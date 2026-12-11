@@ -36,6 +36,7 @@ type ImportIssueResponse struct {
 type ImportResponse struct {
 	ProjectsCreated    int                   `json:"projects_created"`
 	ProjectsMatched    int                   `json:"projects_matched"`
+	CollectionsCreated int                   `json:"collections_created"`
 	DocumentsCreated   int                   `json:"documents_created"`
 	DocumentsUpdated   int                   `json:"documents_updated"`
 	DocumentsUnchanged int                   `json:"documents_unchanged"`
@@ -120,7 +121,8 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 		st, err := d.Notes.ImportBackup(r.Context(), in)
 		meta := map[string]any{
 			"conflict": string(conflict), "projects_created": st.ProjectsCreated,
-			"documents_created": st.DocumentsCreated, "documents_updated": st.DocumentsUpdated,
+			"collections_created": st.CollectionsCreated,
+			"documents_created":   st.DocumentsCreated, "documents_updated": st.DocumentsUpdated,
 			"attachments_created": st.AttachmentsCreated, "failed": st.Failed,
 		}
 		var inv *notes.InvalidError
@@ -142,7 +144,8 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 
 		resp := ImportResponse{
 			ProjectsCreated: st.ProjectsCreated, ProjectsMatched: st.ProjectsMatched,
-			DocumentsCreated: st.DocumentsCreated, DocumentsUpdated: st.DocumentsUpdated,
+			CollectionsCreated: st.CollectionsCreated,
+			DocumentsCreated:   st.DocumentsCreated, DocumentsUpdated: st.DocumentsUpdated,
 			DocumentsUnchanged: st.DocumentsUnchanged, DocumentsSkipped: st.DocumentsSkipped,
 			AttachmentsCreated: st.AttachmentsCreated, AttachmentsSkipped: st.AttachmentsSkipped,
 			Failed: st.Failed, Issues: make([]ImportIssueResponse, len(st.Issues)),

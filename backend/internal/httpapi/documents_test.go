@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
@@ -26,6 +28,7 @@ type notesEnv struct {
 	root    string
 	cookies map[string]string // username → session cookie value
 	ids     map[string]int64
+	audit   *audit.Service // flush before reading audit_logs
 }
 
 func newNotesEnv(t *testing.T) *notesEnv {
@@ -50,13 +53,17 @@ func newNotesEnv(t *testing.T) *notesEnv {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	notesSvc := notes.NewService(d, store, notes.Options{MaxVersionsPerDoc: 10, Logger: logger})
+	auditLog := audit.New(d, audit.Options{Logger: logger, FlushInterval: time.Hour})
+	t.Cleanup(func() { _ = auditLog.Close(context.Background()) })
 
 	e := &notesEnv{
 		authEnv: &authEnv{
-			h:  NewRouter(Deps{Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d), Locks: locks.New()}),
+			h: NewRouter(Deps{
+				Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d), Locks: locks.New(), Audit: auditLog,
+			}),
 			db: d, svc: svc,
 		},
-		root: root, cookies: map[string]string{}, ids: map[string]int64{},
+		root: root, cookies: map[string]string{}, ids: map[string]int64{}, audit: auditLog,
 	}
 	hash, err := hasher.Hash(testPassword)
 	if err != nil {
@@ -130,6 +137,41 @@ func (e *notesEnv) createDocument(t *testing.T, user string, catID int64, title,
 		fmt.Sprintf(`{"project_id":%d,"title":%s,"content":%s}`, catID, jsonString(title), jsonString(content)))
 	wantStatus(t, rec, http.StatusCreated, "")
 	return decodeBody[DocumentResponse](t, rec)
+}
+
+// collection returns the id of collection slug in project projectID,
+// creating it (row and directory) directly until the collections API exists.
+func (e *notesEnv) collection(t *testing.T, projectID int64, slug string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	if c, err := e.db.Read.GetCollectionBySlug(ctx, gen.GetCollectionBySlugParams{ProjectID: projectID, Slug: slug}); err == nil {
+		return c.ID
+	}
+	p, err := e.db.Read.GetProject(ctx, projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := e.db.Write.CreateCollection(ctx, gen.CreateCollectionParams{
+		ProjectID: projectID, Name: notes.CollectionNameFromSlug(slug), Slug: slug, Now: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(e.root, p.Slug, slug), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	return c.ID
+}
+
+// locationJSON is the JSON fields that place a note at dir inside project
+// projectID ([<collection>/][<folder>]; the collection is created if needed).
+func (e *notesEnv) locationJSON(t *testing.T, projectID int64, dir string) string {
+	t.Helper()
+	if dir == "" {
+		return fmt.Sprintf(`"project_id":%d`, projectID)
+	}
+	coll, folder, _ := strings.Cut(dir, "/")
+	return fmt.Sprintf(`"project_id":%d,"collection_id":%d,"folder":%s`, projectID, e.collection(t, projectID, coll), jsonString(folder))
 }
 
 func jsonString(s string) string {
@@ -415,13 +457,20 @@ func TestMoveDocumentAPI(t *testing.T) {
 	wantStatus(t, move("bob", cat.ID, "x", "1"), http.StatusNotFound, CodeNotFound)
 	wantStatus(t, move("alice", bobCat.ID, "", "1"), http.StatusNotFound, CodeNotFound)
 
-	// Into a folder of the same project (project_id absent = keep).
-	rec := e.as("alice", http.MethodPost, moveURL, `{"folder":"API docs/v2"}`, withHeader("If-Match", "1"))
+	// A folder needs a collection; a collection must be the target project's.
+	apiDocs := e.collection(t, cat.ID, "api-docs")
+	wantStatus(t, e.as("alice", http.MethodPost, moveURL, `{"folder":"x"}`, withHeader("If-Match", "1")), http.StatusBadRequest, CodeInvalidLocation)
+	wantStatus(t, e.as("alice", http.MethodPost, moveURL, fmt.Sprintf(`{"project_id":%d,"collection_id":%d}`, other.ID, apiDocs),
+		withHeader("If-Match", "1")), http.StatusBadRequest, CodeInvalidLocation)
+
+	// Into a folder of a collection of the same project (project_id absent = keep).
+	rec := e.as("alice", http.MethodPost, moveURL, fmt.Sprintf(`{"collection_id":%d,"folder":"API v2"}`, apiDocs), withHeader("If-Match", "1"))
 	wantStatus(t, rec, http.StatusOK, "")
-	if m := decodeBody[DocumentResponse](t, rec); m.Folder != "api-docs/v2" || m.Version != 2 || m.Content != "hello" || m.Title != "Guide" {
+	if m := decodeBody[DocumentResponse](t, rec); m.Folder != "api-v2" || m.Dir != "api-docs/api-v2" || m.CollectionID == nil || *m.CollectionID != apiDocs ||
+		m.Version != 2 || m.Content != "hello" || m.Title != "Guide" {
 		t.Fatalf("moved = %+v", m)
 	}
-	if !e.exists("docs/api-docs/v2/guide.md") || e.exists("docs/guide.md") {
+	if !e.exists("docs/api-docs/api-v2/guide.md") || e.exists("docs/guide.md") {
 		t.Fatal("file not moved into the folder")
 	}
 
@@ -435,11 +484,11 @@ func TestMoveDocumentAPI(t *testing.T) {
 	e.grant(t, "bob", other.ID, true)
 	rec = move("bob", other.ID, "", "2")
 	wantStatus(t, rec, http.StatusOK, "")
-	if m := decodeBody[DocumentResponse](t, rec); m.ProjectID != other.ID || m.Folder != "" || m.UpdatedBy == nil || m.UpdatedBy.Username != "bob" {
+	if m := decodeBody[DocumentResponse](t, rec); m.ProjectID != other.ID || m.CollectionID != nil || m.Folder != "" || m.UpdatedBy == nil || m.UpdatedBy.Username != "bob" {
 		t.Fatalf("moved = %+v", m)
 	}
-	if !e.exists("other/guide.md") || e.exists("docs/api-docs") {
-		t.Fatal("file not moved to the other project")
+	if !e.exists("other/guide.md") || e.exists("docs/api-docs/api-v2") || !e.exists("docs/api-docs") {
+		t.Fatal("file not moved to the other project, or the collection directory was removed")
 	}
 
 	// Invalid folder.
@@ -450,45 +499,46 @@ func TestRenameFolderAPI(t *testing.T) {
 	e := newNotesEnv(t)
 	cat := e.createProject(t, "alice", "Docs")
 	rec := e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"project_id":%d,"folder":"api/v2","title":"Auth","content":"a"}`, cat.ID))
+		fmt.Sprintf(`{%s,"title":"Auth","content":"a"}`, e.locationJSON(t, cat.ID, "api/v2")))
 	wantStatus(t, rec, http.StatusCreated, "")
 	doc := decodeBody[DocumentResponse](t, rec)
 	e.createDocument(t, "alice", cat.ID, "Root", "r")
-	url := fmt.Sprintf("/api/v1/projects/%d/folders/rename", cat.ID)
+	url := fmt.Sprintf("/api/v1/collections/%d/folders/rename", *doc.CollectionID)
 	rename := func(user, folder, name string) *httptest.ResponseRecorder {
 		return e.as(user, http.MethodPost, url, fmt.Sprintf(`{"folder":%s,"name":%s}`, jsonString(folder), jsonString(name)))
 	}
 
 	// Hidden → 404, view-only and read-only → 403.
-	wantStatus(t, rename("bob", "api", "x"), http.StatusNotFound, CodeNotFound)
+	wantStatus(t, rename("bob", "v2", "x"), http.StatusNotFound, CodeNotFound)
 	e.grantView(t, "bob", cat.ID)
-	wantStatus(t, rename("bob", "api", "x"), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, rename("bob", "v2", "x"), http.StatusForbidden, CodeForbidden)
 	e.grant(t, "bob", cat.ID, false)
-	wantStatus(t, rename("bob", "api", "x"), http.StatusForbidden, CodeForbidden)
+	wantStatus(t, rename("bob", "v2", "x"), http.StatusForbidden, CodeForbidden)
 
 	wantStatus(t, rename("alice", "nope", "x"), http.StatusNotFound, CodeNotFound)
-	wantStatus(t, rename("alice", "api", "a/b"), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, rename("alice", "v2", "a/b"), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, rename("alice", "", "x"), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/collections/999/folders/rename", `{"folder":"v2","name":"x"}`), http.StatusNotFound, CodeNotFound)
 
 	// A writer may rename; the document follows with a new version.
 	e.grant(t, "bob", cat.ID, true)
-	rec = rename("bob", "api/v2", "V 3")
+	rec = rename("bob", "v2", "V 3")
 	wantStatus(t, rec, http.StatusOK, "")
-	if got := decodeBody[RenameFolderResponse](t, rec); got.Folder != "api/v-3" {
+	if got := decodeBody[RenameFolderResponse](t, rec); got.Folder != "v-3" {
 		t.Fatalf("folder = %q", got.Folder)
 	}
 	if !e.exists("docs/api/v-3/auth.md") || e.exists("docs/api/v2") {
 		t.Fatal("folder not renamed on disk")
 	}
 	rec = e.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/documents/%d", doc.ID), "")
-	if d := decodeBody[DocumentResponse](t, rec); d.Folder != "api/v-3" || d.Version != doc.Version+1 {
+	if d := decodeBody[DocumentResponse](t, rec); d.Folder != "v-3" || d.Dir != "api/v-3" || d.Version != doc.Version+1 {
 		t.Fatalf("document after rename = %q v%d", d.Folder, d.Version)
 	}
 
 	// Onto an existing folder → 409.
 	e.as("alice", http.MethodPost, "/api/v1/documents",
-		fmt.Sprintf(`{"project_id":%d,"folder":"api/old","title":"Old","content":"o"}`, cat.ID))
-	wantStatus(t, rename("alice", "api/old", "v-3"), http.StatusConflict, CodeFolderTaken)
+		fmt.Sprintf(`{%s,"title":"Old","content":"o"}`, e.locationJSON(t, cat.ID, "api/old")))
+	wantStatus(t, rename("alice", "old", "v-3"), http.StatusConflict, CodeFolderTaken)
 }
 
 func TestResolveDocumentPathAPI(t *testing.T) {
@@ -525,14 +575,14 @@ func TestResolveDocumentPathAPI(t *testing.T) {
 
 	// Rename, then move into a folder: every old path still finds the note.
 	update(`{"title":"Handbook","content":"hello"}`)
-	update(`{"title":"Handbook","content":"hello","folder":"api/v2"}`)
+	update(fmt.Sprintf(`{"title":"Handbook","content":"hello",%s}`, e.locationJSON(t, cat.ID, "api/v2")))
 	for _, p := range []string{"docs/guide", "docs/handbook", "docs/api/v2/handbook"} {
 		wantID("alice", p, doc.ID)
 	}
 
 	// Folder and project renames (bulk path rewrites) are recorded too.
-	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/folders/rename", cat.ID),
-		`{"folder":"api/v2","name":"v3"}`), http.StatusOK, "")
+	wantStatus(t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/collections/%d/folders/rename", e.collection(t, cat.ID, "api")),
+		`{"folder":"v2","name":"v3"}`), http.StatusOK, "")
 	wantStatus(t, e.as("alice", http.MethodPatch, fmt.Sprintf("/api/v1/projects/%d", cat.ID),
 		`{"name":"Manual"}`), http.StatusOK, "")
 	for _, p := range []string{"docs/guide", "docs/api/v2/handbook", "docs/api/v3/handbook", "manual/api/v3/handbook"} {

@@ -1,4 +1,10 @@
-import { MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
+import FilePlusIcon from "lucide-react/icons/file-plus";
+import LayersIcon from "lucide-react/icons/layers";
+import PencilIcon from "lucide-react/icons/pencil";
+import PlusIcon from "lucide-react/icons/plus";
+import Trash2Icon from "lucide-react/icons/trash-2";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -16,6 +22,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -23,20 +33,25 @@ import { useDeleteProject } from "@/lib/api/projects";
 import type { Project } from "@/lib/api/types";
 
 /**
- * "⋯" menu with Rename / Delete for a project. Renders nothing unless the
- * user can manage it. Rename is inline: onRename puts the row in edit mode.
+ * "⋯" menu of a project row: New → Note / Collection (write access), and
+ * Rename / Delete (owner or admin). Renders nothing if the user can do
+ * neither. Rename and New collection are inline: onRename puts the row in
+ * edit mode, onNewCollection shows an input row for the new collection.
  */
 export function ProjectActionsMenu({
   project,
   onRename,
+  onNewCollection,
 }: {
   project: Project;
   onRename: () => void;
+  onNewCollection: () => void;
 }) {
   const [dialog, setDialog] = useState<"delete" | null>(null);
-  // Set by Rename: the row switches to its input after the menu closes.
-  const renaming = useRef(false);
-  if (!project.can_manage) return null;
+  // Set by Rename / New collection: the row shows its input after the menu
+  // closes (an input focused while the menu still traps focus would lose it).
+  const pending = useRef<(() => void) | null>(null);
+  if (!project.can_manage && !project.can_write) return null;
 
   return (
     <>
@@ -59,22 +74,49 @@ export function ProjectActionsMenu({
           // Start renaming only once the menu has let go of focus: an input
           // focused while the menu still traps focus would lose it at once.
           onCloseAutoFocus={(e) => {
-            if (!renaming.current) return;
-            renaming.current = false;
+            const run = pending.current;
+            if (!run) return;
+            pending.current = null;
             e.preventDefault();
-            onRename();
+            run();
           }}
         >
-          <DropdownMenuItem
-            onSelect={() => {
-              renaming.current = true;
-            }}
-          >
-            <PencilIcon /> Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
-            <Trash2Icon /> Delete
-          </DropdownMenuItem>
+          {project.can_write && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <PlusIcon /> New
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem asChild>
+                  <Link to="/new" search={{ project: project.id }}>
+                    <FilePlusIcon /> Note
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    pending.current = onNewCollection;
+                  }}
+                >
+                  <LayersIcon /> Collection
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          {project.can_write && project.can_manage && <DropdownMenuSeparator />}
+          {project.can_manage && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => {
+                  pending.current = onRename;
+                }}
+              >
+                <PencilIcon /> Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
+                <Trash2Icon /> Delete
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

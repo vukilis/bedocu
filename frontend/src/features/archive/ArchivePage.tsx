@@ -31,6 +31,7 @@ import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import type { ArchivedDocument } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
+import { locationLabel } from "@/lib/location-label";
 
 /** Archived documents of the readable projects: restore or delete for good. */
 export function ArchivePage() {
@@ -116,9 +117,11 @@ export function ArchivePage() {
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium">{doc.title}</span>
                           <span className="break-words text-muted-foreground text-xs">
-                            {[doc.project_name, ...(doc.folder ? doc.folder.split("/") : [])].join(
-                              " / ",
-                            )}
+                            {locationLabel({
+                              projectName: doc.project_name,
+                              collectionName: doc.collection_name,
+                              folder: doc.folder,
+                            })}
                             <span className="md:hidden">
                               {" · "}
                               {formatDateTime(doc.archived_at, prefs)}

@@ -29,23 +29,36 @@ type AuditLog struct {
 	MetaJson   string `json:"meta_json"`
 }
 
+type Collection struct {
+	ID        int64  `json:"id"`
+	ProjectID int64  `json:"project_id"`
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	Icon      string `json:"icon"`
+	Color     string `json:"color"`
+	Position  int64  `json:"position"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
 type Document struct {
-	ID          int64  `json:"id"`
-	ProjectID   int64  `json:"project_id"`
-	Slug        string `json:"slug"`
-	Title       string `json:"title"`
-	Path        string `json:"path"`
-	CreatedBy   *int64 `json:"created_by"`
-	UpdatedBy   *int64 `json:"updated_by"`
-	CreatedAt   int64  `json:"created_at"`
-	UpdatedAt   int64  `json:"updated_at"`
-	ArchivedAt  *int64 `json:"archived_at"`
-	ContentHash string `json:"content_hash"`
-	Version     int64  `json:"version"`
-	MissingAt   *int64 `json:"missing_at"`
-	FileSize    int64  `json:"file_size"`
-	FileMtime   int64  `json:"file_mtime"`
-	Folder      string `json:"folder"`
+	ID           int64  `json:"id"`
+	ProjectID    int64  `json:"project_id"`
+	Slug         string `json:"slug"`
+	Title        string `json:"title"`
+	Path         string `json:"path"`
+	CreatedBy    *int64 `json:"created_by"`
+	UpdatedBy    *int64 `json:"updated_by"`
+	CreatedAt    int64  `json:"created_at"`
+	UpdatedAt    int64  `json:"updated_at"`
+	ArchivedAt   *int64 `json:"archived_at"`
+	ContentHash  string `json:"content_hash"`
+	Version      int64  `json:"version"`
+	MissingAt    *int64 `json:"missing_at"`
+	FileSize     int64  `json:"file_size"`
+	FileMtime    int64  `json:"file_mtime"`
+	Folder       string `json:"folder"`
+	CollectionID *int64 `json:"collection_id"`
 }
 
 type DocumentLink struct {
@@ -93,7 +106,7 @@ type DocumentVersion struct {
 	ContentHash string  `json:"content_hash"`
 	CreatedBy   *int64  `json:"created_by"`
 	CreatedAt   int64   `json:"created_at"`
-	Folder      *string `json:"folder"`
+	Dir         *string `json:"dir"`
 	ProjectID   *int64  `json:"project_id"`
 }
 
@@ -128,6 +141,8 @@ type Project struct {
 	Slug      string `json:"slug"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
+	Icon      string `json:"icon"`
+	Color     string `json:"color"`
 }
 
 type ProjectPermission struct {

@@ -25,10 +25,10 @@ import (
 
 // Reserved names inside the notes root and project directories.
 const (
-	ArchiveDir     = ".archive"     // notes/.archive/<project-slug>/[<folder>/]<doc-slug>.md
+	ArchiveDir     = ".archive"     // notes/.archive/<project-slug>/[<collection>/[<folder>/]]<doc-slug>.md
 	AttachmentsDir = "_attachments" // notes/<project-slug>/_attachments/<uuid>-<name>
-	// MaxFolderDepth is the deepest folder nesting inside a project
-	// (notes/<project>/a/b/c/... has depth 3 at c).
+	// MaxFolderDepth is the deepest folder nesting inside a collection
+	// (notes/<project>/<collection>/a/b/c/... has depth 3 at c).
 	MaxFolderDepth = 8
 	fileExt        = ".md"
 	tmpPrefix      = ".tmp-" // in-flight atomic writes; dotfiles are ignored by reconcile
@@ -94,49 +94,70 @@ func ProjectRel(catSlug string) (string, error) {
 }
 
 // ValidFolder reports whether folder is a folder path as stored in
-// documents.folder: "" (the project root) or 1..MaxFolderDepth valid slugs
-// joined by "/".
-func ValidFolder(folder string) bool {
-	if folder == "" {
+// documents.folder: "" (the collection root) or 1..MaxFolderDepth valid
+// slugs joined by "/".
+func ValidFolder(folder string) bool { return validSlugPath(folder, MaxFolderDepth) }
+
+// ValidDir reports whether dir is a directory relative to a project:
+// "" (the project root) or a collection slug followed by a folder path
+// ([<collection>/][<folder>], see JoinDir).
+func ValidDir(dir string) bool { return validSlugPath(dir, MaxFolderDepth+1) }
+
+func validSlugPath(p string, maxDepth int) bool {
+	if p == "" {
 		return true
 	}
-	parts := strings.Split(folder, "/")
-	if len(parts) > MaxFolderDepth {
+	parts := strings.Split(p, "/")
+	if len(parts) > maxDepth {
 		return false
 	}
-	for _, p := range parts {
-		if !ValidSlug(p) {
+	for _, s := range parts {
+		if !ValidSlug(s) {
 			return false
 		}
 	}
 	return true
 }
 
-// FolderRel is the directory of a folder inside a project, relative to the
-// notes root (the project directory itself for folder "").
-func FolderRel(catSlug, folder string) (string, error) {
-	if !ValidSlug(catSlug) || !ValidFolder(folder) {
-		return "", fmt.Errorf("%w: %q/%q", ErrUnsafePath, catSlug, folder)
+// JoinDir is the directory relative to the project of a document in folder
+// of the collection with slug collSlug ("" = the project root, where folder
+// must be "").
+func JoinDir(collSlug, folder string) string {
+	switch {
+	case collSlug == "":
+		return folder
+	case folder == "":
+		return collSlug
 	}
-	if folder == "" {
-		return catSlug, nil
-	}
-	return catSlug + "/" + folder, nil
+	return collSlug + "/" + folder
 }
 
-// DocumentRel is the path of an active document, relative to the notes root.
-func DocumentRel(catSlug, folder, docSlug string) (string, error) {
-	dir, err := FolderRel(catSlug, folder)
-	if err != nil || !ValidSlug(docSlug) {
-		return "", fmt.Errorf("%w: %q/%q/%q", ErrUnsafePath, catSlug, folder, docSlug)
+// DirRel is a directory inside a project (dir as in ValidDir), relative to
+// the notes root (the project directory itself for dir "").
+func DirRel(projectSlug, dir string) (string, error) {
+	if !ValidSlug(projectSlug) || !ValidDir(dir) {
+		return "", fmt.Errorf("%w: %q/%q", ErrUnsafePath, projectSlug, dir)
 	}
-	return dir + "/" + docSlug + fileExt, nil
+	if dir == "" {
+		return projectSlug, nil
+	}
+	return projectSlug + "/" + dir, nil
+}
+
+// DocumentRel is the path of an active document, relative to the notes root:
+// <project>/[<dir>/]<doc>.md, dir as in ValidDir.
+func DocumentRel(projectSlug, dir, docSlug string) (string, error) {
+	d, err := DirRel(projectSlug, dir)
+	if err != nil || !ValidSlug(docSlug) {
+		return "", fmt.Errorf("%w: %q/%q/%q", ErrUnsafePath, projectSlug, dir, docSlug)
+	}
+	return d + "/" + docSlug + fileExt, nil
 }
 
 // ArchiveRel is the path of an archived document, relative to the notes root.
-// The folder is kept so a restore can put the file back where it was.
-func ArchiveRel(catSlug, folder, docSlug string) (string, error) {
-	rel, err := DocumentRel(catSlug, folder, docSlug)
+// The directory is kept so a restore can put the file back where it was.
+func ArchiveRel(projectSlug, dir, docSlug string) (string, error) {
+	rel, err := DocumentRel(projectSlug, dir, docSlug)
 	if err != nil {
 		return "", err
 	}

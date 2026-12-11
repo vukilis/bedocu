@@ -272,6 +272,9 @@ function ImportSummary({ result: r }: { result: ImportResult }) {
         .filter(Boolean)
         .join(", ") || "none",
     ],
+    ...(r.collections_created > 0
+      ? [["Collections", `${r.collections_created} new`] satisfies [string, string]]
+      : []),
     [
       "Notes",
       [

@@ -150,7 +150,7 @@ func TestPathBuildersRejectReserved(t *testing.T) {
 		{"cat", "", ""}, {"", "", "doc"}, {"cat", "", "a/b"}, {"Cat", "", "doc"}, {"cat", "", "a\x00"},
 		{"cat", "..", "doc"}, {"cat", "a/../b", "doc"}, {"cat", "/abs", "doc"}, {"cat", "a/", "doc"},
 		{"cat", "a//b", "doc"}, {"cat", AttachmentsDir, "doc"}, {"cat", ArchiveDir, "doc"}, {"cat", "A", "doc"},
-		{"cat", "a\\b", "doc"}, {"cat", "a/b/c/d/e/f/g/h/i", "doc"}, // deeper than MaxFolderDepth
+		{"cat", "a\\b", "doc"}, {"cat", "a/b/c/d/e/f/g/h/i/j", "doc"}, // a collection plus more than MaxFolderDepth folders
 	}
 	for _, b := range bad {
 		if _, err := DocumentRel(b[0], b[1], b[2]); !errors.Is(err, ErrUnsafePath) {

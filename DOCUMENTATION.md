@@ -16,7 +16,7 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
   - [Optional features](#optional-features)
   - [Update](#update)
-    - [Upgrading to v2](#upgrading-to-v2)
+    - [Upgrading from v1](#upgrading-from-v1)
   - [Back up and restore](#back-up-and-restore)
   - [Recover the admin account](#recover-the-admin-account)
   - [Without Docker](#without-docker)
@@ -131,7 +131,7 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 
 | Host path | Container path | Contents |
 | --- | --- | --- |
-| `./notes` | `/app/notes` | Markdown files: `<project>/[<folder>/...]<doc>.md`, `_attachments/`, `.archive/` |
+| `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `.archive/` |
 | `./data` | `/app/data` | `bedocu.db` (SQLite), `avatars/` |
 | `./config.yaml` (optional) | `/app/config.yaml` (read-only) | App defaults; the image has a built-in copy |
 
@@ -176,7 +176,13 @@ server {
 ```
 
 When the proxy runs on the host itself, you can bind bedocu to localhost only by
-changing the port mapping in `compose.yml` to `"127.0.0.1:8080:8080"`.
+changing the port mapping in `compose.yml` to `"127.0.0.1:${BEDOCU_PORT:-8080}:${BEDOCU_PORT:-8080}"`.
+
+The image does not declare a fixed port (no `EXPOSE`): the server listens on
+`BEDOCU_PORT` (or `server.port` in `config.yaml`, default 8080), and `compose.yml`
+publishes the same port from `.env`. With `docker run`, publish the port you set
+(`-p 9000:9000` for `BEDOCU_PORT=9000`). If you set the port only in a mounted
+`config.yaml`, change the `ports:` mapping in `compose.yml` to match.
 
 ## Optional features
 
@@ -201,22 +207,39 @@ checkout: `git pull`, then the `compose.build.yml` command above.
 Database migrations run automatically on startup. Back up `notes/` and `data/`
 before updating (see below).
 
-### Upgrading to v2
+### Upgrading from v1
 
-v2 renames **categories** to **projects**. The upgrade is automatic (migration
-`00015`); the `notes/` directory is not touched, and the activity log is rewritten
-to the new names. Scripts that use the HTTP API need changes:
+v2 renames **categories** to **projects** and adds **collections**: the hierarchy is
+Project → Collection → Folder → Document, and folders live inside a collection.
+
+1. **Take a backup first:** stop the container and copy `data/` and `notes/` (see
+   [Back up and restore](#back-up-and-restore)).
+2. Start v2. Migrations `00015` and `00016` run automatically on start.
+3. Every first-level folder of a v1 project becomes a collection, named after its
+   slug (`api-docs` → "Api docs"); deeper folders stay folders inside it. Nothing
+   moves on disk: the files already sit where a collection goes. Paths, old URLs
+   and links between notes keep working. The activity log is rewritten to the new
+   names.
+
+Scripts that use the HTTP API need changes:
 
 - Routes: `/api/v1/categories/...` → `/api/v1/projects/...` (also under
-  `/api/v1/admin/`). The old routes still answer in `v2.0.0-rc` builds with a
-  `Deprecation: true` header, but are removed in v2.0.0, where `/categories` names
-  a new level of the hierarchy.
+  `/api/v1/admin/`); the old routes are gone. Folder rename moved to
+  `POST /api/v1/collections/{id}/folders/rename`.
 - JSON fields: `category_id` → `project_id` and the like, in requests and
-  responses (no fallback). Query parameters: `?project_id=`, search `?project=`.
-- Error codes: `project_name_taken`, `project_not_empty`.
-- Backups now write manifest version 2; older backup zips still import.
+  responses (no fallback). Query parameters: `?project_id=`, search `?project=`
+  (and the new `?collection=`).
+- Documents carry `collection_id`, and `folder` is now relative to the collection;
+  `dir` is the directory relative to the project.
+- Error codes: `project_name_taken`, `project_not_empty`, `collection_name_taken`,
+  `collection_not_empty`, `invalid_location`.
+- Backups write manifest version 2 with a `collections` map; v1 backup zips still
+  import (a first-level folder becomes a collection).
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
+
+**Rollback:** v2 does not run on a v1 binary. Stop the container, put the backup
+of `data/` and `notes/` back and start the v1 image.
 
 ## Back up and restore
 
@@ -233,7 +256,8 @@ start the container.
 
 Users can also download a zip of every note they can read, with attachments, from
 **Settings → Account**, and import such a zip on another instance. Markdown files
-copied into `notes/` by hand are indexed on the next start.
+copied into `notes/` by hand are indexed on the next start: a directory
+directly under a project becomes a collection, deeper ones are folders.
 
 ## Recover the admin account
 

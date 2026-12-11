@@ -3,6 +3,7 @@ package notes
 import (
 	"archive/zip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,13 +24,22 @@ const ManifestName = ".bedocu.json"
 
 // manifestVersion is the version the backup writes. Version 1 (v1.x
 // backups) named the project map "categories"; the reader accepts both.
+//
+// Version 2 also carries the collections map (v2.0.0 hierarchy, decided
+// 2026-12-10). Version 2 was never released without it, so the map extends
+// version 2 instead of starting a version 3; a version 2 manifest without
+// "collections" (v2.0.0 pre-releases) reads like version 1: every
+// first-level folder of a project becomes a collection named after its slug.
 const manifestVersion = 2
 
 // backupManifest is the content of ManifestName.
 type backupManifest struct {
-	Version   int               `json:"version"`
-	Projects  map[string]string `json:"projects"`  // directory slug → project name
-	Documents map[string]string `json:"documents"` // zip path → document title
+	Version  int               `json:"version"`
+	Projects map[string]string `json:"projects"` // directory slug → project name
+	// Collections: "<project>/<collection>" (zip directory) → collection
+	// name. It lists every collection, empty ones too.
+	Collections map[string]string `json:"collections,omitempty"`
+	Documents   map[string]string `json:"documents"` // zip path → document title
 }
 
 // manifestV1 holds the v1 project map, written as "categories" by v1.x.
@@ -111,6 +121,7 @@ type ImportIssue struct {
 type ImportStats struct {
 	ProjectsCreated    int
 	ProjectsMatched    int
+	CollectionsCreated int
 	DocumentsCreated   int
 	DocumentsUpdated   int
 	DocumentsUnchanged int
@@ -133,11 +144,27 @@ type importDir struct {
 	name        string
 	docs        []*zip.File
 	attachments []*zip.File
+	// collections are the manifest's collection folders of this project
+	// (raw zip names), created even when no file lies in them.
+	collections []string
+}
+
+// importProj is the state of one project during the import: its
+// collections, resolved by zip folder (see importCollection).
+type importProj struct {
+	proj    gen.Project
+	dirName string
+	names   map[string]string // manifest collections: zip directory → name
+	colls   map[string]gen.Collection
 }
 
 // ImportBackup imports a backup zip in the WriteBackup layout
-// (<project>/[<folder>/]<doc>.md, <project>/_attachments/<stored-name>,
-// optional ManifestName). Every file is imported on its own: a bad file is
+// (<project>/[<collection>/[<folder>/...]]<doc>.md,
+// <project>/_attachments/<stored-name>, optional ManifestName). A
+// first-level folder inside a project folder is a collection (see
+// importCollection), deeper folders are its folders; this holds for v1 zips
+// and zips without a manifest too, as in the v1 → v2 upgrade (migration
+// 00016). Notes at the project level stay at the project root. Every file is imported on its own: a bad file is
 // reported in ImportStats.Issues and the rest goes on. An error is returned
 // only for a zip that can't be imported at all (*InvalidError) or an
 // internal failure. The caller has authenticated the user; write access is
@@ -178,13 +205,21 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 		} else {
 			st.ProjectsMatched++
 		}
+		ip := &importProj{proj: cat, dirName: dir.name, names: man.Collections, colls: map[string]gen.Collection{}}
+		for _, seg := range dir.collections {
+			if _, err := s.importCollection(ctx, ip, seg, &st); err != nil {
+				if err := s.importFailed(ctx, dir.name+"/"+seg+"/", err, &st); err != nil {
+					return st, err
+				}
+			}
+		}
 		for _, f := range dir.attachments {
 			if err := s.importAttachment(ctx, in, cat, f, budget, &st); err != nil {
 				return st, err
 			}
 		}
 		for _, f := range dir.docs {
-			if err := s.importDocument(ctx, in, cat, f, man.Documents[f.Name], budget, &st); err != nil {
+			if err := s.importDocument(ctx, in, ip, f, man.Documents[f.Name], budget, &st); err != nil {
 				return st, err
 			}
 		}
@@ -199,6 +234,15 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 	var man backupManifest
 	byName := map[string]*importDir{}
 	var dirs []*importDir
+	getDir := func(name string) *importDir {
+		dir := byName[name]
+		if dir == nil {
+			dir = &importDir{name: name}
+			byName[name] = dir
+			dirs = append(dirs, dir)
+		}
+		return dir
+	}
 	for _, f := range zr.File {
 		name := f.Name
 		if strings.HasSuffix(name, "/") || f.FileInfo().IsDir() {
@@ -214,8 +258,7 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 		if hiddenEntry(segs) {
 			continue
 		}
-		if strings.Contains(name, `\`) || path.Clean(name) != name || !utf8.ValidString(name) ||
-			slices.ContainsFunc(segs, func(s string) bool { return s == "" || s == "." || s == ".." }) {
+		if unsafeEntry(name, segs) {
 			st.issue(name, "unsafe file name")
 			continue
 		}
@@ -223,12 +266,7 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 			st.issue(name, "not inside a project folder")
 			continue
 		}
-		dir := byName[segs[0]]
-		if dir == nil {
-			dir = &importDir{name: segs[0]}
-			byName[segs[0]] = dir
-			dirs = append(dirs, dir)
-		}
+		dir := getDir(segs[0])
 		switch {
 		case segs[1] == AttachmentsDir && len(segs) == 3:
 			dir.attachments = append(dir.attachments, f)
@@ -236,16 +274,39 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 			st.issue(name, "files in _ folders other than _attachments are not imported")
 		case !strings.EqualFold(path.Ext(name), fileExt):
 			st.issue(name, "only .md documents and _attachments files are imported")
-		case len(segs)-2 > MaxFolderDepth:
+		case len(segs)-2 > MaxFolderDepth+1: // a collection, then its folders
 			st.issue(name, fmt.Sprintf("folders are nested deeper than %d levels", MaxFolderDepth))
 		default:
 			dir.docs = append(dir.docs, f)
 		}
 	}
+	// Collections named by the manifest, so empty ones come back too. Keys
+	// are untrusted: anything but "<project>/<collection>" with safe names
+	// is ignored.
+	for key := range man.Collections {
+		segs := strings.Split(key, "/")
+		if len(segs) != 2 || hiddenEntry(segs) || unsafeEntry(key, segs) || strings.HasPrefix(segs[1], "_") {
+			continue
+		}
+		dir := getDir(segs[0])
+		dir.collections = append(dir.collections, segs[1])
+	}
+	for _, d := range dirs {
+		slices.Sort(d.collections)
+	}
 	// Keep only projects with something to import.
-	dirs = slices.DeleteFunc(dirs, func(d *importDir) bool { return len(d.docs) == 0 && len(d.attachments) == 0 })
+	dirs = slices.DeleteFunc(dirs, func(d *importDir) bool {
+		return len(d.docs) == 0 && len(d.attachments) == 0 && len(d.collections) == 0
+	})
 	slices.SortFunc(dirs, func(a, b *importDir) int { return strings.Compare(a.name, b.name) })
 	return man, dirs
+}
+
+// unsafeEntry reports a zip name (split into segs) that could escape its
+// folder or is not a clean slash-separated UTF-8 path.
+func unsafeEntry(name string, segs []string) bool {
+	return strings.Contains(name, `\`) || path.Clean(name) != name || !utf8.ValidString(name) ||
+		slices.ContainsFunc(segs, func(s string) bool { return s == "" || s == "." || s == ".." })
 }
 
 // hiddenEntry reports a path that is skipped without a word: dotfiles and
@@ -327,15 +388,7 @@ func (s *Service) importProject(ctx context.Context, userID int64, dirName, manN
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for n := 1; n < maxSuffix; n++ {
-		cand := name
-		if n > 1 {
-			suffix := fmt.Sprintf(" (%d)", n)
-			r := []rune(name)
-			if len(r)+utf8.RuneCountInString(suffix) > MaxProjectNameLen {
-				r = r[:MaxProjectNameLen-utf8.RuneCountInString(suffix)]
-			}
-			cand = strings.TrimSpace(string(r)) + suffix
-		}
+		cand := suffixName(name, n, MaxProjectNameLen)
 		cat, err := s.createProjectLocked(ctx, userID, cand)
 		if errors.Is(err, ErrNameTaken) {
 			continue
@@ -379,7 +432,8 @@ func (s *Service) importAttachment(ctx context.Context, in ImportInput, cat gen.
 	return nil
 }
 
-func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Project, f *zip.File, manTitle string, budget *budgetReader, st *ImportStats) error {
+func (s *Service) importDocument(ctx context.Context, in ImportInput, ip *importProj, f *zip.File, manTitle string, budget *budgetReader, st *ImportStats) error {
+	cat := ip.proj
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -402,10 +456,20 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Pr
 	}
 	content := string(b)
 
+	// A first-level folder of the zip is a collection (created if needed),
+	// deeper ones are its folders.
 	segs := strings.Split(f.Name, "/")
-	folder, err := CleanFolder(strings.Join(segs[1:len(segs)-1], "/"))
-	if err != nil {
-		return s.importFailed(ctx, f.Name, err, st)
+	p := place{project: cat}
+	if len(segs) > 2 {
+		folder, err := CleanFolder(strings.Join(segs[2:len(segs)-1], "/"))
+		if err != nil {
+			return s.importFailed(ctx, f.Name, err, st)
+		}
+		c, err := s.importCollection(ctx, ip, segs[1], st)
+		if err != nil {
+			return s.importFailed(ctx, f.Name, err, st)
+		}
+		p.collection, p.folder, p.dir = &c, folder, JoinDir(c.Slug, folder)
 	}
 	stem := strings.TrimSuffix(segs[len(segs)-1], path.Ext(f.Name))
 	slug := Slugify(stem, "untitled")
@@ -419,7 +483,9 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Pr
 		title = slug
 	}
 
-	cur, err := s.db.Read.GetActiveDocumentBySlug(ctx, gen.GetActiveDocumentBySlugParams{ProjectID: cat.ID, Folder: folder, Slug: slug})
+	cur, err := s.db.Read.GetActiveDocumentBySlug(ctx, gen.GetActiveDocumentBySlugParams{
+		ProjectID: cat.ID, CollectionKey: p.collectionKey(), Folder: p.folder, Slug: slug,
+	})
 	exists := err == nil
 	if err != nil && !errors.Is(notFound(err), ErrNotFound) {
 		return fmt.Errorf("import: find document: %w", err)
@@ -430,7 +496,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Pr
 	case exists && in.Conflict == ImportSkip:
 		st.DocumentsSkipped++
 	case !exists || in.Conflict == ImportCopy:
-		_, err = s.createDocument(ctx, in.UserID, CreateInput{ProjectID: cat.ID, Folder: folder, Title: title, Content: content, Quiet: true}, slug)
+		_, err = s.createDocument(ctx, in.UserID, CreateInput{Location: p.location(), Title: title, Content: content, Quiet: true}, slug)
 		if err == nil {
 			st.DocumentsCreated++
 		}
@@ -438,7 +504,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Pr
 		if manTitle == "" {
 			title = cur.Title
 		}
-		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{ProjectID: cat.ID, Title: title, Content: content, Quiet: true})
+		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{Title: title, Content: content, Quiet: true})
 		if err == nil {
 			st.DocumentsUpdated++
 		}
@@ -447,6 +513,63 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, cat gen.Pr
 		return s.importFailed(ctx, f.Name, err, st)
 	}
 	return nil
+}
+
+// importCollection finds or creates the collection for the zip folder seg
+// (a first-level folder inside the project folder ip.dirName): the
+// project's collection with the same slug, else the one named as in the
+// manifest, else a new collection named from the manifest, else after the
+// folder (CollectionNameFromSlug for a slug; " (2)", " (3)", ... if the
+// name is taken). Results are cached per zip folder.
+func (s *Service) importCollection(ctx context.Context, ip *importProj, seg string, st *ImportStats) (gen.Collection, error) {
+	if c, ok := ip.colls[seg]; ok {
+		return c, nil
+	}
+	slug := Slugify(seg, "folder")
+	name, err := cleanCollectionImportName(ip.names[ip.dirName+"/"+seg])
+	fromManifest := err == nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.db.Read.GetCollectionBySlug(ctx, gen.GetCollectionBySlugParams{ProjectID: ip.proj.ID, Slug: slug})
+	if errors.Is(err, sql.ErrNoRows) && fromManifest {
+		c, err = s.db.Read.GetCollectionByName(ctx, gen.GetCollectionByNameParams{ProjectID: ip.proj.ID, Name: name})
+	}
+	switch {
+	case err == nil:
+	case !errors.Is(err, sql.ErrNoRows):
+		return c, fmt.Errorf("import: find collection: %w", err)
+	default:
+		if !fromManifest {
+			// A hand-made zip may use a readable folder name ("API Docs").
+			if name, err = cleanCollectionImportName(seg); err != nil || ValidSlug(seg) {
+				name = CollectionNameFromSlug(slug)
+			}
+		}
+		if c, err = s.insertCollection(ctx, ip.proj, newCollection{name: name, dedup: true, slug: slug}); err != nil {
+			return c, fmt.Errorf("import: %w", err)
+		}
+		st.CollectionsCreated++
+	}
+	ip.colls[seg] = c
+	return c, nil
+}
+
+// cleanCollectionImportName validates a collection name from a backup
+// (same rules as project names).
+func cleanCollectionImportName(s string) (string, error) { return cleanProjectName(s) }
+
+// suffixName is name for n = 1, else name + " (n)", cut so the result has
+// at most maxLen runes.
+func suffixName(name string, n, maxLen int) string {
+	if n <= 1 {
+		return name
+	}
+	suffix := fmt.Sprintf(" (%d)", n)
+	r := []rune(name)
+	if len(r)+utf8.RuneCountInString(suffix) > maxLen {
+		r = r[:maxLen-utf8.RuneCountInString(suffix)]
+	}
+	return strings.TrimSpace(string(r)) + suffix
 }
 
 // importFailed records err as the reason file p was not imported. Errors

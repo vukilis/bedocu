@@ -219,7 +219,7 @@ function VersionDialog({
                   className="h-full"
                   source={full.data.content}
                   projectId={doc.project_id}
-                  folder={doc.folder}
+                  dir={doc.dir}
                   syntaxTheme={syntaxTheme}
                   fontSize={fontSize}
                 />

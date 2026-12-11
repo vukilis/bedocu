@@ -40,6 +40,8 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, l
 		"marked_missing", st.MarkedMissing,
 		"reappeared", st.Reappeared,
 		"projects_created", st.ProjectsCreated,
+		"collections_created", st.CollectionsCreated,
+		"locations_fixed", st.LocationsFixed,
 		"renamed", st.Renamed,
 		"folders_renamed", st.FoldersRenamed,
 		"skipped", st.Skipped,

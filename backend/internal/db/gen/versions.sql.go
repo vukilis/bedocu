@@ -11,7 +11,7 @@ import (
 
 const getDocumentVersion = `-- name: GetDocumentVersion :one
 SELECT v.id, v.document_id, v.version, v.title, v.content, v.content_hash, v.created_by, v.created_at,
-       v.project_id, v.folder,
+       v.project_id, v.dir,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username
 FROM document_versions v
 LEFT JOIN users u ON u.id = v.created_by
@@ -33,11 +33,12 @@ type GetDocumentVersionRow struct {
 	CreatedBy         *int64  `json:"created_by"`
 	CreatedAt         int64   `json:"created_at"`
 	ProjectID         *int64  `json:"project_id"`
-	Folder            *string `json:"folder"`
+	Dir               *string `json:"dir"`
 	CreatedByUsername string  `json:"created_by_username"`
 }
 
-// project_id/folder are NULL for versions written before migration 00009.
+// project_id/dir are NULL for versions written before migration 00009; dir is
+// relative to the project ([<collection>/][<folder>]).
 func (q *Queries) GetDocumentVersion(ctx context.Context, arg GetDocumentVersionParams) (GetDocumentVersionRow, error) {
 	row := q.db.QueryRowContext(ctx, getDocumentVersion, arg.ID, arg.DocumentID)
 	var i GetDocumentVersionRow
@@ -51,7 +52,7 @@ func (q *Queries) GetDocumentVersion(ctx context.Context, arg GetDocumentVersion
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.ProjectID,
-		&i.Folder,
+		&i.Dir,
 		&i.CreatedByUsername,
 	)
 	return i, err

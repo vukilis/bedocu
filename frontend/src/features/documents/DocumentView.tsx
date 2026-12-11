@@ -103,7 +103,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const me = useMe().data;
   // Archiving a note someone else is editing is refused (423), so hide it.
   const editor = useOtherEditor(lock?.user);
-  const refs = useNoteRefs(doc.project_id, doc.folder);
+  const refs = useNoteRefs(doc.project_id, doc.dir);
   useMarkNoteNotificationsRead(doc.id);
 
   return (
@@ -112,7 +112,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 md:px-4">
           <div className="flex min-w-0 flex-1 flex-col">
-            <DocumentBreadcrumb projectId={doc.project_id} folder={doc.folder} />
+            <DocumentBreadcrumb doc={doc} />
             <h1 className="truncate font-semibold text-lg leading-7">{doc.title || "Untitled"}</h1>
           </div>
           <div className="flex items-center gap-1">
@@ -190,7 +190,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
               className="min-h-0 flex-1"
               source={doc.content}
               projectId={doc.project_id}
-              folder={doc.folder}
+              dir={doc.dir}
               noteDir={refs.dir}
               mentions={refs.mentions}
               me={refs.me}

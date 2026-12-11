@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,19 +9,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { useMoveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { useProjects } from "@/lib/api/projects";
 import type { DocumentSummary } from "@/lib/api/types";
-import { FolderInput } from "./FolderInput";
-import { ProjectSelect } from "./ProjectSelect";
+import { LocationPicker } from "./LocationPicker";
+import { type PickedLocation, sameLocation } from "./location";
 
-type MovableDocument = Pick<DocumentSummary, "id" | "title" | "version" | "project_id" | "folder">;
+type MovableDocument = Pick<
+  DocumentSummary,
+  "id" | "title" | "version" | "project_id" | "collection_id" | "folder"
+>;
+
+const stacked = {
+  field: "flex flex-col gap-2",
+  project: "w-full",
+  collection: "w-full",
+  folder: "w-full",
+};
 
 /**
- * "Move to…": project + folder picker for one note, the keyboard and touch
+ * "Move to…": project + collection + folder picker for one note, the keyboard and touch
  * alternative to dragging it in the sidebar. Sends no content
  * (POST /documents/{id}/move), like the drag and drop.
  */
@@ -45,30 +54,35 @@ export function MoveDocumentDialog({
 }
 
 function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void }) {
-  const projectId = useId();
-  const folderId = useId();
-  const [project, setProject] = useState(doc.project_id);
-  const [folder, setFolder] = useState(doc.folder);
+  const here: PickedLocation = {
+    project_id: doc.project_id,
+    collection_id: doc.collection_id,
+    folder: doc.folder,
+  };
+  const [loc, setLoc] = useState(here);
   const projects = useProjects();
   const move = useMoveDocument();
   // Moving a note someone else is editing is refused (423): ask up front.
   const editor = useOtherEditor(useDocumentLock(doc.id, true).data?.user);
   const title = doc.title || "Untitled";
-  const target = projects.data?.find((c) => c.id === project);
+  const target = projects.data?.find((c) => c.id === loc.project_id);
   // The server slugifies the folder; compare loosely so an unchanged place is caught.
-  const unchanged =
-    project === doc.project_id && folder.trim().replace(/^\/+|\/+$/g, "") === doc.folder;
+  const unchanged = sameLocation(loc, here);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (unchanged || !target?.can_write || editor) return;
     move.mutate(
-      { id: doc.id, version: doc.version, project_id: project, folder: folder.trim() },
+      {
+        id: doc.id,
+        version: doc.version,
+        project_id: target.id,
+        collection_id: loc.collection_id,
+        folder: loc.collection_id === null ? "" : loc.folder.trim(),
+      },
       {
         onSuccess: (moved) => {
-          toast.success(
-            `Moved “${title}” to ${target.name}${moved.folder ? ` / ${moved.folder}` : ""}`,
-          );
+          toast.success(`Moved “${title}” to ${target.name}${moved.dir ? ` / ${moved.dir}` : ""}`);
           onDone();
         },
       },
@@ -80,31 +94,11 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
       <DialogHeader>
         <DialogTitle>Move “{title}”</DialogTitle>
         <DialogDescription>
-          Choose a project and an optional folder. Attachment links are updated.
+          Choose a project, then a collection and folder or the project root. Attachment links are
+          updated.
         </DialogDescription>
       </DialogHeader>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={projectId}>Project</Label>
-        <ProjectSelect
-          id={projectId}
-          value={project}
-          onChange={(id) => {
-            setProject(id);
-            // Folders belong to one project: start at the new one's root.
-            if (id !== project) setFolder("");
-          }}
-        />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={folderId}>Folder</Label>
-        <FolderInput
-          id={folderId}
-          projectId={project}
-          value={folder}
-          onChange={setFolder}
-          className="w-full"
-        />
-      </div>
+      <LocationPicker value={loc} onChange={setLoc} classes={stacked} />
       {editor && (
         <p className="text-muted-foreground text-sm" role="status">
           {editor.username} is editing this note. Move it when they are done.

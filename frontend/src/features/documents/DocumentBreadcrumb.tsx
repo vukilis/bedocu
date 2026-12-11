@@ -5,18 +5,27 @@ import {
   FileTextIcon,
   FolderIcon,
   FolderOpenIcon,
+  LayersIcon,
   LibraryIcon,
 } from "lucide-react";
 import { createContext, Fragment, useCallback, useContext, useId, useMemo, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { buildFolderTree, type FolderNode, folderAncestors } from "@/features/sidebar/folder-tree";
+import { useCollections } from "@/lib/api/collections";
 import { useProjectDocuments, useProjects } from "@/lib/api/projects";
-import type { Project } from "@/lib/api/types";
+import type { Collection, DocumentSummary, Project } from "@/lib/api/types";
+import { locationLabel } from "@/lib/location-label";
 import { cn } from "@/lib/utils";
 import { documentLink } from "./links";
 
-/** Expanded nodes of one open popover; keys are `<projectId>:<folder path>`. */
+/** A place in a project: its root (collectionId null), a collection root (folder "") or a folder. */
+interface Scope {
+  collectionId: number | null;
+  /** Slug path inside the collection ("" = its root). */
+  folder: string;
+}
+
+/** Expanded nodes of one open popover; keys from nodeKey. */
 interface TreeState {
   isOpen: (key: string) => boolean;
   toggle: (key: string) => void;
@@ -31,20 +40,67 @@ function useTree(): TreeState {
   return t;
 }
 
-const nodeKey = (projectId: number, path: string) => `${projectId}:${path}`;
+const nodeKey = (projectId: number, s: Scope) => `${projectId}:${s.collectionId ?? ""}:${s.folder}`;
+
+/** Every ancestor path of a folder, itself included: "a/b" → ["a", "a/b"]. */
+function ancestors(folder: string): string[] {
+  if (folder === "") return [];
+  const parts = folder.split("/");
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+}
 
 const rowClass =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground";
 
+/** A folder inside a collection, built from its documents' `folder` paths. */
+interface FolderNode {
+  name: string;
+  /** Path inside the collection, e.g. "api/v2"; "" = the collection root. */
+  path: string;
+  folders: FolderNode[];
+  docs: DocumentSummary[];
+}
+
+/** Groups one collection's documents by folder; folders sorted by name, documents in input order. */
+function folderTree(docs: readonly DocumentSummary[]): FolderNode {
+  const root: FolderNode = { name: "", path: "", folders: [], docs: [] };
+  const byPath = new Map<string, FolderNode>([["", root]]);
+  const node = (path: string): FolderNode => {
+    const found = byPath.get(path);
+    if (found) return found;
+    const cut = path.lastIndexOf("/");
+    const n: FolderNode = { name: path.slice(cut + 1), path, folders: [], docs: [] };
+    node(cut < 0 ? "" : path.slice(0, cut)).folders.push(n);
+    byPath.set(path, n);
+    return n;
+  };
+  for (const d of docs) node(d.folder).docs.push(d);
+  const sort = (n: FolderNode) => {
+    n.folders.sort((a, b) => a.name.localeCompare(b.name));
+    n.folders.forEach(sort);
+  };
+  sort(root);
+  return root;
+}
+
 /**
- * The note's project and folder path above its title. Each segment opens a
- * tree of that project or folder, so the notes can be browsed with the
- * sidebar hidden. The project's tree also lists the other visible projects.
+ * The note's location above its title: project → collection → folders.
+ * Each segment opens a tree of that level, so the notes can be browsed with
+ * the sidebar hidden. The project's tree also lists the other visible projects.
  */
-export function DocumentBreadcrumb({ projectId, folder }: { projectId: number; folder: string }) {
+export function DocumentBreadcrumb({
+  doc,
+}: {
+  doc: Pick<DocumentSummary, "project_id" | "collection_id" | "folder" | "dir">;
+}) {
   const projects = useProjects().data;
-  const project = projects?.find((c) => c.id === projectId);
-  const parts = folder ? folder.split("/") : [];
+  const project = projects?.find((c) => c.id === doc.project_id);
+  const collections = useCollections(doc.collection_id === null ? null : doc.project_id).data;
+  const collection = collections?.find((c) => c.id === doc.collection_id);
+  // Until the collections are loaded, the collection's slug (first segment of dir).
+  const collectionLabel = collection?.name ?? doc.dir.split("/")[0] ?? "";
+  const folders = doc.folder ? doc.folder.split("/") : [];
+  const active: Scope = { collectionId: doc.collection_id, folder: doc.folder };
 
   return (
     <nav
@@ -57,20 +113,46 @@ export function DocumentBreadcrumb({ projectId, folder }: { projectId: number; f
         <>
           <LocationMenu
             label={project.name}
+            title={project.name}
             project={project}
-            path=""
-            activeFolder={folder}
-            others={projects?.filter((c) => c.id !== projectId) ?? []}
+            scope={{ collectionId: null, folder: "" }}
+            active={active}
+            others={projects?.filter((c) => c.id !== project.id) ?? []}
           />
-          {parts.map((p, i) => {
-            const path = parts.slice(0, i + 1).join("/");
-            return (
-              <Fragment key={path}>
-                <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
-                <LocationMenu label={p} project={project} path={path} activeFolder={folder} />
-              </Fragment>
-            );
-          })}
+          {doc.collection_id !== null && (
+            <>
+              <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
+              <LocationMenu
+                label={collectionLabel}
+                title={locationLabel({
+                  projectName: project.name,
+                  collectionName: collectionLabel,
+                })}
+                project={project}
+                scope={{ collectionId: doc.collection_id, folder: "" }}
+                active={active}
+              />
+              {folders.map((name, i) => {
+                const path = folders.slice(0, i + 1).join("/");
+                return (
+                  <Fragment key={path}>
+                    <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
+                    <LocationMenu
+                      label={name}
+                      title={locationLabel({
+                        projectName: project.name,
+                        collectionName: collectionLabel,
+                        folder: path,
+                      })}
+                      project={project}
+                      scope={{ collectionId: doc.collection_id, folder: path }}
+                      active={active}
+                    />
+                  </Fragment>
+                );
+              })}
+            </>
+          )}
         </>
       )}
     </nav>
@@ -79,17 +161,20 @@ export function DocumentBreadcrumb({ projectId, folder }: { projectId: number; f
 
 function LocationMenu({
   label,
+  title,
   project,
-  path,
-  activeFolder,
+  scope,
+  active,
   others,
 }: {
   label: string;
+  /** The full location, as a tooltip. */
+  title: string;
   project: Project;
-  /** Folder whose contents the popover shows; "" = the project root. */
-  path: string;
-  /** Folder of the open note, whose ancestors start expanded. */
-  activeFolder: string;
+  /** The level whose contents the popover shows. */
+  scope: Scope;
+  /** Location of the open note, whose ancestors start expanded. */
+  active: Scope;
   others?: readonly Project[];
 }) {
   const [open, setOpen] = useState(false);
@@ -97,7 +182,7 @@ function LocationMenu({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className="group/loc flex min-w-0 items-center gap-0.5 rounded-sm px-1 py-0.5 outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
-        title={path ? `${project.name} / ${path}` : project.name}
+        title={title}
       >
         <span className="truncate">{label}</span>
         <ChevronDownIcon
@@ -112,18 +197,18 @@ function LocationMenu({
         onOpenAutoFocus={(e) => {
           const el = e.currentTarget;
           if (!(el instanceof HTMLElement)) return;
-          const active = el.querySelector<HTMLElement>("[data-status=active]");
-          if (active) {
+          const current = el.querySelector<HTMLElement>("[data-status=active]");
+          if (current) {
             e.preventDefault();
-            active.focus();
-            active.scrollIntoView({ block: "nearest" });
+            current.focus();
+            current.scrollIntoView({ block: "nearest" });
           }
         }}
       >
         <LocationTree
           project={project}
-          path={path}
-          activeFolder={activeFolder}
+          scope={scope}
+          active={active}
           others={others}
           close={() => setOpen(false)}
         />
@@ -134,21 +219,25 @@ function LocationMenu({
 
 function LocationTree({
   project,
-  path,
-  activeFolder,
+  scope,
+  active,
   others,
   close,
 }: {
   project: Project;
-  path: string;
-  activeFolder: string;
+  scope: Scope;
+  active: Scope;
   others?: readonly Project[];
   close: () => void;
 }) {
-  // Mounted only while the popover is open; starts with the note's folders open.
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () => new Set(folderAncestors(activeFolder).map((p) => nodeKey(project.id, p))),
-  );
+  // Mounted only while the popover is open; starts with the note's collection and folders open.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
+    if (active.collectionId === null) return new Set();
+    const keys = ["", ...ancestors(active.folder)].map((folder) =>
+      nodeKey(project.id, { collectionId: active.collectionId, folder }),
+    );
+    return new Set(keys);
+  });
   const toggle = useCallback((key: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -164,7 +253,7 @@ function LocationTree({
   return (
     <TreeContext.Provider value={state}>
       <ul className="flex flex-col gap-0.5">
-        <ProjectContents project={project} path={path} />
+        <ScopeContents project={project} scope={scope} />
       </ul>
       {others && others.length > 0 && (
         <>
@@ -181,11 +270,11 @@ function LocationTree({
   );
 }
 
-/** A collapsed project in the "Other projects" list; its documents load on expand. */
+/** A collapsed project in the "Other projects" list; its contents load on expand. */
 function ProjectNode({ project }: { project: Project }) {
   const tree = useTree();
   const listId = useId();
-  const key = nodeKey(project.id, "");
+  const key = `project:${project.id}`;
   const open = tree.isOpen(key);
   return (
     <li>
@@ -196,13 +285,7 @@ function ProjectNode({ project }: { project: Project }) {
         onClick={() => tree.toggle(key)}
         className={rowClass}
       >
-        <ChevronRightIcon
-          aria-hidden="true"
-          className={cn(
-            "size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-            open && "rotate-90",
-          )}
-        />
+        <Chevron open={open} />
         <LibraryIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="truncate">{project.name}</span>
         <span
@@ -217,24 +300,28 @@ function ProjectNode({ project }: { project: Project }) {
       </button>
       {open && (
         <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
-          <ProjectContents project={project} path="" />
+          <ScopeContents project={project} scope={{ collectionId: null, folder: "" }} />
         </ul>
       )}
     </li>
   );
 }
 
-/** The folder at `path` in a project: its sub-folders and documents, as <li> items. */
-function ProjectContents({ project, path }: { project: Project; path: string }) {
-  const docs = useProjectDocuments(project.id);
-  const node = useMemo(() => {
-    if (!docs.data) return null;
-    let n: FolderNode | undefined = buildFolderTree(docs.data);
-    for (const p of folderAncestors(path)) n = n?.folders.find((f) => f.path === p);
-    return n ?? null;
-  }, [docs.data, path]);
+function Chevron({ open, muted = true }: { open: boolean; muted?: boolean }) {
+  return (
+    <ChevronRightIcon
+      aria-hidden="true"
+      className={cn(
+        "size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+        muted && "text-muted-foreground",
+        open && "rotate-90",
+      )}
+    />
+  );
+}
 
-  if (docs.isPending) {
+function StatusRow({ error, retry }: { error: boolean; retry: () => void }) {
+  if (!error) {
     return (
       <li className="flex h-7 items-center gap-2 px-1.5" role="status" aria-label="Loading">
         <Skeleton className="size-3.5" />
@@ -242,59 +329,199 @@ function ProjectContents({ project, path }: { project: Project; path: string }) 
       </li>
     );
   }
-  if (docs.isError) {
-    return (
-      <li
-        className="flex items-center gap-2 px-1.5 py-1 text-muted-foreground text-xs"
-        role="alert"
+  return (
+    <li className="flex items-center gap-2 px-1.5 py-1 text-muted-foreground text-xs" role="alert">
+      Could not load documents.
+      <button
+        type="button"
+        className="underline underline-offset-2 hover:text-foreground"
+        onClick={retry}
       >
-        Could not load documents.
-        <button
-          type="button"
-          className="underline underline-offset-2 hover:text-foreground"
-          onClick={() => docs.refetch()}
-        >
-          Retry
-        </button>
-      </li>
-    );
-  }
-  if (!node || (node.folders.length === 0 && node.docs.length === 0)) {
-    return <li className="px-1.5 py-1 text-muted-foreground text-xs">No documents</li>;
-  }
-  return <FolderContents node={node} project={project} />;
+        Retry
+      </button>
+    </li>
+  );
 }
 
-function FolderContents({ node, project }: { node: FolderNode; project: Project }) {
-  const tree = useTree();
+const empty = <li className="px-1.5 py-1 text-muted-foreground text-xs">No documents</li>;
+
+/** What a project, collection or folder holds, as <li> items. */
+function ScopeContents({ project, scope }: { project: Project; scope: Scope }) {
+  const docs = useProjectDocuments(project.id);
+  const atRoot = scope.collectionId === null;
+  const collections = useCollections(project.id, { enabled: atRoot });
+
+  if (docs.isPending || (atRoot && collections.isPending)) {
+    return <StatusRow error={false} retry={() => {}} />;
+  }
+  if (docs.isError || (atRoot && collections.isError)) {
+    return (
+      <StatusRow
+        error
+        retry={() => {
+          if (docs.isError) void docs.refetch();
+          if (collections.isError) void collections.refetch();
+        }}
+      />
+    );
+  }
+  const { collectionId } = scope;
+  if (collectionId === null) {
+    return <ProjectRoot project={project} docs={docs.data} collections={collections.data ?? []} />;
+  }
+  return (
+    <CollectionScope
+      project={project}
+      collectionId={collectionId}
+      docs={docs.data.filter((d) => d.collection_id === collectionId)}
+      folder={scope.folder}
+    />
+  );
+}
+
+/** A project's collections (empty ones included), then the notes at its root. */
+function ProjectRoot({
+  project,
+  docs,
+  collections,
+}: {
+  project: Project;
+  docs: readonly DocumentSummary[];
+  collections: readonly Collection[];
+}) {
+  const byCollection = useMemo(() => {
+    const m = new Map<number | null, DocumentSummary[]>();
+    for (const d of docs) {
+      const list = m.get(d.collection_id);
+      if (list) list.push(d);
+      else m.set(d.collection_id, [d]);
+    }
+    return m;
+  }, [docs]);
+  const rootDocs = byCollection.get(null) ?? [];
+  if (collections.length === 0 && rootDocs.length === 0) return empty;
   return (
     <>
-      {node.folders.map((f) => (
-        <FolderItem key={f.path} node={f} project={project} />
+      {collections.map((c) => (
+        <CollectionItem
+          key={c.id}
+          project={project}
+          collection={c}
+          docs={byCollection.get(c.id) ?? []}
+        />
       ))}
-      {node.docs.map((d) => (
-        <li key={d.id}>
-          <Link
-            {...documentLink(d, project.slug)}
-            onClick={tree.close}
-            className={cn(
-              rowClass,
-              "text-muted-foreground data-[status=active]:bg-accent data-[status=active]:font-medium data-[status=active]:text-accent-foreground",
-            )}
-          >
-            <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{d.title || "Untitled"}</span>
-          </Link>
-        </li>
-      ))}
+      <DocItems project={project} docs={rootDocs} />
     </>
   );
 }
 
-function FolderItem({ node, project }: { node: FolderNode; project: Project }) {
+function CollectionItem({
+  project,
+  collection,
+  docs,
+}: {
+  project: Project;
+  collection: Collection;
+  docs: readonly DocumentSummary[];
+}) {
   const tree = useTree();
   const listId = useId();
-  const key = nodeKey(project.id, node.path);
+  const key = nodeKey(project.id, { collectionId: collection.id, folder: "" });
+  const open = tree.isOpen(key);
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => tree.toggle(key)}
+        title={locationLabel({ projectName: project.name, collectionName: collection.name })}
+        className={rowClass}
+      >
+        <Chevron open={open} />
+        <LayersIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="truncate">{collection.name}</span>
+      </button>
+      {open && (
+        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+          <CollectionScope project={project} collectionId={collection.id} docs={docs} folder="" />
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** The folder at `folder` of one collection, given that collection's documents. */
+function CollectionScope({
+  project,
+  collectionId,
+  docs,
+  folder,
+}: {
+  project: Project;
+  collectionId: number;
+  docs: readonly DocumentSummary[];
+  folder: string;
+}) {
+  const node = useMemo(() => {
+    let n: FolderNode | undefined = folderTree(docs);
+    for (const p of ancestors(folder)) n = n?.folders.find((f) => f.path === p);
+    return n ?? null;
+  }, [docs, folder]);
+  if (!node || (node.folders.length === 0 && node.docs.length === 0)) return empty;
+  return <FolderContents node={node} project={project} collectionId={collectionId} />;
+}
+
+function FolderContents({
+  node,
+  project,
+  collectionId,
+}: {
+  node: FolderNode;
+  project: Project;
+  collectionId: number;
+}) {
+  return (
+    <>
+      {node.folders.map((f) => (
+        <FolderItem key={f.path} node={f} project={project} collectionId={collectionId} />
+      ))}
+      <DocItems project={project} docs={node.docs} />
+    </>
+  );
+}
+
+function DocItems({ project, docs }: { project: Project; docs: readonly DocumentSummary[] }) {
+  const tree = useTree();
+  return docs.map((d) => (
+    <li key={d.id}>
+      <Link
+        {...documentLink(d, project.slug)}
+        onClick={tree.close}
+        className={cn(
+          rowClass,
+          "text-muted-foreground data-[status=active]:bg-accent data-[status=active]:font-medium data-[status=active]:text-accent-foreground",
+        )}
+      >
+        <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{d.title || "Untitled"}</span>
+      </Link>
+    </li>
+  ));
+}
+
+function FolderItem({
+  node,
+  project,
+  collectionId,
+}: {
+  node: FolderNode;
+  project: Project;
+  collectionId: number;
+}) {
+  const tree = useTree();
+  const listId = useId();
+  const key = nodeKey(project.id, { collectionId, folder: node.path });
   const open = tree.isOpen(key);
   const Icon = open ? FolderOpenIcon : FolderIcon;
   return (
@@ -307,19 +534,13 @@ function FolderItem({ node, project }: { node: FolderNode; project: Project }) {
         title={node.path}
         className={cn(rowClass, "text-muted-foreground")}
       >
-        <ChevronRightIcon
-          aria-hidden="true"
-          className={cn(
-            "size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
-            open && "rotate-90",
-          )}
-        />
+        <Chevron open={open} muted={false} />
         <Icon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{node.name}</span>
       </button>
       {open && (
         <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
-          <FolderContents node={node} project={project} />
+          <FolderContents node={node} project={project} collectionId={collectionId} />
         </ul>
       )}
     </li>

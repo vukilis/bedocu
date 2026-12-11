@@ -5,22 +5,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
-Versions below were assigned retroactively, one per commit, starting at v0.1.0.
-Database migrations are forward-only and applied automatically on startup.
+## v2.1.0
 
-## [Unreleased] — v2.0.0
+### Added
+
+- **Move a folder as a whole:** `POST /api/v1/collections/{id}/folders/move`
+  (`{folder, collection_id, parent}`) moves a folder and everything below it to
+  another place in the same collection, to another collection, or to a collection
+  of another project. The move is all or nothing. Attachment links are rebased for
+  the new depth, linked attachments are copied into the target project, links to
+  the moved notes follow them, and open editors get a conflict instead of
+  overwriting. Archived notes keep their old folder. Errors:
+  `400 invalid_location` (into itself, same place, deeper than 8 levels),
+  `409 folder_taken`, `423 document_locked`. Activity log: `project/folder_move`.
+- Sidebar: a folder's menu has **New** → Note / Subfolder, **Rename** and
+  **Move to…** (pick project, collection and parent folder). Folders can be dragged
+  onto a collection or another folder. A collection's **New** menu gains
+  **Folder**: the inline name row opens a new note in that folder, and the folder
+  exists once the note is saved.
+- The collection select of the location picker (editor, **Move to…**, `/new`)
+  has **+ New collection…** for projects you can write.
+
+### Changed
+
+- Collections created by startup reconcile get a "(2)" name suffix cut to the
+  100-character limit, the way backup import already did.
+- One helper creates every collection (API, reconcile, import).
+- Restoring an old version after its collection was moved keeps the version's
+  original location, so its links resolve from where it was written. Only
+  attachments the move didn't copy are copied (covered by a test).
+- The Docker image no longer declares `EXPOSE 8080`; the port comes only from
+  `BEDOCU_PORT` / `server.port`, and `compose.yml` publishes `${BEDOCU_PORT}`
+  instead of a fixed `8080:8080`.
+
+## v2.0.0
 
 ### Breaking changes
 
 - **Categories are now projects.** Migration `00015` renames `categories` →
   `projects`, `category_permissions` → `project_permissions`, every `category_id`
-  column → `project_id`, and their indexes. The `notes/` layout is unchanged.
+  column → `project_id`, and their indexes.
 - API routes: `/api/v1/categories/...` → `/api/v1/projects/...`,
   `/api/v1/admin/categories/...` → `/api/v1/admin/projects/...`,
   `/api/v1/admin/roles/{id}/categories/{cid}` → `/api/v1/admin/roles/{id}/projects/{pid}`.
-  The old routes stay as deprecated aliases (`Deprecation: true`,
-  `Link: rel="successor-version"`) only in `v2.0.0-rc` builds; in v2.0.0
-  `/api/v1/categories` names the new Category level.
+  The old routes were deprecated aliases in `v2.0.0-rc` builds and are removed.
 - JSON fields: `category_id` → `project_id` (and the other `category*` fields) in
   requests and responses, with no request alias. Query parameters `?project_id=`
   and search `?project=`.
@@ -30,8 +58,51 @@ Database migrations are forward-only and applied automatically on startup.
   `admin/project_transfer`, meta keys `category_id`, `from_category_id`,
   `categories_transferred`, `categories` → `project_id`, `from_project_id`,
   `projects_transferred`, `projects`. Existing entries are rewritten by `00015`.
-- Backup manifest (`.bedocu.json`) is version 2 with a `projects` map. Import reads
-  both v1 (`categories`) and v2 manifests.
+- Backup manifest (`.bedocu.json`) is version 2 with a `projects` map and a
+  `collections` map (`"<project>/<collection>"` → name). Import reads both v1
+  (`categories`) and v2 manifests.
+- **Hierarchy (migration `00016`):** a document's `folder` is now relative to its
+  collection, and a folder needs a collection. Document create, `PUT` and move take
+  `collection_id` (on `PUT` and move: absent = keep, `null` = project root);
+  a collection of another project or a folder without a collection is
+  `400 invalid_location`.
+- Responses carry `collection_id` and `dir` (the directory relative to the
+  project); search, backlink and archive rows also `collection_name`. The public
+  share response has `dir` instead of `folder`.
+- Folder rename moved from `POST /api/v1/projects/{id}/folders/rename` to
+  `POST /api/v1/collections/{id}/folders/rename`, with `folder` relative to the
+  collection.
+- The `document_versions.folder` column is now `dir` (not exposed by the API).
+
+### Added
+
+- **Collections:** the hierarchy is Project → Collection → Folder → Document.
+  Collections are rows inside a project; folders live inside a collection (up to
+  8 levels); a note sits at the project root, a collection root or in a folder.
+  On disk: `notes/<project>/[<collection>/[<folder>/...]]<doc>.md`, with
+  `_attachments/` still per project. Anyone who can write a project can create,
+  rename, move to another project and delete (when empty, archived notes included)
+  its collections. Moving a collection copies its linked attachments and conflicts
+  open editors; another user's edit lock blocks it (`423 document_locked`).
+- API: `GET`/`POST /api/v1/projects/{id}/collections`,
+  `PATCH`/`DELETE /api/v1/collections/{id}`, `POST /api/v1/collections/{id}/move`;
+  search `?collection=`; the backup import response has `collections_created`.
+  New error codes `collection_name_taken`, `collection_not_empty`,
+  `invalid_location`. Activity log: `project/collection_create`, `_rename`,
+  `_move`, `_delete` (target type `collection`).
+- v1 upgrade: `00016` turns every first-level folder into a collection named after
+  its slug. Nothing moves on disk; paths, URLs and links are unchanged.
+- Startup reconcile adopts directories under a project as collections (even empty
+  ones; a non-slug name is renamed on disk and kept as the collection name) and
+  fixes a note's location when it disagrees with its file path. Backup import maps
+  a first-level folder to a collection (by slug, then manifest name, else a new one),
+  v1 zips included.
+- UI: the sidebar nests project → collection → folders → notes, with per-level
+  menus (new note, new collection, rename, move to project, delete) and drag and
+  drop of notes onto any level and of collections onto projects. The editor, the
+  **Move to…** dialog and `/new` pick a location with project, collection and
+  folder. Search, backlinks, the archive and import issues show
+  `Project / Collection / folder`.
 
 ### Changed
 

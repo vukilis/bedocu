@@ -15,12 +15,16 @@ import (
 // Backlink is a note that links to another one.
 // Keep in sync with Backlink in frontend/src/lib/api/types.ts.
 type Backlink struct {
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Folder    string `json:"folder"`
-	Slug      string `json:"slug"`
-	Title     string `json:"title"`
-	UpdatedAt int64  `json:"updated_at"`
+	ID        int64 `json:"id"`
+	ProjectID int64 `json:"project_id"`
+	// CollectionID: null = the project root; CollectionName is "" then.
+	CollectionID   *int64 `json:"collection_id"`
+	CollectionName string `json:"collection_name"`
+	Folder         string `json:"folder"` // inside the collection
+	Dir            string `json:"dir"`    // relative to the project: [<collection>/][<folder>]
+	Slug           string `json:"slug"`
+	Title          string `json:"title"`
+	UpdatedAt      int64  `json:"updated_at"`
 }
 
 // BacklinksResponse is the body of GET /api/v1/documents/{id}/backlinks.
@@ -117,7 +121,9 @@ func handleBacklinks(d Deps) http.HandlerFunc {
 		}
 		out := BacklinksResponse{Items: make([]Backlink, len(rows))}
 		for i, b := range rows {
-			out.Items[i] = Backlink{ID: b.ID, ProjectID: b.ProjectID, Folder: b.Folder, Slug: b.Slug, Title: b.Title, UpdatedAt: b.UpdatedAt}
+			out.Items[i] = Backlink{
+				ID: b.ID, ProjectID: b.ProjectID, CollectionID: b.CollectionID, CollectionName: b.CollectionName,
+				Folder: b.Folder, Dir: b.Dir, Slug: b.Slug, Title: b.Title, UpdatedAt: b.UpdatedAt}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, out)

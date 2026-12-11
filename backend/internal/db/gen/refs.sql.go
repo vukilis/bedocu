@@ -109,11 +109,15 @@ func (q *Queries) InsertDocumentMention(ctx context.Context, arg InsertDocumentM
 }
 
 const listBacklinks = `-- name: ListBacklinks :many
-SELECT s.id, s.project_id, s.folder, s.slug, s.title, s.updated_at
+SELECT s.id, s.project_id, s.collection_id, s.folder,
+       CAST(trim(COALESCE(co.slug, '') || '/' || s.folder, '/') AS TEXT) AS dir,
+       CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
+       s.slug, s.title, s.updated_at
 FROM documents t
 JOIN document_links l ON l.target_path = t.path
 JOIN documents s ON s.id = l.source_id
 JOIN projects c ON c.id = s.project_id
+LEFT JOIN collections co ON co.id = s.collection_id
 WHERE t.id = ?1 AND s.id <> t.id AND s.archived_at IS NULL
   AND (c.owner_id = ?2 OR 1 = CAST(?3 AS INTEGER) OR EXISTS (
         SELECT 1 FROM project_permissions cp
@@ -132,12 +136,15 @@ type ListBacklinksParams struct {
 }
 
 type ListBacklinksRow struct {
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Folder    string `json:"folder"`
-	Slug      string `json:"slug"`
-	Title     string `json:"title"`
-	UpdatedAt int64  `json:"updated_at"`
+	ID             int64  `json:"id"`
+	ProjectID      int64  `json:"project_id"`
+	CollectionID   *int64 `json:"collection_id"`
+	Folder         string `json:"folder"`
+	Dir            string `json:"dir"`
+	CollectionName string `json:"collection_name"`
+	Slug           string `json:"slug"`
+	Title          string `json:"title"`
+	UpdatedAt      int64  `json:"updated_at"`
 }
 
 // Active notes that link to document_id, in projects the user can read.
@@ -158,7 +165,10 @@ func (q *Queries) ListBacklinks(ctx context.Context, arg ListBacklinksParams) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.ProjectID,
+			&i.CollectionID,
 			&i.Folder,
+			&i.Dir,
+			&i.CollectionName,
 			&i.Slug,
 			&i.Title,
 			&i.UpdatedAt,

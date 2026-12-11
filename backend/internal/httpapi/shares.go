@@ -53,7 +53,7 @@ type CreateShareRequest struct {
 type PublicDocumentResponse struct {
 	Title     string `json:"title"`
 	Content   string `json:"content"` // Markdown
-	Folder    string `json:"folder"`  // to resolve relative attachment links
+	Dir       string `json:"dir"`     // relative to the project, to resolve relative attachment links
 	UpdatedAt int64  `json:"updated_at"`
 	ExpiresAt *int64 `json:"expires_at"`
 }
@@ -299,7 +299,7 @@ func handlePublicShare(d Deps) http.HandlerFunc {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, PublicDocumentResponse{
-			Title: doc.Title, Content: doc.Content, Folder: doc.Folder, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
+			Title: doc.Title, Content: doc.Content, Dir: doc.Dir, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
 		})
 	}
 }

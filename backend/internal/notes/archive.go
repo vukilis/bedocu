@@ -11,7 +11,7 @@ import (
 )
 
 // The archive: ArchiveDocument (service.go) moves a document to
-// notes/.archive/<cat>/[<folder>/]<doc>.md; this file lists, restores and
+// notes/.archive/<project>/[<collection>/[<folder>/]]<doc>.md; this file lists, restores and
 // permanently deletes archived documents.
 
 // ArchiveFilter selects a page of the archive list.
@@ -68,8 +68,9 @@ func (s *Service) ArchivedDocumentMeta(ctx context.Context, id int64) (gen.GetDo
 	return row, nil
 }
 
-// RestoreDocument moves an archived document back to
-// notes/<cat>/[<folder>/]<slug>.md and clears archived_at. If its slug was
+// RestoreDocument moves an archived document back to its stored location
+// (notes/<project>/[<collection>/[<folder>/]]<slug>.md, with the current
+// slugs) and clears archived_at. If its slug was
 // taken in the meantime it gets a suffix (-2, -3, ...). A file that is gone
 // from the archive restores the row only (the document reads as missing). The
 // caller has checked write access to the project.
@@ -84,15 +85,15 @@ func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Docume
 	if row.ArchivedAt == nil {
 		return Document{}, ErrNotFound
 	}
-	cat, err := s.db.Read.GetProject(ctx, row.ProjectID)
+	p, err := documentPlace(ctx, s.db.Read, row)
 	if err != nil {
 		return Document{}, fmt.Errorf("restore document: %w", err)
 	}
-	slug, err := s.allocDocSlug(ctx, cat.ID, cat.Slug, row.Folder, row.Slug, "")
+	slug, err := s.allocDocSlug(ctx, p, row.Slug, "")
 	if err != nil {
 		return Document{}, fmt.Errorf("restore document: %w", err)
 	}
-	dest, err := DocumentRel(cat.Slug, row.Folder, slug)
+	dest, err := DocumentRel(p.project.Slug, p.dir, slug)
 	if err != nil {
 		return Document{}, err
 	}

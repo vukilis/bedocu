@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { renameFolderPath } from "@/lib/folders";
-import { loadJSON, saveJSON } from "@/lib/storage";
+import { loadJSON, STORAGE_PREFIX, saveJSON } from "@/lib/storage";
 
 const EXPANDED_KEY = "sidebar-expanded";
 
@@ -42,56 +42,78 @@ export function useExpandedProjects() {
   return { expanded, toggle, expand, prune };
 }
 
-/** Parses a stored expanded-folder list, keeping only non-empty strings. */
-export function parseFolderPaths(v: unknown): Set<string> {
-  if (!Array.isArray(v)) return new Set();
-  return new Set(v.filter((x): x is string => typeof x === "string" && x !== ""));
+/** A stored collection/folder key: `c:<id>` or `c:<id>/<folder>` (see treeKey). */
+const TREE_KEY = /^c:[1-9]\d*(?:\/[a-z0-9-]+)*$/;
+
+/** Drops a localStorage entry of an older format (best effort). */
+function forget(key: string) {
+  try {
+    localStorage.removeItem(STORAGE_PREFIX + key);
+  } catch {
+    // Storage unavailable: nothing to forget.
+  }
 }
 
 /**
- * Which folders of one project are expanded, persisted in localStorage per
- * project (so lists of different projects never overwrite each other).
+ * Parses a stored expanded-tree list, keeping only collection/folder keys.
+ * Lists stored before collections existed held `dir` paths ("guide/api");
+ * those don't match and are dropped, so the tree just starts collapsed.
  */
-export function useExpandedFolders(projectId: number) {
-  const key = `sidebar-folders:${projectId}`;
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
-    parseFolderPaths(loadJSON(key)),
-  );
+export function parseTreeKeys(v: unknown): Set<string> {
+  if (!Array.isArray(v)) return new Set();
+  return new Set(v.filter((x): x is string => typeof x === "string" && TREE_KEY.test(x)));
+}
+
+/**
+ * Which collections and folders of one project are expanded, persisted in
+ * localStorage per project (so lists of different projects never overwrite
+ * each other). Keys come from treeKey.
+ */
+export function useExpandedTree(projectId: number) {
+  const key = `sidebar-tree:${projectId}`;
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
+    forget(`sidebar-folders:${projectId}`); // pre-collection format, see parseTreeKeys
+    return parseTreeKeys(loadJSON(key));
+  });
 
   useEffect(() => saveJSON(key, [...expanded]), [key, expanded]);
 
-  const toggle = useCallback((path: string) => {
+  const toggle = useCallback((k: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
-      if (!next.delete(path)) next.add(path);
+      if (!next.delete(k)) next.add(k);
       return next;
     });
   }, []);
 
-  /** Expands every given folder (e.g. the ancestors of the active document). */
-  const expandAll = useCallback((paths: readonly string[]) => {
+  const expand = useCallback((k: string) => {
+    setExpanded((prev) => (prev.has(k) ? prev : new Set(prev).add(k)));
+  }, []);
+
+  /** Expands every given key (e.g. the ancestors of the active document). */
+  const expandAll = useCallback((keys: readonly string[]) => {
     setExpanded((prev) => {
-      if (paths.every((p) => prev.has(p))) return prev;
-      return new Set([...prev, ...paths]);
+      if (keys.every((k) => prev.has(k))) return prev;
+      return new Set([...prev, ...keys]);
     });
   }, []);
 
-  /** Forgets folders that no longer exist. */
+  /** Forgets collections and folders that no longer exist. */
   const prune = useCallback((existing: readonly string[]) => {
     setExpanded((prev) => {
       const keep = new Set(existing);
-      const next = new Set([...prev].filter((p) => keep.has(p)));
+      const next = new Set([...prev].filter((k) => keep.has(k)));
       return next.size === prev.size ? prev : next;
     });
   }, []);
 
-  /** Follows a folder rename: `from` and the folders below it move to `to`. */
+  /** Follows a folder rename: key `from` and the keys below it move to `to`. */
   const rename = useCallback((from: string, to: string) => {
     setExpanded((prev) => {
-      const next = new Set([...prev].map((p) => renameFolderPath(p, from, to)));
-      return [...prev].every((p) => next.has(p)) ? prev : next;
+      const next = new Set([...prev].map((k) => renameFolderPath(k, from, to)));
+      return [...prev].every((k) => next.has(k)) ? prev : next;
     });
   }, []);
 
-  return { expanded, toggle, expandAll, prune, rename };
+  return { expanded, toggle, expand, expandAll, prune, rename };
 }

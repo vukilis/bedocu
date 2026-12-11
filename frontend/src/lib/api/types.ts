@@ -17,6 +17,9 @@ export type ErrorCode =
   | "project_name_taken"
   | "project_not_empty"
   | "folder_taken"
+  | "invalid_location"
+  | "collection_name_taken"
+  | "collection_not_empty"
   | "version_conflict"
   | "too_large"
   | "unsupported_type"
@@ -162,9 +165,48 @@ export interface Project {
   document_count: number;
 }
 
-/** POST /api/v1/projects/{id}/folders/rename response (Go: httpapi.RenameFolderResponse). */
+/** POST /api/v1/collections/{id}/folders/rename response (Go: httpapi.RenameFolderResponse). */
 export interface RenameFolderResponse {
-  /** The folder's new path, e.g. "api/v3". */
+  /** The folder's new path inside the collection, e.g. "api/v3". */
+  folder: string;
+}
+
+/** POST /api/v1/collections/{id}/folders/move response (Go: httpapi.MoveFolderResponse). */
+export interface MoveFolderResponse {
+  /** The folder's new path inside the target collection, e.g. "guides/api". */
+  folder: string;
+  collection_id: number;
+  project_id: number;
+  /** Active notes moved (the folder and everything below it). */
+  moved: number;
+}
+
+/** A collection inside a project (Go: gen.Collection; v2.0.0 hierarchy). Timestamps: unix ms. */
+export interface Collection {
+  id: number;
+  project_id: number;
+  name: string;
+  /** Directory under notes/<project>/, unique per project. */
+  slug: string;
+  /** "" = default. */
+  icon: string;
+  /** "" = default. */
+  color: string;
+  /** Display order inside the project. */
+  position: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/**
+ * Where a document lives: the project root (collection_id null, folder ""),
+ * a collection root (folder "") or a folder inside a collection.
+ */
+export interface DocumentLocation {
+  project_id: number;
+  /** null = the project root. */
+  collection_id: number | null;
+  /** Slug path inside the collection ("" = its root); a folder needs a collection. */
   folder: string;
 }
 
@@ -183,8 +225,12 @@ export interface LockInfo {
 export interface DocumentSummary {
   id: number;
   project_id: number;
-  /** Folder inside the project as a slug path ("" = project root), e.g. "api/v2". */
+  /** null = the project root. */
+  collection_id: number | null;
+  /** Folder inside the collection as a slug path ("" = its root), e.g. "api/v2". */
   folder: string;
+  /** Directory relative to the project: [<collection-slug>/][<folder>], e.g. "guide/api/v2". */
+  dir: string;
   title: string;
   slug: string;
   version: number;
@@ -206,7 +252,9 @@ export interface Document extends DocumentSummary {
 /** POST /api/v1/documents body. */
 export interface CreateDocumentRequest {
   project_id: number;
-  /** Free text, slugified per segment by the server ("API docs/v2" → "api-docs/v2"); "" = root. */
+  /** Omitted/null: the project root. */
+  collection_id?: number | null;
+  /** Inside the collection; free text, slugified per segment by the server ("API docs/v2" → "api-docs/v2"); "" = root. */
   folder?: string;
   title: string;
   content: string;
@@ -216,7 +264,9 @@ export interface CreateDocumentRequest {
 export interface UpdateDocumentRequest {
   title: string;
   project_id: number;
-  /** Omitted: keep the current folder. "" moves the note to the project root. */
+  /** Omitted: keep the current collection (when the project stays); null = the project root. */
+  collection_id?: number | null;
+  /** Omitted: keep the current folder (when the collection stays). "" = the collection root. */
   folder?: string;
   content: string;
 }
@@ -224,7 +274,9 @@ export interface UpdateDocumentRequest {
 /** Body of POST /documents/{id}/move (Go: httpapi.MoveDocumentRequest); If-Match carries the version. */
 export interface MoveDocumentRequest {
   project_id: number;
-  /** Target folder; "" = project root. */
+  /** Omitted: keep the current collection (when the project stays); null = the project root. */
+  collection_id?: number | null;
+  /** Target folder inside the collection; "" = its root. */
   folder: string;
 }
 
@@ -291,7 +343,13 @@ export interface ArchivedDocument {
   id: number;
   project_id: number;
   project_name: string;
+  /** null = the project root; collection_name is "" then. */
+  collection_id: number | null;
+  collection_name: string;
+  /** Inside the collection. */
   folder: string;
+  /** Relative to the project: [<collection-slug>/][<folder>]. */
+  dir: string;
   title: string;
   slug: string;
   archived_at: number;
@@ -322,7 +380,13 @@ export interface SearchHit {
   id: number;
   project_id: number;
   project_name: string;
+  /** null = the project root; collection_name is "" then. */
+  collection_id: number | null;
+  collection_name: string;
+  /** Inside the collection. */
   folder: string;
+  /** Relative to the project: [<collection-slug>/][<folder>]. */
+  dir: string;
   slug: string;
   title: string;
   updated_at: number;
@@ -359,8 +423,8 @@ export interface PublicDocument {
   title: string;
   /** Markdown. */
   content: string;
-  /** Folder inside the project, to resolve relative attachment links. */
-  folder: string;
+  /** Directory relative to the project, to resolve relative attachment links. */
+  dir: string;
   updated_at: number;
   expires_at: number | null;
 }
@@ -389,6 +453,7 @@ export type ImportConflict = "skip" | "overwrite" | "copy";
 export interface ImportResult {
   projects_created: number;
   projects_matched: number;
+  collections_created: number;
   documents_created: number;
   documents_updated: number;
   documents_unchanged: number;
@@ -533,8 +598,13 @@ export interface Role {
 export interface Backlink {
   id: number;
   project_id: number;
-  /** Slug path inside the project ("" = root). */
+  /** null = the project root; collection_name is "" then. */
+  collection_id: number | null;
+  collection_name: string;
+  /** Inside the collection. */
   folder: string;
+  /** Relative to the project: [<collection-slug>/][<folder>]. */
+  dir: string;
   slug: string;
   title: string;
   updated_at: number;

@@ -111,9 +111,12 @@ func (q *Queries) GetDocumentShare(ctx context.Context, id int64) (DocumentShare
 }
 
 const getLiveShareByToken = `-- name: GetLiveShareByToken :one
-SELECT s.id, s.document_id, s.expires_at, d.project_id, d.folder, d.title, d.path, d.updated_at
+SELECT s.id, s.document_id, s.expires_at, d.project_id,
+       CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       d.title, d.path, d.updated_at
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
+LEFT JOIN collections co ON co.id = d.collection_id
 WHERE s.token = ?1 AND s.revoked_at IS NULL
   AND (s.expires_at IS NULL OR s.expires_at > CAST(?2 AS INTEGER))
   AND d.archived_at IS NULL
@@ -129,7 +132,7 @@ type GetLiveShareByTokenRow struct {
 	DocumentID int64  `json:"document_id"`
 	ExpiresAt  *int64 `json:"expires_at"`
 	ProjectID  int64  `json:"project_id"`
-	Folder     string `json:"folder"`
+	Dir        string `json:"dir"`
 	Title      string `json:"title"`
 	Path       string `json:"path"`
 	UpdatedAt  int64  `json:"updated_at"`
@@ -144,7 +147,7 @@ func (q *Queries) GetLiveShareByToken(ctx context.Context, arg GetLiveShareByTok
 		&i.DocumentID,
 		&i.ExpiresAt,
 		&i.ProjectID,
-		&i.Folder,
+		&i.Dir,
 		&i.Title,
 		&i.Path,
 		&i.UpdatedAt,

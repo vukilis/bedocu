@@ -15,9 +15,9 @@ import {
   viewOnlyDocument,
 } from "@/lib/api/documents";
 import { projectsQueryOptions, useProjectDocuments, useProjects } from "@/lib/api/projects";
-import { parseDocumentPath } from "@/lib/doc-path";
+import { findDocumentAt, parseDocumentPath } from "@/lib/doc-path";
 
-// /docs/<project>/[<folder>/...]<doc>: an open note's URL (read view, or the
+// /docs/<project>/[<collection>/[<folder>/...]]<doc>: an open note's URL (read view, or the
 // editor with ?edit=true). Links from the app carry the note's id in history
 // state; a pasted or reloaded URL without it is resolved on the client from
 // the projects and documents the user can see, then (an old path from
@@ -82,9 +82,7 @@ function ResolvePath({ splat }: { splat: string }) {
   const projects = useProjects();
   const project = loc ? projects.data?.find((c) => c.slug === loc.project) : undefined;
   const docs = useProjectDocuments(project?.id ?? 0, { enabled: project !== undefined });
-  const doc = loc
-    ? docs.data?.find((d) => d.folder === loc.folder && d.slug === loc.slug)
-    : undefined;
+  const doc = loc ? findDocumentAt(docs.data, loc) : undefined;
   const missing = loc !== null && projects.isSuccess && (!project || (docs.isSuccess && !doc));
   const old = useResolveDocumentPath(splat, missing);
 

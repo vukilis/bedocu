@@ -2,11 +2,17 @@ import { useId, useMemo } from "react";
 import { Input } from "@/components/ui/input";
 import { useProjectDocuments } from "@/lib/api/projects";
 import { cn } from "@/lib/utils";
+import { folderSuggestions } from "./location";
 
-/** Folder input with the project's existing folders as suggestions. Callers render the label. */
+/**
+ * Folder input with the collection's existing folders as suggestions.
+ * Disabled at the project root (collectionId null): a folder needs a
+ * collection. Callers render the label.
+ */
 export function FolderInput({
   id,
   projectId,
+  collectionId,
   value,
   onChange,
   readOnly,
@@ -14,23 +20,21 @@ export function FolderInput({
 }: {
   id: string;
   projectId: number | null;
+  collectionId: number | null;
   value: string;
   onChange: (v: string) => void;
   readOnly?: boolean;
   className?: string;
 }) {
   const listId = useId();
-  const docs = useProjectDocuments(projectId ?? 0, { enabled: projectId !== null });
-  const suggestions = useMemo(() => {
-    const all = new Set<string>();
-    for (const d of docs.data ?? []) {
-      const parts = d.folder ? d.folder.split("/") : [];
-      parts.forEach((_, i) => {
-        all.add(parts.slice(0, i + 1).join("/"));
-      });
-    }
-    return [...all].sort();
-  }, [docs.data]);
+  const noCollection = collectionId === null;
+  const docs = useProjectDocuments(projectId ?? 0, {
+    enabled: projectId !== null && !noCollection,
+  });
+  const suggestions = useMemo(
+    () => folderSuggestions(docs.data, collectionId),
+    [docs.data, collectionId],
+  );
   return (
     <>
       <Input
@@ -38,10 +42,15 @@ export function FolderInput({
         list={listId}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Folder (optional)"
-        title="Folder inside the project, e.g. api/v2. Leave empty for the project root."
+        placeholder={noCollection ? "Needs a collection" : "Folder (optional)"}
+        title={
+          noCollection
+            ? "Choose a collection to put the note in a folder."
+            : "Folder inside the collection, e.g. api/v2. Leave empty for the collection root."
+        }
         maxLength={1024}
         readOnly={readOnly}
+        disabled={noCollection}
         autoComplete="off"
         spellCheck={false}
         className={cn("h-9 w-40", className)}
