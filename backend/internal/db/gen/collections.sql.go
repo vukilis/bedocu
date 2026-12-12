@@ -376,3 +376,24 @@ func (q *Queries) ReplaceCollectionPathPrefix(ctx context.Context, arg ReplaceCo
 	_, err := q.db.ExecContext(ctx, replaceCollectionPathPrefix, arg.NewPrefix, arg.OldPrefix, arg.CollectionID)
 	return err
 }
+
+const setCollectionAppearance = `-- name: SetCollectionAppearance :exec
+UPDATE collections SET icon = ?1, color = ?2, updated_at = ?3 WHERE id = ?4
+`
+
+type SetCollectionAppearanceParams struct {
+	Icon  string `json:"icon"`
+	Color string `json:"color"`
+	Now   int64  `json:"now"`
+	ID    int64  `json:"id"`
+}
+
+func (q *Queries) SetCollectionAppearance(ctx context.Context, arg SetCollectionAppearanceParams) error {
+	_, err := q.db.ExecContext(ctx, setCollectionAppearance,
+		arg.Icon,
+		arg.Color,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}

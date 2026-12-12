@@ -439,11 +439,12 @@ func TestSearchCollections(t *testing.T) {
 	}
 }
 
-// TestSearchCollectionFilterPlan: the collection and type filters are checked on the
-// row each match fetches by primary key; documents is never scanned.
+// TestSearchCollectionFilterPlan: the collection, type and permission filters
+// are checked on the row each match fetches by primary key; no table is
+// scanned.
 func TestSearchCollectionFilterPlan(t *testing.T) {
 	e := newEnv(t)
-	rows, err := e.d.ReadDB.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install")
+	rows, err := e.d.ReadDB.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,6 +457,11 @@ func TestSearchCollectionFilterPlan(t *testing.T) {
 		}
 		if detail == "SCAN d" || strings.HasPrefix(detail, "SCAN d ") || strings.HasPrefix(detail, "SCAN documents ") {
 			t.Fatalf("plan scans documents: %s", detail)
+		}
+		// The per-location permission fragment (?7) must use the primary
+		// keys of user_roles, project_permissions and collection_permissions.
+		if strings.HasPrefix(detail, "SCAN ") && !strings.HasPrefix(detail, "SCAN documents_fts") && !strings.HasPrefix(detail, "SCAN json_each") {
+			t.Fatalf("plan scans a table: %s", detail)
 		}
 	}
 	if err := rows.Err(); err != nil {

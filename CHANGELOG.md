@@ -5,6 +5,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v2.4.0]
+
+### Added
+
+- **Permissions inherit downward:** a role's access to a project applies to its
+  collections, and a collection can override it for a role (view, read or write),
+  narrowing or widening it (migration `00021`). An override counts only while the
+  role is bound to the project; folders follow their collection. A user's access
+  is the highest any of their roles gives.
+- **Side panel** for a project or collection (**Settings…** in its row menu):
+  name, icon, colour and permissions. Admins and the project owner bind roles to
+  the project and set collection overrides; the panel shows inherited access with
+  its source. API: `GET`/`PUT`/`DELETE /api/v1/projects/{id}/permissions[/{role_id}]`
+  and `/api/v1/collections/{id}/permissions[/{role_id}]` (`400 role_not_bound`);
+  `PATCH` of a project or collection takes `icon` and `color`
+  (`400 invalid_icon`, `400 invalid_color`).
+- Project rows carry `icon`, `color`, `can_read_any`, `can_write_any`; collection
+  rows `icon`, `color`, `can_read`, `can_write`; document rows `can_write`.
+  `GET /api/v1/projects/{id}/members` takes `?collection_id=`.
+- Audit: `project/permission_set`, `project/permission_delete`,
+  `project/appearance_update`.
+- **Settings managers:** Settings → **Projects**, **Collections** and **Templates**
+  list what the user can see, with a name filter and per-row actions: create,
+  rename, settings (side panel), move a collection or a template's scope, delete.
+
+### Changed
+
+- Project owners may now share their projects by binding existing roles
+  (creating and deleting roles stays admin-only).
+- The location picker (editor, **Move to…**, new note) calls the project root
+  **No collection** instead of "— Project root —".
+
 ## [v2.3.1]
 
 ### Added

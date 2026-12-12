@@ -59,7 +59,7 @@ func newNotesEnv(t *testing.T) *notesEnv {
 	e := &notesEnv{
 		authEnv: &authEnv{
 			h: NewRouter(Deps{
-				Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d), Locks: locks.New(), Audit: auditLog,
+				Logger: logger, DB: d, Auth: svc, Notes: notesSvc, RBAC: rbac.New(d), Roles: rbac.NewManager(d), Locks: locks.New(), Audit: auditLog,
 			}),
 			db: d, svc: svc,
 		},

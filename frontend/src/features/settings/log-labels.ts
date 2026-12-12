@@ -38,6 +38,9 @@ const LABELS: Record<string, string> = {
   "project/collection_rename": "Renamed a collection",
   "project/collection_move": "Moved a collection to another project",
   "project/collection_delete": "Deleted a collection",
+  "project/permission_set": "Changed a role's access",
+  "project/permission_delete": "Removed a role's access",
+  "project/appearance_update": "Changed an icon or color",
   "settings/profile_update": "Updated the profile",
   "settings/username_change": "Changed the username",
   "settings/password_change": "Changed the password",
@@ -110,6 +113,21 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     const to = at(m.to_project, m.to_collection, m.new_folder);
     if (from && to) parts.push(`“${from}” → “${to}”`);
     if (typeof m.moved === "number") parts.push(plural(m.moved, "document"));
+    return parts.join(" · ");
+  }
+  if (
+    e.category === "project" &&
+    (e.action === "permission_set" || e.action === "permission_delete")
+  ) {
+    // "editors" · view → write · in "Project / Collection".
+    if (str(m.role)) parts.push(`“${str(m.role)}”`);
+    const from = str(m.old_access);
+    const to = str(m.access);
+    if (from && to) parts.push(`${from} → ${to}`);
+    else if (to) parts.push(to);
+    else if (from) parts.push(`was ${from}`);
+    const where = [projectName, collectionName].filter((x): x is string => !!x).join(" / ");
+    if (where) parts.push(`in “${where}”`);
     return parts.join(" · ");
   }
   if (isCollection) {

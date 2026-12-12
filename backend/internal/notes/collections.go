@@ -436,6 +436,10 @@ func (s *Service) MoveCollection(ctx context.Context, uid, id, targetProjectID i
 		}); err != nil {
 			return err
 		}
+		// Overrides only count through the old project's bindings.
+		if err := q.DeleteCollectionPermissions(ctx, id); err != nil {
+			return err
+		}
 		for _, pre := range [][2]string{{oldRel, newRel}, {ArchiveDir + "/" + oldRel, ArchiveDir + "/" + newRel}} {
 			if err := q.MoveCollectionDocuments(ctx, gen.MoveCollectionDocumentsParams{
 				ProjectID: dst.ID, NewPrefix: pre[1] + "/", OldPrefix: pre[0] + "/", CollectionID: &id,
@@ -560,4 +564,19 @@ func (s *Service) DeleteCollection(ctx context.Context, uid, id int64) error {
 	}
 	s.logger.DebugContext(ctx, "collection deleted", "user_id", uid, "collection_id", id, "slug", c.Slug)
 	return nil
+}
+
+// SetCollectionAppearance sets a collection's icon and color (validated by
+// the caller; empty = default) and returns the updated row.
+func (s *Service) SetCollectionAppearance(ctx context.Context, id int64, icon, color string) (gen.Collection, error) {
+	if err := s.db.Write.SetCollectionAppearance(ctx, gen.SetCollectionAppearanceParams{
+		Icon: icon, Color: color, Now: s.now().UnixMilli(), ID: id,
+	}); err != nil {
+		return gen.Collection{}, fmt.Errorf("set collection appearance: %w", err)
+	}
+	c, err := s.db.Write.GetCollection(ctx, id)
+	if err != nil {
+		return gen.Collection{}, notFound(err)
+	}
+	return c, nil
 }

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
@@ -137,10 +138,43 @@ func handleBacklinks(d Deps) http.HandlerFunc {
 func handleProjectMembers(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
-		if !ok || !authorize(w, r, d, rbac.Read, id) {
+		if !ok {
 			return
 		}
-		rows, err := d.Notes.ProjectReaders(r.Context(), id)
+		// ?collection_id=<id> (0 = the project root): users who can read
+		// there; absent: users who can read anywhere in the project.
+		var at *int64
+		if s := r.URL.Query().Get("collection_id"); s != "" {
+			n, err := strconv.ParseInt(s, 10, 64)
+			if err != nil || n < 0 {
+				WriteError(w, http.StatusBadRequest, CodeBadRequest, "collection_id must be a collection id or 0")
+				return
+			}
+			at = &n
+		}
+		switch {
+		case at == nil:
+			if !authorizeAnywhere(w, r, d, rbac.Read, id) {
+				return
+			}
+		case *at == 0:
+			if !authorize(w, r, d, rbac.Read, id) {
+				return
+			}
+		default:
+			c, err := d.Notes.CollectionMeta(r.Context(), *at)
+			if err == nil && c.ProjectID != id {
+				err = notes.ErrNotFound
+			}
+			if err != nil {
+				writeNotesError(w, r, d, "load collection", err)
+				return
+			}
+			if !authorizeAt(w, r, d, rbac.Read, id, at) {
+				return
+			}
+		}
+		rows, err := d.Notes.ProjectReaders(r.Context(), id, at)
 		if err != nil {
 			internalError(w, r, d, "project members", err)
 			return

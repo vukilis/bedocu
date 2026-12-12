@@ -56,6 +56,7 @@ function toSummary(d: Document): DocumentSummary {
     version: d.version,
     updated_at: d.updated_at,
     updated_by: d.updated_by,
+    can_write: d.can_write,
   };
 }
 

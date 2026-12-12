@@ -19,6 +19,13 @@ type BackupProject struct {
 	ID   int64
 	Name string
 	Slug string
+	// ReadAs, when set, limits the project's notes to those this user can
+	// read at their location (collection overrides, decided in the SQL of
+	// ListBackupDocuments); 0 = every note (admin or owner).
+	ReadAs int64
+	// NoTemplates leaves the project's templates out (no read access at the
+	// project root, where templates live).
+	NoTemplates bool
 }
 
 // BackupStats reports what WriteBackup wrote.
@@ -72,7 +79,9 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupPro
 		for _, co := range colls {
 			man.Collections[c.Slug+"/"+co.Slug] = co.Name
 		}
-		docs, err := s.db.Read.ListBackupDocuments(ctx, c.ID)
+		docs, err := s.db.Read.ListBackupDocuments(ctx, gen.ListBackupDocumentsParams{
+			ProjectID: c.ID, SeeAll: boolInt(c.ReadAs == 0), UserID: c.ReadAs,
+		})
 		if err != nil {
 			return st, fmt.Errorf("backup: list documents: %w", err)
 		}
@@ -91,8 +100,10 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupPro
 				st.Skipped++
 			}
 		}
-		if err := s.addTemplatesToZip(ctx, zw, &man, &st, gen.ListTemplatesParams{OnlyProject: c.ID, IsAdmin: 1}, beforeFile); err != nil {
-			return st, err
+		if !c.NoTemplates {
+			if err := s.addTemplatesToZip(ctx, zw, &man, &st, gen.ListTemplatesParams{OnlyProject: c.ID, IsAdmin: 1}, beforeFile); err != nil {
+				return st, err
+			}
 		}
 		names, err := s.db.Read.ListProjectAttachmentNames(ctx, c.ID)
 		if err != nil {

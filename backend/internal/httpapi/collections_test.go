@@ -61,7 +61,7 @@ func TestCollectionsAPI(t *testing.T) {
 	e := newNotesEnv(t)
 	p := e.createProject(t, "alice", "Docs")
 	listURL := fmt.Sprintf("/api/v1/projects/%d/collections", p.ID)
-	list := func(user string) []gen.Collection {
+	list := func(user string) []CollectionResponse {
 		t.Helper()
 		rec := e.as(user, http.MethodGet, listURL, "")
 		wantStatus(t, rec, http.StatusOK, "")

@@ -66,6 +66,13 @@ export const queryKeys = {
   collectionsAll: ["collections"] as const,
   /** GET /projects/{id}/collections. */
   collections: (projectId: number) => ["collections", projectId] as const,
+  /** Prefix of every permissions query (project bindings, collection overrides). */
+  permissionsAll: ["permissions"] as const,
+  /** GET /projects/{id}/permissions. */
+  projectPermissions: (projectId: number) => ["permissions", "project", projectId] as const,
+  /** GET /collections/{id}/permissions. */
+  collectionPermissions: (collectionId: number) =>
+    ["permissions", "collection", collectionId] as const,
   /** GET /projects/{id}/members (users who can read it: @mentions). */
   projectMembers: (projectId: number) => ["projectMembers", projectId] as const,
   /** Prefix of every notification query (list + unread count). */

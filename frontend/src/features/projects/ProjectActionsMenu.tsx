@@ -5,8 +5,9 @@ import LayersIcon from "lucide-react/icons/layers";
 import LayoutTemplateIcon from "lucide-react/icons/layout-template";
 import PencilIcon from "lucide-react/icons/pencil";
 import PlusIcon from "lucide-react/icons/plus";
+import SettingsIcon from "lucide-react/icons/settings";
 import Trash2Icon from "lucide-react/icons/trash-2";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -34,9 +35,16 @@ import { apiErrorMessage } from "@/lib/api/errors";
 import { useDeleteProject } from "@/lib/api/projects";
 import type { Project } from "@/lib/api/types";
 
+const LocationSettingsSheet = lazy(() =>
+  import("@/features/sidebar/LocationSettingsSheet").then((m) => ({
+    default: m.LocationSettingsSheet,
+  })),
+);
+
 /**
  * "⋯" menu of a project row: New → Note / Collection (write access), and
- * Rename / Delete (owner or admin). Renders nothing if the user can do
+ * Rename / Settings… (side panel: appearance, permissions) / Delete (owner
+ * or admin). Renders nothing if the user can do
  * neither. Rename and New collection are inline: onRename puts the row in
  * edit mode, onNewCollection shows an input row for the new collection.
  */
@@ -49,7 +57,7 @@ export function ProjectActionsMenu({
   onRename: () => void;
   onNewCollection: () => void;
 }) {
-  const [dialog, setDialog] = useState<"delete" | "template" | null>(null);
+  const [dialog, setDialog] = useState<"delete" | "template" | "settings" | null>(null);
   // Set by Rename / New collection: the row shows its input after the menu
   // closes (an input focused while the menu still traps focus would lose it).
   const pending = useRef<(() => void) | null>(null);
@@ -117,6 +125,9 @@ export function ProjectActionsMenu({
               >
                 <PencilIcon /> Rename
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDialog("settings")}>
+                <SettingsIcon /> Settings…
+              </DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
                 <Trash2Icon /> Delete
               </DropdownMenuItem>
@@ -130,7 +141,16 @@ export function ProjectActionsMenu({
         onOpenChange={(o) => setDialog(o ? "template" : null)}
         location={{ project: project.id }}
       />
-      <DeleteDialog
+      {dialog === "settings" && (
+        <Suspense fallback={null}>
+          <LocationSettingsSheet
+            projectId={project.id}
+            open
+            onOpenChange={(o) => setDialog(o ? "settings" : null)}
+          />
+        </Suspense>
+      )}
+      <DeleteProjectDialog
         project={project}
         open={dialog === "delete"}
         onOpenChange={(o) => setDialog(o ? "delete" : null)}
@@ -139,7 +159,7 @@ export function ProjectActionsMenu({
   );
 }
 
-function DeleteDialog({
+export function DeleteProjectDialog({
   project,
   open,
   onOpenChange,

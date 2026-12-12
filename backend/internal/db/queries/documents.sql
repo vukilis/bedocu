@@ -111,11 +111,18 @@ SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file
 WHERE id = sqlc.arg(id);
 
 -- name: ListBackupDocuments :many
--- Active documents of a project whose file is present, for the backup zip.
+-- Active documents of a project whose file is present and that user_id can
+-- read at their location (see_all = admin or owner: all), for the backup zip.
 -- path is relative to the notes root (<project>/[<collection>/[<folder>/]]<doc>.md).
-SELECT id, path, title, type FROM documents
-WHERE project_id = ? AND archived_at IS NULL AND missing_at IS NULL
-ORDER BY path;
+SELECT d.id, d.path, d.title, d.type FROM documents d
+WHERE d.project_id = sqlc.arg(project_id) AND d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (1 = CAST(sqlc.arg(see_all) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+        (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+         FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+        CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+      FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+      WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = d.project_id), 0) >= 2)
+ORDER BY d.path;
 
 -- name: CountFolderDocuments :one
 -- Active documents of a collection in folder (non-empty) or any folder below it.

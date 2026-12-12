@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canWriteAt,
   folderSuggestions,
   normalizeFolder,
   type PickedLocation,
@@ -63,5 +64,22 @@ describe("folderSuggestions", () => {
   it("has none at the project root or before the documents load", () => {
     expect(folderSuggestions(docs, null)).toEqual([]);
     expect(folderSuggestions(undefined, 2)).toEqual([]);
+  });
+});
+
+describe("canWriteAt", () => {
+  const cols = [
+    { id: 1, can_write: false },
+    { id: 2, can_write: true },
+  ];
+  it.each([
+    ["root of a writable project", { can_write: true }, null, true],
+    ["root of a read-only project", { can_write: false }, null, false],
+    ["narrowed collection", { can_write: true }, 1, false],
+    ["widened collection", { can_write: false }, 2, true],
+    ["unknown collection follows the project", { can_write: true }, 9, true],
+    ["no project", undefined, null, false],
+  ] as const)("%s", (_, project, collectionId, want) => {
+    expect(canWriteAt(project, cols, collectionId)).toBe(want);
   });
 });

@@ -28,7 +28,7 @@ export function useNoteRefs(projectId: number | null, dir: string, selfId?: numb
   const qc = useQueryClient();
   const projects = useProjects().data;
   const project = projects?.find((c) => c.id === projectId);
-  const readable = project?.can_read ?? false;
+  const readable = project?.can_read_any ?? false;
   const members = useProjectMembers(projectId, readable).data;
   const me = useMe().data?.username.toLowerCase();
 

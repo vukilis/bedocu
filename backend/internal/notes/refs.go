@@ -390,10 +390,15 @@ func (s *Service) Backlinks(ctx context.Context, id, userID int64, isAdmin bool)
 // maxReaders caps the @mention autocomplete list.
 const maxReaders = 500
 
-// ProjectReaders lists the active users who can read project id (the
-// users a note there can usefully mention).
-func (s *Service) ProjectReaders(ctx context.Context, id int64) ([]gen.ListProjectReadersRow, error) {
-	rows, err := s.db.Read.ListProjectReaders(ctx, gen.ListProjectReadersParams{ProjectID: id, Lim: maxReaders})
+// ProjectReaders lists the active users who can read in project id (the
+// users a note there can usefully mention): at collection *at (0 = the
+// project root), or at any location when at is nil.
+func (s *Service) ProjectReaders(ctx context.Context, id int64, at *int64) ([]gen.ListProjectReadersRow, error) {
+	arg := gen.ListProjectReadersParams{ProjectID: id, Lim: maxReaders}
+	if at != nil {
+		arg.AtLocation, arg.CollectionID = 1, *at
+	}
+	rows, err := s.db.Read.ListProjectReaders(ctx, arg)
 	if err != nil {
 		return nil, fmt.Errorf("project readers: %w", err)
 	}

@@ -67,6 +67,16 @@ const (
 	ActionCollectionDelete = "collection_delete"
 )
 
+// Permission and appearance actions (v2.4.0 side panel): area CatProject,
+// target type TargetProject or TargetCollection. Keep the labels in
+// frontend/src/features/settings/log-labels.ts in sync.
+const (
+	TargetProject          = "project"
+	ActionPermissionSet    = "permission_set"
+	ActionPermissionDelete = "permission_delete"
+	ActionAppearanceUpdate = "appearance_update"
+)
+
 // Tuning.
 const (
 	BatchSize     = 100

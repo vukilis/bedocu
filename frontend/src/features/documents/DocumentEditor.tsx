@@ -829,7 +829,10 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   }
 
   const project = projects.data?.find((c) => c.id === doc.project_id);
-  const readOnly = projects.isSuccess && !project?.can_write;
+  // Effective access at the note's location (a collection override may differ from the project).
+  const readOnly = !doc.can_write;
+  // Project templates follow the project root's access.
+  const canTemplatize = project?.can_write ?? false;
   const lock = useEditLock(doc.id, !readOnly);
   // Another editor holds the lock: no edits or saves here until it is ours.
   const locked = lock.state.status === "blocked";
@@ -1089,7 +1092,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
               doc={doc}
               onHistory={() => setHistoryOpen(true)}
               canArchive={!readOnly && !locked}
-              canTemplatize={!readOnly}
+              canTemplatize={canTemplatize}
               current={draft}
             />
           </>

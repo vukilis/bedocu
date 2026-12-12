@@ -86,3 +86,6 @@ SELECT EXISTS (
     SELECT 1 FROM documents
     WHERE path >= sqlc.arg(prefix) AND path < sqlc.arg(prefix_end)
 ) AS taken;
+
+-- name: SetCollectionAppearance :exec
+UPDATE collections SET icon = sqlc.arg(icon), color = sqlc.arg(color), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id);

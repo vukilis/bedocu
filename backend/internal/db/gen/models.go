@@ -41,6 +41,13 @@ type Collection struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+type CollectionPermission struct {
+	RoleID       int64 `json:"role_id"`
+	CollectionID int64 `json:"collection_id"`
+	CanRead      bool  `json:"can_read"`
+	CanWrite     bool  `json:"can_write"`
+}
+
 type CustomEmoji struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`

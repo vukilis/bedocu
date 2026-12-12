@@ -27,6 +27,7 @@ const doc = (id: number, dir: string, title = `doc ${id}`): DocumentSummary => (
   version: 1,
   updated_at: 0,
   updated_by: null,
+  can_write: true,
 });
 
 describe("buildFolderTree", () => {
@@ -102,6 +103,8 @@ const col = (
   slug,
   icon: "",
   color: "",
+  can_read: true,
+  can_write: true,
   position,
   created_at: 0,
   updated_at: 0,

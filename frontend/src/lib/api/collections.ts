@@ -1,7 +1,8 @@
 // Collections: the level between a project and its folders (v2.0.0
 // hierarchy Project → Collection → Folder → Document). A collection is a
-// directory directly under notes/<project>/; access control stays per
-// project, so anyone who can write the project manages its collections.
+// directory directly under notes/<project>/. Anyone who can write the
+// project root manages its collections; a collection may override a role's
+// project access (lib/api/permissions.ts), so rows carry effective flags.
 import {
   type QueryClient,
   queryOptions,
@@ -11,6 +12,7 @@ import {
 } from "@tanstack/react-query";
 import { api } from "./client";
 import { queryKeys } from "./keys";
+import type { Appearance } from "./projects";
 import type { Collection, MoveFolderResponse } from "./types";
 
 /** A project's collections, in display order (server order). */
@@ -69,6 +71,21 @@ export function useRenameCollection() {
       );
       void qc.invalidateQueries({ queryKey: queryKeys.documentsAll });
       return invalidateProject(qc, renamed.project_id);
+    },
+  });
+}
+
+/** Changes a collection's icon and/or color (write access to its project). */
+export function useUpdateCollectionAppearance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number } & Appearance) =>
+      api.patch<Collection>(`collections/${id}`, body),
+    onSuccess: (updated) => {
+      qc.setQueryData<Collection[]>(queryKeys.collections(updated.project_id), (old) =>
+        old?.map((c) => (c.id === updated.id ? updated : c)),
+      );
+      return qc.invalidateQueries({ queryKey: queryKeys.collections(updated.project_id) });
     },
   });
 }

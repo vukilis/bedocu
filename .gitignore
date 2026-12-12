@@ -20,3 +20,7 @@ backend/internal/web/dist/*
 
 # Editor settings
 .vscode/
+
+# Claude Code: local settings and the session handoff note
+.claude/settings.local.json
+HANDOFF.md

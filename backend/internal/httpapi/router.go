@@ -122,6 +122,9 @@ func NewRouter(d Deps) http.Handler {
 		registerArchiveRoutes(api, d)
 		registerRefRoutes(api, d)
 		registerTemplateRoutes(api, d)
+		if d.Roles != nil {
+			registerPermissionRoutes(api, d)
+		}
 		if d.Locks != nil {
 			registerLockRoutes(api, d)
 		}

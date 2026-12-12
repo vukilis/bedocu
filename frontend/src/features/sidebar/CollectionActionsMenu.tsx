@@ -6,6 +6,7 @@ import FolderPlusIcon from "lucide-react/icons/folder-plus";
 import LayoutTemplateIcon from "lucide-react/icons/layout-template";
 import PencilIcon from "lucide-react/icons/pencil";
 import PlusIcon from "lucide-react/icons/plus";
+import SettingsIcon from "lucide-react/icons/settings";
 import Trash2Icon from "lucide-react/icons/trash-2";
 import { lazy, type ReactNode, Suspense, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -45,6 +46,10 @@ import { useDeleteCollection, useMoveCollection } from "@/lib/api/collections";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { Collection, MoveFolderResponse, UserRef } from "@/lib/api/types";
 import { moveErrorMessage } from "./document-dnd";
+
+const LocationSettingsSheet = lazy(() =>
+  import("./LocationSettingsSheet").then((m) => ({ default: m.LocationSettingsSheet })),
+);
 
 const MoveFolderDialog = lazy(() =>
   import("./MoveFolderDialog").then((m) => ({ default: m.MoveFolderDialog })),
@@ -136,20 +141,31 @@ function NewSubmenu({
 }
 
 /**
- * "⋯" menu of a collection row (write access to its project): New → Note /
- * Folder, Rename (inline: onRename puts the row in edit mode), Move to
- * project…, Delete. New folder shows an input row (onNewFolder).
+ * "⋯" menu of a collection row: New → Note / Folder (write access inside
+ * the collection), Rename (inline: onRename puts the row in edit mode),
+ * Move to project…, Delete (write access to the project root), and
+ * Settings… (the side panel: appearance for root writers, permissions for
+ * the owner and admins). New folder shows an input row (onNewFolder).
  */
 export function CollectionActionsMenu({
   collection,
+  canWrite,
+  canManage,
+  canManagePermissions,
   onRename,
   onNewFolder,
 }: {
   collection: Collection;
+  /** Effective write access inside the collection. */
+  canWrite: boolean;
+  /** Write access to the project root: rename, move, delete, appearance. */
+  canManage: boolean;
+  /** Project owner or admin: the Permissions tab. */
+  canManagePermissions: boolean;
   onRename: () => void;
   onNewFolder: () => void;
 }) {
-  const [dialog, setDialog] = useState<"move" | "delete" | "template" | null>(null);
+  const [dialog, setDialog] = useState<"move" | "delete" | "template" | "settings" | null>(null);
   const close = (o: boolean) => {
     if (!o) setDialog(null);
   };
@@ -158,25 +174,48 @@ export function CollectionActionsMenu({
       <RowMenu label={`Actions for collection ${collection.name}`}>
         {(later) => (
           <>
-            <NewSubmenu
-              search={{ project: collection.project_id, collection: collection.id }}
-              folderText="Folder"
-              onNewFolder={() => later(onNewFolder)}
-              onFromTemplate={() => setDialog("template")}
-            />
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => later(onRename)}>
-              <PencilIcon /> Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setDialog("move")}>
-              <FolderInputIcon /> Move to project…
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
-              <Trash2Icon /> Delete
-            </DropdownMenuItem>
+            {canWrite && (
+              <NewSubmenu
+                search={{ project: collection.project_id, collection: collection.id }}
+                folderText="Folder"
+                onNewFolder={() => later(onNewFolder)}
+                onFromTemplate={() => setDialog("template")}
+              />
+            )}
+            {canWrite && (canManage || canManagePermissions) && <DropdownMenuSeparator />}
+            {canManage && (
+              <>
+                <DropdownMenuItem onSelect={() => later(onRename)}>
+                  <PencilIcon /> Rename
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setDialog("move")}>
+                  <FolderInputIcon /> Move to project…
+                </DropdownMenuItem>
+              </>
+            )}
+            {(canManage || canManagePermissions) && (
+              <DropdownMenuItem onSelect={() => setDialog("settings")}>
+                <SettingsIcon /> Settings…
+              </DropdownMenuItem>
+            )}
+            {canManage && (
+              <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
+                <Trash2Icon /> Delete
+              </DropdownMenuItem>
+            )}
           </>
         )}
       </RowMenu>
+      {dialog === "settings" && (
+        <Suspense fallback={null}>
+          <LocationSettingsSheet
+            projectId={collection.project_id}
+            collectionId={collection.id}
+            open
+            onOpenChange={close}
+          />
+        </Suspense>
+      )}
       {dialog === "move" && (
         <MoveCollectionDialog collection={collection} open onOpenChange={close} />
       )}
@@ -262,7 +301,7 @@ export function FolderActionsMenu({
 }
 
 /** Moves a collection, with all its notes, to another project. */
-function MoveCollectionDialog({
+export function MoveCollectionDialog({
   collection,
   open,
   onOpenChange,
@@ -320,7 +359,7 @@ function MoveCollectionDialog({
   );
 }
 
-function DeleteCollectionDialog({
+export function DeleteCollectionDialog({
   collection,
   open,
   onOpenChange,

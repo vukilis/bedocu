@@ -308,10 +308,22 @@ func (q *Queries) LatestDocumentVersion(ctx context.Context, documentID int64) (
 }
 
 const listBackupDocuments = `-- name: ListBackupDocuments :many
-SELECT id, path, title, type FROM documents
-WHERE project_id = ? AND archived_at IS NULL AND missing_at IS NULL
-ORDER BY path
+SELECT d.id, d.path, d.title, d.type FROM documents d
+WHERE d.project_id = ?1 AND d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (1 = CAST(?2 AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+        (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+         FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+        CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+      FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+      WHERE ur.user_id = ?3 AND pp.project_id = d.project_id), 0) >= 2)
+ORDER BY d.path
 `
+
+type ListBackupDocumentsParams struct {
+	ProjectID int64 `json:"project_id"`
+	SeeAll    int64 `json:"see_all"`
+	UserID    int64 `json:"user_id"`
+}
 
 type ListBackupDocumentsRow struct {
 	ID    int64  `json:"id"`
@@ -320,10 +332,11 @@ type ListBackupDocumentsRow struct {
 	Type  string `json:"type"`
 }
 
-// Active documents of a project whose file is present, for the backup zip.
+// Active documents of a project whose file is present and that user_id can
+// read at their location (see_all = admin or owner: all), for the backup zip.
 // path is relative to the notes root (<project>/[<collection>/[<folder>/]]<doc>.md).
-func (q *Queries) ListBackupDocuments(ctx context.Context, projectID int64) ([]ListBackupDocumentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBackupDocuments, projectID)
+func (q *Queries) ListBackupDocuments(ctx context.Context, arg ListBackupDocumentsParams) ([]ListBackupDocumentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBackupDocuments, arg.ProjectID, arg.SeeAll, arg.UserID)
 	if err != nil {
 		return nil, err
 	}

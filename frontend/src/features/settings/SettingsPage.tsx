@@ -1,4 +1,7 @@
 import {
+  BriefcaseIcon,
+  LayersIcon,
+  LayoutTemplateIcon,
   ListIcon,
   MonitorSmartphoneIcon,
   SlidersHorizontalIcon,
@@ -15,14 +18,20 @@ import {
 } from "@/components/ui/tabs";
 import { PageTitle } from "@/features/topnav/slot";
 import { AccountPanel } from "./AccountPanel";
+import { CollectionsManagerPanel } from "./CollectionsManagerPanel";
 import { LogsPanel } from "./LogsPanel";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { ProfilePanel } from "./ProfilePanel";
+import { ProjectsManagerPanel } from "./ProjectsManagerPanel";
 import { SessionsPanel } from "./SessionsPanel";
+import { TemplatesManagerPanel } from "./TemplatesManagerPanel";
 
 const TABS = [
   { value: "profile", label: "Profile", icon: UserIcon },
   { value: "preferences", label: "Preferences", icon: SlidersHorizontalIcon },
+  { value: "projects", label: "Projects", icon: BriefcaseIcon },
+  { value: "collections", label: "Collections", icon: LayersIcon },
+  { value: "templates", label: "Templates", icon: LayoutTemplateIcon },
   { value: "sessions", label: "Sessions", icon: MonitorSmartphoneIcon },
   { value: "logs", label: "Logs", icon: ListIcon },
   { value: "account", label: "Account", icon: UserCogIcon },
@@ -32,8 +41,23 @@ type Tab = (typeof TABS)[number]["value"];
 
 const isTab = (v: string): v is Tab => TABS.some((t) => t.value === v);
 
-/** Settings: profile, preferences, sessions, activity log and account management. */
-export function SettingsPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab) => void }) {
+/**
+ * Settings: profile, preferences, managers for projects, collections and
+ * templates, sessions, activity log and account management. `project` is the
+ * Collections tab's project (from the URL).
+ */
+export function SettingsPage({
+  tab,
+  onTabChange,
+  project,
+  onProjectChange,
+}: {
+  tab: Tab;
+  onTabChange: (t: Tab) => void;
+  project: number | undefined;
+  /** Shows the Collections tab with this project. */
+  onProjectChange: (projectId: number) => void;
+}) {
   return (
     <>
       <PageTitle>Settings</PageTitle>
@@ -56,6 +80,15 @@ export function SettingsPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: 
           </TabsContent>
           <TabsContent value="preferences" className="pt-2">
             <PreferencesPanel />
+          </TabsContent>
+          <TabsContent value="projects" className="pt-2">
+            <ProjectsManagerPanel onOpenCollections={onProjectChange} />
+          </TabsContent>
+          <TabsContent value="collections" className="pt-2">
+            <CollectionsManagerPanel projectId={project} onProjectChange={onProjectChange} />
+          </TabsContent>
+          <TabsContent value="templates" className="pt-2">
+            <TemplatesManagerPanel />
           </TabsContent>
           <TabsContent value="sessions" className="pt-2">
             <SessionsPanel />

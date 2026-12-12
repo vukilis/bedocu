@@ -128,7 +128,7 @@ func handleDeleteAttachment(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "load attachment", err)
 			return
 		}
-		if !authorize(w, r, d, rbac.Write, row.ProjectID) {
+		if !authorizeAnywhere(w, r, d, rbac.Write, row.ProjectID) {
 			return
 		}
 		if err := d.Attachments.Delete(r.Context(), row); err != nil {
@@ -148,12 +148,13 @@ func handleDeleteAttachment(d Deps) http.HandlerFunc {
 }
 
 // POST /api/v1/projects/{id}/attachments[?document_id=N]: multipart/form-data
-// with one "file" part. Requires write on the project; document_id must be
-// an active document of that project.
+// with one "file" part. Requires write somewhere in the project (the root
+// or a collection); document_id must be an active document of that project
+// the user can write.
 func handleUploadAttachment(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		catID, ok := pathID(w, r)
-		if !ok || !authorize(w, r, d, rbac.Write, catID) {
+		if !ok || !authorizeAnywhere(w, r, d, rbac.Write, catID) {
 			return
 		}
 		var docID *int64
@@ -166,6 +167,9 @@ func handleUploadAttachment(d Deps) http.HandlerFunc {
 			meta, err := d.Notes.DocumentMeta(r.Context(), n)
 			if err != nil || meta.ProjectID != catID {
 				WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+				return
+			}
+			if !authorizeAt(w, r, d, rbac.Write, meta.ProjectID, meta.CollectionID) {
 				return
 			}
 			docID = &n
@@ -229,13 +233,14 @@ func writeUploadError(w http.ResponseWriter, r *http.Request, d Deps, err error)
 	}
 }
 
-// GET /api/v1/projects/{id}/attachments/{name}: requires read. Images are
+// GET /api/v1/projects/{id}/attachments/{name}: requires read somewhere in
+// the project (attachments are project-wide). Images are
 // served inline, everything else as a download; never sniffed, never
 // scriptable (CSP sandbox).
 func handleGetAttachment(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		catID, ok := pathID(w, r)
-		if !ok || !authorize(w, r, d, rbac.Read, catID) {
+		if !ok || !authorizeAnywhere(w, r, d, rbac.Read, catID) {
 			return
 		}
 		row, f, err := d.Attachments.Open(r.Context(), catID, r.PathValue("name"))

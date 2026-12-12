@@ -16,11 +16,12 @@ FROM notifications n
 JOIN documents d ON d.id = n.document_id
 JOIN projects c ON c.id = d.project_id
 WHERE n.user_id = ?1 AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
-  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM project_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
-  ))
+  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = ?1 AND pp.project_id = c.id), 0) >= 2)
 `
 
 type CountUnreadNotificationsParams struct {
@@ -56,11 +57,12 @@ JOIN projects c ON c.id = d.project_id
 WHERE s.document_id = ?4 AND s.user_id != ?1 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
-       OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
-       ))
+       OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
 `
 
 type CreateChangeNotificationsParams struct {
@@ -71,7 +73,7 @@ type CreateChangeNotificationsParams struct {
 }
 
 // Notifies the subscribers of document_id (except the actor) who are active
-// and can read its project that actor_id changed it. A subscriber keeps one
+// and can read the note that actor_id changed it. A subscriber keeps one
 // unread change notification per note: the new row replaces the old one
 // (DeleteStaleChangeNotifications) and stays seen while the edits continue
 // within gap ms of the last one, so autosaves don't re-light the bell.
@@ -94,11 +96,12 @@ JOIN projects c ON c.id = d.project_id
 WHERE u.id = ?3 AND d.id = ?4 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
-       OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
-       ))
+       OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
   AND NOT EXISTS (
         SELECT 1 FROM notifications n
         WHERE n.user_id = u.id AND n.document_id = d.id AND n.kind = 'mention' AND n.read_at IS NULL
@@ -113,9 +116,9 @@ type CreateMentionNotificationParams struct {
 }
 
 // In-app notifications (migration 00011). A notification is shown only while
-// its note is active and the user can still read its project.
+// its note is active and the user can still read it (at its location, permissions.sql).
 // Notifies user_id that actor_id mentioned them in document_id, if the user
-// is active and can read the note's project, and has no unread mention
+// is active and can read the note at its location, and has no unread mention
 // notification for the note yet (autosaves must not stack them).
 func (q *Queries) CreateMentionNotification(ctx context.Context, arg CreateMentionNotificationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMentionNotification,
@@ -223,11 +226,12 @@ LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = ?1
   AND (0 = CAST(?2 AS INTEGER) OR n.id < ?2)
   AND d.archived_at IS NULL
-  AND (c.owner_id = ?1 OR 1 = CAST(?3 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM project_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
-  ))
+  AND (c.owner_id = ?1 OR 1 = CAST(?3 AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = ?1 AND pp.project_id = c.id), 0) >= 2)
 ORDER BY n.id DESC
 LIMIT ?4
 `

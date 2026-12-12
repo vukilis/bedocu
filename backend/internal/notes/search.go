@@ -25,6 +25,11 @@ type SearchInput struct {
 	// projects are returned (the caller passes the user's readable set,
 	// optionally narrowed to one project). Empty = no results.
 	ProjectIDs []int64
+	// ReadAs applies the per-location rule (collection overrides, v2.4.0)
+	// for this user inside the query: a note is returned only if the user
+	// owns its project or can read at its location. 0 = no such filter
+	// (admins, tests): ProjectIDs alone decides.
+	ReadAs int64
 	// CollectionID narrows the results to one collection (nil = no
 	// filter). It does not widen access: ProjectIDs still applies.
 	CollectionID *int64
@@ -58,11 +63,13 @@ type SearchHit struct {
 }
 
 // searchSQL ranks matches with bm25, a title match weighing 10× a content
-// match, and filters by the readable projects (and the optional collection,
-// ?5, and document type, ?6) inside the query, so LIMIT/OFFSET pages stay correct. Both filters
-// are checked on the documents row each FTS match fetches by its primary
-// key, so neither scans documents. The excerpt is up to 16 tokens of content
-// (\x02/\x03 around hits, \x01 where text was cut).
+// match, and filters inside the query, so LIMIT/OFFSET pages stay correct:
+// by the readable projects (?2), the optional collection (?5) and document
+// type (?6), and the reader's level at each note's location (?7, the LVL
+// fragment of db/queries/permissions.sql; 0 = off). The filters are checked
+// on the documents row each FTS match fetches by its primary key, so none
+// scans documents. The excerpt is up to 16 tokens of content (\x02/\x03
+// around hits, \x01 where text was cut).
 const searchSQL = `SELECT d.id, d.project_id, c.name, d.collection_id, COALESCE(co.name, ''), d.folder,
        trim(COALESCE(co.slug, '') || '/' || d.folder, '/'), d.slug, d.title, d.type, d.updated_at, d.path,
        snippet(documents_fts, 1, char(2), char(3), char(1), 16)
@@ -75,6 +82,12 @@ WHERE documents_fts MATCH ?1
   AND d.project_id IN (SELECT value FROM json_each(?2))
   AND (?5 IS NULL OR d.collection_id = ?5)
   AND (?6 = '' OR d.type = ?6)
+  AND (?7 = 0 OR c.owner_id = ?7 OR COALESCE((SELECT MAX(COALESCE(
+          (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+           FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+          CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+        FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+        WHERE ur.user_id = ?7 AND pp.project_id = d.project_id), 0) >= 2)
 ORDER BY bm25(documents_fts, 10.0, 1.0), d.id
 LIMIT ?3 OFFSET ?4`
 
@@ -149,7 +162,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 	if err != nil {
 		return nil, "", fmt.Errorf("search: %w", err)
 	}
-	hits, paths, snips, err := s.searchRows(ctx, match, string(ids), in.CollectionID, in.Type, limit+1, offset)
+	hits, paths, snips, err := s.searchRows(ctx, match, string(ids), in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
 	if err != nil {
 		return nil, "", err
 	}
@@ -168,8 +181,8 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 
 // searchRows runs searchSQL; paths and snips (raw snippet() output) are
 // parallel to hits.
-func (s *Service) searchRows(ctx context.Context, match, ids string, collectionID *int64, typ DocType, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
-	rows, err := s.db.ReadDB.QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID, string(typ))
+func (s *Service) searchRows(ctx context.Context, match, ids string, readAs int64, collectionID *int64, typ DocType, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
+	rows, err := s.db.ReadDB.QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID, string(typ), readAs)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search: %w", err)
 	}

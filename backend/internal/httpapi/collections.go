@@ -12,22 +12,38 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
-// Collections (v2.0.0 hierarchy) inherit the access rules of their project.
+// Collections (v2.0.0 hierarchy) inherit the access rules of their project;
+// v2.4.0 collection overrides can narrow or widen a role inside one.
+// Managing collections (create, rename, appearance, move, delete) needs
+// write at the project root; folder renames and moves need write in the
+// collections involved.
 
 func registerCollectionRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/projects/{id}/collections", handleListCollections(d))
 	api.HandleFunc("POST /api/v1/projects/{id}/collections", handleCreateCollection(d))
-	api.HandleFunc("PATCH /api/v1/collections/{id}", handleRenameCollection(d))
+	api.HandleFunc("PATCH /api/v1/collections/{id}", handleUpdateCollection(d))
 	api.HandleFunc("POST /api/v1/collections/{id}/move", handleMoveCollection(d))
 	api.HandleFunc("DELETE /api/v1/collections/{id}", handleDeleteCollection(d))
 	api.HandleFunc("POST /api/v1/collections/{id}/folders/rename", handleRenameFolder(d))
 	api.HandleFunc("POST /api/v1/collections/{id}/folders/move", handleMoveFolder(d))
 }
 
-// authorizeCollection loads collection {id} and checks write access to its
-// project (every collection change needs it). A missing collection and one
-// in a hidden project are both 404; view or read access alone is 403.
+// authorizeCollection loads collection {id} and checks write access at the
+// root of its project (managing a collection needs it). A missing
+// collection and one in a hidden project are both 404; view or read access
+// alone is 403.
 func authorizeCollection(w http.ResponseWriter, r *http.Request, d Deps) (gen.Collection, bool) {
+	return loadCollection(w, r, d, false)
+}
+
+// authorizeInCollection is authorizeCollection with write inside the
+// collection (its overrides apply) instead of at the project root: folder
+// operations.
+func authorizeInCollection(w http.ResponseWriter, r *http.Request, d Deps) (gen.Collection, bool) {
+	return loadCollection(w, r, d, true)
+}
+
+func loadCollection(w http.ResponseWriter, r *http.Request, d Deps, inside bool) (gen.Collection, bool) {
 	id, ok := pathID(w, r)
 	if !ok {
 		return gen.Collection{}, false
@@ -37,7 +53,11 @@ func authorizeCollection(w http.ResponseWriter, r *http.Request, d Deps) (gen.Co
 		writeNotesError(w, r, d, "load collection", err)
 		return gen.Collection{}, false
 	}
-	if !authorize(w, r, d, rbac.Write, c.ProjectID) {
+	var at *int64
+	if inside {
+		at = &c.ID
+	}
+	if !authorizeAt(w, r, d, rbac.Write, c.ProjectID, at) {
 		return gen.Collection{}, false
 	}
 	return c, true
@@ -56,14 +76,14 @@ type RenameFolderResponse struct {
 }
 
 // POST /api/v1/collections/{id}/folders/rename: rename a folder's last
-// segment; its documents follow (write access to the project).
+// segment; its documents follow (write access in the collection).
 func handleRenameFolder(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req RenameFolderRequest
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
-		c, ok := authorizeCollection(w, r, d)
+		c, ok := authorizeInCollection(w, r, d)
 		if !ok {
 			return
 		}
@@ -106,15 +126,15 @@ type MoveFolderResponse struct {
 
 // POST /api/v1/collections/{id}/folders/move: move a folder with everything
 // below it to parent/<its name> in another (or the same) collection, possibly
-// of another project (write access to both projects). A note another user is
-// editing refuses the move with 423, like a collection move.
+// of another project (write access in both collections). A note another
+// user is editing refuses the move with 423, like a collection move.
 func handleMoveFolder(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req MoveFolderRequest
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
-		src, ok := authorizeCollection(w, r, d)
+		src, ok := authorizeInCollection(w, r, d)
 		if !ok {
 			return
 		}
@@ -129,7 +149,7 @@ func handleMoveFolder(d Deps) http.HandlerFunc {
 				writeNotesError(w, r, d, "load collection", err)
 				return
 			}
-			if dst.ProjectID != src.ProjectID && !authorize(w, r, d, rbac.Write, dst.ProjectID) {
+			if !authorizeAt(w, r, d, rbac.Write, dst.ProjectID, &dst.ID) {
 				return
 			}
 		}
@@ -169,10 +189,25 @@ func handleMoveFolder(d Deps) http.HandlerFunc {
 	}
 }
 
-// CollectionRequest is the body of POST /projects/{id}/collections and
-// PATCH /collections/{id}.
+// CollectionRequest is the body of POST /projects/{id}/collections.
 type CollectionRequest struct {
 	Name string `json:"name"`
+}
+
+// UpdateCollectionRequest is the body of PATCH /collections/{id} (and
+// PATCH /projects/{id}): at least one field; absent fields stay.
+type UpdateCollectionRequest struct {
+	Name  *string `json:"name"`
+	Icon  *string `json:"icon"`  // [a-z0-9-]{0,48}, "" = default
+	Color *string `json:"color"` // "" or a palette name (validColors)
+}
+
+// CollectionResponse is a collection with the caller's effective access in
+// it. Keep in sync with Collection in frontend/src/lib/api/types.ts.
+type CollectionResponse struct {
+	gen.Collection
+	CanRead  bool `json:"can_read"`
+	CanWrite bool `json:"can_write"`
 }
 
 // MoveCollectionRequest is the body of POST /collections/{id}/move.
@@ -180,11 +215,9 @@ type MoveCollectionRequest struct {
 	ProjectID int64 `json:"project_id"`
 }
 
-// CollectionList is the answer of GET /projects/{id}/collections. Items are
-// gen.Collection (snake_case JSON); keep in sync with Collection in
-// frontend/src/lib/api/types.ts.
+// CollectionList is the answer of GET /projects/{id}/collections.
 type CollectionList struct {
-	Items []gen.Collection `json:"items"`
+	Items []CollectionResponse `json:"items"`
 }
 
 // projectName is the name of project id as the current user sees it, for
@@ -194,9 +227,15 @@ func projectName(r *http.Request, d Deps, id int64) string {
 	return p.Name
 }
 
-func writeCollection(w http.ResponseWriter, status int, c gen.Collection) {
+// writeCollection answers with c and the caller's access in it.
+func writeCollection(w http.ResponseWriter, r *http.Request, d Deps, status int, c gen.Collection) {
+	a, err := d.RBAC.AccessAt(r.Context(), auth.UserFromContext(r.Context()), c.ProjectID, &c.ID)
+	if err != nil {
+		internalError(w, r, d, "rbac", err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, status, c)
+	WriteJSON(w, status, CollectionResponse{Collection: c, CanRead: a.Read, CanWrite: a.Write})
 }
 
 // GET /api/v1/projects/{id}/collections: view access to the project.
@@ -206,13 +245,14 @@ func handleListCollections(d Deps) http.HandlerFunc {
 		if !ok || !authorize(w, r, d, rbac.View, id) {
 			return
 		}
-		items, err := d.Notes.ListCollections(r.Context(), id)
+		list, err := d.RBAC.Collections(r.Context(), auth.UserFromContext(r.Context()), id)
 		if err != nil {
 			internalError(w, r, d, "list collections", err)
 			return
 		}
-		if items == nil {
-			items = []gen.Collection{}
+		items := make([]CollectionResponse, len(list))
+		for i, c := range list {
+			items[i] = CollectionResponse{Collection: c.Collection, CanRead: c.Read, CanWrite: c.Write}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, CollectionList{Items: items})
@@ -241,15 +281,16 @@ func handleCreateCollection(d Deps) http.HandlerFunc {
 			TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID),
 			Meta: map[string]any{"name": c.Name, "project_id": c.ProjectID, "project": projectName(r, d, c.ProjectID)},
 		})
-		writeCollection(w, http.StatusCreated, c)
+		writeCollection(w, r, d, http.StatusCreated, c)
 	}
 }
 
-// PATCH /api/v1/collections/{id}: rename (write access to its project).
-func handleRenameCollection(d Deps) http.HandlerFunc {
+// PATCH /api/v1/collections/{id} {name?, icon?, color?}: rename and/or
+// change the appearance (write access at the root of its project).
+func handleUpdateCollection(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req CollectionRequest
-		if !decodeJSON(w, r, 4<<10, &req) {
+		var req UpdateCollectionRequest
+		if !decodeJSON(w, r, 4<<10, &req) || !validateAppearance(w, req) {
 			return
 		}
 		before, ok := authorizeCollection(w, r, d)
@@ -257,10 +298,28 @@ func handleRenameCollection(d Deps) http.HandlerFunc {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		c, err := d.Notes.RenameCollection(r.Context(), u.ID, before.ID, req.Name)
-		if err != nil {
-			writeNotesError(w, r, d, "rename collection", err)
-			return
+		c := before
+		if req.Name != nil {
+			var err error
+			if c, err = d.Notes.RenameCollection(r.Context(), u.ID, before.ID, *req.Name); err != nil {
+				writeNotesError(w, r, d, "rename collection", err)
+				return
+			}
+		}
+		if icon, color, changed := appearanceChange(req, before.Icon, before.Color); changed {
+			var err error
+			if c, err = d.Notes.SetCollectionAppearance(r.Context(), c.ID, icon, color); err != nil {
+				writeNotesError(w, r, d, "collection appearance", err)
+				return
+			}
+			record(d, r, audit.Entry{
+				Category: audit.CatProject, Action: audit.ActionAppearanceUpdate,
+				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID),
+				Meta: map[string]any{
+					"name": c.Name, "icon": icon, "old_icon": before.Icon, "color": color, "old_color": before.Color,
+					"project_id": c.ProjectID, "project": projectName(r, d, c.ProjectID),
+				},
+			})
 		}
 		if c.Name != before.Name || c.Slug != before.Slug {
 			record(d, r, audit.Entry{
@@ -272,13 +331,15 @@ func handleRenameCollection(d Deps) http.HandlerFunc {
 				},
 			})
 		}
-		writeCollection(w, http.StatusOK, c)
+		writeCollection(w, r, d, http.StatusOK, c)
 	}
 }
 
 // POST /api/v1/collections/{id}/move: move the collection with its notes to
-// another project (write access to both). A note another user is editing
-// refuses the move with 423, like a document move.
+// another project (write access at the root of both). A note another user
+// is editing refuses the move with 423, like a document move. Its
+// permission overrides are dropped (they belong to the old project's
+// bindings).
 func handleMoveCollection(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req MoveCollectionRequest
@@ -323,7 +384,7 @@ func handleMoveCollection(d Deps) http.HandlerFunc {
 				},
 			})
 		}
-		writeCollection(w, http.StatusOK, c)
+		writeCollection(w, r, d, http.StatusOK, c)
 	}
 }
 

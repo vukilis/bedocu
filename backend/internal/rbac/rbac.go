@@ -11,7 +11,15 @@
 //     (the project and its document titles), can_read → view + read
 //     (content), can_write → view + read + write. Manage stays with the
 //     owner and admins;
+//   - inside a collection (and its folders), a collection_permissions
+//     override of the same role replaces that role's project level (it can
+//     narrow or widen it, but never below view); an override of a role
+//     without a project binding counts for nothing. The effective level is
+//     the max over U's roles (v2.4.0);
 //   - nobody else has any access (the API answers 404, not 403).
+//
+// Can/Access answer for the project root (project-scoped actions); CanAt/
+// AccessAt for a location (document-level actions).
 //
 // The SQL predicates live in internal/db/queries/permissions.sql. All
 // lookups use the read pool.
@@ -65,10 +73,21 @@ type Checker struct {
 // New returns a Checker reading from d's read pool.
 func New(d *db.DB) *Checker { return &Checker{q: d.Read} }
 
-// Access is the access a user has to one project.
+// Role levels as the SQL of permissions.sql computes them.
+const (
+	lvlView  = 1
+	lvlRead  = 2
+	lvlWrite = 3
+)
+
+// Access is the access a user has at one location of a project (the root
+// or a collection).
 type Access struct {
 	View, Read, Write, Manage bool
 	Owned                     bool
+	// AnyRead / AnyWrite: read / write at some location of the project (the
+	// root or any collection), e.g. for attachments.
+	AnyRead, AnyWrite bool
 }
 
 // Allows reports whether the access level permits a.
@@ -87,14 +106,40 @@ func (a Access) Allows(act Action) bool {
 	}
 }
 
-// Access returns u's access to project projectID. A project that does not
-// exist yields the zero Access (no access) and no error, so callers answer 404
-// for "missing" and "hidden" alike.
+// accessFrom turns role levels into an Access; full is admin or owner.
+func accessFrom(full, owned bool, lvl, anyLvl int64) Access {
+	return Access{
+		View:     full || lvl >= lvlView,
+		Read:     full || lvl >= lvlRead,
+		Write:    full || lvl >= lvlWrite,
+		Manage:   full,
+		Owned:    owned,
+		AnyRead:  full || anyLvl >= lvlRead,
+		AnyWrite: full || anyLvl >= lvlWrite,
+	}
+}
+
+// Access returns u's access at the root of project projectID: the level of
+// project-scoped actions (collections, project templates, project-root
+// notes). A project that does not exist yields the zero Access (no access)
+// and no error, so callers answer 404 for "missing" and "hidden" alike.
 func (c *Checker) Access(ctx context.Context, u *auth.User, projectID int64) (Access, error) {
+	return c.AccessAt(ctx, u, projectID, nil)
+}
+
+// AccessAt returns u's access at a location of project projectID:
+// collectionID nil is the project root, else a collection of that project
+// (its folders inherit it). The rule (closest binding wins, max over roles)
+// is computed in one SQL statement (permissions.sql ProjectAccess).
+func (c *Checker) AccessAt(ctx context.Context, u *auth.User, projectID int64, collectionID *int64) (Access, error) {
 	if u == nil {
 		return Access{}, nil
 	}
-	row, err := c.q.ProjectAccess(ctx, gen.ProjectAccessParams{UserID: u.ID, ProjectID: projectID})
+	var coll int64
+	if collectionID != nil {
+		coll = *collectionID
+	}
+	row, err := c.q.ProjectAccess(ctx, gen.ProjectAccessParams{UserID: u.ID, CollectionID: coll, ProjectID: projectID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Access{}, nil
 	}
@@ -102,24 +147,52 @@ func (c *Checker) Access(ctx context.Context, u *auth.User, projectID int64) (Ac
 		return Access{}, fmt.Errorf("rbac: project access: %w", err)
 	}
 	owned := row.Owned == 1
-	full := owned || u.IsAdmin()
-	return Access{
-		View:   full || row.RoleView == 1,
-		Read:   full || row.RoleRead == 1 || row.RoleWrite == 1,
-		Write:  full || row.RoleWrite == 1,
-		Manage: full,
-		Owned:  owned,
-	}, nil
+	return accessFrom(owned || u.IsAdmin(), owned, row.Lvl, row.AnyLvl), nil
 }
 
-// Can reports whether u may perform act on project projectID. It is the
-// single permission check point; see the package doc for the rule.
+// Can reports whether u may perform act at the root of project projectID
+// (project-scoped actions). It is the single permission check point; see
+// the package doc for the rule.
 func (c *Checker) Can(ctx context.Context, u *auth.User, act Action, projectID int64) (bool, error) {
-	a, err := c.Access(ctx, u, projectID)
+	return c.CanAt(ctx, u, act, projectID, nil)
+}
+
+// CanAt reports whether u may perform act at a location (collectionID nil =
+// the project root). Document-level actions use the note's location.
+func (c *Checker) CanAt(ctx context.Context, u *auth.User, act Action, projectID int64, collectionID *int64) (bool, error) {
+	a, err := c.AccessAt(ctx, u, projectID, collectionID)
 	if err != nil {
 		return false, err
 	}
 	return a.Allows(act), nil
+}
+
+// CollectionAccess is one collection of a project with u's access in it.
+type CollectionAccess struct {
+	gen.Collection
+	Access
+}
+
+// Collections returns the collections of project projectID (display order)
+// with u's effective access in each. The caller has checked that u can see
+// the project.
+func (c *Checker) Collections(ctx context.Context, u *auth.User, projectID int64) ([]CollectionAccess, error) {
+	if u == nil {
+		return []CollectionAccess{}, nil
+	}
+	rows, err := c.q.ListCollectionAccess(ctx, gen.ListCollectionAccessParams{
+		IsAdmin: boolInt(u.IsAdmin()), UserID: u.ID, ProjectID: projectID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("rbac: collection access: %w", err)
+	}
+	out := make([]CollectionAccess, len(rows))
+	for i, r := range rows {
+		// The query already maps admin and owner to the write level; Manage
+		// and Owned are project facts, not filled in here.
+		out[i] = CollectionAccess{Collection: r.Collection, Access: accessFrom(false, false, r.Lvl, r.Lvl)}
+	}
+	return out, nil
 }
 
 // VisibleProject is one entry of the visible set with u's flags.
@@ -129,10 +202,14 @@ type VisibleProject struct {
 	Slug          string
 	OwnerID       int64
 	OwnerUsername string
+	Icon          string
+	Color         string
 	Owned         bool
 	Shared        bool // visible through a role grant and not owned
-	CanRead       bool // false: view-only (titles, no content)
-	CanWrite      bool
+	CanRead       bool // at the project root; false: view-only (titles, no content)
+	CanWrite      bool // at the project root
+	AnyRead       bool // read at some location (root or a collection)
+	AnyWrite      bool // write at some location
 	CanManage     bool
 	DocumentCount int64 // non-archived
 }
@@ -145,7 +222,9 @@ func (c *Checker) Visible(ctx context.Context, u *auth.User) ([]VisibleProject, 
 	return c.visible(ctx, u, 0)
 }
 
-// Readable returns the visible projects whose content u can read.
+// Readable returns the visible projects where u can read some content
+// (AnyRead: the root or at least one collection). Which notes of them u may
+// read is decided per location inside the SQL of the content lists.
 func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]VisibleProject, error) {
 	all, err := c.Visible(ctx, u)
 	if err != nil {
@@ -153,15 +232,16 @@ func (c *Checker) Readable(ctx context.Context, u *auth.User) ([]VisibleProject,
 	}
 	out := all[:0]
 	for _, vc := range all {
-		if vc.CanRead {
+		if vc.AnyRead {
 			out = append(out, vc)
 		}
 	}
 	return out, nil
 }
 
-// ReadableIDs returns just the ids of u's readable set (sorted), for
-// permission filters applied inside other SQL queries (search).
+// ReadableIDs returns the ids of the projects where u can read at some
+// location (sorted): the candidate set of search, whose query applies the
+// per-location rule itself.
 func (c *Checker) ReadableIDs(ctx context.Context, u *auth.User) ([]int64, error) {
 	if u == nil {
 		return []int64{}, nil
@@ -186,7 +266,8 @@ func (c *Checker) VisibleOne(ctx context.Context, u *auth.User, id int64) (rc Vi
 	return list[0], true, nil
 }
 
-// Writable returns the projects u can create and edit documents in.
+// Writable returns the projects u can write at the root (project-scoped
+// writes: collections, project templates, backup import targets).
 func (c *Checker) Writable(ctx context.Context, u *auth.User) ([]VisibleProject, error) {
 	all, err := c.Visible(ctx, u)
 	if err != nil {
@@ -215,10 +296,13 @@ func (c *Checker) visible(ctx context.Context, u *auth.User, onlyID int64) ([]Vi
 	out := make([]VisibleProject, len(rows))
 	for i, r := range rows {
 		owned := r.Owned == 1
+		a := accessFrom(owned || admin, owned, r.Lvl, r.AnyLvl)
 		out[i] = VisibleProject{
 			ID: r.ID, Name: r.Name, Slug: r.Slug, OwnerID: r.OwnerID, OwnerUsername: r.OwnerUsername,
-			Owned: owned, Shared: !owned && r.RoleView == 1, CanRead: r.CanRead == 1, CanWrite: r.CanWrite == 1,
-			CanManage: owned || admin, DocumentCount: r.DocumentCount,
+			Icon: r.Icon, Color: r.Color,
+			Owned: owned, Shared: !owned && r.Lvl >= lvlView, CanRead: a.Read, CanWrite: a.Write,
+			AnyRead: a.AnyRead, AnyWrite: a.AnyWrite,
+			CanManage: a.Manage, DocumentCount: r.DocumentCount,
 		}
 	}
 	return out, nil

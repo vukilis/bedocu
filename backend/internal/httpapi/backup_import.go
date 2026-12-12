@@ -12,6 +12,7 @@ import (
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/rbac"
 )
 
 // ---------------------------------------------------------------- backup import
@@ -113,6 +114,9 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 		in := notes.ImportInput{
 			UserID: u.ID, Zip: zr, Conflict: conflict, Writable: targets, Admin: u.IsAdmin(),
 			MaxBytes: limit * importUnpackFactor,
+			CanWriteCollection: func(ctx context.Context, projectID, collectionID int64) (bool, error) {
+				return d.RBAC.CanAt(ctx, u, rbac.Write, projectID, &collectionID)
+			},
 		}
 		if d.Attachments != nil {
 			in.Attachment = func(ctx context.Context, cat gen.Project, storedName string, body io.Reader) (bool, error) {

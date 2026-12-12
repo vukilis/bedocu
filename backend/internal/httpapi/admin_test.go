@@ -11,6 +11,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/users"
@@ -154,8 +155,19 @@ func TestAdminShareFlow(t *testing.T) {
 	// Manage stays with owner/admin.
 	wantStatus(t, e.as("bob", http.MethodPatch, fmt.Sprintf("/api/v1/projects/%d", cat.ID), `{"name":"x"}`), http.StatusForbidden, CodeForbidden)
 
+	// A collection override of the role goes with the binding (v2.4.0).
+	coll, err := e.db.Write.CreateCollection(context.Background(), gen.CreateCollectionParams{ProjectID: cat.ID, Name: "c", Slug: "c", Now: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Write.UpsertCollectionPermission(context.Background(), gen.UpsertCollectionPermissionParams{RoleID: role.ID, CollectionID: coll.ID}); err != nil {
+		t.Fatal(err)
+	}
 	wantStatus(t, e.as("admin", http.MethodDelete, bind, ""), http.StatusOK, "")
 	wantStatus(t, e.as("bob", http.MethodGet, catPath, ""), http.StatusNotFound, CodeNotFound)
+	if _, err := e.db.Read.GetCollectionPermission(context.Background(), gen.GetCollectionPermissionParams{RoleID: role.ID, CollectionID: coll.ID}); err == nil {
+		t.Fatal("override survived the admin binding delete")
+	}
 
 	// Admin project list shows owners; transfer to bob.
 	rec = e.as("admin", http.MethodGet, "/api/v1/admin/projects", "")

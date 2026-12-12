@@ -21,15 +21,21 @@ type ProjectResponse struct {
 	Slug          string `json:"slug"`
 	OwnerID       int64  `json:"owner_id"`
 	OwnerUsername string `json:"owner_username"`
+	Icon          string `json:"icon"`  // "" = default
+	Color         string `json:"color"` // "" = default
 	Owned         bool   `json:"owned"`
-	Shared        bool   `json:"shared"`     // visible through a role, not owned
-	CanRead       bool   `json:"can_read"`   // read document content (false: view-only, titles only)
-	CanWrite      bool   `json:"can_write"`  // create/edit documents
-	CanManage     bool   `json:"can_manage"` // rename/delete: owner or admin
-	DocumentCount int64  `json:"document_count"`
+	Shared        bool   `json:"shared"`    // visible through a role, not owned
+	CanRead       bool   `json:"can_read"`  // read content at the project root (false: view-only there)
+	CanWrite      bool   `json:"can_write"` // write at the project root (root notes, collections, templates)
+	// CanReadAny / CanWriteAny: read / write at the root or in at least
+	// one collection (collection overrides can widen a role).
+	CanReadAny    bool  `json:"can_read_any"`
+	CanWriteAny   bool  `json:"can_write_any"`
+	CanManage     bool  `json:"can_manage"` // rename/delete/permissions/appearance: owner or admin
+	DocumentCount int64 `json:"document_count"`
 }
 
-// ProjectRequest is the body of POST /projects and PATCH /projects/{id}.
+// ProjectRequest is the body of POST /projects.
 type ProjectRequest struct {
 	Name string `json:"name"`
 }
@@ -37,14 +43,16 @@ type ProjectRequest struct {
 func projectResponse(c rbac.VisibleProject) ProjectResponse {
 	return ProjectResponse{
 		ID: c.ID, Name: c.Name, Slug: c.Slug, OwnerID: c.OwnerID, OwnerUsername: c.OwnerUsername,
-		Owned: c.Owned, Shared: c.Shared, CanRead: c.CanRead, CanWrite: c.CanWrite, CanManage: c.CanManage, DocumentCount: c.DocumentCount,
+		Icon: c.Icon, Color: c.Color,
+		Owned: c.Owned, Shared: c.Shared, CanRead: c.CanRead, CanWrite: c.CanWrite,
+		CanReadAny: c.AnyRead, CanWriteAny: c.AnyWrite, CanManage: c.CanManage, DocumentCount: c.DocumentCount,
 	}
 }
 
 func registerProjectRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/projects", handleListProjects(d))
 	api.HandleFunc("POST /api/v1/projects", handleCreateProject(d))
-	api.HandleFunc("PATCH /api/v1/projects/{id}", handleRenameProject(d))
+	api.HandleFunc("PATCH /api/v1/projects/{id}", handleUpdateProject(d))
 	api.HandleFunc("DELETE /api/v1/projects/{id}", handleDeleteProject(d))
 	api.HandleFunc("GET /api/v1/projects/{id}/documents", handleListProjectDocuments(d))
 }
@@ -77,8 +85,31 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool
 // authorize checks act on a project. It answers 404 when the user cannot
 // even read it (existence must not leak) and 403 when they can read it but
 // not perform act. ok=false means a response was written.
+//
+// It checks the project root: project-scoped actions (collections, project
+// templates) and notes at the project root. Notes in a collection use
+// authorizeAt with their collection.
 func authorize(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, projectID int64) bool {
+	return authorizeAt(w, r, d, act, projectID, nil)
+}
+
+// authorizeAt is authorize at a location: collectionID nil = the project
+// root, else a collection of the project (its folders inherit it).
+func authorizeAt(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, projectID int64, collectionID *int64) bool {
+	a, err := d.RBAC.AccessAt(r.Context(), auth.UserFromContext(r.Context()), projectID, collectionID)
+	return writeAccess(w, r, d, a, err, act)
+}
+
+// authorizeAnywhere is authorize where act at any location of the project
+// (the root or any collection) is enough: Read and Write mean AnyRead and
+// AnyWrite (project attachments).
+func authorizeAnywhere(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, projectID int64) bool {
 	a, err := d.RBAC.Access(r.Context(), auth.UserFromContext(r.Context()), projectID)
+	a.Read, a.Write = a.AnyRead, a.AnyWrite
+	return writeAccess(w, r, d, a, err, act)
+}
+
+func writeAccess(w http.ResponseWriter, r *http.Request, d Deps, a rbac.Access, err error, act rbac.Action) bool {
 	switch {
 	case err != nil:
 		internalError(w, r, d, "rbac", err)
@@ -178,30 +209,46 @@ func handleCreateProject(d Deps) http.HandlerFunc {
 	}
 }
 
-// PATCH /api/v1/projects/{id}: rename (owner or admin).
-func handleRenameProject(d Deps) http.HandlerFunc {
+// PATCH /api/v1/projects/{id} {name?, icon?, color?}: rename and/or change
+// the appearance (owner or admin).
+func handleUpdateProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok {
 			return
 		}
-		var req ProjectRequest
-		if !decodeJSON(w, r, 4<<10, &req) {
+		var req UpdateCollectionRequest
+		if !decodeJSON(w, r, 4<<10, &req) || !validateAppearance(w, req) {
 			return
 		}
 		if !authorize(w, r, d, rbac.Manage, id) {
 			return
 		}
 		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
-		c, err := d.Notes.RenameProject(r.Context(), id, req.Name)
-		if err != nil {
-			writeNotesError(w, r, d, "rename project", err)
-			return
+		name := old.Name
+		if req.Name != nil {
+			c, err := d.Notes.RenameProject(r.Context(), id, *req.Name)
+			if err != nil {
+				writeNotesError(w, r, d, "rename project", err)
+				return
+			}
+			name = c.Name
 		}
-		if old.Name != c.Name {
+		if icon, color, changed := appearanceChange(req, old.Icon, old.Color); changed {
+			if err := d.Notes.SetProjectAppearance(r.Context(), id, icon, color); err != nil {
+				writeNotesError(w, r, d, "project appearance", err)
+				return
+			}
+			record(d, r, audit.Entry{
+				Category: audit.CatProject, Action: audit.ActionAppearanceUpdate,
+				TargetType: audit.TargetProject, TargetID: audit.ID(id),
+				Meta: map[string]any{"name": name, "icon": icon, "old_icon": old.Icon, "color": color, "old_color": old.Color},
+			})
+		}
+		if old.Name != name {
 			record(d, r, audit.Entry{
 				Category: audit.CatProject, Action: "rename", TargetType: "project", TargetID: audit.ID(id),
-				Meta: map[string]any{"old_name": old.Name, "name": c.Name},
+				Meta: map[string]any{"old_name": old.Name, "name": name},
 			})
 		}
 		writeProject(w, r, d, http.StatusOK, id)
@@ -250,12 +297,33 @@ func handleListProjectDocuments(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "list documents", err)
 			return
 		}
+		// can_write per row: the caller's level at the root and in each
+		// collection (computed in SQL, permissions.sql).
+		u := auth.UserFromContext(r.Context())
+		root, err := d.RBAC.Access(r.Context(), u, id)
+		if err != nil {
+			internalError(w, r, d, "rbac", err)
+			return
+		}
+		colls, err := d.RBAC.Collections(r.Context(), u, id)
+		if err != nil {
+			internalError(w, r, d, "rbac", err)
+			return
+		}
+		writeIn := make(map[int64]bool, len(colls))
+		for _, c := range colls {
+			writeIn[c.ID] = c.Write
+		}
 		items := make([]DocumentSummary, len(rows))
 		for i, row := range rows {
 			items[i] = DocumentSummary{
 				ID: row.ID, ProjectID: row.ProjectID, CollectionID: row.CollectionID, Folder: row.Folder, Dir: row.Dir,
 				Title: row.Title, Slug: row.Slug, Type: row.Type,
 				Version: row.Version, UpdatedAt: row.UpdatedAt, UpdatedBy: userRef(row.UpdatedBy, row.UpdatedByUsername),
+				CanWrite: root.Write,
+			}
+			if row.CollectionID != nil {
+				items[i].CanWrite = writeIn[*row.CollectionID]
 			}
 			if d.Locks != nil {
 				if l, held := d.Locks.Get(row.ID); held {

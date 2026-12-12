@@ -33,22 +33,24 @@ SELECT d.id, d.project_id, d.collection_id, d.folder,
        d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
        c.name AS project_name,
-       CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-           SELECT 1 FROM project_permissions cp
-           JOIN user_roles ur ON ur.role_id = cp.role_id
-           WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_write = 1
-       ) AS INTEGER) AS can_write
+       CAST(c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = ?1 AND pp.project_id = c.id), 0) >= 3 AS INTEGER) AS can_write
 FROM documents d
 JOIN projects c ON c.id = d.project_id
 LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.archived_at IS NOT NULL
   AND (0 = CAST(?3 AS INTEGER) OR d.project_id = ?3)
-  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM project_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?1 AND cp.project_id = c.id AND cp.can_read = 1
-  ))
+  AND (c.owner_id = ?1 OR 1 = CAST(?2 AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = ?1 AND pp.project_id = c.id), 0) >= 2)
   AND (0 = CAST(?4 AS INTEGER)
        OR d.archived_at < CAST(?5 AS INTEGER)
        OR (d.archived_at = CAST(?5 AS INTEGER) AND d.id < ?4))

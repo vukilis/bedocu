@@ -36,7 +36,7 @@ export function ProjectSelect({
   const [creating, setCreating] = useState(false);
   const options = writableProjects(projects.data);
   const current = projects.data?.find((c) => c.id === value);
-  if (current && !current.can_write) options.unshift(current);
+  if (current && !current.can_write_any) options.unshift(current);
 
   return (
     <>
@@ -50,7 +50,7 @@ export function ProjectSelect({
         </SelectTrigger>
         <SelectContent position="popper" align="start">
           {options.map((c) => (
-            <SelectItem key={c.id} value={String(c.id)} disabled={!c.can_write}>
+            <SelectItem key={c.id} value={String(c.id)} disabled={!c.can_write_any}>
               {c.name}
               {c.shared && <UsersIcon aria-label="shared" className="text-muted-foreground" />}
             </SelectItem>

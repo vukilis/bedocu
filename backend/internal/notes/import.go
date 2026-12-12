@@ -120,6 +120,12 @@ type ImportInput struct {
 	// imported into one of them when its slug (or, for owned projects, its
 	// name) matches, otherwise into a new project owned by the user.
 	Writable []ImportTarget
+	// CanWriteCollection (nil = always) reports whether the user may write
+	// in an existing collection of a writable project (collection
+	// permission overrides, v2.4.0); notes bound for one they can't are
+	// reported as issues. Collections the import creates are always
+	// writable.
+	CanWriteCollection func(ctx context.Context, projectID, collectionID int64) (bool, error)
 	// Admin may import workspace templates (_templates/*.md); for other
 	// users they are reported as issues.
 	Admin bool
@@ -584,6 +590,16 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, ip *import
 		c, err := s.importCollection(ctx, ip, segs[1], st)
 		if err != nil {
 			return s.importFailed(ctx, f.Name, err, st)
+		}
+		if in.CanWriteCollection != nil {
+			ok, err := in.CanWriteCollection(ctx, cat.ID, c.ID)
+			if err != nil {
+				return fmt.Errorf("import: collection access: %w", err)
+			}
+			if !ok {
+				st.issue(f.Name, "you can't write in this collection")
+				return nil
+			}
 		}
 		p.collection, p.folder, p.dir = &c, folder, JoinDir(c.Slug, folder)
 	}

@@ -254,8 +254,7 @@ func (m *Manager) SetBinding(ctx context.Context, roleID, projectID int64, g Gra
 			return fmt.Errorf("get project: %w", err)
 		}
 		if !g.View {
-			_, err := q.DeleteProjectPermission(ctx, gen.DeleteProjectPermissionParams{RoleID: roleID, ProjectID: projectID})
-			return err
+			return deleteBinding(ctx, q, roleID, projectID)
 		}
 		return q.UpsertProjectPermission(ctx, gen.UpsertProjectPermissionParams{
 			RoleID: roleID, ProjectID: projectID, CanRead: g.Read, CanWrite: g.Write,
@@ -267,8 +266,9 @@ func (m *Manager) SetBinding(ctx context.Context, roleID, projectID int64, g Gra
 	return nil
 }
 
-// DeleteBinding removes a role-project binding. Missing bindings are not an
-// error (idempotent), but a missing role is (ErrRoleNotFound).
+// DeleteBinding removes a role-project binding and the role's overrides on
+// the project's collections. Missing bindings are not an error
+// (idempotent), but a missing role is (ErrRoleNotFound).
 func (m *Manager) DeleteBinding(ctx context.Context, roleID, projectID int64) error {
 	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
@@ -277,11 +277,22 @@ func (m *Manager) DeleteBinding(ctx context.Context, roleID, projectID int64) er
 			}
 			return fmt.Errorf("get role: %w", err)
 		}
-		_, err := q.DeleteProjectPermission(ctx, gen.DeleteProjectPermissionParams{RoleID: roleID, ProjectID: projectID})
-		return err
+		return deleteBinding(ctx, q, roleID, projectID)
 	})
 	if err != nil {
 		return fmt.Errorf("rbac: delete binding: %w", err)
+	}
+	return nil
+}
+
+// deleteBinding removes a binding and, in the same transaction, the role's
+// collection overrides in that project (they only count through it).
+func deleteBinding(ctx context.Context, q *gen.Queries, roleID, projectID int64) error {
+	if _, err := q.DeleteProjectPermission(ctx, gen.DeleteProjectPermissionParams{RoleID: roleID, ProjectID: projectID}); err != nil {
+		return fmt.Errorf("delete binding: %w", err)
+	}
+	if err := q.DeleteRoleCollectionPermissions(ctx, gen.DeleteRoleCollectionPermissionsParams{RoleID: roleID, ProjectID: projectID}); err != nil {
+		return fmt.Errorf("delete overrides: %w", err)
 	}
 	return nil
 }

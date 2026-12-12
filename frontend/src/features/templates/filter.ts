@@ -11,7 +11,8 @@ export function filterTemplates(list: readonly Template[], query: string): Templ
   });
 }
 
-function fold(s: string): string {
+/** Lowercases and strips accents (đ → d) for case- and accent-insensitive matching. */
+export function fold(s: string): string {
   return s
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

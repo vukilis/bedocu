@@ -75,3 +75,53 @@ SET can_read = excluded.can_read, can_write = excluded.can_write;
 
 -- name: DeleteProjectPermission :execrows
 DELETE FROM project_permissions WHERE role_id = ? AND project_id = ?;
+
+-- name: DeleteRoleCollectionPermissions :exec
+-- A role's project binding went: its overrides on that project's collections
+-- go with it (they only count through the binding).
+DELETE FROM collection_permissions
+WHERE role_id = sqlc.arg(role_id)
+  AND collection_id IN (SELECT id FROM collections WHERE project_id = sqlc.arg(project_id));
+
+-- name: ListProjectBindings :many
+-- The role bindings of one project (index project_permissions_project_id),
+-- by role name, for the permissions side panel.
+SELECT pp.role_id, r.name AS role_name, pp.can_read, pp.can_write
+FROM project_permissions pp
+JOIN roles r ON r.id = pp.role_id
+WHERE pp.project_id = sqlc.arg(project_id)
+ORDER BY r.name, r.id;
+
+-- name: ListBindableRoles :many
+-- Roles that may be bound to a project: every role but the built-in admin
+-- (which already has full access), by name.
+SELECT id, name FROM roles WHERE id <> 1 ORDER BY name, id;
+
+-- name: GetProjectPermission :one
+SELECT * FROM project_permissions WHERE role_id = sqlc.arg(role_id) AND project_id = sqlc.arg(project_id);
+
+-- name: ListCollectionOverrides :many
+-- The overrides of one collection (index collection_permissions_collection_id),
+-- by role name.
+SELECT cp.role_id, r.name AS role_name, cp.can_read, cp.can_write
+FROM collection_permissions cp
+JOIN roles r ON r.id = cp.role_id
+WHERE cp.collection_id = sqlc.arg(collection_id)
+ORDER BY r.name, r.id;
+
+-- name: GetCollectionPermission :one
+SELECT * FROM collection_permissions WHERE role_id = sqlc.arg(role_id) AND collection_id = sqlc.arg(collection_id);
+
+-- name: UpsertCollectionPermission :exec
+-- The row itself is view; can_read = can_write = 0 is a view-only override.
+INSERT INTO collection_permissions (role_id, collection_id, can_read, can_write)
+VALUES (sqlc.arg(role_id), sqlc.arg(collection_id), sqlc.arg(can_read), sqlc.arg(can_write))
+ON CONFLICT (role_id, collection_id) DO UPDATE
+SET can_read = excluded.can_read, can_write = excluded.can_write;
+
+-- name: DeleteCollectionPermission :execrows
+DELETE FROM collection_permissions WHERE role_id = sqlc.arg(role_id) AND collection_id = sqlc.arg(collection_id);
+
+-- name: DeleteCollectionPermissions :exec
+-- Every override of a collection (it moved to another project).
+DELETE FROM collection_permissions WHERE collection_id = sqlc.arg(collection_id);

@@ -49,6 +49,33 @@ func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (Role, e
 	return i, err
 }
 
+const deleteCollectionPermission = `-- name: DeleteCollectionPermission :execrows
+DELETE FROM collection_permissions WHERE role_id = ?1 AND collection_id = ?2
+`
+
+type DeleteCollectionPermissionParams struct {
+	RoleID       int64 `json:"role_id"`
+	CollectionID int64 `json:"collection_id"`
+}
+
+func (q *Queries) DeleteCollectionPermission(ctx context.Context, arg DeleteCollectionPermissionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCollectionPermission, arg.RoleID, arg.CollectionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteCollectionPermissions = `-- name: DeleteCollectionPermissions :exec
+DELETE FROM collection_permissions WHERE collection_id = ?1
+`
+
+// Every override of a collection (it moved to another project).
+func (q *Queries) DeleteCollectionPermissions(ctx context.Context, collectionID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteCollectionPermissions, collectionID)
+	return err
+}
+
 const deleteProjectPermission = `-- name: DeleteProjectPermission :execrows
 DELETE FROM project_permissions WHERE role_id = ? AND project_id = ?
 `
@@ -78,6 +105,24 @@ func (q *Queries) DeleteRole(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected()
 }
 
+const deleteRoleCollectionPermissions = `-- name: DeleteRoleCollectionPermissions :exec
+DELETE FROM collection_permissions
+WHERE role_id = ?1
+  AND collection_id IN (SELECT id FROM collections WHERE project_id = ?2)
+`
+
+type DeleteRoleCollectionPermissionsParams struct {
+	RoleID    int64 `json:"role_id"`
+	ProjectID int64 `json:"project_id"`
+}
+
+// A role's project binding went: its overrides on that project's collections
+// go with it (they only count through the binding).
+func (q *Queries) DeleteRoleCollectionPermissions(ctx context.Context, arg DeleteRoleCollectionPermissionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteRoleCollectionPermissions, arg.RoleID, arg.ProjectID)
+	return err
+}
+
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
 DELETE FROM user_roles WHERE user_id = ?
 `
@@ -85,6 +130,48 @@ DELETE FROM user_roles WHERE user_id = ?
 func (q *Queries) DeleteUserRoles(ctx context.Context, userID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteUserRoles, userID)
 	return err
+}
+
+const getCollectionPermission = `-- name: GetCollectionPermission :one
+SELECT role_id, collection_id, can_read, can_write FROM collection_permissions WHERE role_id = ?1 AND collection_id = ?2
+`
+
+type GetCollectionPermissionParams struct {
+	RoleID       int64 `json:"role_id"`
+	CollectionID int64 `json:"collection_id"`
+}
+
+func (q *Queries) GetCollectionPermission(ctx context.Context, arg GetCollectionPermissionParams) (CollectionPermission, error) {
+	row := q.db.QueryRowContext(ctx, getCollectionPermission, arg.RoleID, arg.CollectionID)
+	var i CollectionPermission
+	err := row.Scan(
+		&i.RoleID,
+		&i.CollectionID,
+		&i.CanRead,
+		&i.CanWrite,
+	)
+	return i, err
+}
+
+const getProjectPermission = `-- name: GetProjectPermission :one
+SELECT role_id, project_id, can_read, can_write FROM project_permissions WHERE role_id = ?1 AND project_id = ?2
+`
+
+type GetProjectPermissionParams struct {
+	RoleID    int64 `json:"role_id"`
+	ProjectID int64 `json:"project_id"`
+}
+
+func (q *Queries) GetProjectPermission(ctx context.Context, arg GetProjectPermissionParams) (ProjectPermission, error) {
+	row := q.db.QueryRowContext(ctx, getProjectPermission, arg.RoleID, arg.ProjectID)
+	var i ProjectPermission
+	err := row.Scan(
+		&i.RoleID,
+		&i.ProjectID,
+		&i.CanRead,
+		&i.CanWrite,
+	)
+	return i, err
 }
 
 const getRole = `-- name: GetRole :one
@@ -127,6 +214,130 @@ func (q *Queries) GetRoleByName(ctx context.Context, name string) (Role, error) 
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listBindableRoles = `-- name: ListBindableRoles :many
+SELECT id, name FROM roles WHERE id <> 1 ORDER BY name, id
+`
+
+type ListBindableRolesRow struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// Roles that may be bound to a project: every role but the built-in admin
+// (which already has full access), by name.
+func (q *Queries) ListBindableRoles(ctx context.Context) ([]ListBindableRolesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBindableRoles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBindableRolesRow{}
+	for rows.Next() {
+		var i ListBindableRolesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCollectionOverrides = `-- name: ListCollectionOverrides :many
+SELECT cp.role_id, r.name AS role_name, cp.can_read, cp.can_write
+FROM collection_permissions cp
+JOIN roles r ON r.id = cp.role_id
+WHERE cp.collection_id = ?1
+ORDER BY r.name, r.id
+`
+
+type ListCollectionOverridesRow struct {
+	RoleID   int64  `json:"role_id"`
+	RoleName string `json:"role_name"`
+	CanRead  bool   `json:"can_read"`
+	CanWrite bool   `json:"can_write"`
+}
+
+// The overrides of one collection (index collection_permissions_collection_id),
+// by role name.
+func (q *Queries) ListCollectionOverrides(ctx context.Context, collectionID int64) ([]ListCollectionOverridesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCollectionOverrides, collectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCollectionOverridesRow{}
+	for rows.Next() {
+		var i ListCollectionOverridesRow
+		if err := rows.Scan(
+			&i.RoleID,
+			&i.RoleName,
+			&i.CanRead,
+			&i.CanWrite,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectBindings = `-- name: ListProjectBindings :many
+SELECT pp.role_id, r.name AS role_name, pp.can_read, pp.can_write
+FROM project_permissions pp
+JOIN roles r ON r.id = pp.role_id
+WHERE pp.project_id = ?1
+ORDER BY r.name, r.id
+`
+
+type ListProjectBindingsRow struct {
+	RoleID   int64  `json:"role_id"`
+	RoleName string `json:"role_name"`
+	CanRead  bool   `json:"can_read"`
+	CanWrite bool   `json:"can_write"`
+}
+
+// The role bindings of one project (index project_permissions_project_id),
+// by role name, for the permissions side panel.
+func (q *Queries) ListProjectBindings(ctx context.Context, projectID int64) ([]ListProjectBindingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectBindings, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectBindingsRow{}
+	for rows.Next() {
+		var i ListProjectBindingsRow
+		if err := rows.Scan(
+			&i.RoleID,
+			&i.RoleName,
+			&i.CanRead,
+			&i.CanWrite,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRoleBindings = `-- name: ListRoleBindings :many
@@ -352,6 +563,31 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const upsertCollectionPermission = `-- name: UpsertCollectionPermission :exec
+INSERT INTO collection_permissions (role_id, collection_id, can_read, can_write)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (role_id, collection_id) DO UPDATE
+SET can_read = excluded.can_read, can_write = excluded.can_write
+`
+
+type UpsertCollectionPermissionParams struct {
+	RoleID       int64 `json:"role_id"`
+	CollectionID int64 `json:"collection_id"`
+	CanRead      bool  `json:"can_read"`
+	CanWrite     bool  `json:"can_write"`
+}
+
+// The row itself is view; can_read = can_write = 0 is a view-only override.
+func (q *Queries) UpsertCollectionPermission(ctx context.Context, arg UpsertCollectionPermissionParams) error {
+	_, err := q.db.ExecContext(ctx, upsertCollectionPermission,
+		arg.RoleID,
+		arg.CollectionID,
+		arg.CanRead,
+		arg.CanWrite,
+	)
+	return err
 }
 
 const upsertProjectPermission = `-- name: UpsertProjectPermission :exec

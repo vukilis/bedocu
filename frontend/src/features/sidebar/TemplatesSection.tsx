@@ -251,7 +251,7 @@ function TemplateRowMenu({
   );
 }
 
-function DeleteTemplateDialog({
+export function DeleteTemplateDialog({
   template: t,
   open,
   onOpenChange,

@@ -1,5 +1,5 @@
 // Pure logic of the note location picker (project → collection → folder).
-import type { DocumentLocation } from "@/lib/api/types";
+import type { Collection, DocumentLocation, Project } from "@/lib/api/types";
 
 /**
  * A location being picked: like DocumentLocation, but the project may not be
@@ -65,4 +65,20 @@ export function folderSuggestions(
     for (let i = 1; i <= parts.length; i++) all.add(parts.slice(0, i).join("/"));
   }
   return [...all].sort();
+}
+
+/**
+ * Can the user write at a location? The project root follows the project's
+ * flag; a collection (and its folders) its own effective flag, which a
+ * collection override may narrow or widen. A collection not in the list
+ * (not loaded yet) falls back to the project's.
+ */
+export function canWriteAt(
+  project: Pick<Project, "can_write"> | undefined,
+  collections: readonly Pick<Collection, "id" | "can_write">[] | undefined,
+  collectionId: number | null,
+): boolean {
+  if (!project) return false;
+  if (collectionId === null) return project.can_write;
+  return collections?.find((c) => c.id === collectionId)?.can_write ?? project.can_write;
 }

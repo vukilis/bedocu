@@ -4,7 +4,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PageTitle } from "@/features/topnav/slot";
 import { isApiError } from "@/lib/api/client";
 import { useDocument, viewOnlyDocument } from "@/lib/api/documents";
-import { useProjects } from "@/lib/api/projects";
 import { DocumentEditor } from "./DocumentEditor";
 import { DocumentView } from "./DocumentView";
 import { DocumentViewOnly } from "./DocumentViewOnly";
@@ -53,7 +52,6 @@ export function DocumentScreen({
   onEdit: () => void;
 }) {
   const doc = useDocument(id);
-  const projects = useProjects();
 
   if (doc.isPending) return <DocumentSkeleton />;
   if (doc.isError) {
@@ -61,8 +59,8 @@ export function DocumentScreen({
     if (viewOnly) return <DocumentViewOnly doc={viewOnly} />;
     return <DocumentNotFound error={!(isApiError(doc.error) && doc.error.status === 404)} />;
   }
-  const project = projects.data?.find((c) => c.id === doc.data.project_id);
-  const readOnly = projects.isSuccess && !project?.can_write;
+  // Effective access at the note's location (a collection override may differ from the project).
+  const readOnly = !doc.data.can_write;
   if (!edit || readOnly) return <DocumentView doc={doc.data} onEdit={onEdit} />;
   // Keyed by id: switching notes starts from that note's server state.
   return <DocumentEditor key={doc.data.id} doc={doc.data} />;

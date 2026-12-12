@@ -18,14 +18,14 @@ export function useProjects() {
   return useQuery(projectsQueryOptions);
 }
 
-/** Projects whose content the user can read (view-only ones left out). */
+/** Projects with content the user can read somewhere (root or a collection). */
 export function readableProjects(projects: readonly Project[] | undefined): Project[] {
-  return (projects ?? []).filter((c) => c.can_read);
+  return (projects ?? []).filter((c) => c.can_read_any);
 }
 
-/** Projects the user can create/edit documents in (owned + role can_write). */
+/** Projects the user can create/edit documents in somewhere (root or a collection). */
 export function writableProjects(projects: readonly Project[] | undefined): Project[] {
-  return (projects ?? []).filter((c) => c.can_write);
+  return (projects ?? []).filter((c) => c.can_write_any);
 }
 
 /** Fetches every page of a project's (non-archived) documents, sorted by title. */
@@ -80,6 +80,27 @@ export function useRenameProject() {
     onSuccess: (renamed) => {
       qc.setQueryData<Project[]>(queryKeys.projects, (old) =>
         old?.map((c) => (c.id === renamed.id ? renamed : c)),
+      );
+      return qc.invalidateQueries({ queryKey: queryKeys.projects });
+    },
+  });
+}
+
+/** Icon and color of a project or collection ("" = default). */
+export interface Appearance {
+  icon?: string;
+  color?: string;
+}
+
+/** Changes a project's icon and/or color (owner or admin). */
+export function useUpdateProjectAppearance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number } & Appearance) =>
+      api.patch<Project>(`projects/${id}`, body),
+    onSuccess: (updated) => {
+      qc.setQueryData<Project[]>(queryKeys.projects, (old) =>
+        old?.map((c) => (c.id === updated.id ? updated : c)),
       );
       return qc.invalidateQueries({ queryKey: queryKeys.projects });
     },

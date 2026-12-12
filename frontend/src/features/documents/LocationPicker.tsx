@@ -1,3 +1,4 @@
+import CircleOffIcon from "lucide-react/icons/circle-off";
 import PlusIcon from "lucide-react/icons/plus";
 import { useId, useMemo, useState } from "react";
 import { Label } from "@/components/ui/label";
@@ -31,13 +32,13 @@ export interface LocationPickerClasses {
 }
 
 /**
- * Where a note goes: project → collection ("— Project root —" or one of the
+ * Where a note goes: project → collection ("No collection", i.e. the project root, or one of the
  * project's collections) → folder inside the collection. Changing the
  * project resets the collection and folder; changing the collection resets
  * the folder; the folder needs a collection (location.ts holds the rules).
  * "+ New collection…" (writable projects) creates one and selects it.
  * Renders three label + control fields as siblings. requireCollection
- * drops the "— Project root —" choice (e.g. moving a folder, which lives
+ * drops the "No collection" choice (e.g. moving a folder, which lives
  * only inside a collection); folderLabel renames the folder field.
  */
 export function LocationPicker({
@@ -103,10 +104,19 @@ export function LocationPicker({
             <SelectValue placeholder={loading ? "Loading…" : "Choose a collection"} />
           </SelectTrigger>
           <SelectContent position="popper" align="start">
-            {!requireCollection && <SelectItem value={ROOT}>— Project root —</SelectItem>}
+            {!requireCollection && (
+              <SelectItem value={ROOT} disabled={!writable && value.collection_id !== null}>
+                <CircleOffIcon className="text-muted-foreground" /> No collection
+              </SelectItem>
+            )}
             {!requireCollection && sorted.length > 0 && <SelectSeparator />}
             {sorted.map((c) => (
-              <SelectItem key={c.id} value={String(c.id)}>
+              // Collections the user can't write (an override) can't be picked, unless current.
+              <SelectItem
+                key={c.id}
+                value={String(c.id)}
+                disabled={!c.can_write && c.id !== value.collection_id}
+              >
                 {c.name}
               </SelectItem>
             ))}

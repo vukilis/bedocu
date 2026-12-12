@@ -361,6 +361,17 @@ func (s *Service) RenameProject(ctx context.Context, id int64, name string) (gen
 	return c, nil
 }
 
+// SetProjectAppearance sets a project's icon and color (validated by the
+// caller; empty = default).
+func (s *Service) SetProjectAppearance(ctx context.Context, id int64, icon, color string) error {
+	if err := s.db.Write.SetProjectAppearance(ctx, gen.SetProjectAppearanceParams{
+		Icon: icon, Color: color, Now: s.now().UnixMilli(), ID: id,
+	}); err != nil {
+		return fmt.Errorf("set project appearance: %w", err)
+	}
+	return nil
+}
+
 // DeleteProject deletes an empty project and its (empty) directories.
 func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 	s.mu.Lock()

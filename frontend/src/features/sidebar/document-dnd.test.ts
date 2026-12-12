@@ -81,6 +81,7 @@ describe("handlesDrag / canDropItem", () => {
       version: 1,
       updated_at: 0,
       updated_by: null,
+      can_write: true,
     } satisfies DocumentSummary,
   };
   const collection: Dragged = {
@@ -92,6 +93,8 @@ describe("handlesDrag / canDropItem", () => {
       slug: "guide",
       icon: "",
       color: "",
+      can_read: true,
+      can_write: true,
       position: 0,
       created_at: 0,
       updated_at: 0,

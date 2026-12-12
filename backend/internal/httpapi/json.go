@@ -49,6 +49,10 @@ const (
 	CodeTemplateNameTaken = "template_name_taken" // 409: the workspace or project already has a template with this name
 	CodeInvalidName       = "invalid_name"        // 400: custom emoji name not [a-z0-9_+-]{1,32}
 	CodeEmojiNameTaken    = "emoji_name_taken"    // 409: a custom emoji with this name exists
+
+	CodeInvalidIcon  = "invalid_icon"   // 400: project/collection icon not [a-z0-9-]{0,48}
+	CodeInvalidColor = "invalid_color"  // 400: project/collection color not in the palette
+	CodeRoleNotBound = "role_not_bound" // 400: collection override for a role without a project binding
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

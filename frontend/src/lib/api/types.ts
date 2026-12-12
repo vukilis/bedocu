@@ -34,7 +34,10 @@ export type ErrorCode =
   | "document_locked"
   | "template_name_taken"
   | "invalid_name"
-  | "emoji_name_taken";
+  | "emoji_name_taken"
+  | "invalid_icon"
+  | "invalid_color"
+  | "role_not_bound";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -163,14 +166,22 @@ export interface Project {
   owned: boolean;
   /** Visible through a role, not owned. */
   shared: boolean;
-  /** Can read document content; false = view-only (titles, no content). */
+  /** Can read document content at the project root; false = view-only there. */
   can_read: boolean;
-  /** Can create/edit documents in it. */
+  /** Can create/edit documents at the project root (and manage collections). */
   can_write: boolean;
-  /** Can rename/delete it (owner or admin). */
+  /** Can read at the root or in at least one collection (collection overrides). */
+  can_read_any: boolean;
+  /** Can write at the root or in at least one collection (collection overrides). */
+  can_write_any: boolean;
+  /** Can rename/delete it and manage its permissions and appearance (owner or admin). */
   can_manage: boolean;
   /** Non-archived documents. */
   document_count: number;
+  /** Lucide icon name ("" = default). */
+  icon: string;
+  /** Palette color name ("" = default), see LocationColor. */
+  color: string;
 }
 
 /** POST /api/v1/collections/{id}/folders/rename response (Go: httpapi.RenameFolderResponse). */
@@ -200,6 +211,10 @@ export interface Collection {
   icon: string;
   /** "" = default. */
   color: string;
+  /** The caller can read content in it (effective: project binding or a collection override). */
+  can_read: boolean;
+  /** The caller can create/edit notes in it (effective). */
+  can_write: boolean;
   /** Display order inside the project. */
   position: number;
   created_at: number;
@@ -250,6 +265,8 @@ export interface DocumentSummary {
   updated_by: UserRef | null;
   /** Who holds the edit lock (project document lists only; absent when nobody is editing). */
   editing?: UserRef;
+  /** The caller can edit the note (effective access at its location). */
+  can_write: boolean;
 }
 
 /** GET /api/v1/documents/{id} (Go: httpapi.DocumentResponse). */
@@ -259,6 +276,8 @@ export interface Document extends DocumentSummary {
   created_by: UserRef | null;
   /** The file is missing on disk (found by startup reconcile); content is "". */
   missing: boolean;
+  /** The caller can read the note's content (effective access at its location). */
+  can_read?: boolean;
 }
 
 /** POST /api/v1/documents body. */
@@ -610,6 +629,40 @@ export interface RoleBinding {
   can_view: boolean;
   can_read: boolean;
   can_write: boolean;
+}
+
+/** Access level of a role at a project or collection (view < read < write). */
+export type AccessLevel = "view" | "read" | "write";
+
+/** A role's access on a project, or its override on a collection (Go: httpapi.PermissionBinding). */
+export interface PermissionBinding {
+  role_id: number;
+  role_name: string;
+  access: AccessLevel;
+}
+
+/** A role that may be bound (Go: httpapi.PermissionRole). */
+export interface PermissionRole {
+  id: number;
+  name: string;
+}
+
+/** GET/PUT/DELETE /api/v1/projects/{id}/permissions[/{role_id}]. */
+export interface ProjectPermissions {
+  /** Sorted by role name. */
+  bindings: PermissionBinding[];
+  /** Roles that may be bound, sorted by name. */
+  roles: PermissionRole[];
+}
+
+/** GET/PUT/DELETE /api/v1/collections/{id}/permissions[/{role_id}]. */
+export interface CollectionPermissions {
+  /** The project's bindings. */
+  inherited: PermissionBinding[];
+  /** Overrides on this collection (only for roles bound to the project). */
+  overrides: PermissionBinding[];
+  /** Roles bound to the project: the ones an override can target. */
+  roles: PermissionRole[];
 }
 
 /** GET /api/v1/admin/roles item (Go: httpapi.RoleResponse). */

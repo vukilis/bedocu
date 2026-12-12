@@ -34,6 +34,12 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "An emoji with this name already exists.";
     case "invalid_name":
       return "Use 1–32 lowercase letters, digits, _ + or -.";
+    case "role_not_bound":
+      return "Bind the role to the project first; an override only refines a project binding.";
+    case "invalid_icon":
+      return "This icon can't be used.";
+    case "invalid_color":
+      return "This color can't be used.";
     case "share_exists":
       return "This note already has a public link.";
     case "too_many_requests":

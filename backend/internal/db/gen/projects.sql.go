@@ -211,3 +211,24 @@ func (q *Queries) ReplaceProjectPathPrefix(ctx context.Context, arg ReplaceProje
 	_, err := q.db.ExecContext(ctx, replaceProjectPathPrefix, arg.NewPrefix, arg.OldPrefix, arg.ProjectID)
 	return err
 }
+
+const setProjectAppearance = `-- name: SetProjectAppearance :exec
+UPDATE projects SET icon = ?1, color = ?2, updated_at = ?3 WHERE id = ?4
+`
+
+type SetProjectAppearanceParams struct {
+	Icon  string `json:"icon"`
+	Color string `json:"color"`
+	Now   int64  `json:"now"`
+	ID    int64  `json:"id"`
+}
+
+func (q *Queries) SetProjectAppearance(ctx context.Context, arg SetProjectAppearanceParams) error {
+	_, err := q.db.ExecContext(ctx, setProjectAppearance,
+		arg.Icon,
+		arg.Color,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}

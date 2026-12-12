@@ -139,7 +139,7 @@ func handleRestoreVersion(d Deps) http.HandlerFunc {
 			Category: audit.CatDocument, Action: "version_restore", TargetType: "document", TargetID: audit.ID(id),
 			Meta: map[string]any{"title": doc.Title, "version_id": vid},
 		})
-		writeDocument(w, http.StatusOK, doc)
+		writeDocument(w, http.StatusOK, doc, true)
 	}
 }
 
@@ -168,6 +168,6 @@ func writeVersionConflict(w http.ResponseWriter, ce *notes.ConflictError) {
 			Code:    CodeVersionConflict,
 			Message: "the document was changed by someone else (now at version " + strconv.FormatInt(ce.Current.Version, 10) + ")",
 		},
-		Current: documentResponse(ce.Current),
+		Current: documentResponse(ce.Current, true),
 	})
 }

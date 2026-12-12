@@ -65,6 +65,7 @@ import {
   treeKeys,
 } from "./folder-tree";
 import { InlineRename } from "./InlineRename";
+import { locationColorClass, locationIcon } from "./location-icons";
 import { TypeFilterContext } from "./type-filter";
 
 interface ProjectTreeProps {
@@ -200,7 +201,10 @@ interface ProjectCtx {
   id: number;
   name: string;
   slug: string;
+  /** Write access at the project root (notes there, collections, templates). */
   writable: boolean;
+  /** Owner or admin: permissions and the project's appearance. */
+  manage: boolean;
 }
 
 /** Shows a row's "⋯" menu on hover/focus (always on touch screens, which have no hover). */
@@ -248,6 +252,7 @@ function ProjectItem({
     name: project.name,
     slug: project.slug,
     writable: project.can_write,
+    manage: project.can_manage,
   };
   const rename = useRowRename(manage);
   const renameProject = useRenameProject();
@@ -262,8 +267,15 @@ function ProjectItem({
       )}
     />
   );
+  const ProjectIcon = locationIcon(project.icon, BriefcaseIcon);
   const icon = (
-    <BriefcaseIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <ProjectIcon
+      className={cn(
+        "size-4 shrink-0",
+        locationColorClass(project.color) || "text-muted-foreground",
+      )}
+      aria-hidden="true"
+    />
   );
 
   return (
@@ -302,7 +314,7 @@ function ProjectItem({
                 <span className="sr-only">(shared by {project.owner_username})</span>
               </span>
             )}
-            {!project.can_read && (
+            {!project.can_read_any && (
               <span title="View only: titles are visible, content is not" className="shrink-0">
                 <EyeIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 <span className="sr-only">(view only)</span>
@@ -442,6 +454,7 @@ function DocumentList({
   } else {
     const rowProps = {
       project,
+      writable: project.writable,
       expanded: expanded.expanded,
       onToggle: expanded.toggle,
       onRenamed: expanded.rename,
@@ -449,7 +462,7 @@ function DocumentList({
     body = (
       <>
         {shown.docs.map((d) => (
-          <DocumentItem key={d.id} doc={d} project={project} />
+          <DocumentItem key={d.id} doc={d} slug={project.slug} />
         ))}
         {shown.collections.map((c) => (
           <CollectionItem key={c.key} node={c} {...rowProps} />
@@ -469,6 +482,11 @@ function DocumentList({
 /** What collection and folder rows share. */
 interface NodeRowProps {
   project: ProjectCtx;
+  /**
+   * Effective write access inside the collection (a collection override may
+   * narrow or widen the project's); folders inherit it.
+   */
+  writable: boolean;
   expanded: ReadonlySet<string>;
   onToggle: (key: string) => void;
   /** A folder's key changed by a rename (keeps it and its sub-folders expanded). */
@@ -535,7 +553,7 @@ function NodeContents({
         <FolderItem key={f.key} node={f} {...rest} />
       ))}
       {node.docs.map((d) => (
-        <DocumentItem key={d.id} doc={d} project={rest.project} />
+        <DocumentItem key={d.id} doc={d} slug={rest.project.slug} />
       ))}
     </>
   );
@@ -573,31 +591,46 @@ function NodeIcons({ open, icon }: { open: boolean; icon: ReactNode }) {
   );
 }
 
-function CollectionItem({ node, ...rest }: NodeRowProps & { node: CollectionNode }) {
-  const { project, expanded, onToggle } = rest;
+function CollectionItem({ node, ...props }: NodeRowProps & { node: CollectionNode }) {
+  const { project, expanded, onToggle } = props;
   const listId = useId();
   const open = expanded.has(node.key);
   const { collection } = node;
+  // Effective access inside the collection; a node known only from a note's
+  // dir (no list row yet) falls back to the project root's.
+  const writable = collection?.can_write ?? project.writable;
+  const rest = { ...props, writable };
   const drop = useDropTarget(
     {
       projectId: project.id,
       collectionId: node.collectionId,
       folder: "",
       label: `${project.name} / ${node.name}`,
-      writable: project.writable,
+      writable,
     },
     open,
     () => onToggle(node.key),
   );
-  // Anyone who can write the project manages its collections. A node
-  // known only from a note's dir (no list row yet) has no actions.
+  // Anyone who can write the project root manages its collections (rename,
+  // move, delete); notes and folders inside follow the collection's access.
+  // A node without a list row has no actions.
   const manage = project.writable && collection !== null;
+  const hasMenu = collection !== null && (manage || writable || project.manage);
   const rename = useRowRename(manage);
   const renameCollection = useRenameCollection();
-  const drag = useCollectionDrag(collection, project.writable && !rename.editing);
+  const drag = useCollectionDrag(collection, manage && !rename.editing);
   const newFolder = useNewFolder(open, () => onToggle(node.key));
+  const CollectionIcon = locationIcon(collection?.icon, LayersIcon);
   const icons = (
-    <NodeIcons open={open} icon={<LayersIcon className="size-3.5 shrink-0" aria-hidden="true" />} />
+    <NodeIcons
+      open={open}
+      icon={
+        <CollectionIcon
+          className={cn("size-3.5 shrink-0", locationColorClass(collection?.color))}
+          aria-hidden="true"
+        />
+      }
+    />
   );
   return (
     <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
@@ -621,17 +654,20 @@ function CollectionItem({ node, ...rest }: NodeRowProps & { node: CollectionNode
             aria-controls={listId}
             {...rename.rowProps(() => onToggle(node.key))}
             {...drag}
-            className={cn(nodeRowClass, "font-medium", manage && "pr-8")}
+            className={cn(nodeRowClass, "font-medium", hasMenu && "pr-8")}
           >
             {icons}
             <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
               {node.name}
             </span>
           </button>
-          {manage && (
+          {hasMenu && (
             <div className={revealRowMenu}>
               <CollectionActionsMenu
                 collection={collection}
+                canWrite={writable}
+                canManage={manage}
+                canManagePermissions={project.manage}
                 onRename={rename.start}
                 onNewFolder={newFolder.start}
               />
@@ -654,7 +690,7 @@ function CollectionItem({ node, ...rest }: NodeRowProps & { node: CollectionNode
 }
 
 function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
-  const { project, expanded, onToggle, onRenamed } = rest;
+  const { project, writable, expanded, onToggle, onRenamed } = rest;
   const listId = useId();
   const open = expanded.has(node.key);
   const Icon = open ? FolderOpenIcon : FolderIcon;
@@ -664,13 +700,13 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
       collectionId: node.collectionId,
       folder: node.folder,
       label: `${project.name} / ${node.folder}`,
-      writable: project.writable,
+      writable,
     },
     open,
     () => onToggle(node.key),
   );
-  // Folders are implicit, so anyone who can write the project may rename or move one.
-  const rename = useRowRename(project.writable);
+  // Folders are implicit, so anyone who can write the collection may rename or move one.
+  const rename = useRowRename(writable);
   const renameFolder = useRenameFolder();
   const newFolder = useNewFolder(open, () => onToggle(node.key));
   // Moving a folder another user edits a note in is refused (423).
@@ -678,7 +714,7 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
   const editor = nodeEditors(node).find((u) => u.id !== me?.id) ?? null;
   const drag = useFolderDrag(
     { projectId: project.id, collectionId: node.collectionId, folder: node.folder },
-    project.writable && !rename.editing && !editor,
+    writable && !rename.editing && !editor,
   );
   const icons = (
     <NodeIcons open={open} icon={<Icon className="size-3.5 shrink-0" aria-hidden="true" />} />
@@ -713,14 +749,14 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
             {...rename.rowProps(() => onToggle(node.key))}
             {...drag}
             title={node.folder}
-            className={cn(nodeRowClass, project.writable && "pr-8")}
+            className={cn(nodeRowClass, writable && "pr-8")}
           >
             {icons}
             <span {...rename.nameProps} className={cn("truncate", rename.nameProps.className)}>
               {node.name}
             </span>
           </button>
-          {project.writable && (
+          {writable && (
             <div className={revealRowMenu}>
               <FolderActionsMenu
                 projectId={project.id}
@@ -754,20 +790,22 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
   );
 }
 
-function DocumentItem({ doc, project }: { doc: DocumentSummary; project: ProjectCtx }) {
-  // Notes in writable projects can be dragged onto another project/folder,
-  // or moved with "Move to…" (keyboard, touch screens); not while someone
-  // else is editing them (the server would refuse with 423).
+function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
+  // Notes the user can write (effective access at their location) can be
+  // dragged onto another project/folder, or moved with "Move to…" (keyboard,
+  // touch screens); not while someone else is editing them (the server
+  // would refuse with 423).
   const editor = useOtherEditor(doc.editing);
-  const drag = useDocumentDrag(doc, project.writable && !editor);
+  const writable = doc.can_write;
+  const drag = useDocumentDrag(doc, writable && !editor);
   return (
     <li className="group/doc relative">
       <Link
-        {...documentLink(doc, project.slug)}
+        {...documentLink(doc, slug)}
         {...drag}
         className={cn(
           "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground",
-          project.writable && "pr-8",
+          writable && "pr-8",
         )}
       >
         <DocTypeIcon type={doc.type} />
@@ -779,7 +817,7 @@ function DocumentItem({ doc, project }: { doc: DocumentSummary; project: Project
           </span>
         )}
       </Link>
-      {project.writable && (
+      {writable && (
         <div className="absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity group-hover/doc:opacity-100 group-focus-within/doc:opacity-100 group-has-data-[state=open]/doc:opacity-100 pointer-coarse:opacity-100">
           <DocumentRowMenu doc={doc} editor={editor} />
         </div>
@@ -788,7 +826,7 @@ function DocumentItem({ doc, project }: { doc: DocumentSummary; project: Project
   );
 }
 
-/** "⋯" menu of a document row in a writable project: Move to… */
+/** "⋯" menu of a document row the user can write: Move to… */
 function DocumentRowMenu({ doc, editor }: { doc: DocumentSummary; editor: UserRef | null }) {
   const [moving, setMoving] = useState(false);
   const title = doc.title || "Untitled";

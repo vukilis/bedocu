@@ -9,13 +9,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useCollections } from "@/lib/api/collections";
 import { useMoveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { useProjects } from "@/lib/api/projects";
 import type { DocumentSummary } from "@/lib/api/types";
 import { LocationPicker } from "./LocationPicker";
-import { type PickedLocation, sameLocation } from "./location";
+import { canWriteAt, type PickedLocation, sameLocation } from "./location";
 
 type MovableDocument = Pick<
   DocumentSummary,
@@ -66,12 +67,14 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
   const editor = useOtherEditor(useDocumentLock(doc.id, true).data?.user);
   const title = doc.title || "Untitled";
   const target = projects.data?.find((c) => c.id === loc.project_id);
+  const collections = useCollections(loc.project_id);
+  const writable = canWriteAt(target, collections.data, loc.collection_id);
   // The server slugifies the folder; compare loosely so an unchanged place is caught.
   const unchanged = sameLocation(loc, here);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (unchanged || !target?.can_write || editor) return;
+    if (unchanged || !target || !writable || editor) return;
     move.mutate(
       {
         id: doc.id,
@@ -113,10 +116,7 @@ function MoveForm({ doc, onDone }: { doc: MovableDocument; onDone: () => void })
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          disabled={unchanged || !target?.can_write || !!editor || move.isPending}
-        >
+        <Button type="submit" disabled={unchanged || !writable || !!editor || move.isPending}>
           {move.isPending ? "Moving…" : "Move"}
         </Button>
       </DialogFooter>

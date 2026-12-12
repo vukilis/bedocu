@@ -47,3 +47,6 @@ SELECT
 SELECT u.id FROM users u
 JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = 1
 ORDER BY u.id LIMIT 1;
+
+-- name: SetProjectAppearance :exec
+UPDATE projects SET icon = sqlc.arg(icon), color = sqlc.arg(color), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id);

@@ -119,11 +119,12 @@ JOIN documents s ON s.id = l.source_id
 JOIN projects c ON c.id = s.project_id
 LEFT JOIN collections co ON co.id = s.collection_id
 WHERE t.id = ?1 AND s.id <> t.id AND s.archived_at IS NULL
-  AND (c.owner_id = ?2 OR 1 = CAST(?3 AS INTEGER) OR EXISTS (
-        SELECT 1 FROM project_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = ?2 AND cp.project_id = c.id AND cp.can_read = 1
-  ))
+  AND (c.owner_id = ?2 OR 1 = CAST(?3 AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = s.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = ?2 AND pp.project_id = c.id), 0) >= 2)
 ORDER BY s.title COLLATE NOCASE, s.id
 LIMIT ?4
 `
@@ -148,7 +149,7 @@ type ListBacklinksRow struct {
 	UpdatedAt      int64  `json:"updated_at"`
 }
 
-// Active notes that link to document_id, in projects the user can read.
+// Active notes that link to document_id, that the user can read (at their location).
 func (q *Queries) ListBacklinks(ctx context.Context, arg ListBacklinksParams) ([]ListBacklinksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBacklinks,
 		arg.DocumentID,
@@ -309,18 +310,28 @@ FROM users u, projects c
 WHERE c.id = ?1 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
-       OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
-       ))
+       OR (1 = CAST(?2 AS INTEGER) AND COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = ?3),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
+       OR (0 = CAST(?2 AS INTEGER) AND COALESCE((SELECT MAX(MAX(
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END,
+            COALESCE((SELECT MAX(CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END)
+                      FROM collection_permissions ov JOIN collections oc ON oc.id = ov.collection_id
+                      WHERE ov.role_id = pp.role_id AND oc.project_id = pp.project_id), 0)))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2))
 ORDER BY u.username
-LIMIT ?2
+LIMIT ?4
 `
 
 type ListProjectReadersParams struct {
-	ProjectID int64 `json:"project_id"`
-	Lim       int64 `json:"lim"`
+	ProjectID    int64 `json:"project_id"`
+	AtLocation   int64 `json:"at_location"`
+	CollectionID int64 `json:"collection_id"`
+	Lim          int64 `json:"lim"`
 }
 
 type ListProjectReadersRow struct {
@@ -329,9 +340,16 @@ type ListProjectReadersRow struct {
 	DisplayName string `json:"display_name"`
 }
 
-// Active users who can read the project (the @mention autocomplete).
+// Active users who can read in the project (the @mention autocomplete).
+// at_location = 1: at one location (collection_id, 0 = the project root);
+// at_location = 0: at any location (the root or any collection).
 func (q *Queries) ListProjectReaders(ctx context.Context, arg ListProjectReadersParams) ([]ListProjectReadersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listProjectReaders, arg.ProjectID, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listProjectReaders,
+		arg.ProjectID,
+		arg.AtLocation,
+		arg.CollectionID,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

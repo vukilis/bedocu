@@ -47,6 +47,9 @@ type DocumentSummary struct {
 	// Editing is who holds the note's edit lock; set only in project
 	// document lists (the sidebar), omitted when nobody is editing.
 	Editing *UserRef `json:"editing,omitempty"`
+	// CanWrite: the caller may edit, move and archive the note (write
+	// access at its location; collection overrides apply).
+	CanWrite bool `json:"can_write"`
 }
 
 // DocumentPage is the cursor-paginated document list.
@@ -63,6 +66,8 @@ type DocumentResponse struct {
 	CreatedAt int64    `json:"created_at"`
 	CreatedBy *UserRef `json:"created_by"`
 	Missing   bool     `json:"missing"` // the file is gone from disk (reconcile); content is ""
+	// CanRead is always true here (a view-only caller gets 403 view_only).
+	CanRead bool `json:"can_read"`
 }
 
 // ViewOnlyBody is the 403 body of GET /documents/{id} for a user who can see
@@ -162,6 +167,16 @@ func requestLocation(before gen.GetDocumentRow, projectID int64, coll optionalID
 	return loc, true
 }
 
+// authorizeTarget checks write at the target location of a save or move of
+// before (write at the source was checked already). Staying in the same
+// project and collection needs nothing more: folders inherit it.
+func authorizeTarget(w http.ResponseWriter, r *http.Request, d Deps, before gen.GetDocumentRow, loc notes.Location) bool {
+	if loc.ProjectID == before.ProjectID && sameCollection(loc.CollectionID, before.CollectionID) {
+		return true
+	}
+	return authorizeAt(w, r, d, rbac.Write, loc.ProjectID, loc.CollectionID)
+}
+
 func sameCollection(a, b *int64) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -174,17 +189,21 @@ func sameCollection(a, b *int64) bool {
 // generous; the service enforces the real limit (notes.max_document_mb).
 func maxDocumentBody(svc *notes.Service) int64 { return 4*svc.MaxContentBytes() + 16<<10 }
 
-func documentResponse(doc notes.Document) DocumentResponse {
+// documentResponse is doc for a caller who can read it; canWrite is their
+// write access at its location (true after any write they just made).
+func documentResponse(doc notes.Document, canWrite bool) DocumentResponse {
 	return DocumentResponse{
 		DocumentSummary: DocumentSummary{
 			ID: doc.ID, ProjectID: doc.ProjectID, CollectionID: doc.CollectionID, Folder: doc.Folder, Dir: doc.Dir,
 			Title: doc.Title, Slug: doc.Slug, Type: doc.Type, Version: doc.Version,
 			UpdatedAt: doc.UpdatedAt, UpdatedBy: userRef(doc.UpdatedBy, doc.UpdatedByUsername),
+			CanWrite: canWrite,
 		},
 		Content:   doc.Content,
 		CreatedAt: doc.CreatedAt,
 		CreatedBy: userRef(doc.CreatedBy, doc.CreatedByUsername),
 		Missing:   doc.Missing,
+		CanRead:   true,
 	}
 }
 
@@ -199,11 +218,11 @@ func parseDocType(w http.ResponseWriter, s string) (notes.DocType, bool) {
 	return t, true
 }
 
-func writeDocument(w http.ResponseWriter, status int, doc notes.Document) {
+func writeDocument(w http.ResponseWriter, status int, doc notes.Document, canWrite bool) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("ETag", `"`+strconv.FormatInt(doc.Version, 10)+`"`)
-	WriteJSON(w, status, documentResponse(doc))
+	WriteJSON(w, status, documentResponse(doc, canWrite))
 }
 
 func registerDocumentRoutes(api *http.ServeMux, d Deps) {
@@ -215,8 +234,9 @@ func registerDocumentRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("DELETE /api/v1/documents/{id}", handleArchiveDocument(d))
 }
 
-// authorizeDocument loads document id's metadata and checks act on its
-// project. Missing, archived and hidden documents are all 404.
+// authorizeDocument loads document id's metadata and checks act at its
+// location (project root or collection; overrides apply). Missing, archived
+// and hidden documents are all 404.
 func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (id int64, meta gen.GetDocumentRow, ok bool) {
 	id, ok = pathID(w, r)
 	if !ok {
@@ -227,7 +247,7 @@ func authorizeDocument(w http.ResponseWriter, r *http.Request, d Deps, act rbac.
 		writeNotesError(w, r, d, "load document", err)
 		return 0, meta, false
 	}
-	if !authorize(w, r, d, act, meta.ProjectID) {
+	if !authorizeAt(w, r, d, act, meta.ProjectID, meta.CollectionID) {
 		return 0, meta, false
 	}
 	return id, meta, true
@@ -272,10 +292,12 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if ok, err := d.RBAC.Can(r.Context(), auth.UserFromContext(r.Context()), rbac.Read, meta.ProjectID); err != nil {
+		a, err := d.RBAC.AccessAt(r.Context(), auth.UserFromContext(r.Context()), meta.ProjectID, meta.CollectionID)
+		if err != nil {
 			internalError(w, r, d, "rbac", err)
 			return
-		} else if !ok {
+		}
+		if !a.Read {
 			w.Header().Set("Cache-Control", "no-store")
 			WriteJSON(w, http.StatusForbidden, ViewOnlyBody{
 				Error: ErrorDetail{Code: CodeViewOnly, Message: "you can see this document but not its content"},
@@ -292,11 +314,11 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 			writeNotesError(w, r, d, "get document", err)
 			return
 		}
-		writeDocument(w, http.StatusOK, doc)
+		writeDocument(w, http.StatusOK, doc, a.Write)
 	}
 }
 
-// POST /api/v1/documents: requires write on the project.
+// POST /api/v1/documents: requires write at the target location.
 func handleCreateDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req CreateDocumentRequest
@@ -311,7 +333,7 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if !authorize(w, r, d, rbac.Write, req.ProjectID) {
+		if !authorizeAt(w, r, d, rbac.Write, req.ProjectID, req.CollectionID) {
 			return
 		}
 		if req.TemplateID < 0 {
@@ -344,7 +366,7 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
 			Meta: meta,
 		})
-		writeDocument(w, http.StatusCreated, doc)
+		writeDocument(w, http.StatusCreated, doc, true)
 	}
 }
 
@@ -357,8 +379,8 @@ func parseIfMatch(v string) (int64, bool) {
 	return n, err == nil && n > 0
 }
 
-// PUT /api/v1/documents/{id} with If-Match: <version>. Requires write on the
-// document's project and, when moving, on the target project.
+// PUT /api/v1/documents/{id} with If-Match: <version>. Requires write at the
+// document's location and, when moving, at the target location.
 // ?autosave=1 applies the version_interval rule to the version snapshot.
 func handleUpdateDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -384,7 +406,8 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 				return
 			}
 		}
-		if req.ProjectID != fromProject && !authorize(w, r, d, rbac.Write, req.ProjectID) {
+		loc, moving := requestLocation(before, req.ProjectID, req.CollectionID, req.Folder)
+		if moving && !authorizeTarget(w, r, d, before, loc) {
 			return
 		}
 		if !checkLock(w, r, d, id) {
@@ -394,7 +417,7 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		autosave := r.URL.Query().Get("autosave")
 		isAutosave := autosave == "1" || autosave == "true"
 		in := notes.UpdateInput{Title: req.Title, Content: req.Content, Type: typ, Autosave: isAutosave}
-		if loc, ok := requestLocation(before, req.ProjectID, req.CollectionID, req.Folder); ok {
+		if moving {
 			in.Location = &loc
 		}
 		doc, err := d.Notes.UpdateDocument(r.Context(), u.ID, id, version, in)
@@ -408,13 +431,14 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 			return
 		}
 		logDocumentUpdate(d, r, before, doc, isAutosave)
-		writeDocument(w, http.StatusOK, doc)
+		writeDocument(w, http.StatusOK, doc, true)
 	}
 }
 
 // POST /api/v1/documents/{id}/move with If-Match: <version>: moves the
 // document to another project and/or folder without sending its content
-// (sidebar drag and drop). Requires write on both projects.
+// (sidebar drag and drop). Requires write at the source and the target
+// location.
 func handleMoveDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		version, ok := requireIfMatch(w, r)
@@ -432,14 +456,14 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 		if req.ProjectID <= 0 {
 			req.ProjectID = before.ProjectID
 		}
-		if req.ProjectID != before.ProjectID && !authorize(w, r, d, rbac.Write, req.ProjectID) {
+		loc, _ := requestLocation(before, req.ProjectID, req.CollectionID, &req.Folder)
+		if !authorizeTarget(w, r, d, before, loc) {
 			return
 		}
 		if !checkLock(w, r, d, id) {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		loc, _ := requestLocation(before, req.ProjectID, req.CollectionID, &req.Folder)
 		doc, err := d.Notes.MoveDocument(r.Context(), u.ID, id, version, loc)
 		var ce *notes.ConflictError
 		if errors.As(err, &ce) {
@@ -451,11 +475,11 @@ func handleMoveDocument(d Deps) http.HandlerFunc {
 			return
 		}
 		logDocumentUpdate(d, r, before, doc, false)
-		writeDocument(w, http.StatusOK, doc)
+		writeDocument(w, http.StatusOK, doc, true)
 	}
 }
 
-// DELETE /api/v1/documents/{id}: archive (requires write on the project).
+// DELETE /api/v1/documents/{id}: archive (requires write at its location).
 func handleArchiveDocument(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, meta, ok := authorizeDocument(w, r, d, rbac.Write)

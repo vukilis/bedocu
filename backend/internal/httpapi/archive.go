@@ -56,7 +56,9 @@ func listQuery(w http.ResponseWriter, r *http.Request, d Deps) (projectID int64,
 			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return 0, "", 0, false
 		}
-		if !authorize(w, r, d, rbac.Read, n) {
+		// Read somewhere in the project is enough: the list query applies
+		// the per-location rule to each archived note.
+		if !authorizeAnywhere(w, r, d, rbac.Read, n) {
 			return 0, "", 0, false
 		}
 		projectID = n
@@ -103,8 +105,8 @@ func writePage[T any](w http.ResponseWriter, items []T, next string) {
 	WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
 }
 
-// authorizeArchived loads archived document id and checks act on its
-// project. Missing, active and hidden documents are all 404.
+// authorizeArchived loads archived document id and checks act at its
+// location. Missing, active and hidden documents are all 404.
 func authorizeArchived(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (meta gen.GetDocumentRow, ok bool) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -115,7 +117,7 @@ func authorizeArchived(w http.ResponseWriter, r *http.Request, d Deps, act rbac.
 		writeNotesError(w, r, d, "load archived document", err)
 		return meta, false
 	}
-	return meta, authorize(w, r, d, act, meta.ProjectID)
+	return meta, authorizeAt(w, r, d, act, meta.ProjectID, meta.CollectionID)
 }
 
 // POST /api/v1/archive/{id}/restore: requires write on the project. Answers
@@ -135,7 +137,7 @@ func handleRestoreDocument(d Deps) http.HandlerFunc {
 			Category: audit.CatDocument, Action: "restore", TargetType: "document", TargetID: audit.ID(doc.ID),
 			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "collection_id": doc.CollectionID, "folder": doc.Folder},
 		})
-		writeDocument(w, http.StatusOK, doc)
+		writeDocument(w, http.StatusOK, doc, true)
 	}
 }
 

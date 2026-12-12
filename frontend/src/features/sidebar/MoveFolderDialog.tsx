@@ -80,7 +80,10 @@ function MoveFolderForm({
           { collectionId: loc.collection_id, folder: parent },
         );
   const ready =
-    target?.can_write === true && loc.collection_id !== null && problem === null && !editor;
+    targetCollection?.can_write === true &&
+    loc.collection_id !== null &&
+    problem === null &&
+    !editor;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

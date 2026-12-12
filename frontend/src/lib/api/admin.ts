@@ -78,6 +78,7 @@ function useAdminMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
         qc.invalidateQueries({ queryKey: queryKeys.adminAll }),
         qc.invalidateQueries({ queryKey: queryKeys.projects }),
         qc.invalidateQueries({ queryKey: queryKeys.me }),
+        qc.invalidateQueries({ queryKey: queryKeys.permissionsAll }),
       ]),
   });
 }

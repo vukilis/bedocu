@@ -50,7 +50,7 @@ SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file
 WHERE id = sqlc.arg(id);
 
 -- name: ListBacklinks :many
--- Active notes that link to document_id, in projects the user can read.
+-- Active notes that link to document_id, that the user can read (at their location).
 SELECT s.id, s.project_id, s.collection_id, s.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || s.folder, '/') AS TEXT) AS dir,
        CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
@@ -61,11 +61,12 @@ JOIN documents s ON s.id = l.source_id
 JOIN projects c ON c.id = s.project_id
 LEFT JOIN collections co ON co.id = s.collection_id
 WHERE t.id = sqlc.arg(document_id) AND s.id <> t.id AND s.archived_at IS NULL
-  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR EXISTS (
-        SELECT 1 FROM project_permissions cp
-        JOIN user_roles ur ON ur.role_id = cp.role_id
-        WHERE ur.user_id = sqlc.arg(user_id) AND cp.project_id = c.id AND cp.can_read = 1
-  ))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = s.collection_id),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = c.id), 0) >= 2)
 ORDER BY s.title COLLATE NOCASE, s.id
 LIMIT sqlc.arg(lim);
 
@@ -84,17 +85,27 @@ DELETE FROM document_mentions WHERE document_id = sqlc.arg(document_id) AND user
 SELECT id FROM users WHERE username = sqlc.arg(username) AND disabled_at IS NULL;
 
 -- name: ListProjectReaders :many
--- Active users who can read the project (the @mention autocomplete).
+-- Active users who can read in the project (the @mention autocomplete).
+-- at_location = 1: at one location (collection_id, 0 = the project root);
+-- at_location = 0: at any location (the root or any collection).
 SELECT u.id, u.username, u.display_name
 FROM users u, projects c
 WHERE c.id = sqlc.arg(project_id) AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
-       OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = u.id AND cp.project_id = c.id AND cp.can_read = 1
-       ))
+       OR (1 = CAST(sqlc.arg(at_location) AS INTEGER) AND COALESCE((SELECT MAX(COALESCE(
+            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
+             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = sqlc.arg(collection_id)),
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
+       OR (0 = CAST(sqlc.arg(at_location) AS INTEGER) AND COALESCE((SELECT MAX(MAX(
+            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END,
+            COALESCE((SELECT MAX(CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END)
+                      FROM collection_permissions ov JOIN collections oc ON oc.id = ov.collection_id
+                      WHERE ov.role_id = pp.role_id AND oc.project_id = pp.project_id), 0)))
+          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
+          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2))
 ORDER BY u.username
 LIMIT sqlc.arg(lim);
 

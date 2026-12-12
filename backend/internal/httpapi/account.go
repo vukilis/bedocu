@@ -361,14 +361,19 @@ const backupFileDeadline = 2 * time.Minute
 func handleBackup(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
-		readable, err := d.RBAC.Readable(r.Context(), u) // content only: view-only projects are left out
+		// Content only: projects with nothing readable are left out, and the
+		// notes of the others are filtered per location in SQL.
+		readable, err := d.RBAC.Readable(r.Context(), u)
 		if err != nil {
 			internalError(w, r, d, "backup: readable projects", err)
 			return
 		}
 		cats := make([]notes.BackupProject, len(readable))
 		for i, c := range readable {
-			cats[i] = notes.BackupProject{ID: c.ID, Name: c.Name, Slug: c.Slug}
+			cats[i] = notes.BackupProject{ID: c.ID, Name: c.Name, Slug: c.Slug, NoTemplates: !c.CanRead}
+			if !c.CanManage {
+				cats[i].ReadAs = u.ID
+			}
 		}
 		h := w.Header()
 		h.Set("Content-Type", "application/zip")

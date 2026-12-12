@@ -130,8 +130,12 @@ func handleSearch(d Deps) http.HandlerFunc {
 				ids = nil
 			}
 		}
+		var readAs int64
+		if u := auth.UserFromContext(r.Context()); !u.IsAdmin() {
+			readAs = u.ID
+		}
 		hits, next, err := d.Notes.Search(r.Context(), notes.SearchInput{
-			Query: query, ProjectIDs: ids, CollectionID: collection, Type: typ, Cursor: q.Get("cursor"), Limit: limit,
+			Query: query, ProjectIDs: ids, ReadAs: readAs, CollectionID: collection, Type: typ, Cursor: q.Get("cursor"), Limit: limit,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "search", err)
