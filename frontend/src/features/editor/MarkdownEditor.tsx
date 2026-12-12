@@ -2,6 +2,7 @@
 // Monaco ends up in its own chunk.
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { emojiQueryAt, emojiSuggestions } from "./emoji";
 import { applyFormat, type FormatAction } from "./format";
 import { appendBlock, isInlineUpload } from "./links";
 import { type MentionSuggestion, mentionQueryAt } from "./mentions";
@@ -41,6 +42,14 @@ export interface MarkdownEditorProps {
   onSave?: () => void;
   /** Items for the "@" autocomplete (users and notes); absent: no autocomplete. */
   mentionSuggestions?: () => Promise<MentionSuggestion[]>;
+  /** Custom emojis for the ":name" autocomplete; absent or empty: none. */
+  emojis?: readonly EmojiItem[];
+}
+
+/** A custom emoji as the ":name" autocomplete needs it. */
+export interface EmojiItem {
+  name: string;
+  url: string;
 }
 
 const { KeyMod, KeyCode } = monaco;
@@ -214,6 +223,55 @@ function registerMentions(
   });
 }
 
+/**
+ * The ":name" autocomplete of one editor (custom emojis). Monaco's quick
+ * suggestions are off, so typing the first name character after ":" opens
+ * the widget (see onMount); typing on narrows it.
+ */
+function registerEmojis(
+  ed: CodeEditor,
+  source: () => readonly EmojiItem[] | undefined,
+): monaco.IDisposable {
+  const { CompletionItemKind } = monaco.languages;
+  return monaco.languages.registerCompletionItemProvider("markdown", {
+    provideCompletionItems: (model, position) => {
+      const emojis = source();
+      if (!emojis?.length || model !== ed.getModel()) return { suggestions: [] };
+      const before = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+      const at = emojiQueryAt(before);
+      if (!at) return { suggestions: [] };
+      const range = new monaco.Range(
+        position.lineNumber,
+        at.start + 1,
+        position.lineNumber,
+        position.column,
+      );
+      return {
+        suggestions: emojiSuggestions(emojis, at.query).map((s, i) => ({
+          label: { label: s.label, description: "Custom emoji" },
+          kind: CompletionItemKind.Constant,
+          filterText: s.label,
+          insertText: s.insertText,
+          sortText: `2${String(i).padStart(5, "0")}`,
+          range,
+        })),
+      };
+    },
+  });
+}
+
+/** Opens the suggest widget when a change typed the first character of a ":name". */
+function triggerEmojiSuggest(ed: CodeEditor, e: monaco.editor.IModelContentChangedEvent) {
+  const change = e.changes[0];
+  const model = ed.getModel();
+  const pos = ed.getPosition();
+  if (e.changes.length !== 1 || !change || change.text.length !== 1 || !model || !pos) return;
+  const before = model.getLineContent(pos.lineNumber).slice(0, pos.column - 1);
+  if (emojiQueryAt(before)?.query.length === 1) {
+    ed.trigger("emoji", "editor.action.triggerSuggest", {});
+  }
+}
+
 function hasFiles(dt: DataTransfer | null): dt is DataTransfer {
   return !!dt && Array.from(dt.types).includes("Files");
 }
@@ -230,15 +288,16 @@ export default function MarkdownEditor({
   onScrollSync,
   onSave,
   mentionSuggestions,
+  emojis,
 }: MarkdownEditorProps) {
   const edRef = useRef<CodeEditor | null>(null);
   const [theme, setTheme] = useState(dark ? "vs-dark" : "vs");
   // Latest callbacks for the listeners registered once on mount.
-  const cb = useRef({ uploadFile, onScrollSync, onSave, mentionSuggestions });
+  const cb = useRef({ uploadFile, onScrollSync, onSave, mentionSuggestions, emojis });
   // Set while scrollTo moves the editor, so the scroll is not echoed back.
   const syncing = useRef(false);
-  cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions };
-  const completion = useRef<monaco.IDisposable | null>(null);
+  cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions, emojis };
+  const completion = useRef<monaco.IDisposable[]>([]);
 
   useImperativeHandle(handleRef, () => ({
     format: (action) => {
@@ -294,7 +353,15 @@ export default function MarkdownEditor({
 
   const onMount: OnMount = (ed) => {
     edRef.current = ed;
-    completion.current = registerMentions(ed, () => cb.current.mentionSuggestions);
+    completion.current = [
+      registerMentions(ed, () => cb.current.mentionSuggestions),
+      registerEmojis(ed, () => cb.current.emojis),
+      ed.onDidChangeModelContent((e) => {
+        if (cb.current.emojis?.length && !e.isFlush && !e.isUndoing && !e.isRedoing) {
+          triggerEmojiSuggest(ed, e);
+        }
+      }),
+    ];
     for (const [action, label, key] of SHORTCUTS) {
       ed.addAction({
         id: `bedocu.${action}`,
@@ -376,7 +443,7 @@ export default function MarkdownEditor({
   useEffect(
     () => () => {
       edRef.current = null;
-      completion.current?.dispose();
+      for (const d of completion.current) d.dispose();
     },
     [],
   );

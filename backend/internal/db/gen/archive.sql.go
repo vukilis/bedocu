@@ -28,7 +28,7 @@ const listArchivedDocuments = `-- name: ListArchivedDocuments :many
 SELECT d.id, d.project_id, d.collection_id, d.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
        CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
-       d.title, d.slug,
+       d.title, d.slug, d.type,
        CAST(d.archived_at AS INTEGER) AS archived_at,
        d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
@@ -74,6 +74,7 @@ type ListArchivedDocumentsRow struct {
 	CollectionName    string `json:"collection_name"`
 	Title             string `json:"title"`
 	Slug              string `json:"slug"`
+	Type              string `json:"type"`
 	ArchivedAt        int64  `json:"archived_at"`
 	UpdatedBy         *int64 `json:"updated_by"`
 	UpdatedByUsername string `json:"updated_by_username"`
@@ -111,6 +112,7 @@ func (q *Queries) ListArchivedDocuments(ctx context.Context, arg ListArchivedDoc
 			&i.CollectionName,
 			&i.Title,
 			&i.Slug,
+			&i.Type,
 			&i.ArchivedAt,
 			&i.UpdatedBy,
 			&i.UpdatedByUsername,

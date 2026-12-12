@@ -1,4 +1,4 @@
-import type { Collection, DocumentSummary, UserRef } from "@/lib/api/types";
+import type { Collection, DocType, DocumentSummary, UserRef } from "@/lib/api/types";
 
 /**
  * The sidebar tree of one project (v2 hierarchy Project → Collection →
@@ -140,6 +140,29 @@ export function nodeEditors(node: TreeNode): UserRef[] {
   };
   walk(node);
   return out;
+}
+
+/**
+ * The tree with only the notes of one type (null = unfiltered, the tree
+ * itself). Folders left without a matching note anywhere below them are
+ * dropped; collections always stay.
+ */
+export function filterTreeByType(tree: ProjectTreeData, type: DocType | null): ProjectTreeData {
+  if (type === null) return tree;
+  const keep = (d: DocumentSummary) => (d.type ?? "documentation") === type;
+  const folder = (n: TreeNode): TreeNode | null => {
+    const folders = n.folders.map(folder).filter((f): f is TreeNode => f !== null);
+    const docs = n.docs.filter(keep);
+    return folders.length === 0 && docs.length === 0 ? null : { ...n, folders, docs };
+  };
+  return {
+    docs: tree.docs.filter(keep),
+    collections: tree.collections.map((c) => ({
+      ...c,
+      folders: c.folders.map(folder).filter((f): f is TreeNode => f !== null),
+      docs: c.docs.filter(keep),
+    })),
+  };
 }
 
 /** Every collection and folder key of a tree. */

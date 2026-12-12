@@ -49,6 +49,7 @@ var envVars = []envVar{
 	{"BEDOCU_MAX_DOCUMENT_MB", intVar(func(c *Config) *int { return &c.Notes.MaxDocumentMB })},
 	{"BEDOCU_MAX_UPLOAD_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxUploadMB })},
 	{"BEDOCU_MAX_AVATAR_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxAvatarKB })},
+	{"BEDOCU_MAX_EMOJI_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxEmojiKB })},
 	{"BEDOCU_MAX_IMPORT_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxImportMB })},
 
 	// Default user preferences.
@@ -61,6 +62,7 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_SILENT_NOTIFICATIONS", boolVar(func(c *Config) *bool { return &c.Defaults.SilentNotifications })},
 	{"BEDOCU_DEFAULT_NOTE_TEXT_SIZE", intVar(func(c *Config) *int { return &c.Defaults.NoteTextSize })},
 	{"BEDOCU_DEFAULT_SYNTAX_THEME", func(c *Config, v string) error { c.Defaults.SyntaxTheme = v; return nil }},
+	{"BEDOCU_DEFAULT_TOC_POSITION", func(c *Config, v string) error { c.Defaults.TocPosition = strings.ToLower(v); return nil }},
 }
 
 // applyEnv overlays BEDOCU_* variables. An unset or empty variable leaves the

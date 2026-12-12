@@ -30,6 +30,11 @@ const ManifestName = ".bedocu.json"
 // version 2 instead of starting a version 3; a version 2 manifest without
 // "collections" (v2.0.0 pre-releases) reads like version 1: every
 // first-level folder of a project becomes a collection named after its slug.
+//
+// The types map (document types, decided 2026-12-11) extends version 2 the
+// same way: it is always written (empty when every note is documentation),
+// so a manifest that has it means "absent = documentation", while one
+// without it (older backups) leaves an overwritten note's type alone.
 const manifestVersion = 2
 
 // backupManifest is the content of ManifestName.
@@ -40,6 +45,18 @@ type backupManifest struct {
 	// name. It lists every collection, empty ones too.
 	Collections map[string]string `json:"collections,omitempty"`
 	Documents   map[string]string `json:"documents"` // zip path → document title
+	// Types: zip path → document type, only for notes that are not
+	// documentation. nil: an older manifest without the map.
+	Types map[string]string `json:"types"`
+	// Templates: zip path (_templates/<slug>.md or
+	// <project>/_templates/<slug>.md) → template name and type (v2.3.0).
+	Templates map[string]manifestTemplate `json:"templates,omitempty"`
+}
+
+// manifestTemplate is a template's entry in the manifest.
+type manifestTemplate struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 // manifestV1 holds the v1 project map, written as "categories" by v1.x.
@@ -103,6 +120,9 @@ type ImportInput struct {
 	// imported into one of them when its slug (or, for owned projects, its
 	// name) matches, otherwise into a new project owned by the user.
 	Writable []ImportTarget
+	// Admin may import workspace templates (_templates/*.md); for other
+	// users they are reported as issues.
+	Admin bool
 	// Attachment stores attachment files; nil skips them.
 	Attachment ImportAttachmentFunc
 	// MaxBytes caps the uncompressed size of everything imported.
@@ -128,6 +148,7 @@ type ImportStats struct {
 	DocumentsSkipped   int // existed, conflict mode skip
 	AttachmentsCreated int
 	AttachmentsSkipped int // already present
+	TemplatesCreated   int // a template whose name the scope already has is an issue
 	Failed             int // files in Issues (including those past the cap)
 	Issues             []ImportIssue
 }
@@ -144,6 +165,7 @@ type importDir struct {
 	name        string
 	docs        []*zip.File
 	attachments []*zip.File
+	templates   []*zip.File // <project>/_templates/<slug>.md
 	// collections are the manifest's collection folders of this project
 	// (raw zip names), created even when no file lies in them.
 	collections []string
@@ -182,7 +204,16 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 	}
 	budget := &budgetReader{left: in.MaxBytes}
 
-	man, dirs := planImport(in.Zip, budget, &st)
+	man, dirs, wsTemplates := planImport(in.Zip, budget, &st)
+	for _, f := range wsTemplates {
+		if !in.Admin {
+			st.issue(f.Name, "only admins can import workspace templates")
+			continue
+		}
+		if err := s.importTemplate(ctx, in, 0, f, man, budget, &st); err != nil {
+			return st, err
+		}
+	}
 	writable := slices.Clone(in.Writable)
 	for _, dir := range dirs {
 		if err := ctx.Err(); err != nil {
@@ -194,7 +225,7 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 			if !errors.As(err, &inv) {
 				return st, err
 			}
-			for _, f := range append(dir.attachments, dir.docs...) {
+			for _, f := range slices.Concat(dir.attachments, dir.docs, dir.templates) {
 				st.issue(f.Name, inv.Msg)
 			}
 			continue
@@ -219,7 +250,12 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 			}
 		}
 		for _, f := range dir.docs {
-			if err := s.importDocument(ctx, in, ip, f, man.Documents[f.Name], budget, &st); err != nil {
+			if err := s.importDocument(ctx, in, ip, f, man.Documents[f.Name], manifestType(man, f.Name), budget, &st); err != nil {
+				return st, err
+			}
+		}
+		for _, f := range dir.templates {
+			if err := s.importTemplate(ctx, in, cat.ID, f, man, budget, &st); err != nil {
 				return st, err
 			}
 		}
@@ -227,11 +263,12 @@ func (s *Service) ImportBackup(ctx context.Context, in ImportInput) (ImportStats
 	return st, nil
 }
 
-// planImport reads the manifest and sorts the zip's files into projects.
-// Files outside the layout are reported (dotfiles and macOS metadata are
-// ignored silently).
-func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupManifest, []*importDir) {
+// planImport reads the manifest and sorts the zip's files into projects,
+// plus the workspace templates (_templates/<slug>.md). Files outside the
+// layout are reported (dotfiles and macOS metadata are ignored silently).
+func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupManifest, []*importDir, []*zip.File) {
 	var man backupManifest
+	var wsTemplates []*zip.File
 	byName := map[string]*importDir{}
 	var dirs []*importDir
 	getDir := func(name string) *importDir {
@@ -266,12 +303,22 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 			st.issue(name, "not inside a project folder")
 			continue
 		}
+		if segs[0] == TemplatesDir {
+			if len(segs) == 2 && strings.EqualFold(path.Ext(name), fileExt) {
+				wsTemplates = append(wsTemplates, f)
+			} else {
+				st.issue(name, "only .md files directly in _templates are imported")
+			}
+			continue
+		}
 		dir := getDir(segs[0])
 		switch {
 		case segs[1] == AttachmentsDir && len(segs) == 3:
 			dir.attachments = append(dir.attachments, f)
+		case segs[1] == TemplatesDir && len(segs) == 3 && strings.EqualFold(path.Ext(name), fileExt):
+			dir.templates = append(dir.templates, f)
 		case strings.HasPrefix(segs[1], "_") || slices.ContainsFunc(segs[1:len(segs)-1], func(s string) bool { return strings.HasPrefix(s, "_") }):
-			st.issue(name, "files in _ folders other than _attachments are not imported")
+			st.issue(name, "files in _ folders other than _attachments and _templates are not imported")
 		case !strings.EqualFold(path.Ext(name), fileExt):
 			st.issue(name, "only .md documents and _attachments files are imported")
 		case len(segs)-2 > MaxFolderDepth+1: // a collection, then its folders
@@ -296,10 +343,10 @@ func planImport(zr *zip.Reader, budget *budgetReader, st *ImportStats) (backupMa
 	}
 	// Keep only projects with something to import.
 	dirs = slices.DeleteFunc(dirs, func(d *importDir) bool {
-		return len(d.docs) == 0 && len(d.attachments) == 0 && len(d.collections) == 0
+		return len(d.docs) == 0 && len(d.attachments) == 0 && len(d.collections) == 0 && len(d.templates) == 0
 	})
 	slices.SortFunc(dirs, func(a, b *importDir) int { return strings.Compare(a.name, b.name) })
-	return man, dirs
+	return man, dirs, wsTemplates
 }
 
 // unsafeEntry reports a zip name (split into segs) that could escape its
@@ -432,7 +479,76 @@ func (s *Service) importAttachment(ctx context.Context, in ImportInput, cat gen.
 	return nil
 }
 
-func (s *Service) importDocument(ctx context.Context, in ImportInput, ip *importProj, f *zip.File, manTitle string, budget *budgetReader, st *ImportStats) error {
+// manifestType is the type the manifest gives zip path name: "" when the
+// manifest has no types map, else the listed type, documentation when it is
+// unlisted or not a known type.
+func manifestType(man backupManifest, name string) DocType {
+	if man.Types == nil {
+		return ""
+	}
+	t, err := ParseDocType(man.Types[name])
+	if err != nil {
+		return DocTypeDocumentation
+	}
+	return t
+}
+
+// importTemplate imports one template file of the zip into project
+// projectID (0 = the workspace). Name and type come from the manifest, else
+// the first "# heading" (else the file name) and documentation. A name the
+// scope already has is reported, not overwritten.
+func (s *Service) importTemplate(ctx context.Context, in ImportInput, projectID int64, f *zip.File, man backupManifest, budget *budgetReader, st *ImportStats) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if in.BeforeFile != nil {
+		in.BeforeFile()
+	}
+	if declaredSize(f) > s.opts.MaxContentBytes {
+		st.issue(f.Name, fmt.Sprintf("larger than %s (notes.max_document_mb)", s.sizeLimitText()))
+		return nil
+	}
+	rc, err := f.Open()
+	if err != nil {
+		st.issue(f.Name, "unreadable zip entry")
+		return nil
+	}
+	b, err := readLimited(rc, budget, s.opts.MaxContentBytes)
+	_ = rc.Close()
+	if err == nil {
+		err = s.checkContent(string(b))
+	}
+	if err != nil {
+		return s.importFailed(ctx, f.Name, err, st)
+	}
+	stem := strings.TrimSuffix(path.Base(f.Name), path.Ext(f.Name))
+	mt := man.Templates[f.Name]
+	name, err := cleanTemplateName(mt.Name)
+	if err != nil {
+		name = templateTitle(b, stem)
+	}
+	typ, err := ParseDocType(mt.Type)
+	if err != nil {
+		typ = DocTypeDocumentation
+	}
+	s.mu.Lock()
+	_, err = s.insertTemplate(ctx, in.UserID, projectID, "", name, typ, b, 0)
+	s.mu.Unlock()
+	switch {
+	case errors.Is(err, ErrTemplateNameTaken):
+		st.issue(f.Name, "a template with this name already exists")
+	case err != nil:
+		return s.importFailed(ctx, f.Name, err, st)
+	default:
+		st.TemplatesCreated++
+	}
+	return nil
+}
+
+// importDocument imports one Markdown file of the zip. manType is the type
+// from the manifest ("" = none given: documentation for a new note, the
+// current type on overwrite).
+func (s *Service) importDocument(ctx context.Context, in ImportInput, ip *importProj, f *zip.File, manTitle string, manType DocType, budget *budgetReader, st *ImportStats) error {
 	cat := ip.proj
 	if err := ctx.Err(); err != nil {
 		return err
@@ -491,12 +607,12 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, ip *import
 		return fmt.Errorf("import: find document: %w", err)
 	}
 	switch {
-	case exists && cur.ContentHash == hashContent(b) && cur.MissingAt == nil:
+	case exists && cur.ContentHash == hashContent(b) && cur.MissingAt == nil && (manType == "" || string(manType) == cur.Type):
 		st.DocumentsUnchanged++
 	case exists && in.Conflict == ImportSkip:
 		st.DocumentsSkipped++
 	case !exists || in.Conflict == ImportCopy:
-		_, err = s.createDocument(ctx, in.UserID, CreateInput{Location: p.location(), Title: title, Content: content, Quiet: true}, slug)
+		_, err = s.createDocument(ctx, in.UserID, CreateInput{Location: p.location(), Title: title, Content: content, Type: manType, Quiet: true}, slug)
 		if err == nil {
 			st.DocumentsCreated++
 		}
@@ -504,7 +620,7 @@ func (s *Service) importDocument(ctx context.Context, in ImportInput, ip *import
 		if manTitle == "" {
 			title = cur.Title
 		}
-		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{Title: title, Content: content, Quiet: true})
+		_, err = s.UpdateDocument(ctx, in.UserID, cur.ID, cur.Version, UpdateInput{Title: title, Content: content, Type: manType, Quiet: true})
 		if err == nil {
 			st.DocumentsUpdated++
 		}

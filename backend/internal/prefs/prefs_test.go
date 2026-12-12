@@ -44,12 +44,13 @@ func TestGet(t *testing.T) {
 				Theme: ptr("dark"), DateFormat: ptr("YYYY-MM-DD"), TimeFormat: ptr("12h"),
 				FirstDayOfWeek: ptr("sunday"), Autosave: ptr(false), NoteTextSize: ptr[int64](20),
 				SyntaxTheme: ptr("nord"), ViewerInsights: ptr(false), SilentNotifications: ptr(true),
+				TocPosition: ptr("left"),
 			},
 			func(p *Preferences) {
 				*p = Preferences{
 					Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h",
 					FirstDayOfWeek: "sunday", Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
-					ViewerInsights: false, SilentNotifications: true,
+					ViewerInsights: false, SilentNotifications: true, TocPosition: "left",
 				}
 			},
 		},
@@ -66,8 +67,10 @@ func TestGet(t *testing.T) {
 			if r := tt.row; r != nil {
 				_, err := s.db.WriteDB.ExecContext(ctx,
 					`INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week,
-					 autosave, note_text_size, syntax_theme, viewer_insights, silent_notifications, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-					uid, r.Theme, r.DateFormat, r.TimeFormat, r.FirstDayOfWeek, r.Autosave, r.NoteTextSize, r.SyntaxTheme, r.ViewerInsights, r.SilentNotifications)
+					 autosave, note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, updated_at)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+					uid, r.Theme, r.DateFormat, r.TimeFormat, r.FirstDayOfWeek, r.Autosave, r.NoteTextSize, r.SyntaxTheme, r.ViewerInsights,
+					r.SilentNotifications, r.TocPosition)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -127,13 +130,17 @@ func TestUpdate(t *testing.T) {
 	var inv *InvalidError
 	for _, patch := range []Patch{
 		{DateFormat: ptr("YY")}, {TimeFormat: ptr("13h")}, {FirstDayOfWeek: ptr("friday")},
-		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")},
+		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")}, {TocPosition: ptr("top")}, {TocPosition: ptr("")},
 	} {
 		if _, _, err := s.Update(ctx, uid, patch); !errors.As(err, &inv) || !errors.Is(err, ErrInvalid) {
 			t.Errorf("Update(%+v) err = %v, want InvalidError", patch, err)
 		}
 	}
-	if !(Patch{}).Empty() || (Patch{Autosave: ptr(true)}).Empty() {
+	p, changed, err = s.Update(ctx, uid, Patch{TocPosition: ptr("off")})
+	if err != nil || p.TocPosition != "off" || strings.Join(changed, ",") != "toc_position" {
+		t.Fatalf("toc_position update: %v %+v %v", err, p, changed)
+	}
+	if !(Patch{}).Empty() || (Patch{Autosave: ptr(true)}).Empty() || (Patch{TocPosition: ptr("left")}).Empty() {
 		t.Error("Empty")
 	}
 }

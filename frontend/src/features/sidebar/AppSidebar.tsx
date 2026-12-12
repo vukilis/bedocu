@@ -1,16 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { FolderPlusIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderPlusIcon, LayoutTemplateIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useActiveDocumentId } from "@/features/documents/links";
 import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
+import { NewFromTemplateDialog } from "@/features/templates/lazy";
 import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
 import { useExpandedProjects } from "./expanded";
 import { ProjectTree } from "./ProjectTree";
 import { SIDEBAR_ID, useSidebar } from "./sidebar-context";
+import { TemplatesSection } from "./TemplatesSection";
+import { TypeFilterMenu, useTypeFilter } from "./type-filter";
 
 /**
  * Left sidebar. At/above `md` it is an inline column that collapses to
@@ -66,8 +75,10 @@ export function AppSidebar() {
 
 function SidebarBody() {
   const [createOpen, setCreateOpen] = useState(false);
+  const [fromTemplate, setFromTemplate] = useState(false);
   const { expanded, toggle, expand, prune } = useExpandedProjects();
   useExpandActiveProject(expand);
+  const [typeFilter, setTypeFilter] = useTypeFilter();
 
   return (
     <>
@@ -79,6 +90,7 @@ function SidebarBody() {
           <Logo />
           <span className="truncate">BeDocu</span>
         </Link>
+        <TypeFilterMenu value={typeFilter} onChange={setTypeFilter} />
         <Button
           variant="ghost"
           size="icon-sm"
@@ -90,22 +102,44 @@ function SidebarBody() {
         </Button>
       </div>
 
-      <nav aria-label="Projects" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <ProjectTree
-          expanded={expanded}
-          onToggle={toggle}
-          onPrune={prune}
-          onCreateProject={() => setCreateOpen(true)}
-        />
-      </nav>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <nav aria-label="Projects">
+          <ProjectTree
+            expanded={expanded}
+            onToggle={toggle}
+            onPrune={prune}
+            onCreateProject={() => setCreateOpen(true)}
+            typeFilter={typeFilter}
+          />
+        </nav>
+        <TemplatesSection />
+      </div>
 
-      <div className="shrink-0 border-t p-2">
-        <Button asChild className="w-full">
+      <div className="flex shrink-0 gap-px border-t p-2">
+        <Button asChild className="min-w-0 flex-1 rounded-r-none">
           <Link to="/new">
             <PlusIcon /> New Note
           </Link>
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button className="rounded-l-none px-2" aria-label="More ways to create a note">
+              <ChevronDownIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top">
+            <DropdownMenuItem onSelect={() => setFromTemplate(true)}>
+              <LayoutTemplateIcon /> New from template…
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/templates/new">
+                <PlusIcon /> New template
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
+      <NewFromTemplateDialog open={fromTemplate} onOpenChange={setFromTemplate} />
 
       <CreateProjectDialog
         open={createOpen}

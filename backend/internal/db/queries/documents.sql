@@ -18,7 +18,7 @@ WHERE d.id = ?;
 -- after_id = 0 means the first page.
 SELECT d.id, d.project_id, d.collection_id, d.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
-       d.title, d.slug, d.version, d.updated_at, d.updated_by,
+       d.title, d.slug, d.type, d.version, d.updated_at, d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username
 FROM documents d
 LEFT JOIN collections co ON co.id = d.collection_id
@@ -42,7 +42,7 @@ SELECT EXISTS (
 -- name: GetActiveDocumentBySlug :one
 -- The active document at (project, collection, folder, slug), for backup
 -- import. collection_key: the collection id, 0 = the project root.
-SELECT id, title, version, content_hash, missing_at FROM documents
+SELECT id, title, type, version, content_hash, missing_at FROM documents
 WHERE project_id = sqlc.arg(project_id) AND IFNULL(collection_id, 0) = CAST(sqlc.arg(collection_key) AS INTEGER)
   AND folder = sqlc.arg(folder) AND slug = sqlc.arg(slug)
   AND archived_at IS NULL;
@@ -51,16 +51,16 @@ WHERE project_id = sqlc.arg(project_id) AND IFNULL(collection_id, 0) = CAST(sqlc
 SELECT EXISTS (SELECT 1 FROM documents WHERE path = ?) AS taken;
 
 -- name: CreateDocument :one
-INSERT INTO documents (project_id, collection_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
+INSERT INTO documents (project_id, collection_id, folder, slug, title, type, path, created_by, updated_by, created_at, updated_at,
                        content_hash, version, file_size, file_mtime)
-VALUES (sqlc.arg(project_id), sqlc.narg(collection_id), sqlc.arg(folder), sqlc.arg(slug), sqlc.arg(title), sqlc.arg(path), sqlc.arg(user_id), sqlc.arg(user_id),
+VALUES (sqlc.arg(project_id), sqlc.narg(collection_id), sqlc.arg(folder), sqlc.arg(slug), sqlc.arg(title), sqlc.arg(type), sqlc.arg(path), sqlc.arg(user_id), sqlc.arg(user_id),
         sqlc.arg(now), sqlc.arg(now), sqlc.arg(content_hash), 1, sqlc.arg(file_size), sqlc.arg(file_mtime))
 RETURNING id;
 
 -- name: UpdateDocument :execrows
 -- Optimistic concurrency: only applies when the row is still at expected_version.
 UPDATE documents
-SET project_id = sqlc.arg(project_id), collection_id = sqlc.narg(collection_id), folder = sqlc.arg(folder), slug = sqlc.arg(slug), title = sqlc.arg(title), path = sqlc.arg(path),
+SET project_id = sqlc.arg(project_id), collection_id = sqlc.narg(collection_id), folder = sqlc.arg(folder), slug = sqlc.arg(slug), title = sqlc.arg(title), type = sqlc.arg(type), path = sqlc.arg(path),
     updated_by = sqlc.arg(user_id), updated_at = sqlc.arg(now), content_hash = sqlc.arg(content_hash),
     version = version + 1, file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime), missing_at = NULL
 WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NULL;
@@ -113,7 +113,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListBackupDocuments :many
 -- Active documents of a project whose file is present, for the backup zip.
 -- path is relative to the notes root (<project>/[<collection>/[<folder>/]]<doc>.md).
-SELECT id, path, title FROM documents
+SELECT id, path, title, type FROM documents
 WHERE project_id = ? AND archived_at IS NULL AND missing_at IS NULL
 ORDER BY path;
 

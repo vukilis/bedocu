@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { Logo } from "@/components/logo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadPreview } from "@/features/editor/preload";
@@ -41,6 +41,9 @@ function PublicSharePage() {
   const doc = useQuery(publicShareQueryOptions(token));
   const { resolvedTheme } = useTheme();
 
+  const emojiData = doc.data?.emojis;
+  const emojis = useMemo(() => new Map(Object.entries(emojiData ?? {})), [emojiData]);
+
   const title = doc.data?.title;
   useEffect(() => {
     document.title = title ? `${title} · BeDocu` : "BeDocu";
@@ -79,6 +82,8 @@ function PublicSharePage() {
                 source={doc.data.content}
                 projectId={null}
                 dir={doc.data.dir}
+                docType={doc.data.type}
+                emojis={emojis}
                 attachmentBase={publicAttachmentBase(token)}
                 syntaxTheme={resolvedTheme === "dark" ? "github-dark" : "github-light"}
                 fontSize={16}

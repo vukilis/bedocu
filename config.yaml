@@ -24,6 +24,7 @@ search:
 uploads:
   max_upload_mb: 25       # attachment size limit; env: BEDOCU_MAX_UPLOAD_MB
   max_avatar_kb: 1024     # avatar size limit; env: BEDOCU_MAX_AVATAR_KB
+  max_emoji_kb: 256       # custom emoji upload size limit; env: BEDOCU_MAX_EMOJI_KB
   max_import_mb: 512      # backup zip import limit (unpacked size may be up to 4x); env: BEDOCU_MAX_IMPORT_MB
   # MIME types accepted for attachments
   allowed_types: [image/png, image/jpeg, image/webp, image/gif, application/pdf, text/plain, application/zip]
@@ -38,4 +39,5 @@ defaults:                 # default user preferences (users can override in Sett
   note_text_size: 16      # px, 10-32
   viewer_insights: true   # record who reads a note and show it to writers; false = opt out (not recorded, no insights)
   silent_notifications: false # true = notifications still arrive, but the bell shows no badge
+  toc_position: right     # table of contents beside notes with 3+ headings: right|left|off
   syntax_theme: github-dark # Monaco/shiki theme for code; one of config.SyntaxThemes (e.g. dracula, nord, one-dark-pro, github-light)

@@ -131,8 +131,8 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 
 | Host path | Container path | Contents |
 | --- | --- | --- |
-| `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `.archive/` |
-| `./data` | `/app/data` | `bedocu.db` (SQLite), `avatars/` |
+| `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `<project>/_templates/`, `_templates/` (workspace templates), `.archive/` |
+| `./data` | `/app/data` | `bedocu.db` (SQLite), `avatars/`, `emojis/` |
 | `./config.yaml` (optional) | `/app/config.yaml` (read-only) | App defaults; the image has a built-in copy |
 
 ## Behind a reverse proxy (HTTPS)

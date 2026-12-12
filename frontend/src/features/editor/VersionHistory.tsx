@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { conflictCurrent } from "@/lib/api/documents";
+import { useEmojiMap } from "@/lib/api/emojis";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { Document, VersionSummary } from "@/lib/api/types";
 import { useRestoreVersion, useVersion, useVersions } from "@/lib/api/versions";
@@ -150,6 +151,7 @@ function VersionDialog({
   const [mode, setMode] = useState<"view" | "diff">("view");
   const full = useVersion(doc.id, version?.id ?? null);
   const restore = useRestoreVersion();
+  const emojis = useEmojiMap();
 
   function doRestore() {
     if (!version) return;
@@ -220,6 +222,8 @@ function VersionDialog({
                   source={full.data.content}
                   projectId={doc.project_id}
                   dir={doc.dir}
+                  docType={doc.type}
+                  emojis={emojis}
                   syntaxTheme={syntaxTheme}
                   fontSize={fontSize}
                 />

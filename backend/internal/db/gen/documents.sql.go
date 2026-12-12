@@ -56,10 +56,10 @@ func (q *Queries) CountFolderDocuments(ctx context.Context, arg CountFolderDocum
 }
 
 const createDocument = `-- name: CreateDocument :one
-INSERT INTO documents (project_id, collection_id, folder, slug, title, path, created_by, updated_by, created_at, updated_at,
+INSERT INTO documents (project_id, collection_id, folder, slug, title, type, path, created_by, updated_by, created_at, updated_at,
                        content_hash, version, file_size, file_mtime)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7,
-        ?8, ?8, ?9, 1, ?10, ?11)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8,
+        ?9, ?9, ?10, 1, ?11, ?12)
 RETURNING id
 `
 
@@ -69,6 +69,7 @@ type CreateDocumentParams struct {
 	Folder       string `json:"folder"`
 	Slug         string `json:"slug"`
 	Title        string `json:"title"`
+	Type         string `json:"type"`
 	Path         string `json:"path"`
 	UserID       *int64 `json:"user_id"`
 	Now          int64  `json:"now"`
@@ -84,6 +85,7 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 		arg.Folder,
 		arg.Slug,
 		arg.Title,
+		arg.Type,
 		arg.Path,
 		arg.UserID,
 		arg.Now,
@@ -172,7 +174,7 @@ func (q *Queries) DocumentSlugTaken(ctx context.Context, arg DocumentSlugTakenPa
 }
 
 const getActiveDocumentBySlug = `-- name: GetActiveDocumentBySlug :one
-SELECT id, title, version, content_hash, missing_at FROM documents
+SELECT id, title, type, version, content_hash, missing_at FROM documents
 WHERE project_id = ?1 AND IFNULL(collection_id, 0) = CAST(?2 AS INTEGER)
   AND folder = ?3 AND slug = ?4
   AND archived_at IS NULL
@@ -188,6 +190,7 @@ type GetActiveDocumentBySlugParams struct {
 type GetActiveDocumentBySlugRow struct {
 	ID          int64  `json:"id"`
 	Title       string `json:"title"`
+	Type        string `json:"type"`
 	Version     int64  `json:"version"`
 	ContentHash string `json:"content_hash"`
 	MissingAt   *int64 `json:"missing_at"`
@@ -206,6 +209,7 @@ func (q *Queries) GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocu
 	err := row.Scan(
 		&i.ID,
 		&i.Title,
+		&i.Type,
 		&i.Version,
 		&i.ContentHash,
 		&i.MissingAt,
@@ -215,7 +219,7 @@ func (q *Queries) GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocu
 
 const getDocument = `-- name: GetDocument :one
 
-SELECT d.id, d.project_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder, d.collection_id,
+SELECT d.id, d.project_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder, d.collection_id, d.type,
        CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
        CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
        CAST(COALESCE(cu.username, '') AS TEXT) AS created_by_username,
@@ -245,6 +249,7 @@ type GetDocumentRow struct {
 	FileMtime         int64  `json:"file_mtime"`
 	Folder            string `json:"folder"`
 	CollectionID      *int64 `json:"collection_id"`
+	Type              string `json:"type"`
 	Dir               string `json:"dir"`
 	CollectionName    string `json:"collection_name"`
 	CreatedByUsername string `json:"created_by_username"`
@@ -274,6 +279,7 @@ func (q *Queries) GetDocument(ctx context.Context, id int64) (GetDocumentRow, er
 		&i.FileMtime,
 		&i.Folder,
 		&i.CollectionID,
+		&i.Type,
 		&i.Dir,
 		&i.CollectionName,
 		&i.CreatedByUsername,
@@ -302,7 +308,7 @@ func (q *Queries) LatestDocumentVersion(ctx context.Context, documentID int64) (
 }
 
 const listBackupDocuments = `-- name: ListBackupDocuments :many
-SELECT id, path, title FROM documents
+SELECT id, path, title, type FROM documents
 WHERE project_id = ? AND archived_at IS NULL AND missing_at IS NULL
 ORDER BY path
 `
@@ -311,6 +317,7 @@ type ListBackupDocumentsRow struct {
 	ID    int64  `json:"id"`
 	Path  string `json:"path"`
 	Title string `json:"title"`
+	Type  string `json:"type"`
 }
 
 // Active documents of a project whose file is present, for the backup zip.
@@ -324,7 +331,12 @@ func (q *Queries) ListBackupDocuments(ctx context.Context, projectID int64) ([]L
 	items := []ListBackupDocumentsRow{}
 	for rows.Next() {
 		var i ListBackupDocumentsRow
-		if err := rows.Scan(&i.ID, &i.Path, &i.Title); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.Title,
+			&i.Type,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -341,7 +353,7 @@ func (q *Queries) ListBackupDocuments(ctx context.Context, projectID int64) ([]L
 const listProjectDocuments = `-- name: ListProjectDocuments :many
 SELECT d.id, d.project_id, d.collection_id, d.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
-       d.title, d.slug, d.version, d.updated_at, d.updated_by,
+       d.title, d.slug, d.type, d.version, d.updated_at, d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username
 FROM documents d
 LEFT JOIN collections co ON co.id = d.collection_id
@@ -369,6 +381,7 @@ type ListProjectDocumentsRow struct {
 	Dir               string `json:"dir"`
 	Title             string `json:"title"`
 	Slug              string `json:"slug"`
+	Type              string `json:"type"`
 	Version           int64  `json:"version"`
 	UpdatedAt         int64  `json:"updated_at"`
 	UpdatedBy         *int64 `json:"updated_by"`
@@ -399,6 +412,7 @@ func (q *Queries) ListProjectDocuments(ctx context.Context, arg ListProjectDocum
 			&i.Dir,
 			&i.Title,
 			&i.Slug,
+			&i.Type,
 			&i.Version,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
@@ -586,10 +600,10 @@ func (q *Queries) SetDocumentMissing(ctx context.Context, arg SetDocumentMissing
 
 const updateDocument = `-- name: UpdateDocument :execrows
 UPDATE documents
-SET project_id = ?1, collection_id = ?2, folder = ?3, slug = ?4, title = ?5, path = ?6,
-    updated_by = ?7, updated_at = ?8, content_hash = ?9,
-    version = version + 1, file_size = ?10, file_mtime = ?11, missing_at = NULL
-WHERE id = ?12 AND version = ?13 AND archived_at IS NULL
+SET project_id = ?1, collection_id = ?2, folder = ?3, slug = ?4, title = ?5, type = ?6, path = ?7,
+    updated_by = ?8, updated_at = ?9, content_hash = ?10,
+    version = version + 1, file_size = ?11, file_mtime = ?12, missing_at = NULL
+WHERE id = ?13 AND version = ?14 AND archived_at IS NULL
 `
 
 type UpdateDocumentParams struct {
@@ -598,6 +612,7 @@ type UpdateDocumentParams struct {
 	Folder          string `json:"folder"`
 	Slug            string `json:"slug"`
 	Title           string `json:"title"`
+	Type            string `json:"type"`
 	Path            string `json:"path"`
 	UserID          *int64 `json:"user_id"`
 	Now             int64  `json:"now"`
@@ -616,6 +631,7 @@ func (q *Queries) UpdateDocument(ctx context.Context, arg UpdateDocumentParams) 
 		arg.Folder,
 		arg.Slug,
 		arg.Title,
+		arg.Type,
 		arg.Path,
 		arg.UserID,
 		arg.Now,

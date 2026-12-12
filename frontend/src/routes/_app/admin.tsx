@@ -3,7 +3,7 @@ import { AdminPage } from "@/features/admin/AdminPage";
 
 // Kept here (not imported from features/admin) so validateSearch doesn't pull
 // the admin chunk into the main bundle; the component is code-split.
-const tabs = ["users", "roles", "projects", "shares"] as const;
+const tabs = ["users", "roles", "projects", "shares", "emojis"] as const;
 export type AdminTab = (typeof tabs)[number];
 
 interface AdminSearch {

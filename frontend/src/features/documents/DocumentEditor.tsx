@@ -16,7 +16,17 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -45,26 +55,30 @@ import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
 import type { ScrollPos } from "@/features/editor/scroll-sync";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { VersionHistory } from "@/features/editor/VersionHistory";
+import { useViewState } from "@/features/editor/view-state";
+import { fillPlaceholders } from "@/features/templates/placeholders";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
 import { useCollections } from "@/lib/api/collections";
 import { useClientConfig } from "@/lib/api/config";
 import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
+import { emojiMap, useEmojis } from "@/lib/api/emojis";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
 import { lockHolder } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
 import { useProjects, writableProjects } from "@/lib/api/projects";
-import type { Document, Project } from "@/lib/api/types";
+import type { DocType, Document, Project } from "@/lib/api/types";
 import { documentPath, locationDir } from "@/lib/doc-path";
-import { loadJSON, saveJSON } from "@/lib/storage";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { ConflictDialog } from "./ConflictDialog";
+import { DocTypeSelect } from "./DocTypeSelect";
 import { ArchiveButton, IconButton } from "./DocumentActions";
 import { DocumentMenu } from "./DocumentMenu";
 import { DocumentStats } from "./DocumentStats";
+import { DEFAULT_DOC_TYPE, isStarterOrEmpty, starterContent } from "./doc-types";
 import { useEditLock } from "./edit-lock";
 import { LastModified } from "./LastModified";
 import { LeaveGuard } from "./LeaveGuard";
@@ -73,13 +87,15 @@ import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
 import { ShareMenu } from "./ShareMenu";
+import { TocButton, useToc } from "./TableOfContents";
+import { tocPosition } from "./toc";
+import { useLinkPreview } from "./use-link-preview";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
 const MarkdownEditor = lazy(loadMarkdownEditor);
 const Preview = lazy(loadPreview);
 
 const DEFAULT_AUTOSAVE_MS = 1000;
-const PREVIEW_KEY = "editor.preview";
 // Editor header fields: labelled rows on phones, one compact row from md up.
 const fieldRow = "flex w-full items-center gap-2 md:contents";
 const fieldLabel = "w-18 shrink-0 text-muted-foreground text-sm md:sr-only";
@@ -102,6 +118,7 @@ interface Draft {
    */
   folder: string;
   content: string;
+  type: DocType;
 }
 
 /** Where a note's relative links are written for: project + dir ([<collection>/][<folder>]). */
@@ -117,6 +134,7 @@ function draftOf(d: Document): Draft {
     collectionId: d.collection_id,
     folder: d.folder,
     content: d.content,
+    type: d.type ?? DEFAULT_DOC_TYPE,
   };
 }
 
@@ -137,7 +155,8 @@ function sameDraft(a: Draft, b: Draft) {
     a.projectId === b.projectId &&
     a.collectionId === b.collectionId &&
     a.folder === b.folder &&
-    a.content === b.content
+    a.content === b.content &&
+    a.type === b.type
   );
 }
 
@@ -185,39 +204,6 @@ function useWarnOnUnload(dirty: boolean) {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
-}
-
-/**
- * Fullscreen and preview toggles. Esc leaves fullscreen, else calls onClose
- * (if given); never when a dialog, menu or editor widget already used it.
- */
-function useViewState(onClose?: () => void) {
-  const [fullscreen, setFullscreen] = useState(false);
-  const [preview, setPreviewState] = useState(() => loadJSON(PREVIEW_KEY) !== false);
-  const setPreview = (on: boolean) => {
-    saveJSON(PREVIEW_KEY, on);
-    setPreviewState(on);
-  };
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  const fullscreenRef = useRef(fullscreen);
-  fullscreenRef.current = fullscreen;
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
-      if (document.querySelector("[role=dialog], [role=alertdialog]")) return;
-      if (fullscreenRef.current) {
-        e.preventDefault();
-        setFullscreen(false);
-      } else if (closeRef.current) {
-        e.preventDefault();
-        closeRef.current();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  return { fullscreen, setFullscreen, preview, setPreview };
 }
 
 /** Uploads a pasted, dropped or picked file into the project of `at` and returns its relative Markdown link. */
@@ -308,6 +294,7 @@ function EditorShell({
   docId,
 }: ShellProps) {
   const titleId = useId();
+  const typeLabelId = useId();
   const ep = useEditorPrefs();
   const view = useViewState(onClose);
   const wide = useMediaQuery(DESKTOP_QUERY);
@@ -316,6 +303,18 @@ function EditorShell({
   // Latest draft for the editor's onChange (Monaco calls it outside React's render).
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  // Hover cards for note links in the preview.
+  const panes = useRef<HTMLDivElement | null>(null);
+  const linkPreview = useLinkPreview(panes);
+  // "On this page" of the live preview (a popover: the split view has no room for a column).
+  const [panesEl, setPanesEl] = useState<HTMLDivElement | null>(null);
+  const panesRef = useCallback((el: HTMLDivElement | null) => {
+    panes.current = el;
+    setPanesEl(el);
+  }, []);
+  const toc = useToc(panesEl, docId ?? 0, {
+    enabled: tocPosition(ep.prefs?.toc_position) !== "off",
+  });
 
   const showPreview = view.preview;
   const showEditor = !showPreview || wide;
@@ -324,6 +323,8 @@ function EditorShell({
   const accept = useClientConfig().data?.allowed_upload_types.join(",");
   const at = useLinkBase(draft, linkBase);
   const refs = useNoteRefs(at.projectId, at.dir, docId);
+  const emojiList = useEmojis().data;
+  const emojis = useMemo(() => emojiMap(emojiList), [emojiList]);
 
   return (
     <div
@@ -352,6 +353,23 @@ function EditorShell({
           classes={headerFields}
         />
         <div className={fieldRow}>
+          <span className={fieldLabel} id={typeLabelId}>
+            Type
+          </span>
+          <DocTypeSelect
+            value={draft.type}
+            labelledBy={typeLabelId}
+            disabled={readOnly}
+            className="h-9 min-w-0 flex-1 md:w-auto md:flex-none"
+            onChange={(type) => {
+              const d = draftRef.current;
+              // An empty note (or one still holding a starter) gets the new type's starter.
+              const content = isStarterOrEmpty(d.content) ? starterContent(type) : d.content;
+              onChange({ ...d, type, content });
+            }}
+          />
+        </div>
+        <div className={fieldRow}>
           <label htmlFor={titleId} className={fieldLabel}>
             Title
           </label>
@@ -365,7 +383,10 @@ function EditorShell({
             className="h-9 min-w-0 flex-1 font-semibold text-base md:min-w-40 md:text-base"
           />
         </div>
-        <div className="flex items-center gap-1">{actions}</div>
+        <div className="flex items-center gap-1">
+          <TocButton toc={toc} />
+          {actions}
+        </div>
       </div>
       {banner}
       <input
@@ -413,7 +434,10 @@ function EditorShell({
           </>
         }
       />
-      <div className={cn("grid min-h-0 flex-1", showEditor && showPreview && "grid-cols-2")}>
+      <div
+        ref={panesRef}
+        className={cn("grid min-h-0 flex-1", showEditor && showPreview && "grid-cols-2")}
+      >
         {showEditor && (
           <div className="min-h-0 min-w-0">
             <Suspense fallback={<EditorSkeleton />}>
@@ -429,6 +453,7 @@ function EditorShell({
                 onScrollSync={(p) => previewScroll.current?.(p)}
                 onSave={onSave}
                 mentionSuggestions={readOnly ? undefined : refs.suggestions}
+                emojis={emojiList}
               />
             </Suspense>
           </div>
@@ -443,6 +468,8 @@ function EditorShell({
               noteDir={refs.dir}
               mentions={refs.mentions}
               me={refs.me}
+              docType={draft.type}
+              emojis={emojis}
               syntaxTheme={ep.syntaxTheme}
               fontSize={ep.fontSize}
               scrollRef={showEditor ? previewScroll : undefined}
@@ -450,6 +477,7 @@ function EditorShell({
             />
           </Suspense>
         )}
+        {linkPreview}
       </div>
       {footer && (
         <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
@@ -500,7 +528,27 @@ export function NewDocumentEditor({
   defaultProjectId,
   defaultCollectionId,
   defaultFolder = "",
+  defaultType = DEFAULT_DOC_TYPE,
+  initial,
 }: {
+  /** ?type=: the new note's type; it starts with that type's starter content. */
+  defaultType?: DocType;
+  /**
+   * ?template=: start from a template instead of the type's starter. Its
+   * {{title}} and {{project}} placeholders are filled when the note is
+   * created, from the title and project chosen by then.
+   */
+  initial?: {
+    title: string;
+    content: string;
+    type: DocType;
+    /**
+     * The template it came from. A project template's links are written
+     * from <project>/_templates/: they stay that way in the draft (preview
+     * and uploads use that base) and the server rebases them on create.
+     */
+    template?: { id: number; projectId: number | null };
+  };
   defaultProjectId?: number;
   /** Only used together with defaultProjectId (a collection belongs to one project). */
   defaultCollectionId?: number;
@@ -514,11 +562,12 @@ export function NewDocumentEditor({
   const config = useClientConfig();
   const ep = useEditorPrefs();
   const [draft, setDraft] = useState<Draft>({
-    title: "",
+    title: initial?.title ?? "",
     projectId: null,
     collectionId: null,
     folder: "",
-    content: "",
+    content: initial?.content ?? starterContent(defaultType),
+    type: initial?.type ?? defaultType,
   });
   // Which button started the save in flight ("Done" also leaves the editor).
   const [pending, setPending] = useState<"save" | "done" | null>(null);
@@ -551,8 +600,18 @@ export function NewDocumentEditor({
           folder: presetCollection === null ? "" : defaultFolder,
         }
       : draft;
-  const dirty = effective.title !== "" || effective.content !== "";
-  const at = useLinkBase(effective);
+  // Untouched starter content alone is nothing to lose.
+  const untouched = (d: Draft) =>
+    initial
+      ? d.title === initial.title && d.content === initial.content
+      : d.title === "" && d.content === starterContent(d.type);
+  const dirty = !untouched(effective);
+  const tplProject = initial?.template?.projectId ?? null;
+  const templateBase = useMemo<LinkBase | undefined>(
+    () => (tplProject === null ? undefined : { projectId: tplProject, dir: "_templates" }),
+    [tplProject],
+  );
+  const at = useLinkBase(effective, templateBase);
   const uploadFile = useUploader(at, undefined, config.data?.max_upload_mb);
 
   useWarnOnUnload(dirty && !create.isSuccess);
@@ -586,7 +645,14 @@ export function NewDocumentEditor({
         collection_id: d.collectionId,
         folder: d.folder,
         title: d.title,
-        content: d.content,
+        content: initial
+          ? fillPlaceholders(d.content, {
+              title: d.title.trim() || "Untitled",
+              project: projects.data?.find((p) => p.id === d.projectId)?.name,
+            })
+          : d.content,
+        type: d.type,
+        template_id: templateBase ? initial?.template?.id : undefined,
       },
       {
         onSuccess: (doc) => {
@@ -620,7 +686,7 @@ export function NewDocumentEditor({
   };
   const close = () => {
     const d = unrendered.current ?? latest.current;
-    if (d.title !== "" || d.content !== "") setConfirmClose(true);
+    if (!untouched(d)) setConfirmClose(true);
     else discard();
   };
 
@@ -634,6 +700,7 @@ export function NewDocumentEditor({
         draft={effective}
         onChange={onDraftChange}
         uploadFile={uploadFile}
+        linkBase={templateBase}
         onSave={() => save("save")}
         onClose={close}
         actions={
@@ -815,6 +882,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         collection_id: sent.collectionId,
         folder: sent.folder,
         content: sent.content,
+        type: sent.type,
         autosave: mode === "auto",
         lockToken: lock.token,
       },
@@ -827,6 +895,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
             collectionId: saved.collection_id,
             folder: saved.folder,
             content: saved.content,
+            type: saved.type ?? sent.type,
           };
           setBase({ version: saved.version, draft: { ...sent, ...normalized }, dir: saved.dir });
           setDraft((d) => {
@@ -1020,6 +1089,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
               doc={doc}
               onHistory={() => setHistoryOpen(true)}
               canArchive={!readOnly && !locked}
+              canTemplatize={!readOnly}
+              current={draft}
             />
           </>
         }

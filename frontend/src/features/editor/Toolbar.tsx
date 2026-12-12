@@ -55,17 +55,20 @@ const GROUPS: [FormatAction, string, LucideIcon, string?][][] = [
 ];
 
 /**
- * Markdown formatting buttons, plus an attach button when `onAttach` is set;
+ * Markdown formatting buttons, plus an attach button when `onAttach` is set
+ * (shown disabled, with `attachDisabled` as its tooltip, when that is set);
  * `end` holds view toggles on the right.
  */
 export function Toolbar({
   onAction,
   onAttach,
+  attachDisabled,
   disabled,
   end,
 }: {
   onAction: (action: FormatAction) => void;
   onAttach?: () => void;
+  attachDisabled?: string;
   disabled?: boolean;
   end?: ReactNode;
 }) {
@@ -100,19 +103,28 @@ export function Toolbar({
       {onAttach && (
         <div className="flex items-center gap-0.5">
           <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8 shrink-0"
-            disabled={disabled}
-            title="Attach files (images at the cursor, other files at the end)"
-            aria-label="Attach files"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onAttach}
-          >
-            <PaperclipIcon />
-          </Button>
+          {/* The wrapper carries the tooltip: a disabled button gets no pointer events. */}
+          <span className="flex" title={attachDisabled}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0"
+              disabled={disabled || attachDisabled !== undefined}
+              title={
+                attachDisabled === undefined
+                  ? "Attach files (images at the cursor, other files at the end)"
+                  : undefined
+              }
+              aria-label={
+                attachDisabled === undefined ? "Attach files" : `Attach files — ${attachDisabled}`
+              }
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onAttach}
+            >
+              <PaperclipIcon />
+            </Button>
+          </span>
         </div>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2">{end}</div>

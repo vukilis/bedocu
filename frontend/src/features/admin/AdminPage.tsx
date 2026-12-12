@@ -1,4 +1,6 @@
-import { FolderIcon, GlobeIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { FolderIcon, GlobeIcon, ShieldIcon, SmileIcon, UsersIcon } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   TAB_LABEL,
   TAB_LIST,
@@ -13,12 +15,14 @@ import { RolesPanel } from "./RolesPanel";
 import { SharesPanel } from "./SharesPanel";
 import { UsersPanel } from "./UsersPanel";
 
-type Tab = "users" | "roles" | "projects" | "shares";
+const EmojisPanel = lazy(() => import("./EmojisPanel").then((m) => ({ default: m.EmojisPanel })));
+
+type Tab = "users" | "roles" | "projects" | "shares" | "emojis";
 
 const isTab = (v: string): v is Tab =>
-  v === "users" || v === "roles" || v === "projects" || v === "shares";
+  v === "users" || v === "roles" || v === "projects" || v === "shares" || v === "emojis";
 
-/** Admin panel: users, roles (with project bindings), all projects and public links. */
+/** Admin panel: users, roles (with project bindings), all projects, public links and custom emojis. */
 export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab) => void }) {
   return (
     <>
@@ -43,6 +47,9 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
             <TabsTrigger value="shares" title="Public links">
               <GlobeIcon /> <span className={TAB_LABEL}>Public links</span>
             </TabsTrigger>
+            <TabsTrigger value="emojis" title="Emojis">
+              <SmileIcon /> <span className={TAB_LABEL}>Emojis</span>
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="users" className="pt-2">
             <UsersPanel />
@@ -55,6 +62,11 @@ export function AdminPage({ tab, onTabChange }: { tab: Tab; onTabChange: (t: Tab
           </TabsContent>
           <TabsContent value="shares" className="pt-2">
             <SharesPanel />
+          </TabsContent>
+          <TabsContent value="emojis" className="pt-2">
+            <Suspense fallback={<Skeleton className="h-24" />}>
+              <EmojisPanel />
+            </Suspense>
           </TabsContent>
         </Tabs>
       </div>

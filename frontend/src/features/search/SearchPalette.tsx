@@ -1,10 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
-import { FileTextIcon, LoaderIcon, SearchIcon } from "lucide-react";
+import { LoaderIcon, SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
+import { DOC_TYPES } from "@/features/documents/doc-types";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useSearch } from "@/lib/api/search";
-import type { SearchHit, SnippetPart } from "@/lib/api/types";
+import type { DocType, SearchHit, SnippetPart } from "@/lib/api/types";
 import { locationLabel } from "@/lib/location-label";
 import { cn } from "@/lib/utils";
 import { highlightTitle } from "./highlight";
@@ -48,6 +50,48 @@ function Snippet({ hit }: { hit: SearchHit }) {
   );
 }
 
+/** Note type filter of the search: All, or one type (toggle buttons). */
+function TypeChips({
+  value,
+  onChange,
+}: {
+  value: DocType | undefined;
+  onChange: (type: DocType | undefined) => void;
+}) {
+  const chip = (active: boolean) =>
+    cn(
+      "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      active
+        ? "border-primary bg-primary text-primary-foreground"
+        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+    );
+  return (
+    <fieldset className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
+      <legend className="sr-only">Note type</legend>
+      <button
+        type="button"
+        aria-pressed={value === undefined}
+        className={chip(value === undefined)}
+        onClick={() => onChange(undefined)}
+      >
+        All
+      </button>
+      {DOC_TYPES.map(({ type, label, Icon }) => (
+        <button
+          key={type}
+          type="button"
+          aria-pressed={value === type}
+          className={chip(value === type)}
+          onClick={() => onChange(value === type ? undefined : type)}
+        >
+          <Icon className="size-3" aria-hidden="true" />
+          {label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 /**
  * Full-text search dialog (top nav search field, Ctrl/Cmd+K). Searches as
  * you type (debounced), ↑/↓ move through the results, Enter opens the note.
@@ -62,7 +106,8 @@ export function SearchPalette({
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const debounced = useDebounced(q, SEARCH_DEBOUNCE_MS);
-  const search = useSearch(open ? debounced : "");
+  const [type, setType] = useState<DocType | undefined>();
+  const search = useSearch(open ? debounced : "", 0, type);
   const [active, setActive] = useState(0);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
@@ -114,7 +159,10 @@ export function SearchPalette({
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o);
-        if (!o) setQ("");
+        if (!o) {
+          setQ("");
+          setType(undefined);
+        }
       }}
     >
       <DialogContent
@@ -152,6 +200,7 @@ export function SearchPalette({
             Esc
           </kbd>
         </div>
+        <TypeChips value={type} onChange={setType} />
         <div
           id={listId}
           role="listbox"
@@ -186,7 +235,7 @@ export function SearchPalette({
                   i === active && "bg-accent text-accent-foreground",
                 )}
               >
-                <FileTextIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <DocTypeIcon type={hit.type} className="mt-0.5 size-4 text-muted-foreground" />
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate font-medium text-sm">
                     {hit.title ? (

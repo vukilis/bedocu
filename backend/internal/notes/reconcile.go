@@ -30,6 +30,8 @@ type ReconcileStats struct {
 	SearchIndexed      int // documents added to the search index by the final repair pass
 	SearchRemoved      int // stale search index entries dropped
 	RefsIndexed        int // notes whose links and mentions were indexed (see syncPendingRefs)
+	TemplatesAdopted   int // template files in _templates directories without a row
+	TemplatesDropped   int // template rows whose file is gone
 }
 
 type reconcileRow = gen.ListReconcileDocumentsRow
@@ -55,7 +57,9 @@ type reconcileRow = gen.ListReconcileDocumentsRow
 //     409 instead of overwriting the outside edit). Unchanged stat = no read;
 //   - rows whose file is gone get missing_at; it is cleared when the file is
 //     back;
-//   - the search index (documents_fts) is repaired: see syncFTS.
+//   - the search index (documents_fts) is repaired: see syncFTS;
+//   - template files are adopted and rows of missing ones dropped: see
+//     reconcileTemplates.
 func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,6 +178,10 @@ func (s *Service) Reconcile(ctx context.Context) (ReconcileStats, error) {
 	// migration 00011).
 	if st.RefsIndexed, err = s.syncPendingRefs(ctx); err != nil {
 		return st, fmt.Errorf("reconcile: %w", err)
+	}
+	// Templates (notes/_templates, notes/<project>/_templates).
+	if err := s.reconcileTemplates(ctx, &st); err != nil {
+		return st, err
 	}
 	return st, nil
 }
@@ -557,7 +565,7 @@ func (s *Service) indexFile(ctx context.Context, p place, name string, st *Recon
 	}
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		id, err := q.CreateDocument(ctx, gen.CreateDocumentParams{
-			ProjectID: cat.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Path: rel,
+			ProjectID: cat.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(DocTypeDocumentation), Path: rel,
 			Now:         fi.ModTime().UnixMilli(),
 			ContentHash: hashContent(b), FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 		})

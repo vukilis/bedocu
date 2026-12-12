@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
@@ -65,6 +66,9 @@ type Deps struct {
 	// Notify lists a user's notifications (@mentions); nil disables
 	// /api/v1/me/notifications.
 	Notify *notify.Service
+	// Emojis stores custom emojis; nil disables /api/v1/emojis and
+	// /api/v1/admin/emojis (and public shares list none).
+	Emojis *emojis.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -117,6 +121,7 @@ func NewRouter(d Deps) http.Handler {
 		registerVersionRoutes(api, d)
 		registerArchiveRoutes(api, d)
 		registerRefRoutes(api, d)
+		registerTemplateRoutes(api, d)
 		if d.Locks != nil {
 			registerLockRoutes(api, d)
 		}
@@ -129,6 +134,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Notify != nil {
 		registerNotificationRoutes(api, d)
+	}
+	if d.Emojis != nil {
+		registerEmojiRoutes(api, d)
 	}
 	if d.Config != nil {
 		registerClientConfigRoutes(api, d)

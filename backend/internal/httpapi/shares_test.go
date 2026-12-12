@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/config"
+	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -47,10 +49,15 @@ func newShareEnv(t *testing.T, sharing bool, perMin int) *shareEnv {
 	cfg.Server.BaseURL = "https://docs.example.com"
 	cfg.Sharing.PublicLinks = sharing
 	cfg.Sharing.PublicRateLimitPerMin = perMin
+	em, err := emojis.Open(emojis.Config{DB: e.db, Dir: filepath.Join(t.TempDir(), "emojis"), MaxBytes: 64 << 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = em.Close() })
 	spa := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("spa")) })
 	e.h = NewRouter(Deps{
 		Logger: logger, DB: e.db, Auth: e.svc, Notes: ns, RBAC: rbac.New(e.db), Attachments: att,
-		Config: &cfg, Shares: sh, SPA: spa,
+		Config: &cfg, Shares: sh, SPA: spa, Emojis: em, Audit: e.audit,
 	})
 	return &shareEnv{notesEnv: e, shares: sh, clock: &clock}
 }

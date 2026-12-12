@@ -377,12 +377,19 @@ func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 	if n > 0 {
 		return ErrNotEmpty
 	}
+	// Templates don't keep a project: their files go with it (the rows
+	// cascade). They are moved aside first and put back if the delete fails.
+	restoreTemplates, err := s.stashProjectTemplates(c.Slug)
+	if err != nil {
+		return fmt.Errorf("delete project templates: %w", err)
+	}
 	// Empty folder and _attachments dirs may be left over; files we don't
 	// track keep the project (reconcile would otherwise re-create it on next
 	// start).
 	s.removeEmptyDirs(c.Slug, 0)
 	s.removeEmptyDirs(ArchiveDir+"/"+c.Slug, 0)
 	if err := s.store.Remove(c.Slug); err != nil {
+		restoreTemplates(false)
 		if isNotEmpty(err) {
 			return ErrNotEmpty
 		}
@@ -391,8 +398,10 @@ func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 	_ = s.store.Remove(ArchiveDir + "/" + c.Slug)
 	if err := s.db.Write.DeleteProject(ctx, id); err != nil {
 		_ = s.store.MkdirAll(c.Slug)
+		restoreTemplates(false)
 		return fmt.Errorf("delete project: %w", err)
 	}
+	restoreTemplates(true)
 	return nil
 }
 
@@ -589,8 +598,15 @@ type CreateInput struct {
 	Location Location
 	Title    string
 	Content  string
+	// Type: "" is DocTypeDocumentation.
+	Type DocType
 	// Quiet: mentions notify nobody (backup import).
 	Quiet bool
+	// FromTemplate, if not 0, is the template Content was made from: its
+	// relative links resolve from the template's file, so they are rebased
+	// for the new note, and attachments of another project are copied into
+	// the note's project. The caller has checked read access to it.
+	FromTemplate int64
 }
 
 // CreateDocument writes a new document file and its row (version 1, with a
@@ -603,6 +619,10 @@ func (s *Service) CreateDocument(ctx context.Context, userID int64, in CreateInp
 // (slugBase, "" = slugified title), so an imported file keeps its name.
 func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInput, slugBase string) (Document, error) {
 	title, err := cleanTitle(in.Title)
+	if err != nil {
+		return Document{}, err
+	}
+	typ, err := docTypeOr(in.Type, DocTypeDocumentation)
 	if err != nil {
 		return Document{}, err
 	}
@@ -632,15 +652,37 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		return Document{}, err
 	}
 	dir := path.Dir(rel)
-	if in.Content, err = rewriteNoteLinks(ctx, s.db.Read, in.Content, dir, dir); err != nil {
+	fromDir := dir
+	var (
+		fromProject         *gen.Project
+		attachments, copied []string
+	)
+	if in.FromTemplate != 0 {
+		if fromDir, fromProject, err = s.templateOrigin(ctx, in.FromTemplate); err != nil {
+			return Document{}, err
+		}
+		if fromProject != nil {
+			var linked []string
+			in.Content, linked = RebaseAttachmentLinks(in.Content, TemplatesDir, p.dir)
+			if fromProject.ID != p.project.ID && len(linked) > 0 {
+				if attachments, copied, err = s.copyLinkedAttachments(ctx, *fromProject, p.project, linked); err != nil {
+					return Document{}, fmt.Errorf("create document: %w", err)
+				}
+			}
+		}
+	}
+	if in.Content, err = rewriteNoteLinks(ctx, s.db.Read, in.Content, fromDir, dir); err != nil {
+		s.removeFiles(ctx, copied)
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}
 	if err := s.checkContent(in.Content); err != nil {
+		s.removeFiles(ctx, copied)
 		return Document{}, err
 	}
 	data := []byte(in.Content)
 	fi, err := s.store.WriteAtomic(rel, data)
 	if err != nil {
+		s.removeFiles(ctx, copied)
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}
 	hash, now, uid := hashContent(data), s.now().UnixMilli(), &userID
@@ -648,7 +690,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
-			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Path: rel,
+			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
 			UserID: uid, Now: now, ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 		})
 		if err != nil {
@@ -660,12 +702,20 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		}); err != nil {
 			return err
 		}
+		for _, name := range attachments {
+			if err := q.CopyAttachmentToProject(ctx, gen.CopyAttachmentToProjectParams{
+				ToProjectID: p.project.ID, DocumentID: &id, Now: now, FromProjectID: fromProject.ID, StoredName: name,
+			}); err != nil {
+				return err
+			}
+		}
 		if err := syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now); err != nil {
 			return err
 		}
 		return FTSIndex(ctx, tx, id, title, in.Content)
 	})
 	if err != nil {
+		s.removeFiles(ctx, copied)
 		if rerr := s.store.Remove(rel); rerr != nil {
 			s.logger.ErrorContext(ctx, "create document: remove orphan file", "path", rel, "err", rerr)
 		}
@@ -682,6 +732,8 @@ type UpdateInput struct {
 	Location *Location
 	Title    string
 	Content  string
+	// Type: "" keeps the current type.
+	Type DocType
 	// Autosave: snapshot a version only if the newest one is older than
 	// Options.VersionInterval (explicit saves always snapshot changed content).
 	Autosave bool
@@ -706,6 +758,9 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	if err != nil {
 		return Document{}, err
 	}
+	if _, err := docTypeOr(in.Type, DocTypeDocumentation); err != nil {
+		return Document{}, err
+	}
 	if err := s.checkContent(in.Content); err != nil {
 		return Document{}, err
 	}
@@ -726,6 +781,10 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	}
 	if cur.Version != expectedVersion {
 		return Document{}, &ConflictError{Current: cur}
+	}
+	typ := in.Type
+	if typ == "" {
+		typ = DocType(cur.Type)
 	}
 	if target == nil {
 		target = &Location{ProjectID: cur.ProjectID, CollectionID: cur.CollectionID, Folder: cur.Folder}
@@ -771,7 +830,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	data := []byte(in.Content)
 	hash := hashContent(data)
 	sameLocation := p.project.ID == cur.ProjectID && sameID(p.collectionID(), cur.CollectionID) && p.folder == cur.Folder
-	if title == cur.Title && sameLocation && hash == cur.ContentHash && !cur.Missing {
+	if title == cur.Title && string(typ) == cur.Type && sameLocation && hash == cur.ContentHash && !cur.Missing {
 		// Nothing to save; keep the version. An explicit save still records a
 		// snapshot if autosaves skipped this content (snapshotVersion dedups).
 		if !in.Autosave {
@@ -844,7 +903,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	newVersion := cur.Version + 1
 	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
-			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Path: rel,
+			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
 			UserID: uid, Now: now,
 			ContentHash: hash, FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(),
 			ID: id, ExpectedVersion: expectedVersion,

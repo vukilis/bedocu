@@ -28,6 +28,12 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "At least one active admin must remain. Make another user an admin first.";
     case "wrong_password":
       return "Wrong password.";
+    case "template_name_taken":
+      return "A template with this name already exists here.";
+    case "emoji_name_taken":
+      return "An emoji with this name already exists.";
+    case "invalid_name":
+      return "Use 1–32 lowercase letters, digits, _ + or -.";
     case "share_exists":
       return "This note already has a public link.";
     case "too_many_requests":

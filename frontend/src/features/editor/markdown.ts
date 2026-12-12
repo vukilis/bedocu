@@ -1,6 +1,8 @@
 // Markdown → HTML for the live preview. Raw HTML is disabled (markdown-it
 // escapes it); the caller still sanitizes the result with DOMPurify.
 import markdownit, { type Env, type MarkdownIt as MD } from "markdown-it";
+import { customEmojis } from "./emoji";
+import { DIAGRAM_LANGS, isStep, MERMAID, parseFenceInfo, SHELL_LANGS, shellLabel } from "./fences";
 import { noteHref, type RenderEnv, resolveAttachmentUrl } from "./links";
 import { findMentions } from "./mentions";
 
@@ -147,6 +149,61 @@ function sourceLines(md: MD) {
   });
 }
 
+/**
+ * Code figures by note type. In install notes every shell fence becomes a
+ * step: <figure class="code-figure code-step"> with a header (Step N, an
+ * "OS · shell" label, a Copy button) around the usual code block. In diagram
+ * notes, diagram-language fences get a "Diagram · <lang>" header instead.
+ * Mermaid fences become such a figure in every note type, with a Source
+ * toggle: the Preview renders them to SVG (diagrams.ts) and keeps the code
+ * as the fallback. Other fences render as before. The figure takes over
+ * the fence's data-line (synced scroll); the Preview handles the clicks.
+ */
+function codeFigures(md: MD) {
+  const fence = md.renderer.rules.fence;
+  if (!fence) return;
+  const esc = md.utils.escapeHtml;
+  md.renderer.rules.fence = (tokens, idx, opts, env, self) => {
+    const t = tokens[idx];
+    const type = renderEnv(env)?.docType;
+    if (!t || !env) return fence(tokens, idx, opts, env, self);
+    const info = parseFenceInfo(t.info);
+    let cls: string;
+    let head: string;
+    if (info.lang === MERMAID) {
+      cls = "code-figure code-diagram";
+      head =
+        '<span class="code-figure-label">Diagram · mermaid</span>' +
+        '<button type="button" class="diagram-source" aria-pressed="false">Source</button>';
+    } else if (type === "install" && SHELL_LANGS.has(info.lang)) {
+      let step = "";
+      if (isStep(info)) {
+        const n = ((env.bedocuStep as number | undefined) ?? 0) + 1;
+        env.bedocuStep = n;
+        step = `<span class="code-step-num">Step ${n}</span>`;
+      }
+      cls = "code-figure code-step";
+      head = `${step}<span class="code-figure-label">${esc(shellLabel(info))}</span>`;
+    } else if (type === "diagram" && DIAGRAM_LANGS.has(info.lang)) {
+      cls = "code-figure code-diagram";
+      head =
+        `<span class="code-figure-label">Diagram · ${esc(info.lang)}</span>` +
+        '<span class="code-figure-note">Preview rendering comes in a later version</span>';
+    } else {
+      return fence(tokens, idx, opts, env, self);
+    }
+    const line = t.attrGet("data-line");
+    if (line !== null) t.attrs = t.attrs?.filter(([k]) => k !== "data-line") ?? null;
+    const lineAttr = line !== null ? ` data-line="${esc(String(line))}"` : "";
+    return (
+      `<figure class="${cls}"${lineAttr} data-lang="${esc(info.lang)}">` +
+      `<figcaption class="code-figure-head">${head}` +
+      '<button type="button" class="code-copy">Copy</button></figcaption>' +
+      `${fence(tokens, idx, opts, env, self)}</figure>\n`
+    );
+  };
+}
+
 export interface MarkdownOptions {
   /** Mark blocks with their source line (editor preview with synced scroll). */
   sourceLines?: boolean;
@@ -160,7 +217,7 @@ export function createMarkdown(highlight?: Highlight, opts: MarkdownOptions = {}
     typographer: false,
     highlight: highlight ? (code, lang) => highlight(code, lang) ?? "" : undefined,
   });
-  md.use(taskLists).use(rewriteUrls).use(mentions);
+  md.use(taskLists).use(rewriteUrls).use(mentions).use(customEmojis).use(codeFigures);
   if (opts.sourceLines) md.use(sourceLines);
   return md;
 }

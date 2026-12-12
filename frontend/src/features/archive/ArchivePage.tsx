@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
 import { ProjectFilter } from "@/features/projects/ProjectFilter";
 import { PageTitle } from "@/features/topnav/slot";
 import { useArchive, usePurgeDocument, useRestoreDocument } from "@/lib/api/archive";
@@ -115,7 +116,10 @@ export function ArchivePage() {
                     <TableRow key={doc.id}>
                       <TableCell className="whitespace-normal">
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-medium">{doc.title}</span>
+                          <span className="flex items-center gap-1.5 font-medium">
+                            <DocTypeIcon type={doc.type} className="text-muted-foreground" />
+                            {doc.title}
+                          </span>
                           <span className="break-words text-muted-foreground text-xs">
                             {locationLabel({
                               projectName: doc.project_name,

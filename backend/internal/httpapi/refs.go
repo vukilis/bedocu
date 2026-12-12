@@ -24,6 +24,7 @@ type Backlink struct {
 	Dir            string `json:"dir"`    // relative to the project: [<collection>/][<folder>]
 	Slug           string `json:"slug"`
 	Title          string `json:"title"`
+	Type           string `json:"type"` // documentation | install | diagram
 	UpdatedAt      int64  `json:"updated_at"`
 }
 
@@ -123,7 +124,7 @@ func handleBacklinks(d Deps) http.HandlerFunc {
 		for i, b := range rows {
 			out.Items[i] = Backlink{
 				ID: b.ID, ProjectID: b.ProjectID, CollectionID: b.CollectionID, CollectionName: b.CollectionName,
-				Folder: b.Folder, Dir: b.Dir, Slug: b.Slug, Title: b.Title, UpdatedAt: b.UpdatedAt}
+				Folder: b.Folder, Dir: b.Dir, Slug: b.Slug, Title: b.Title, Type: b.Type, UpdatedAt: b.UpdatedAt}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, out)

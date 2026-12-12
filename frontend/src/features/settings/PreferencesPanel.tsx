@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { tocPosition } from "@/features/documents/toc";
 import { getHighlighter, resolveTheme, SYNTAX_THEMES } from "@/features/editor/highlight";
 import { isTheme } from "@/features/theme/theme";
 import { useThemePreference } from "@/features/theme/theme-provider";
@@ -23,6 +24,12 @@ import { formatDate, formatTime } from "@/lib/datetime";
 // note_text_size range (10-32) in the Go backend.
 const DATE_FORMATS = ["DD.MM.YYYY", "YYYY-MM-DD", "MM/DD/YYYY"] as const;
 const TEXT_SIZES = Array.from({ length: 23 }, (_, i) => i + 10);
+
+const TOC_OPTIONS = [
+  { value: "right", label: "Right" },
+  { value: "left", label: "Left" },
+  { value: "off", label: "Off" },
+] as const;
 
 const THEME_OPTIONS = [
   { value: "light", label: "Light" },
@@ -204,6 +211,29 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
                 {TEXT_SIZES.map((n) => (
                   <SelectItem key={n} value={String(n)}>
                     {n} px{n === 16 ? " (default)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Row>
+          <Row
+            label="Table of contents"
+            htmlFor={`${id}-toc`}
+            hint="Beside notes with 3 or more headings, on wide screens."
+          >
+            <Select
+              value={tocPosition(prefs.toc_position)}
+              onValueChange={(v) => {
+                if (v === "right" || v === "left" || v === "off") save({ toc_position: v });
+              }}
+            >
+              <SelectTrigger id={`${id}-toc`} className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TOC_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
                   </SelectItem>
                 ))}
               </SelectContent>

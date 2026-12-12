@@ -243,6 +243,7 @@ type PublicDocument struct {
 	ProjectID  int64
 	Dir        string // relative to the project ([<collection>/][<folder>])
 	Title      string
+	Type       notes.DocType
 	Content    string
 	UpdatedAt  int64
 	ExpiresAt  *int64
@@ -270,7 +271,7 @@ func (s *Service) Resolve(ctx context.Context, token string) (PublicDocument, er
 	}
 	return PublicDocument{
 		ShareID: row.ID, DocumentID: doc.ID, ProjectID: doc.ProjectID, Dir: doc.Dir,
-		Title: doc.Title, Content: doc.Content, UpdatedAt: doc.UpdatedAt, ExpiresAt: row.ExpiresAt,
+		Title: doc.Title, Type: notes.DocType(doc.Type), Content: doc.Content, UpdatedAt: doc.UpdatedAt, ExpiresAt: row.ExpiresAt,
 	}, nil
 }
 

@@ -3,6 +3,7 @@ import type { Collection, DocumentSummary } from "@/lib/api/types";
 import {
   buildFolderTree,
   buildProjectTree,
+  filterTreeByType,
   folderAncestors,
   folderPaths,
   nodeEditors,
@@ -16,6 +17,7 @@ import {
 const collectionIds: Record<string, number> = { api: 10, zeta: 20, a: 30 };
 const doc = (id: number, dir: string, title = `doc ${id}`): DocumentSummary => ({
   id,
+  type: "documentation",
   project_id: 1,
   collection_id: dir ? (collectionIds[dir.split("/")[0] ?? ""] ?? null) : null,
   folder: dir.split("/").slice(1).join("/"),
@@ -179,5 +181,52 @@ describe("nodeEditors", () => {
     const tree = buildProjectTree(docs);
     const v2 = tree.collections[0]?.folders.find((f) => f.name === "v2");
     expect(v2 && nodeEditors(v2)).toEqual([alice, bob]);
+  });
+});
+
+describe("filterTreeByType", () => {
+  const typed = (id: number, dir: string, type: DocumentSummary["type"]) => ({
+    ...doc(id, dir),
+    type,
+  });
+  const tree = buildProjectTree([
+    typed(1, "", "documentation"),
+    typed(2, "", "install"),
+    typed(3, "api", "documentation"),
+    typed(4, "api/v2", "install"),
+    typed(5, "api/v2/deep", "documentation"),
+    typed(6, "api/v1", "documentation"),
+    typed(7, "zeta/x", "diagram"),
+  ]);
+  const ids = (docs: DocumentSummary[]) => docs.map((d) => d.id);
+
+  it("returns the tree itself without a filter", () => {
+    expect(filterTreeByType(tree, null)).toBe(tree);
+  });
+
+  it("keeps matching notes and folders that hold one, and every collection", () => {
+    const t = filterTreeByType(tree, "install");
+    expect(ids(t.docs)).toEqual([2]);
+    expect(t.collections.map((c) => c.name)).toEqual(["api", "zeta"]);
+    const [api, zeta] = t.collections;
+    expect(ids(api?.docs ?? [])).toEqual([]);
+    expect(api?.folders.map((f) => f.folder)).toEqual(["v2"]);
+    expect(ids(api?.folders[0]?.docs ?? [])).toEqual([4]);
+    expect(api?.folders[0]?.folders).toEqual([]);
+    expect(zeta?.folders).toEqual([]);
+  });
+
+  it("keeps parents of a deep match", () => {
+    const t = filterTreeByType(tree, "diagram");
+    expect(t.collections[1]?.folders.map((f) => f.folder)).toEqual(["x"]);
+    const docs = filterTreeByType(tree, "documentation");
+    const v2 = docs.collections[0]?.folders.find((f) => f.folder === "v2");
+    expect(ids(v2?.docs ?? [])).toEqual([]);
+    expect(v2?.folders.map((f) => f.folder)).toEqual(["v2/deep"]);
+  });
+
+  it("does not touch the input", () => {
+    filterTreeByType(tree, "diagram");
+    expect(ids(tree.docs)).toEqual([1, 2]);
   });
 });

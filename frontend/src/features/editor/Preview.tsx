@@ -2,9 +2,13 @@
 // code highlighting loaded on demand. Default export for React.lazy.
 import { useRouter } from "@tanstack/react-router";
 import DOMPurify from "dompurify";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
+import { applyHeadingIds } from "@/features/documents/toc";
+import type { DocType } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
+import { hasDiagrams, renderDiagrams, toggleDiagramSource } from "./diagrams";
+import { copyText } from "./fences";
 import { getHighlighter, resolveLang, resolveTheme } from "./highlight";
 import { createMarkdown, type RenderEnv, renderMarkdown } from "./markdown";
 import {
@@ -45,6 +49,10 @@ export interface PreviewProps {
   mentions?: ReadonlySet<string>;
   /** My username (lower case), highlighted when mentioned. */
   me?: string;
+  /** The note's type (install: numbered shell steps; diagram: labelled diagram sources). */
+  docType?: DocType;
+  /** Custom emojis (name → image URL): ":name:" renders as the image. */
+  emojis?: ReadonlyMap<string, string>;
 }
 
 /** In-app links (notes) navigate inside the SPA instead of reloading the page. */
@@ -55,6 +63,27 @@ interface HighlightState {
   theme: string;
   /** Grammars (or the theme) the last render needed but were not loaded. */
   missing: Set<string>;
+}
+
+/** Copy button of a code figure (no inline handler: CSP): copies its code, shows "Copied" briefly. */
+function copyCode(button: HTMLButtonElement) {
+  const fig = button.closest("figure");
+  const code = fig?.querySelector("pre")?.textContent;
+  if (!fig || code == null) return;
+  navigator.clipboard.writeText(copyText(fig.dataset.lang ?? "", code)).then(
+    () => {
+      button.textContent = "Copied";
+      window.setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1500);
+    },
+    () => {
+      button.textContent = "Copy failed";
+      window.setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1500);
+    },
+  );
 }
 
 export default function Preview({
@@ -71,6 +100,8 @@ export default function Preview({
   noteDir,
   mentions,
   me,
+  docType,
+  emojis,
 }: PreviewProps) {
   const router = useRouter();
   const [html, setHtml] = useState("");
@@ -117,7 +148,16 @@ export default function Preview({
     const render = () => {
       const s = hl.current;
       s.missing.clear();
-      const env: RenderEnv = { projectId, dir, attachmentBase, noteDir, mentions, me };
+      const env: RenderEnv = {
+        projectId,
+        dir,
+        attachmentBase,
+        noteDir,
+        mentions,
+        me,
+        docType,
+        emojis,
+      };
       setHtml(DOMPurify.sanitize(renderMarkdown(md, source, env), { ADD_ATTR: ["target"] }));
       if (s.missing.size > 0) {
         const theme = s.theme;
@@ -145,6 +185,8 @@ export default function Preview({
     noteDir,
     mentions,
     me,
+    docType,
+    emojis,
     syntaxTheme,
     loads,
     delay,
@@ -157,6 +199,16 @@ export default function Preview({
     const el = contentRef.current;
     if (!el) return;
     const onClick = (e: MouseEvent) => {
+      const copy = e.target instanceof Element ? e.target.closest("button.code-copy") : null;
+      if (copy instanceof HTMLButtonElement) {
+        copyCode(copy);
+        return;
+      }
+      const src = e.target instanceof Element ? e.target.closest("button.diagram-source") : null;
+      if (src instanceof HTMLButtonElement) {
+        toggleDiagramSource(src);
+        return;
+      }
       if (
         e.defaultPrevented ||
         e.button !== 0 ||
@@ -176,6 +228,20 @@ export default function Preview({
     el.addEventListener("click", onClick);
     return () => el.removeEventListener("click", onClick);
   }, [router]);
+
+  // Mermaid figures → SVG (pele loads only when there is one). Before paint,
+  // so cached diagrams don't flash their source on each re-render.
+  // Heading ids too, so #hash links and the table of contents work in every
+  // preview (editor, version history, public share), not only the read view.
+  // A new fontSize alone re-lays them out: the cache is keyed by source + font,
+  // so the new size draws fresh SVGs (the style is applied before this runs).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fontSize is a trigger (read through getComputedStyle)
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    applyHeadingIds(el);
+    if (hasDiagrams(html)) renderDiagrams(el);
+  }, [html, fontSize]);
 
   // New HTML, or a block changed size (an image loaded, the pane resized):
   // the measured block positions are stale.

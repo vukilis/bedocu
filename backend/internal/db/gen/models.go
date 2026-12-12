@@ -41,6 +41,14 @@ type Collection struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+type CustomEmoji struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	File      string `json:"file"`
+	CreatedBy *int64 `json:"created_by"`
+	CreatedAt int64  `json:"created_at"`
+}
+
 type Document struct {
 	ID           int64  `json:"id"`
 	ProjectID    int64  `json:"project_id"`
@@ -59,6 +67,7 @@ type Document struct {
 	FileMtime    int64  `json:"file_mtime"`
 	Folder       string `json:"folder"`
 	CollectionID *int64 `json:"collection_id"`
+	Type         string `json:"type"`
 }
 
 type DocumentLink struct {
@@ -174,6 +183,18 @@ type Session struct {
 	ExpiresAt  int64  `json:"expires_at"`
 }
 
+type Template struct {
+	ID        int64  `json:"id"`
+	ProjectID *int64 `json:"project_id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	CreatedBy *int64 `json:"created_by"`
+	UpdatedBy *int64 `json:"updated_by"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
 type User struct {
 	ID                int64  `json:"id"`
 	Username          string `json:"username"`
@@ -199,6 +220,7 @@ type UserPreference struct {
 	UpdatedAt           int64   `json:"updated_at"`
 	ViewerInsights      *bool   `json:"viewer_insights"`
 	SilentNotifications *bool   `json:"silent_notifications"`
+	TocPosition         *string `json:"toc_position"`
 }
 
 type UserRole struct {

@@ -26,6 +26,9 @@ const LABELS: Record<string, string> = {
   "document/share_create": "Created a public link",
   "document/share_revoke": "Revoked a public link",
   "document/share_expire": "A public link expired",
+  "document/template_create": "Created a template",
+  "document/template_update": "Saved a template",
+  "document/template_delete": "Deleted a template",
   "project/create": "Created a project",
   "project/rename": "Renamed a project",
   "project/delete": "Deleted a project",
@@ -61,6 +64,8 @@ const LABELS: Record<string, string> = {
   "admin/binding_delete": "Removed a role's access to a project",
   "admin/project_transfer": "Transferred a project",
   "admin/share_revoke": "Revoked a public link",
+  "admin/emoji_create": "Added a custom emoji",
+  "admin/emoji_delete": "Deleted a custom emoji",
 };
 
 /** "Signed in", "Saved a document", ...; unknown actions are de-snake-cased. */

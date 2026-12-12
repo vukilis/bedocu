@@ -379,7 +379,7 @@ func handleBackup(d Deps) http.HandlerFunc {
 		st, err := d.Notes.WriteBackup(r.Context(), w, cats, func() {
 			_ = rc.SetWriteDeadline(time.Now().Add(backupFileDeadline))
 		})
-		meta := map[string]any{"projects": len(cats), "documents": st.Documents, "attachments": st.Attachments, "skipped": st.Skipped}
+		meta := map[string]any{"projects": len(cats), "documents": st.Documents, "attachments": st.Attachments, "templates": st.Templates, "skipped": st.Skipped}
 		if err != nil {
 			// Headers are gone: the client sees a truncated download.
 			d.Logger.ErrorContext(r.Context(), "backup", "err", err)

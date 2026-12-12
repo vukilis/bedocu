@@ -27,6 +27,7 @@ type SearchHit struct {
 	Dir            string              `json:"dir"`    // relative to the project: [<collection>/][<folder>]
 	Slug           string              `json:"slug"`
 	Title          string              `json:"title"`
+	Type           string              `json:"type"` // documentation | install | diagram
 	UpdatedAt      int64               `json:"updated_at"`
 	Snippet        []notes.SnippetPart `json:"snippet"` // content excerpt; match=true marks hits
 }
@@ -41,12 +42,13 @@ func registerSearchRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/search", handleSearch(d))
 }
 
-// GET /api/v1/search?q=&project=&collection=&cursor=&limit=
+// GET /api/v1/search?q=&project=&collection=&type=&cursor=&limit=
 // Full-text search over the active documents the user can read (optionally
 // one project), best match first. Every word is a prefix ("api do" finds
 // "API documentation"); Serbian diacritics are optional (čćšžđ ↔ ccszd).
 // A hidden or unknown project gives an empty result, not an error; a
-// collection (?collection=) outside the readable projects is 404.
+// collection (?collection=) outside the readable projects is 404. ?type=
+// narrows the hits to one document type (an unknown one is 400 invalid_type).
 func handleSearch(d Deps) http.HandlerFunc {
 	maxLimit := notes.MaxPageSize
 	if d.Config != nil && d.Config.Search.MaxResults > 0 {
@@ -76,6 +78,14 @@ func handleSearch(d Deps) http.HandlerFunc {
 				return
 			}
 			only = n
+		}
+		var typ notes.DocType
+		if s := q.Get("type"); s != "" {
+			t, ok := parseDocType(w, s)
+			if !ok {
+				return
+			}
+			typ = t
 		}
 		var collection *int64
 		if s := q.Get("collection"); s != "" {
@@ -121,7 +131,7 @@ func handleSearch(d Deps) http.HandlerFunc {
 			}
 		}
 		hits, next, err := d.Notes.Search(r.Context(), notes.SearchInput{
-			Query: query, ProjectIDs: ids, CollectionID: collection, Cursor: q.Get("cursor"), Limit: limit,
+			Query: query, ProjectIDs: ids, CollectionID: collection, Type: typ, Cursor: q.Get("cursor"), Limit: limit,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "search", err)
@@ -131,7 +141,7 @@ func handleSearch(d Deps) http.HandlerFunc {
 			page.Items = append(page.Items, SearchHit{
 				ID: h.ID, ProjectID: h.ProjectID, ProjectName: h.ProjectName, CollectionID: h.CollectionID, CollectionName: h.CollectionName,
 				Folder: h.Folder, Dir: h.Dir, Slug: h.Slug,
-				Title: h.Title, UpdatedAt: h.UpdatedAt, Snippet: h.Snippet,
+				Title: h.Title, Type: string(h.Type), UpdatedAt: h.UpdatedAt, Snippet: h.Snippet,
 			})
 		}
 		if next != "" {

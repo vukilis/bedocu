@@ -51,6 +51,7 @@ const ALIASES: Record<string, string> = {
   shellscript: "bash",
   zsh: "bash",
   console: "bash",
+  terminal: "bash",
   "c++": "cpp",
   "c#": "csharp",
   cs: "csharp",

@@ -40,6 +40,7 @@ type DocumentSummary struct {
 	Dir       string   `json:"dir"`
 	Title     string   `json:"title"`
 	Slug      string   `json:"slug"`
+	Type      string   `json:"type"` // documentation | install | diagram
 	Version   int64    `json:"version"`
 	UpdatedAt int64    `json:"updated_at"`
 	UpdatedBy *UserRef `json:"updated_by"`
@@ -86,6 +87,11 @@ type CreateDocumentRequest struct {
 	Folder       string `json:"folder"`        // inside the collection; free text, slugified per segment ("API docs/v2" → "api-docs/v2")
 	Title        string `json:"title"`
 	Content      string `json:"content"`
+	Type         string `json:"type"` // absent/"": documentation
+	// TemplateID: the template the content was made from (read access to
+	// it); its relative links are rebased for the note and linked
+	// attachments of another project are copied along. 0/absent = none.
+	TemplateID int64 `json:"template_id"`
 }
 
 // UpdateDocumentRequest is the body of PUT /api/v1/documents/{id}.
@@ -97,6 +103,7 @@ type UpdateDocumentRequest struct {
 	Folder       *string    `json:"folder"` // absent/null: keep the current folder (when the collection stays); "" = collection root
 	Title        string     `json:"title"`
 	Content      string     `json:"content"`
+	Type         string     `json:"type"` // absent/"": keep the current type
 }
 
 // MoveDocumentRequest is the body of POST /api/v1/documents/{id}/move.
@@ -171,7 +178,7 @@ func documentResponse(doc notes.Document) DocumentResponse {
 	return DocumentResponse{
 		DocumentSummary: DocumentSummary{
 			ID: doc.ID, ProjectID: doc.ProjectID, CollectionID: doc.CollectionID, Folder: doc.Folder, Dir: doc.Dir,
-			Title: doc.Title, Slug: doc.Slug, Version: doc.Version,
+			Title: doc.Title, Slug: doc.Slug, Type: doc.Type, Version: doc.Version,
 			UpdatedAt: doc.UpdatedAt, UpdatedBy: userRef(doc.UpdatedBy, doc.UpdatedByUsername),
 		},
 		Content:   doc.Content,
@@ -179,6 +186,17 @@ func documentResponse(doc notes.Document) DocumentResponse {
 		CreatedBy: userRef(doc.CreatedBy, doc.CreatedByUsername),
 		Missing:   doc.Missing,
 	}
+}
+
+// parseDocType validates a document type from a request ("" = documentation)
+// and answers 400 invalid_type when it is unknown.
+func parseDocType(w http.ResponseWriter, s string) (notes.DocType, bool) {
+	t, err := notes.ParseDocType(s)
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, CodeInvalidType, "type must be documentation, install or diagram")
+		return "", false
+	}
+	return t, true
 }
 
 func writeDocument(w http.ResponseWriter, status int, doc notes.Document) {
@@ -263,7 +281,7 @@ func handleGetDocument(d Deps) http.HandlerFunc {
 				Error: ErrorDetail{Code: CodeViewOnly, Message: "you can see this document but not its content"},
 				Document: DocumentSummary{
 					ID: meta.ID, ProjectID: meta.ProjectID, CollectionID: meta.CollectionID, Folder: meta.Folder, Dir: meta.Dir,
-					Title: meta.Title, Slug: meta.Slug,
+					Title: meta.Title, Slug: meta.Slug, Type: meta.Type,
 					Version: meta.Version, UpdatedAt: meta.UpdatedAt, UpdatedBy: userRef(meta.UpdatedBy, meta.UpdatedByUsername),
 				},
 			})
@@ -289,21 +307,42 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "project_id is required")
 			return
 		}
+		typ, ok := parseDocType(w, req.Type)
+		if !ok {
+			return
+		}
 		if !authorize(w, r, d, rbac.Write, req.ProjectID) {
 			return
+		}
+		if req.TemplateID < 0 {
+			req.TemplateID = 0
+		}
+		if req.TemplateID != 0 {
+			tpl, err := d.Notes.TemplateMeta(r.Context(), req.TemplateID)
+			if err != nil {
+				writeTemplateError(w, r, d, "create document: template", err)
+				return
+			}
+			if !authorizeTemplateScope(w, r, d, rbac.Read, tpl.ProjectID) {
+				return
+			}
 		}
 		u := auth.UserFromContext(r.Context())
 		doc, err := d.Notes.CreateDocument(r.Context(), u.ID, notes.CreateInput{
 			Location: notes.Location{ProjectID: req.ProjectID, CollectionID: req.CollectionID, Folder: req.Folder},
-			Title:    req.Title, Content: req.Content,
+			Title:    req.Title, Content: req.Content, Type: typ, FromTemplate: req.TemplateID,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "create document", err)
 			return
 		}
+		meta := map[string]any{"title": doc.Title, "type": doc.Type, "project_id": doc.ProjectID, "collection_id": doc.CollectionID, "folder": doc.Folder}
+		if req.TemplateID != 0 {
+			meta["template_id"] = req.TemplateID
+		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
-			Meta: map[string]any{"title": doc.Title, "project_id": doc.ProjectID, "collection_id": doc.CollectionID, "folder": doc.Folder},
+			Meta: meta,
 		})
 		writeDocument(w, http.StatusCreated, doc)
 	}
@@ -339,6 +378,12 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		if req.ProjectID <= 0 {
 			req.ProjectID = fromProject
 		}
+		var typ notes.DocType // "": keep the current type
+		if req.Type != "" {
+			if typ, ok = parseDocType(w, req.Type); !ok {
+				return
+			}
+		}
 		if req.ProjectID != fromProject && !authorize(w, r, d, rbac.Write, req.ProjectID) {
 			return
 		}
@@ -348,7 +393,7 @@ func handleUpdateDocument(d Deps) http.HandlerFunc {
 		u := auth.UserFromContext(r.Context())
 		autosave := r.URL.Query().Get("autosave")
 		isAutosave := autosave == "1" || autosave == "true"
-		in := notes.UpdateInput{Title: req.Title, Content: req.Content, Autosave: isAutosave}
+		in := notes.UpdateInput{Title: req.Title, Content: req.Content, Type: typ, Autosave: isAutosave}
 		if loc, ok := requestLocation(before, req.ProjectID, req.CollectionID, req.Folder); ok {
 			in.Location = &loc
 		}
@@ -434,17 +479,21 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 }
 
 // logDocumentUpdate records a save. Autosaves run every second while typing,
-// so they are logged only when they rename or move the document; explicit
-// saves are always logged.
+// so they are logged only when they rename, retype or move the document;
+// explicit saves are always logged.
 func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc notes.Document, autosave bool) {
 	renamed := before.Title != doc.Title
+	retyped := before.Type != doc.Type
 	moved := before.ProjectID != doc.ProjectID || !sameCollection(before.CollectionID, doc.CollectionID) || before.Folder != doc.Folder
-	if autosave && !renamed && !moved {
+	if autosave && !renamed && !retyped && !moved {
 		return
 	}
 	meta := map[string]any{"title": doc.Title, "version": doc.Version}
 	if renamed {
 		meta["old_title"] = before.Title
+	}
+	if retyped {
+		meta["type"], meta["old_type"] = doc.Type, before.Type
 	}
 	if moved {
 		meta["from_project_id"], meta["from_collection_id"], meta["from_folder"] = before.ProjectID, before.CollectionID, before.Folder

@@ -257,7 +257,7 @@ v1.0.0 is the current release (Phases 0–10). Each track below is **one major r
 | 1 | **v2.0.0** | Data & content structure |
 | 2 | **v3.0.0** | Authentication & access control |
 | 3 | **v4.0.0** | Workspace settings & branding |
-| 4 | **v5.0.0** | Editor & content features |
+| 4 | **v5.0.0** | Editor & content features (moved into v2.0.0 → v2.3.0) |
 | 5 | **v6.0.0** | Live collaboration |
 | 6 | **v7.0.0** | Developer platform & integrations |
 | 7 | **v8.0.0** | AI |
@@ -314,10 +314,32 @@ The foundation: everything after this depends on the new hierarchy and the datab
 
 **Document types**
 
-- [ ] Migration: `documents.type` (`documentation` | `install` | `diagram`, default `documentation`); type is chosen on create and shown as an icon
-- [ ] Install procedure: command blocks (shell fences) with a copy button per block, optional step numbering and an OS/shell label
-- [ ] Schema/diagram document: stored as Markdown with a diagram fence; v2 renders the source as code, the real renderer comes in v5 (see Track 4)
-- [ ] Filter by type in the sidebar and in search
+- [x] Migration: `documents.type` (`documentation` | `install` | `diagram`, default `documentation`); type is chosen on create and shown as an icon
+- [x] Install procedure: command blocks (shell fences) with a copy button per block, optional step numbering and an OS/shell label
+- [x] Schema/diagram document: stored as Markdown with a diagram fence; v2 renders the source as code, the real renderer comes in v5 (see Track 4)
+- [x] Filter by type in the sidebar and in search
+- [ ] Version history preview renders an old version with the note's current type (versions don't store the type)
+- [ ] Sidebar **New** menus: create a note of a given type directly (today: pick it in the editor or `/new?type=`)
+
+**Editor & content features**
+
+- [x] Decide: diagram renderer = `pele` (MIT, Mermaid syntax → SVG, ~230 KB gzipped), lazy-loaded only for notes with a mermaid fence; approved 2026-12-11
+- [x] Decide: templates are `.md` files (`notes/_templates/` workspace-wide, `notes/<project>/_templates/` per project) with a metadata row in SQLite; approved layout change 2026-12-11
+- [x] Decide: TOC position is a user preference `toc_position` (`right` | `left` | `off`) until v4 adds a workspace default
+- [x] Decide: comments and reactions don't exist yet; custom emojis render only in documents for now
+- [x] Automatic table of contents from headings, in the read view (and optionally the editor preview), placed left/right per the v4 setting; active heading highlighted while scrolling; off for short notes
+- [x] Templates: "Help your team create consistent, accurate documentation." Template documents per workspace/project, **New from template**, placeholders (title, date, author), and the existing disabled **Templatize** menu item
+- [x] Templates in the sidebar: a **Templates** section to create, edit and delete templates, and **New from template** in the sidebar's **New** menu next to **New Note**
+- [x] Custom emojis: admin upload (processed like avatars), `:name:` completion in Monaco, rendered in documents; usable in comments and reactions once those exist
+- [x] Diagrams: evaluate https://pele.run/ (license, size, self-hosting, CSP: no `eval`/WASM) against alternatives; lazy-load the renderer only for notes that contain a diagram; render the v2 diagram document type
+- [x] Link hover preview: popup with the target note's title, path and the first lines of its content (read access checked, cached by TanStack Query, delay before showing, works for note links and `/docs/...` links)
+- [x] Table of contents in the editor's live preview (skipped for now: the split view is crowded) and an "On this page" button on narrow screens
+- [x] Diagrams re-layout when only the note text size preference changes (today on the next render)
+- [x] Browser check: TOC (left/right/off, active heading, #hash), mermaid diagrams in light/dark and the Source toggle, link hover card, Templates section and New menus, `/templates/new` → Save, `/new?template=` placeholders, Templatize, Admin → Emojis upload, `:name` completion and rendering (editor, read view, public share)
+- [x] Templates: change an existing template's scope (PATCH has no `project_id`); keyboard search in the template picker; attachments and fullscreen in the template editor
+- [x] Custom emojis: `:30:`-style names match anywhere outside code and links; names may no longer be only digits (v2.3.1)
+- [ ] Templates: show `{{title}}`/`{{project}}` filled in the editor preview before the first save (today filled on save)
+- [ ] Templates: a note from a workspace template doesn't rebase hand-written note links (no `template_id` sent); an upload into a brand-new template stays in the first project if its scope changes before the first save
 
 **Permissions inherit downward**
 
@@ -405,13 +427,7 @@ The foundation: everything after this depends on the new hierarchy and the datab
 
 ### v5.0.0 — Track 4: Editor & content features
 
-- [ ] Automatic table of contents from headings, in the read view (and optionally the editor preview), placed left/right per the v4 setting; active heading highlighted while scrolling; off for short notes
-- [ ] Templates: "Help your team create consistent, accurate documentation." Template documents per workspace/project, **New from template**, placeholders (title, date, author), and the existing disabled **Templatize** menu item
-- [ ] Templates in the sidebar: a **Templates** section to create, edit and delete templates, and **New from template** in the sidebar's **New** menu next to **New Note**
-- [ ] Custom emojis: admin upload (processed like avatars), `:name:` completion in Monaco, rendered in documents; usable in comments and reactions once those exist
-- [ ] Decide: comments and reactions don't exist yet — add them to this track, or render custom emojis only in documents for now
-- [ ] Diagrams: evaluate https://pele.run/ (license, size, self-hosting, CSP: no `eval`/WASM) against alternatives; lazy-load the renderer only for notes that contain a diagram; render the v2 diagram document type
-- [ ] Link hover preview: popup with the target note's title, path and the first lines of its content (read access checked, cached by TanStack Query, delay before showing, works for note links and `/docs/...` links)
+Moved into v2.0.0 (shipped as v2.3.0, decided 2026-12-11): see **Editor & content features** under Track 1.
 
 ### v6.0.0 — Track 5: Live collaboration
 

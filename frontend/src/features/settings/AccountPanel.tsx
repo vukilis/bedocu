@@ -295,6 +295,9 @@ function ImportSummary({ result: r }: { result: ImportResult }) {
         .filter(Boolean)
         .join(", "),
     ],
+    ...(r.templates_created > 0
+      ? [["Templates", `${r.templates_created} new`] satisfies [string, string]]
+      : []),
   ];
   return (
     <div className="flex flex-col gap-3 text-sm">

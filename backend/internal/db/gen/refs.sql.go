@@ -112,7 +112,7 @@ const listBacklinks = `-- name: ListBacklinks :many
 SELECT s.id, s.project_id, s.collection_id, s.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || s.folder, '/') AS TEXT) AS dir,
        CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
-       s.slug, s.title, s.updated_at
+       s.slug, s.title, s.type, s.updated_at
 FROM documents t
 JOIN document_links l ON l.target_path = t.path
 JOIN documents s ON s.id = l.source_id
@@ -144,6 +144,7 @@ type ListBacklinksRow struct {
 	CollectionName string `json:"collection_name"`
 	Slug           string `json:"slug"`
 	Title          string `json:"title"`
+	Type           string `json:"type"`
 	UpdatedAt      int64  `json:"updated_at"`
 }
 
@@ -171,6 +172,7 @@ func (q *Queries) ListBacklinks(ctx context.Context, arg ListBacklinksParams) ([
 			&i.CollectionName,
 			&i.Slug,
 			&i.Title,
+			&i.Type,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err

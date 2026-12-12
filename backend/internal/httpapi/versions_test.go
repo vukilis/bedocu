@@ -35,7 +35,7 @@ func newEditorEnv(t *testing.T) *notesEnv {
 	}
 	cfg := config.Default()
 	cfg.Server.BaseURL = "https://docs.example.com"
-	e.h = NewRouter(Deps{Logger: logger, DB: e.db, Auth: e.svc, Notes: ns, RBAC: rbac.New(e.db), Attachments: att, Config: &cfg})
+	e.h = NewRouter(Deps{Logger: logger, DB: e.db, Auth: e.svc, Notes: ns, RBAC: rbac.New(e.db), Attachments: att, Config: &cfg, Audit: e.audit})
 	return e
 }
 

@@ -8,7 +8,7 @@
 SELECT d.id, d.project_id, d.collection_id, d.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
        CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
-       d.title, d.slug,
+       d.title, d.slug, d.type,
        CAST(d.archived_at AS INTEGER) AS archived_at,
        d.updated_by,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,

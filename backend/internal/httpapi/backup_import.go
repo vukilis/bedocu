@@ -43,6 +43,7 @@ type ImportResponse struct {
 	DocumentsSkipped   int                   `json:"documents_skipped"`
 	AttachmentsCreated int                   `json:"attachments_created"`
 	AttachmentsSkipped int                   `json:"attachments_skipped"`
+	TemplatesCreated   int                   `json:"templates_created"`
 	Failed             int                   `json:"failed"`
 	Issues             []ImportIssueResponse `json:"issues"`
 }
@@ -110,7 +111,7 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 			targets[i] = notes.ImportTarget{ID: c.ID, Name: c.Name, Slug: c.Slug, Owned: c.Owned}
 		}
 		in := notes.ImportInput{
-			UserID: u.ID, Zip: zr, Conflict: conflict, Writable: targets,
+			UserID: u.ID, Zip: zr, Conflict: conflict, Writable: targets, Admin: u.IsAdmin(),
 			MaxBytes: limit * importUnpackFactor,
 		}
 		if d.Attachments != nil {
@@ -123,7 +124,7 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 			"conflict": string(conflict), "projects_created": st.ProjectsCreated,
 			"collections_created": st.CollectionsCreated,
 			"documents_created":   st.DocumentsCreated, "documents_updated": st.DocumentsUpdated,
-			"attachments_created": st.AttachmentsCreated, "failed": st.Failed,
+			"attachments_created": st.AttachmentsCreated, "templates_created": st.TemplatesCreated, "failed": st.Failed,
 		}
 		var inv *notes.InvalidError
 		if errors.As(err, &inv) {
@@ -148,7 +149,8 @@ func handleBackupImport(d Deps) http.HandlerFunc {
 			DocumentsCreated:   st.DocumentsCreated, DocumentsUpdated: st.DocumentsUpdated,
 			DocumentsUnchanged: st.DocumentsUnchanged, DocumentsSkipped: st.DocumentsSkipped,
 			AttachmentsCreated: st.AttachmentsCreated, AttachmentsSkipped: st.AttachmentsSkipped,
-			Failed: st.Failed, Issues: make([]ImportIssueResponse, len(st.Issues)),
+			TemplatesCreated: st.TemplatesCreated,
+			Failed:           st.Failed, Issues: make([]ImportIssueResponse, len(st.Issues)),
 		}
 		for i, is := range st.Issues {
 			resp.Issues[i] = ImportIssueResponse{Path: is.Path, Reason: is.Reason}

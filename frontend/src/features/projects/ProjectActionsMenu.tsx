@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
 import FilePlusIcon from "lucide-react/icons/file-plus";
 import LayersIcon from "lucide-react/icons/layers";
+import LayoutTemplateIcon from "lucide-react/icons/layout-template";
 import PencilIcon from "lucide-react/icons/pencil";
 import PlusIcon from "lucide-react/icons/plus";
 import Trash2Icon from "lucide-react/icons/trash-2";
@@ -28,6 +29,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { NewFromTemplateDialog } from "@/features/templates/lazy";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useDeleteProject } from "@/lib/api/projects";
 import type { Project } from "@/lib/api/types";
@@ -47,7 +49,7 @@ export function ProjectActionsMenu({
   onRename: () => void;
   onNewCollection: () => void;
 }) {
-  const [dialog, setDialog] = useState<"delete" | null>(null);
+  const [dialog, setDialog] = useState<"delete" | "template" | null>(null);
   // Set by Rename / New collection: the row shows its input after the menu
   // closes (an input focused while the menu still traps focus would lose it).
   const pending = useRef<(() => void) | null>(null);
@@ -92,6 +94,9 @@ export function ProjectActionsMenu({
                     <FilePlusIcon /> Note
                   </Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setDialog("template")}>
+                  <LayoutTemplateIcon /> From template…
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={() => {
                     pending.current = onNewCollection;
@@ -120,6 +125,11 @@ export function ProjectActionsMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <NewFromTemplateDialog
+        open={dialog === "template"}
+        onOpenChange={(o) => setDialog(o ? "template" : null)}
+        location={{ project: project.id }}
+      />
       <DeleteDialog
         project={project}
         open={dialog === "delete"}

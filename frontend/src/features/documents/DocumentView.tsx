@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { HistoryIcon, LockIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
@@ -9,6 +9,7 @@ import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { useMe } from "@/lib/api/auth";
+import { useEmojiMap } from "@/lib/api/emojis";
 import { usePresence, useRecordView } from "@/lib/api/insights";
 import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
@@ -17,6 +18,7 @@ import { useMarkNotificationsRead, useUnreadNotifications } from "@/lib/api/refs
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { BacklinksButton } from "./Backlinks";
+import { DocTypeBadge } from "./DocTypeBadge";
 import { ArchiveButton, IconButton } from "./DocumentActions";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentMenu } from "./DocumentMenu";
@@ -26,6 +28,9 @@ import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
 import { ShareMenu } from "./ShareMenu";
 import { SubscribeButton } from "./SubscribeButton";
+import { TocButton, TocColumn, useToc } from "./TableOfContents";
+import { tocPosition } from "./toc";
+import { useLinkPreview } from "./use-link-preview";
 import { OnlineViewers, ViewerInsightsButton } from "./ViewerInsights";
 
 const Preview = lazy(loadPreview);
@@ -104,7 +109,18 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   // Archiving a note someone else is editing is refused (423), so hide it.
   const editor = useOtherEditor(lock?.user);
   const refs = useNoteRefs(doc.project_id, doc.dir);
+  const emojis = useEmojiMap();
   useMarkNoteNotificationsRead(doc.id);
+  const body = useRef<HTMLDivElement | null>(null);
+  // The body as state too: it mounts only once the note has content.
+  const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
+  const bodyRef = useCallback((el: HTMLDivElement | null) => {
+    body.current = el;
+    setBodyEl(el);
+  }, []);
+  const linkPreview = useLinkPreview(body);
+  const tocSide = tocPosition(prefs?.toc_position);
+  const toc = useToc(bodyEl, doc.id, { enabled: tocSide !== "off", hash: true });
 
   return (
     <>
@@ -113,7 +129,12 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 md:px-4">
           <div className="flex min-w-0 flex-1 flex-col">
             <DocumentBreadcrumb doc={doc} />
-            <h1 className="truncate font-semibold text-lg leading-7">{doc.title || "Untitled"}</h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <DocTypeBadge type={doc.type} />
+              <h1 className="truncate font-semibold text-lg leading-7">
+                {doc.title || "Untitled"}
+              </h1>
+            </div>
           </div>
           <div className="flex items-center gap-1">
             {lock && (
@@ -130,6 +151,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
               </span>
             )}
             <OnlineViewers users={online} />
+            {/* Below lg the column is hidden: the same list in a popover. */}
+            <TocButton toc={toc} className="lg:hidden" />
             {canWrite && project && (
               <Link
                 {...documentLink(doc, project.slug, true)}
@@ -160,6 +183,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
               doc={doc}
               onHistory={() => setHistoryOpen(true)}
               canArchive={canWrite && !editor}
+              canTemplatize={canWrite}
               backlinks
             />
           </div>
@@ -185,20 +209,26 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
             )}
           </div>
         ) : (
-          <Suspense fallback={<ContentSkeleton />}>
-            <Preview
-              className="min-h-0 flex-1"
-              source={doc.content}
-              projectId={doc.project_id}
-              dir={doc.dir}
-              noteDir={refs.dir}
-              mentions={refs.mentions}
-              me={refs.me}
-              syntaxTheme={syntaxTheme}
-              fontSize={fontSize}
-              delay={0}
-            />
-          </Suspense>
+          <div ref={bodyRef} className="flex min-h-0 flex-1">
+            <Suspense fallback={<ContentSkeleton />}>
+              <Preview
+                className="min-h-0 min-w-0 flex-1"
+                source={doc.content}
+                projectId={doc.project_id}
+                dir={doc.dir}
+                noteDir={refs.dir}
+                mentions={refs.mentions}
+                me={refs.me}
+                docType={doc.type}
+                emojis={emojis}
+                syntaxTheme={syntaxTheme}
+                fontSize={fontSize}
+                delay={0}
+              />
+            </Suspense>
+            {tocSide !== "off" && <TocColumn toc={toc} side={tocSide} />}
+            {linkPreview}
+          </div>
         )}
         <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
           <LastModified at={doc.updated_at} by={doc.updated_by?.username} prefs={prefs} />

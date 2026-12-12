@@ -54,7 +54,7 @@ WHERE id = sqlc.arg(id);
 SELECT s.id, s.project_id, s.collection_id, s.folder,
        CAST(trim(COALESCE(co.slug, '') || '/' || s.folder, '/') AS TEXT) AS dir,
        CAST(COALESCE(co.name, '') AS TEXT) AS collection_name,
-       s.slug, s.title, s.updated_at
+       s.slug, s.title, s.type, s.updated_at
 FROM documents t
 JOIN document_links l ON l.target_path = t.path
 JOIN documents s ON s.id = l.source_id

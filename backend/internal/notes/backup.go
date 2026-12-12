@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
 // BackupProject is a project to include in a backup.
@@ -23,6 +25,7 @@ type BackupProject struct {
 type BackupStats struct {
 	Documents   int
 	Attachments int
+	Templates   int
 	Skipped     int // files listed in the DB but missing on disk
 }
 
@@ -38,8 +41,11 @@ var storedExts = map[string]bool{
 // (<project>/[<collection>/[<folder>/...]]<doc>.md,
 // <project>/_attachments/<stored-name>), so unzipping it into an empty
 // notes directory and restarting restores it; ImportBackup reads it back.
-// ManifestName, written last, keeps project and collection names and
-// document titles.
+// Workspace templates (_templates/<slug>.md, readable by everyone) and the
+// templates of cats (<project>/_templates/<slug>.md) are included too.
+// ManifestName, written last, keeps project and collection names,
+// document titles, (non-default) document types and template names and
+// types.
 // Nothing is buffered on disk.
 // beforeFile (may be nil) runs before each file, e.g. to extend the
 // response's write deadline. The caller has filtered cats by read access.
@@ -48,7 +54,12 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupPro
 	zw := zip.NewWriter(w)
 	man := backupManifest{
 		Version: manifestVersion, Projects: map[string]string{},
-		Collections: map[string]string{}, Documents: map[string]string{},
+		Collections: map[string]string{}, Documents: map[string]string{}, Types: map[string]string{},
+		Templates: map[string]manifestTemplate{},
+	}
+	// Workspace templates: only_project -1 matches no project template.
+	if err := s.addTemplatesToZip(ctx, zw, &man, &st, gen.ListTemplatesParams{WithWorkspace: 1, OnlyProject: -1}, beforeFile); err != nil {
+		return st, err
 	}
 	for _, c := range cats {
 		man.Projects[c.Slug] = c.Name
@@ -73,9 +84,15 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupPro
 			if ok {
 				st.Documents++
 				man.Documents[d.Path] = d.Title
+				if d.Type != string(DocTypeDocumentation) {
+					man.Types[d.Path] = d.Type
+				}
 			} else {
 				st.Skipped++
 			}
+		}
+		if err := s.addTemplatesToZip(ctx, zw, &man, &st, gen.ListTemplatesParams{OnlyProject: c.ID, IsAdmin: 1}, beforeFile); err != nil {
+			return st, err
 		}
 		names, err := s.db.Read.ListProjectAttachmentNames(ctx, c.ID)
 		if err != nil {
@@ -109,6 +126,33 @@ func (s *Service) WriteBackup(ctx context.Context, w io.Writer, cats []BackupPro
 		return st, fmt.Errorf("backup: finish zip: %w", err)
 	}
 	return st, nil
+}
+
+// addTemplatesToZip adds the template files ListTemplates(arg) returns and
+// their manifest entries.
+func (s *Service) addTemplatesToZip(ctx context.Context, zw *zip.Writer, man *backupManifest, st *BackupStats, arg gen.ListTemplatesParams, beforeFile func()) error {
+	rows, err := s.db.Read.ListTemplates(ctx, arg)
+	if err != nil {
+		return fmt.Errorf("backup: list templates: %w", err)
+	}
+	for _, t := range rows {
+		rel, err := TemplateRel(t.ProjectSlug, t.Slug)
+		if err != nil {
+			st.Skipped++
+			continue
+		}
+		ok, err := s.addToZip(ctx, zw, rel, beforeFile)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			st.Skipped++
+			continue
+		}
+		st.Templates++
+		man.Templates[rel] = manifestTemplate{Name: t.Name, Type: t.Type}
+	}
+	return nil
 }
 
 // addToZip copies the file at rel (relative to the notes root) into zw

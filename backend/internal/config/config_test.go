@@ -126,6 +126,8 @@ defaults:
 				"BEDOCU_DEFAULT_NOTE_TEXT_SIZE":    "18",
 				"BEDOCU_DEFAULT_DATE_FORMAT":       "YYYY-MM-DD",
 				"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "Sunday",
+				"BEDOCU_DEFAULT_TOC_POSITION":      "Left",
+				"BEDOCU_MAX_EMOJI_KB":              "64",
 			},
 			check: func(t *testing.T, c *Config) {
 				if c.Server.Port != 9100 || c.Defaults.Theme != "light" || !c.Defaults.Autosave {
@@ -154,6 +156,9 @@ defaults:
 				}
 				if c.Admin != (Admin{Username: "root", Password: "a-long-enough-password", Email: "root@example.com"}) {
 					t.Errorf("admin = %+v", c.Admin)
+				}
+				if c.Defaults.TocPosition != "left" || c.Uploads.MaxEmojiBytes() != 64<<10 {
+					t.Errorf("toc/emoji = %q %d", c.Defaults.TocPosition, c.Uploads.MaxEmojiKB)
 				}
 				if c.Defaults.NoteTextSize != 18 || c.Defaults.DateFormat != "YYYY-MM-DD" || c.Defaults.FirstDayOfWeek != "sunday" {
 					t.Errorf("defaults = %+v", c.Defaults)
@@ -225,6 +230,8 @@ func TestLoadErrors(t *testing.T) {
 		{name: "bad log level", env: map[string]string{"BEDOCU_LOG_LEVEL": "trace"}, want: []string{"BEDOCU_LOG_LEVEL must be one of debug|info|warn|error"}},
 		{name: "bad theme", env: map[string]string{"BEDOCU_DEFAULT_THEME": "blue"}, want: []string{"defaults.theme"}},
 		{name: "unknown syntax theme", env: map[string]string{"BEDOCU_DEFAULT_SYNTAX_THEME": "neon"}, want: []string{"defaults.syntax_theme"}},
+		{name: "unknown toc position", env: map[string]string{"BEDOCU_DEFAULT_TOC_POSITION": "top"}, want: []string{"defaults.toc_position"}},
+		{name: "zero emoji limit", env: map[string]string{"BEDOCU_MAX_EMOJI_KB": "0"}, want: []string{"uploads.max_emoji_kb"}},
 		{name: "bad time format", env: map[string]string{"BEDOCU_DEFAULT_TIME_FORMAT": "13h"}, want: []string{"time_format"}},
 		{name: "bad first day", env: map[string]string{"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "friday"}, want: []string{"first_day_of_week"}},
 		{name: "bad date format", env: map[string]string{"BEDOCU_DEFAULT_DATE_FORMAT": "YY"}, want: []string{"date_format"}},

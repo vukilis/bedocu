@@ -77,6 +77,7 @@ func (c *Config) validate() []string {
 	// Uploads.
 	positive("uploads.max_upload_mb / BEDOCU_MAX_UPLOAD_MB", c.Uploads.MaxUploadMB)
 	positive("uploads.max_avatar_kb / BEDOCU_MAX_AVATAR_KB", c.Uploads.MaxAvatarKB)
+	positive("uploads.max_emoji_kb / BEDOCU_MAX_EMOJI_KB", c.Uploads.MaxEmojiKB)
 	positive("uploads.max_import_mb / BEDOCU_MAX_IMPORT_MB", c.Uploads.MaxImportMB)
 	if len(c.Uploads.AllowedTypes) == 0 {
 		add("uploads.allowed_types must list at least one MIME type")
@@ -99,6 +100,7 @@ func (c *Config) validate() []string {
 		add("defaults.note_text_size / BEDOCU_DEFAULT_NOTE_TEXT_SIZE must be between %d and %d (got %d)", MinNoteTextPx, MaxNoteTextPx, s)
 	}
 	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
+	oneOf("defaults.toc_position / BEDOCU_DEFAULT_TOC_POSITION", c.Defaults.TocPosition, TocPositions)
 
 	// Auth.
 	if c.Auth.SessionTTL <= 0 {

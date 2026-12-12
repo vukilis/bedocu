@@ -46,6 +46,7 @@ export function useResolveDocumentPath(splat: string, enabled: boolean) {
 function toSummary(d: Document): DocumentSummary {
   return {
     id: d.id,
+    type: d.type,
     project_id: d.project_id,
     collection_id: d.collection_id,
     folder: d.folder,

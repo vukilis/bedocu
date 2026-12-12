@@ -17,6 +17,7 @@ import (
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/httpapi"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
@@ -118,6 +119,11 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return err
 	}
 	defer func() { _ = closeAvatars() }()
+	emojisSvc, err := emojis.Open(emojis.Config{DB: database, Dir: cfg.EmojisDir(), MaxBytes: cfg.Uploads.MaxEmojiBytes()})
+	if err != nil {
+		return fmt.Errorf("%w (check ownership/permissions of %s)", err, cfg.Paths.Data)
+	}
+	defer func() { _ = emojisSvc.Close() }()
 	// Expired-session cleanup + limiter sweep and audit log retention;
 	// stopped and awaited before the DB closes.
 	bgCtx, stopBG := context.WithCancel(ctx)
@@ -160,6 +166,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Locks:       locks.New(),
 		Insights:    insights.NewService(database, cfg.Defaults.ViewerInsights),
 		Notify:      notifySvc,
+		Emojis:      emojisSvc,
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 

@@ -342,7 +342,7 @@ func BenchmarkSearch10k(b *testing.B) {
 				return err
 			}
 			id, err := q.CreateDocument(ctx, gen.CreateDocumentParams{
-				ProjectID: cat.ID, Slug: slug, Title: title, Path: rel, Now: 1, ContentHash: "x",
+				ProjectID: cat.ID, Slug: slug, Title: title, Type: "documentation", Path: rel, Now: 1, ContentHash: "x",
 			})
 			if err != nil {
 				return err
@@ -439,11 +439,11 @@ func TestSearchCollections(t *testing.T) {
 	}
 }
 
-// TestSearchCollectionFilterPlan: the collection filter is checked on the
+// TestSearchCollectionFilterPlan: the collection and type filters are checked on the
 // row each match fetches by primary key; documents is never scanned.
 func TestSearchCollectionFilterPlan(t *testing.T) {
 	e := newEnv(t)
-	rows, err := e.d.ReadDB.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1)
+	rows, err := e.d.ReadDB.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install")
 	if err != nil {
 		t.Fatal(err)
 	}

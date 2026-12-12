@@ -24,6 +24,7 @@ type ArchivedDocumentResponse struct {
 	Dir            string   `json:"dir"`    // relative to the project: [<collection>/][<folder>]
 	Title          string   `json:"title"`
 	Slug           string   `json:"slug"`
+	Type           string   `json:"type"` // documentation | install | diagram
 	ArchivedAt     int64    `json:"archived_at"`
 	ArchivedBy     *UserRef `json:"archived_by"` // null = deleted user
 	// CanWrite: the user may restore and permanently delete it.
@@ -84,7 +85,7 @@ func handleListArchive(d Deps) http.HandlerFunc {
 			items[i] = ArchivedDocumentResponse{
 				ID: row.ID, ProjectID: row.ProjectID, ProjectName: row.ProjectName,
 				CollectionID: row.CollectionID, CollectionName: row.CollectionName, Folder: row.Folder, Dir: row.Dir,
-				Title: row.Title, Slug: row.Slug, ArchivedAt: row.ArchivedAt,
+				Title: row.Title, Slug: row.Slug, Type: row.Type, ArchivedAt: row.ArchivedAt,
 				ArchivedBy: userRef(row.UpdatedBy, row.UpdatedByUsername), CanWrite: row.CanWrite == 1,
 			}
 		}

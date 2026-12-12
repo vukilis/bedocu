@@ -38,10 +38,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { TemplatizeNoteDialog } from "@/features/templates/lazy";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useProjects } from "@/lib/api/projects";
 import { useBacklinks, useSetSubscription, useSubscription } from "@/lib/api/refs";
-import type { Document } from "@/lib/api/types";
+import type { DocType, Document } from "@/lib/api/types";
 import { locationLabel } from "@/lib/location-label";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { ArchiveDialog } from "./DocumentActions";
@@ -63,16 +64,23 @@ export function DocumentMenu({
   doc,
   onHistory,
   canArchive,
+  canTemplatize = false,
+  current,
   backlinks = false,
 }: {
   doc: Document;
   onHistory: () => void;
   canArchive: boolean;
+  /** Write access to the note's project: "Templatize" saves it as a template. */
+  canTemplatize?: boolean;
+  /** The editor's unsaved title, content and type, used by Templatize instead of the saved ones. */
+  current?: { title: string; content: string; type: DocType };
   /** List "Linked from" on phones (the read view shows it as a button on md+). */
   backlinks?: boolean;
 }) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const [templatizeOpen, setTemplatizeOpen] = useState(false);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const sub = useSubscription(doc.id);
   const setSub = useSetSubscription(doc.id);
@@ -113,10 +121,13 @@ export function DocumentMenu({
             {following ? <BellRingIcon /> : <BellIcon />}
             {following ? "Unsubscribe" : "Subscribe"}
           </DropdownMenuItem>
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem
+            disabled={!canTemplatize}
+            onSelect={() => setTemplatizeOpen(true)}
+            title={canTemplatize ? "Save this note as a template" : undefined}
+          >
             <LayoutTemplateIcon />
             Templatize
-            <Soon />
           </DropdownMenuItem>
           <DropdownMenuItem disabled>
             <Columns2Icon />
@@ -168,6 +179,13 @@ export function DocumentMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {canTemplatize && (
+        <TemplatizeNoteDialog
+          open={templatizeOpen}
+          onOpenChange={setTemplatizeOpen}
+          doc={{ project_id: doc.project_id, dir: doc.dir, ...(current ?? doc) }}
+        />
+      )}
       {canArchive && <ArchiveDialog doc={doc} open={archiveOpen} onOpenChange={setArchiveOpen} />}
       {backlinks && (
         <BacklinksSheet docId={doc.id} open={backlinksOpen} onOpenChange={setBacklinksOpen} />

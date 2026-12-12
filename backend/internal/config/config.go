@@ -34,6 +34,9 @@ var (
 		"light-plus", "min-dark", "min-light", "monokai", "nord", "one-dark-pro", "one-light", "rose-pine",
 		"rose-pine-dawn", "solarized-dark", "solarized-light", "tokyo-night", "vitesse-dark", "vitesse-light",
 	}
+	// TocPositions: where the table of contents shows. Keep in sync with
+	// the CHECK on user_preferences.toc_position.
+	TocPositions   = []string{"right", "left", "off"}
 	MinNoteTextPx  = 10 // keep in sync with the CHECK in user_preferences
 	MaxNoteTextPx  = 32
 	MinPasswordLen = 8
@@ -116,6 +119,7 @@ type Search struct {
 type Uploads struct {
 	MaxUploadMB  int      `yaml:"max_upload_mb"` // BEDOCU_MAX_UPLOAD_MB
 	MaxAvatarKB  int      `yaml:"max_avatar_kb"` // BEDOCU_MAX_AVATAR_KB
+	MaxEmojiKB   int      `yaml:"max_emoji_kb"`  // BEDOCU_MAX_EMOJI_KB; custom emoji upload limit
 	MaxImportMB  int      `yaml:"max_import_mb"` // BEDOCU_MAX_IMPORT_MB; backup zip upload limit
 	AllowedTypes []string `yaml:"allowed_types"` // MIME types accepted for attachments
 }
@@ -138,6 +142,8 @@ type Defaults struct {
 	ViewerInsights bool `yaml:"viewer_insights"`
 	// SilentNotifications: notifications arrive without the bell's badge.
 	SilentNotifications bool `yaml:"silent_notifications"`
+	// TocPosition: where the table of contents shows (right|left|off).
+	TocPosition string `yaml:"toc_position"`
 }
 
 // Auth holds session and login security settings (env only).
@@ -181,6 +187,7 @@ func Default() Config {
 		Uploads: Uploads{
 			MaxUploadMB: 25,
 			MaxAvatarKB: 1024,
+			MaxEmojiKB:  256,
 			MaxImportMB: 512,
 			AllowedTypes: []string{
 				"image/png", "image/jpeg", "image/webp", "image/gif",
@@ -197,6 +204,7 @@ func Default() Config {
 			NoteTextSize:   16,
 			SyntaxTheme:    "github-dark",
 			ViewerInsights: true,
+			TocPosition:    "right",
 		},
 		Auth: Auth{
 			CookieSecure:       false,
@@ -279,6 +287,12 @@ func (s Server) Addr() string { return fmt.Sprintf(":%d", s.Port) }
 
 // MaxUploadBytes is the attachment size limit in bytes.
 func (u Uploads) MaxUploadBytes() int64 { return int64(u.MaxUploadMB) << 20 }
+
+// EmojisDir is where custom emojis are stored.
+func (c *Config) EmojisDir() string { return filepath.Join(c.Paths.Data, "emojis") }
+
+// MaxEmojiBytes is the custom emoji upload limit in bytes.
+func (u Uploads) MaxEmojiBytes() int64 { return int64(u.MaxEmojiKB) << 10 }
 
 // MaxAvatarBytes is the avatar size limit in bytes.
 func (u Uploads) MaxAvatarBytes() int64 { return int64(u.MaxAvatarKB) << 10 }

@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useProjects } from "@/lib/api/projects";
 import { useBacklinks } from "@/lib/api/refs";
 import { locationLabel } from "@/lib/location-label";
+import { DocTypeIcon } from "./DocTypeBadge";
 import { documentLink } from "./links";
 
 /**
@@ -37,7 +38,10 @@ export function BacklinksButton({ docId }: { docId: number }) {
                   {...documentLink(b, cat.slug)}
                   className="block rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent focus-visible:bg-accent"
                 >
-                  <span className="block truncate font-medium">{b.title || "Untitled"}</span>
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <DocTypeIcon type={b.type} className="text-muted-foreground" />
+                    <span className="truncate">{b.title || "Untitled"}</span>
+                  </span>
                   <span className="block truncate text-muted-foreground text-xs">
                     {locationLabel({
                       projectName: cat.name,

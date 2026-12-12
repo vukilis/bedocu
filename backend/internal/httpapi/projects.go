@@ -114,6 +114,8 @@ func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string
 		WriteError(w, http.StatusConflict, CodeCollectionNotEmpty, "the collection still has documents (including archived ones) or other files")
 	case errors.Is(err, notes.ErrFolderTaken):
 		WriteError(w, http.StatusConflict, CodeFolderTaken, "a folder with this name already exists here")
+	case errors.Is(err, notes.ErrInvalidType):
+		WriteError(w, http.StatusBadRequest, CodeInvalidType, "type must be documentation, install or diagram")
 	case errors.Is(err, notes.ErrInvalidLocation):
 		WriteError(w, http.StatusBadRequest, CodeInvalidLocation, "the collection is not part of the project, or a folder has no collection")
 	case errors.As(err, &inv):
@@ -252,7 +254,7 @@ func handleListProjectDocuments(d Deps) http.HandlerFunc {
 		for i, row := range rows {
 			items[i] = DocumentSummary{
 				ID: row.ID, ProjectID: row.ProjectID, CollectionID: row.CollectionID, Folder: row.Folder, Dir: row.Dir,
-				Title: row.Title, Slug: row.Slug,
+				Title: row.Title, Slug: row.Slug, Type: row.Type,
 				Version: row.Version, UpdatedAt: row.UpdatedAt, UpdatedBy: userRef(row.UpdatedBy, row.UpdatedByUsername),
 			}
 			if d.Locks != nil {

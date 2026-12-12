@@ -3,7 +3,6 @@ import BriefcaseIcon from "lucide-react/icons/briefcase";
 import ChevronRightIcon from "lucide-react/icons/chevron-right";
 import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
 import EyeIcon from "lucide-react/icons/eye";
-import FileTextIcon from "lucide-react/icons/file-text";
 import FolderIcon from "lucide-react/icons/folder";
 import FolderInputIcon from "lucide-react/icons/folder-input";
 import FolderOpenIcon from "lucide-react/icons/folder-open";
@@ -15,6 +14,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
 import { documentLink, useActiveDocumentId } from "@/features/documents/links";
 import { MoveDocumentDialog } from "@/features/documents/MoveDocumentDialog";
 import { ProjectActionsMenu } from "@/features/projects/ProjectActionsMenu";
@@ -41,7 +42,7 @@ import {
   useRenameFolder,
   useRenameProject,
 } from "@/lib/api/projects";
-import type { DocumentSummary, Project, UserRef } from "@/lib/api/types";
+import type { DocType, DocumentSummary, Project, UserRef } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { CollectionActionsMenu, FolderActionsMenu } from "./CollectionActionsMenu";
 import {
@@ -56,6 +57,7 @@ import { joinFolder } from "./folder-move";
 import {
   buildProjectTree,
   type CollectionNode,
+  filterTreeByType,
   nodeEditors,
   type TreeNode,
   treeAncestors,
@@ -63,8 +65,11 @@ import {
   treeKeys,
 } from "./folder-tree";
 import { InlineRename } from "./InlineRename";
+import { TypeFilterContext } from "./type-filter";
 
 interface ProjectTreeProps {
+  /** Show only notes of this type (null = all). */
+  typeFilter?: DocType | null;
   expanded: ReadonlySet<number>;
   onToggle: (id: number) => void;
   onPrune: (existing: readonly number[]) => void;
@@ -72,7 +77,13 @@ interface ProjectTreeProps {
 }
 
 /** The visible projects (owned first), each expandable into its documents. */
-export function ProjectTree({ expanded, onToggle, onPrune, onCreateProject }: ProjectTreeProps) {
+export function ProjectTree({
+  expanded,
+  onToggle,
+  onPrune,
+  onCreateProject,
+  typeFilter = null,
+}: ProjectTreeProps) {
   const projects = useProjects();
   const data = projects.data;
 
@@ -120,18 +131,20 @@ export function ProjectTree({ expanded, onToggle, onPrune, onCreateProject }: Pr
   }
 
   return (
-    <DocumentDndProvider>
-      <ul className="flex flex-col gap-0.5 p-2">
-        {projects.data.map((c) => (
-          <ProjectItem
-            key={c.id}
-            project={c}
-            open={expanded.has(c.id)}
-            onToggle={() => onToggle(c.id)}
-          />
-        ))}
-      </ul>
-    </DocumentDndProvider>
+    <TypeFilterContext.Provider value={typeFilter}>
+      <DocumentDndProvider>
+        <ul className="flex flex-col gap-0.5 p-2">
+          {projects.data.map((c) => (
+            <ProjectItem
+              key={c.id}
+              project={c}
+              open={expanded.has(c.id)}
+              onToggle={() => onToggle(c.id)}
+            />
+          ))}
+        </ul>
+      </DocumentDndProvider>
+    </TypeFilterContext.Provider>
   );
 }
 
@@ -361,6 +374,8 @@ function DocumentList({
     () => (docs.data ? buildProjectTree(docs.data, collections.data) : null),
     [docs.data, collections.data],
   );
+  const typeFilter = useContext(TypeFilterContext);
+  const shown = useMemo(() => tree && filterTreeByType(tree, typeFilter), [tree, typeFilter]);
   const loaded = tree !== null && !collections.isPending;
   const expanded = useExpandedTree(project.id);
   const { expandAll, prune } = expanded;
@@ -418,8 +433,12 @@ function DocumentList({
         </button>
       </li>
     );
-  } else if (!tree || (tree.docs.length === 0 && tree.collections.length === 0 && !creating)) {
-    body = <li className="px-2 py-1 text-muted-foreground text-xs">No documents</li>;
+  } else if (!shown || (shown.docs.length === 0 && shown.collections.length === 0 && !creating)) {
+    body = (
+      <li className="px-2 py-1 text-muted-foreground text-xs">
+        {typeFilter && tree && tree.docs.length > 0 ? "No matching notes" : "No documents"}
+      </li>
+    );
   } else {
     const rowProps = {
       project,
@@ -429,10 +448,10 @@ function DocumentList({
     };
     body = (
       <>
-        {tree.docs.map((d) => (
+        {shown.docs.map((d) => (
           <DocumentItem key={d.id} doc={d} project={project} />
         ))}
-        {tree.collections.map((c) => (
+        {shown.collections.map((c) => (
           <CollectionItem key={c.key} node={c} {...rowProps} />
         ))}
         {newRow}
@@ -751,7 +770,7 @@ function DocumentItem({ doc, project }: { doc: DocumentSummary; project: Project
           project.writable && "pr-8",
         )}
       >
-        <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        <DocTypeIcon type={doc.type} />
         <span className="truncate">{doc.title || "Untitled"}</span>
         {editor && (
           <span className="ml-auto shrink-0" title={`${editor.username} is editing`}>

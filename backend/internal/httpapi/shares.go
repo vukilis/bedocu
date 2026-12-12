@@ -52,10 +52,14 @@ type CreateShareRequest struct {
 // Keep in sync with PublicDocument in frontend/src/lib/api/types.ts.
 type PublicDocumentResponse struct {
 	Title     string `json:"title"`
+	Type      string `json:"type"`    // documentation | install | diagram
 	Content   string `json:"content"` // Markdown
 	Dir       string `json:"dir"`     // relative to the project, to resolve relative attachment links
 	UpdatedAt int64  `json:"updated_at"`
 	ExpiresAt *int64 `json:"expires_at"`
+	// Emojis maps the custom emojis the note uses (`:name:`) to their image
+	// URLs under the share token.
+	Emojis map[string]string `json:"emojis"`
 }
 
 func publicSharingOn(d Deps) bool { return d.Config != nil && d.Config.Sharing.PublicLinks }
@@ -259,6 +263,7 @@ func registerPublicRoutes(mux *http.ServeMux, d Deps, spa http.Handler) {
 	public := http.NewServeMux()
 	public.HandleFunc("GET /api/v1/public/shares/{token}", handlePublicShare(d))
 	public.HandleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", handlePublicAttachment(d))
+	public.HandleFunc("GET /api/v1/public/shares/{token}/emojis/{name}", handlePublicEmoji(d))
 	public.HandleFunc("/api/v1/public/", func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
 	})
@@ -299,7 +304,8 @@ func handlePublicShare(d Deps) http.HandlerFunc {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, PublicDocumentResponse{
-			Title: doc.Title, Content: doc.Content, Dir: doc.Dir, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
+			Title: doc.Title, Type: string(doc.Type), Content: doc.Content, Dir: doc.Dir, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
+			Emojis: publicEmojis(r, d, r.PathValue("token"), doc.Content),
 		})
 	}
 }

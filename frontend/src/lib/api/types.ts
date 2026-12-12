@@ -18,6 +18,7 @@ export type ErrorCode =
   | "project_not_empty"
   | "folder_taken"
   | "invalid_location"
+  | "invalid_type"
   | "collection_name_taken"
   | "collection_not_empty"
   | "version_conflict"
@@ -30,7 +31,10 @@ export type ErrorCode =
   | "wrong_password"
   | "share_exists"
   | "view_only"
-  | "document_locked";
+  | "document_locked"
+  | "template_name_taken"
+  | "invalid_name"
+  | "emoji_name_taken";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -82,6 +86,8 @@ export interface PasswordChangeRequest {
 
 export type Theme = "light" | "dark" | "system";
 
+export type TocPosition = "right" | "left" | "off";
+
 /** GET /api/v1/me/preferences: effective preferences, user values over server defaults (Go: prefs.Preferences). */
 export interface Preferences {
   theme: Theme;
@@ -97,6 +103,8 @@ export interface Preferences {
   viewer_insights: boolean;
   /** Notifications still arrive in the panel, but the bell shows no badge. */
   silent_notifications: boolean;
+  /** Where a note's table of contents sits (read view); "off" hides it. */
+  toc_position: TocPosition;
 }
 
 /** PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept. */
@@ -222,8 +230,12 @@ export interface LockInfo {
   expires_at: number;
 }
 
+/** What kind of note a document is (Go: notes.DocType); "documentation" is the default. */
+export type DocType = "documentation" | "install" | "diagram";
+
 export interface DocumentSummary {
   id: number;
+  type: DocType;
   project_id: number;
   /** null = the project root. */
   collection_id: number | null;
@@ -258,6 +270,14 @@ export interface CreateDocumentRequest {
   folder?: string;
   title: string;
   content: string;
+  /** Omitted: "documentation". */
+  type?: DocType;
+  /**
+   * The template the content was made from (/new?template=): its relative
+   * links are written from the template's file and get rebased for the note;
+   * linked attachments of another project are copied along.
+   */
+  template_id?: number;
 }
 
 /** PUT /api/v1/documents/{id} body (sent with If-Match: <version>). */
@@ -269,6 +289,8 @@ export interface UpdateDocumentRequest {
   /** Omitted: keep the current folder (when the collection stays). "" = the collection root. */
   folder?: string;
   content: string;
+  /** Omitted: keep the current type; a type-only change is a real save. */
+  type?: DocType;
 }
 
 /** Body of POST /documents/{id}/move (Go: httpapi.MoveDocumentRequest); If-Match carries the version. */
@@ -341,6 +363,7 @@ export interface AttachmentListItem extends Attachment {
 /** GET /api/v1/archive item (Go: httpapi.ArchivedDocumentResponse). */
 export interface ArchivedDocument {
   id: number;
+  type: DocType;
   project_id: number;
   project_name: string;
   /** null = the project root; collection_name is "" then. */
@@ -378,6 +401,7 @@ export interface SnippetPart {
 /** GET /api/v1/search item (Go: httpapi.SearchHit). */
 export interface SearchHit {
   id: number;
+  type: DocType;
   project_id: number;
   project_name: string;
   /** null = the project root; collection_name is "" then. */
@@ -421,12 +445,15 @@ export type ShareExpiryDays = 0 | 1 | 7 | 30;
 /** GET /api/v1/public/shares/{token}: what a public link shows (Go: httpapi.PublicDocumentResponse). */
 export interface PublicDocument {
   title: string;
+  type: DocType;
   /** Markdown. */
   content: string;
   /** Directory relative to the project, to resolve relative attachment links. */
   dir: string;
   updated_at: number;
   expires_at: number | null;
+  /** Custom emojis the note uses: name → image URL. */
+  emojis?: Record<string, string>;
 }
 
 /** GET /api/v1/config: server settings the SPA needs (Go: httpapi.ClientConfig). */
@@ -444,6 +471,8 @@ export interface ClientConfig {
   password_min_length: number;
   /** Archived documents are deleted for good this many days after archiving; 0 = kept forever. */
   archive_retention_days: number;
+  /** Size limit of a custom emoji upload (Admin → Emojis). */
+  max_emoji_kb: number;
 }
 
 /** What a backup import does with a note that already exists at the same path. */
@@ -460,6 +489,7 @@ export interface ImportResult {
   documents_skipped: number;
   attachments_created: number;
   attachments_skipped: number;
+  templates_created: number;
   /** Files not imported; issues lists at most the first 200. */
   failed: number;
   issues: { path: string; reason: string }[];
@@ -597,6 +627,7 @@ export interface Role {
 /** A note that links to another one (Go: httpapi.Backlink). */
 export interface Backlink {
   id: number;
+  type: DocType;
   project_id: number;
   /** null = the project root; collection_name is "" then. */
   collection_id: number | null;
@@ -643,3 +674,54 @@ export interface NotificationCounts {
 
 /** GET /api/v1/me/notifications (Go: httpapi.NotificationPage). */
 export interface NotificationPage extends Page<Notification>, NotificationCounts {}
+
+/** GET /api/v1/templates item (Go: httpapi.TemplateResponse). project_id null = workspace template. */
+export interface Template {
+  id: number;
+  project_id: number | null;
+  /** "" for a workspace template. */
+  project_name: string;
+  name: string;
+  slug: string;
+  type: DocType;
+  created_by: UserRef | null;
+  updated_by: UserRef | null;
+  created_at: number;
+  updated_at: number;
+  /** Edit, rename, delete: admins (workspace) or write access to the project. */
+  can_manage: boolean;
+  /** Markdown body; only on GET one, create and update. */
+  content?: string;
+}
+
+/** POST /api/v1/templates body. */
+export interface CreateTemplateRequest {
+  /** null/absent = workspace template (admins only). */
+  project_id?: number | null;
+  name: string;
+  type?: DocType;
+  content: string;
+}
+
+/** PATCH /api/v1/templates/{id} body; absent fields are kept. */
+export interface UpdateTemplateRequest {
+  name?: string;
+  type?: DocType;
+  content?: string;
+  /**
+   * Moves the template: null = workspace (admins), a number = that project
+   * (write access). Omitted keeps the scope. Linked attachments are copied
+   * into the target project.
+   */
+  project_id?: number | null;
+}
+
+/** GET /api/v1/emojis item (Go: httpapi.EmojiResponse). */
+export interface CustomEmoji {
+  id: number;
+  name: string;
+  /** /api/v1/emojis/<name>?v=... */
+  url: string;
+  created_at: number;
+  created_by: number | null;
+}

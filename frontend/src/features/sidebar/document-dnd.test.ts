@@ -74,6 +74,7 @@ describe("handlesDrag / canDropItem", () => {
     doc: {
       ...doc,
       id: 1,
+      type: "documentation",
       dir: "x/api/v2",
       title: "",
       slug: "a",

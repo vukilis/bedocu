@@ -1,0 +1,336 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/vukilis/bedocu/internal/audit"
+	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/rbac"
+)
+
+// Templates (v2.3.0): workspace templates (project_id null) are usable by
+// every user and managed by admins; project templates are usable with read
+// access to the project and managed with write access. A template of a
+// hidden project is 404.
+
+// TemplateResponse is a template; Content is set only on GET one, create
+// and update.
+// Keep in sync with Template in frontend/src/lib/api/types.ts.
+type TemplateResponse struct {
+	ID          int64    `json:"id"`
+	ProjectID   *int64   `json:"project_id"`   // null = workspace template
+	ProjectName string   `json:"project_name"` // "" for workspace templates
+	Name        string   `json:"name"`
+	Slug        string   `json:"slug"`
+	Type        string   `json:"type"` // documentation | install | diagram
+	CreatedBy   *UserRef `json:"created_by"`
+	UpdatedBy   *UserRef `json:"updated_by"`
+	CreatedAt   int64    `json:"created_at"`
+	UpdatedAt   int64    `json:"updated_at"`
+	// CanManage: the user may edit and delete it (admin for workspace
+	// templates, write access for project templates).
+	CanManage bool    `json:"can_manage"`
+	Content   *string `json:"content,omitempty"`
+}
+
+// TemplateList is the answer of GET /api/v1/templates.
+type TemplateList struct {
+	Items []TemplateResponse `json:"items"`
+}
+
+// CreateTemplateRequest is the body of POST /api/v1/templates.
+type CreateTemplateRequest struct {
+	ProjectID *int64 `json:"project_id"` // null/absent = workspace template (admins)
+	Name      string `json:"name"`
+	Type      string `json:"type"` // "" = documentation
+	Content   string `json:"content"`
+}
+
+// UpdateTemplateRequest is the body of PATCH /api/v1/templates/{id}; absent
+// fields are kept.
+type UpdateTemplateRequest struct {
+	Name    *string `json:"name"`
+	Type    *string `json:"type"`
+	Content *string `json:"content"`
+	// ProjectID moves the template: null = the workspace (admins), a
+	// number = that project (write access). Absent keeps the scope.
+	ProjectID optionalID `json:"project_id"`
+}
+
+func templateResponse(t notes.TemplateRow, canManage bool) TemplateResponse {
+	return TemplateResponse{
+		ID: t.ID, ProjectID: t.ProjectID, ProjectName: t.ProjectName, Name: t.Name, Slug: t.Slug, Type: t.Type,
+		CreatedBy: userRef(t.CreatedBy, t.CreatedByUsername), UpdatedBy: userRef(t.UpdatedBy, t.UpdatedByUsername),
+		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, CanManage: canManage,
+	}
+}
+
+func writeTemplate(w http.ResponseWriter, status int, t notes.Template) {
+	resp := templateResponse(t.TemplateRow, true)
+	resp.Content = &t.Content
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, status, resp)
+}
+
+func registerTemplateRoutes(api *http.ServeMux, d Deps) {
+	api.HandleFunc("GET /api/v1/templates", handleListTemplates(d))
+	api.HandleFunc("POST /api/v1/templates", handleCreateTemplate(d))
+	api.HandleFunc("GET /api/v1/templates/{id}", handleGetTemplate(d))
+	api.HandleFunc("PATCH /api/v1/templates/{id}", handleUpdateTemplate(d))
+	api.HandleFunc("DELETE /api/v1/templates/{id}", handleDeleteTemplate(d))
+}
+
+// authorizeTemplateScope checks act on the scope of a template: the project
+// (rbac; 404 hidden, 403 not allowed) or, for projectID nil, the workspace
+// (Read: everyone; Write: admins only, else 403).
+func authorizeTemplateScope(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action, projectID *int64) bool {
+	if projectID != nil {
+		return authorize(w, r, d, act, *projectID)
+	}
+	if act != rbac.Read && !auth.IsAdmin(r.Context()) {
+		WriteError(w, http.StatusForbidden, CodeForbidden, "only admins can manage workspace templates")
+		return false
+	}
+	return true
+}
+
+// loadTemplate loads template {id} and checks act on its scope.
+func loadTemplate(w http.ResponseWriter, r *http.Request, d Deps, act rbac.Action) (notes.TemplateRow, bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return notes.TemplateRow{}, false
+	}
+	t, err := d.Notes.TemplateMeta(r.Context(), id)
+	if err != nil {
+		writeTemplateError(w, r, d, "load template", err)
+		return t, false
+	}
+	return t, authorizeTemplateScope(w, r, d, act, t.ProjectID)
+}
+
+func writeTemplateError(w http.ResponseWriter, r *http.Request, d Deps, what string, err error) {
+	if errors.Is(err, notes.ErrTemplateNameTaken) {
+		WriteError(w, http.StatusConflict, CodeTemplateNameTaken, "a template with this name already exists here")
+		return
+	}
+	writeNotesError(w, r, d, what, err)
+}
+
+// GET /api/v1/templates[?project_id=<id>]: workspace templates plus those of
+// every project the user can read; with project_id only that project's
+// (read access, else 404/403) and, with workspace=1, the workspace ones too.
+func handleListTemplates(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFromContext(r.Context())
+		q := r.URL.Query()
+		var only int64
+		withWorkspace := true
+		if v := q.Get("project_id"); v != "" {
+			id, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || id <= 0 {
+				WriteError(w, http.StatusBadRequest, CodeBadRequest, "project_id must be a positive integer")
+				return
+			}
+			if !authorize(w, r, d, rbac.Read, id) {
+				return
+			}
+			only, withWorkspace = id, q.Get("workspace") == "1" || q.Get("workspace") == "true"
+		}
+		rows, err := d.Notes.ListTemplates(r.Context(), u.ID, u.IsAdmin(), only, withWorkspace)
+		if err != nil {
+			internalError(w, r, d, "list templates", err)
+			return
+		}
+		writable, err := d.RBAC.Writable(r.Context(), u)
+		if err != nil {
+			internalError(w, r, d, "list templates: writable projects", err)
+			return
+		}
+		canWrite := make(map[int64]bool, len(writable))
+		for _, p := range writable {
+			canWrite[p.ID] = true
+		}
+		out := TemplateList{Items: make([]TemplateResponse, len(rows))}
+		for i, t := range rows {
+			manage := u.IsAdmin()
+			if t.ProjectID != nil {
+				manage = canWrite[*t.ProjectID]
+			}
+			out.Items[i] = templateResponse(t, manage)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// GET /api/v1/templates/{id}: the template with its content.
+func handleGetTemplate(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		meta, ok := loadTemplate(w, r, d, rbac.Read)
+		if !ok {
+			return
+		}
+		t, err := d.Notes.GetTemplate(r.Context(), meta.ID)
+		if err != nil {
+			writeTemplateError(w, r, d, "get template", err)
+			return
+		}
+		resp := templateResponse(t.TemplateRow, canManageTemplate(r, d, t.ProjectID))
+		resp.Content = &t.Content
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, resp)
+	}
+}
+
+func canManageTemplate(r *http.Request, d Deps, projectID *int64) bool {
+	u := auth.UserFromContext(r.Context())
+	if projectID == nil {
+		return u.IsAdmin()
+	}
+	ok, err := d.RBAC.Can(r.Context(), u, rbac.Write, *projectID)
+	return err == nil && ok
+}
+
+// POST /api/v1/templates: {project_id, name, type, content} → 201.
+func handleCreateTemplate(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req CreateTemplateRequest
+		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
+			return
+		}
+		typ, ok := parseDocType(w, req.Type)
+		if !ok {
+			return
+		}
+		if req.ProjectID != nil && *req.ProjectID <= 0 {
+			req.ProjectID = nil
+		}
+		if !authorizeTemplateScope(w, r, d, rbac.Write, req.ProjectID) {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		var pid int64
+		if req.ProjectID != nil {
+			pid = *req.ProjectID
+		}
+		t, err := d.Notes.CreateTemplate(r.Context(), u.ID, notes.TemplateInput{
+			ProjectID: pid, Name: req.Name, Type: typ, Content: req.Content,
+		})
+		if err != nil {
+			writeTemplateError(w, r, d, "create template", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "template_create", TargetType: "template", TargetID: audit.ID(t.ID),
+			Meta: templateMeta(t.TemplateRow, map[string]any{"type": t.Type}),
+		})
+		writeTemplate(w, http.StatusCreated, t)
+	}
+}
+
+// templateMeta is the audit meta of template t plus extra.
+func templateMeta(t notes.TemplateRow, extra map[string]any) map[string]any {
+	m := map[string]any{"name": t.Name}
+	if t.ProjectID != nil {
+		m["project"], m["project_id"] = t.ProjectName, *t.ProjectID
+	} else {
+		m["project"] = ""
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m
+}
+
+// PATCH /api/v1/templates/{id}: {name?, type?, content?, project_id?}.
+// A project_id change needs manage rights on both scopes.
+func handleUpdateTemplate(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req UpdateTemplateRequest
+		if !decodeJSON(w, r, maxDocumentBody(d.Notes), &req) {
+			return
+		}
+		var patch notes.TemplatePatch
+		if req.Type != nil {
+			typ, ok := parseDocType(w, *req.Type)
+			if !ok {
+				return
+			}
+			patch.Type = &typ
+		}
+		patch.Name, patch.Content = req.Name, req.Content
+		meta, ok := loadTemplate(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		if req.ProjectID.Set {
+			target := req.ProjectID.Value
+			if target != nil && *target <= 0 {
+				target = nil
+			}
+			if !authorizeTemplateScope(w, r, d, rbac.Write, target) {
+				return
+			}
+			scope := int64(0)
+			if target != nil {
+				scope = *target
+			}
+			patch.Scope = &scope
+		}
+		u := auth.UserFromContext(r.Context())
+		before, t, err := d.Notes.UpdateTemplate(r.Context(), u.ID, meta.ID, patch)
+		if err != nil {
+			writeTemplateError(w, r, d, "update template", err)
+			return
+		}
+		extra := map[string]any{"content_changed": req.Content != nil}
+		if !sameProject(before.ProjectID, t.ProjectID) {
+			extra["from_project"] = before.ProjectName
+			if before.ProjectID != nil {
+				extra["from_project_id"] = *before.ProjectID
+			}
+		}
+		if before.Name != t.Name {
+			extra["old_name"] = before.Name
+		}
+		if before.Type != t.Type {
+			extra["type"], extra["old_type"] = t.Type, before.Type
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "template_update", TargetType: "template", TargetID: audit.ID(t.ID),
+			Meta: templateMeta(t.TemplateRow, extra),
+		})
+		writeTemplate(w, http.StatusOK, t)
+	}
+}
+
+func sameProject(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// DELETE /api/v1/templates/{id} → 204.
+func handleDeleteTemplate(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		meta, ok := loadTemplate(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		t, err := d.Notes.DeleteTemplate(r.Context(), meta.ID)
+		if err != nil {
+			writeTemplateError(w, r, d, "delete template", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "template_delete", TargetType: "template", TargetID: audit.ID(t.ID),
+			Meta: templateMeta(t, nil),
+		})
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

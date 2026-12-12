@@ -75,6 +75,7 @@ func TestPatchPreferences(t *testing.T) {
 		{"unknown field", `{"color":"red"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"invalid date format", `{"date_format":"DD/MM/YY"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"invalid syntax theme", `{"syntax_theme":"neon"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
+		{"invalid toc position", `{"toc_position":"top"}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"text size too small", `{"note_text_size":9}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"text size too large", `{"note_text_size":33}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
 		{"empty", `{}`, []reqOpt{withCookie(cookie)}, http.StatusBadRequest, ""},
@@ -109,14 +110,14 @@ func TestPatchPreferences(t *testing.T) {
 func TestPatchPreferencesAllFields(t *testing.T) {
 	e, cookie := newPrefsEnv(t)
 	body := `{"theme":"dark","date_format":"YYYY-MM-DD","time_format":"12h","first_day_of_week":"sunday",` +
-		`"autosave":false,"note_text_size":20,"syntax_theme":"nord","viewer_insights":false,"silent_notifications":true}`
+		`"autosave":false,"note_text_size":20,"syntax_theme":"nord","viewer_insights":false,"silent_notifications":true,"toc_position":"left"}`
 	rec := e.do(http.MethodPatch, "/api/v1/me/preferences", body, withCookie(cookie))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
 	want := prefs.Preferences{
 		Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h", FirstDayOfWeek: "sunday",
-		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord", SilentNotifications: true,
+		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord", SilentNotifications: true, TocPosition: "left",
 	}
 	if got := decodePrefs(t, rec.Body.Bytes()); got != want {
 		t.Fatalf("PATCH response %+v, want %+v", got, want)

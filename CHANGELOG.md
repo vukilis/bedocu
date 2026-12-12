@@ -5,14 +5,75 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
-## v2.1.1
+## [v2.3.1]
+
+### Added
+
+- **Table of contents** on narrow screens and in the editor: an **On this page**
+  button in the header opens the list. A note needs only 2 headings for it now.
+- **Templates:** move a template to another project or to the workspace
+  (`PATCH /api/v1/templates/{id}` takes `project_id`); attachments (project
+  templates) and fullscreen in the template editor; keyboard search in the
+  template picker. A note created from a template sends `template_id`
+  (`POST /api/v1/documents`), so its attachment links are rebased for where it
+  lands and linked files are copied into another project.
+
+### Fixed
+
+- Diagrams are laid out again when only the note text size changes.
+- **Templatize** rebases the note's attachment links for the template folder.
+
+### Changed
+
+- Custom emoji names may no longer be only digits (`:30:` in `10:30:45` is never an emoji).
+
+## [v2.3.0]
+
+### Added
+
+- **Table of contents** beside the read view, built from the note's headings
+  (h2–h4), with the current heading highlighted while scrolling. New preference
+  `toc_position` (`right` | `left` | `off`; default `BEDOCU_DEFAULT_TOC_POSITION`,
+  migration `00018`). Headings get ids in every preview, so `#heading` links work.
+- **Templates:** workspace templates (admins) and project templates (anyone with
+  write access), stored as plain Markdown in `notes/_templates/` and
+  `notes/<project>/_templates/` (migration `00019`). A **Templates** section in the
+  sidebar, **New from template…** in the **New** menus, a template editor,
+  placeholders `{{title}}`, `{{date}}`, `{{time}}`, `{{author}}`, `{{project}}`, and
+  **Templatize** to save a note as a template. API: `/api/v1/templates`
+  (`409 template_name_taken`). Backups include templates (manifest `templates`
+  map); import reports `templates_created`.
+- **Custom emojis:** admins upload images (re-encoded to PNG, at most 128×128,
+  limit `uploads.max_emoji_kb` / `BEDOCU_MAX_EMOJI_KB`, default 256; migration
+  `00020`); `:name:` renders in notes and on public share pages, and the editor
+  completes `:name`. API: `GET /api/v1/emojis`, `POST`/`DELETE /api/v1/admin/emojis`.
+- **Diagrams:** `mermaid` code blocks render as SVG in every note type, with a
+  **Source** toggle. The renderer (`pele`) loads only for notes that contain one.
+- **Link hover preview:** hovering a link to another note shows its title,
+  location and first lines.
+
+## [v2.2.0]
+
+### Added
+
+- **Document types:** a note is `documentation` (default), `install` or `diagram`
+  (migration `00017`). The type is picked on create and in the editor header and
+  shown as an icon in the sidebar, search, archive and backlinks. Install
+  procedures render shell code blocks with a step number, an OS/shell label
+  (```` ```bash os=linux ````, flag `nostep`) and a Copy button; diagram notes show
+  mermaid/plantuml/d2/dot source with a label until the renderer arrives. Filter by
+  type in the sidebar and in search (`GET /api/v1/search?type=`). API: `type` on
+  every document row and on create/save; `400 invalid_type`. The backup manifest
+  gains a `types` map.
+
+## [v2.1.1]
 
 ### Added
 
 - `branding/`: source logo assets (light and dark logo SVG, mark SVG and
   180/192/512 px PNGs) for the README, Docker Hub and GHCR.
 
-## v2.1.0
+## [v2.1.0]
 
 ### Added
 
@@ -45,7 +106,7 @@ version may contain breaking changes).
   `BEDOCU_PORT` / `server.port`, and `compose.yml` publishes `${BEDOCU_PORT}`
   instead of a fixed `8080:8080`.
 
-## v2.0.0
+## [v2.0.0]
 
 ### Breaking changes
 
@@ -399,7 +460,8 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
-[Unreleased]: https://github.com/vukilis/bedocu/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/vukilis/bedocu/compare/v2.2.0...HEAD
+[v2.2.0]: https://github.com/vukilis/bedocu/compare/v2.1.1...v2.2.0
 [v1.0.0]: https://github.com/vukilis/bedocu/compare/v0.9.0...v1.0.0
 [v0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0
 [v0.8.1]: https://github.com/vukilis/bedocu/compare/9139b5b...07f9297

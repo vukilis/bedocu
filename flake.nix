@@ -79,7 +79,7 @@
             pnpmDeps = pkgs.fetchPnpmDeps {
               inherit (finalAttrs) pname version src;
               fetcherVersion = 5;
-              hash = "sha256-aQpH5VTlMkKCWkRqpSRUAt2HRs2pd9bCigOYVS6oRF4=";
+              hash = "sha256-KvbLAe1dSFrq6A69c3lVzfaJJRS6Yx2ao8+lIwxXVDo=";
             };
             nativeBuildInputs = [
               pkgs.nodejs_24

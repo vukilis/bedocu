@@ -128,3 +128,126 @@
 .markdown-body .mention-me {
   background: color-mix(in oklab, var(--primary) 24%, transparent);
 }
+
+/* Code figures: shell steps of install notes, diagram sources of diagram notes. */
+.markdown-body .code-figure {
+  margin: 0 0 1em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.markdown-body .code-figure-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.35em 0.5em 0.35em 0.8em;
+  font-size: 0.8em;
+  color: var(--muted-foreground);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--muted) 60%, var(--background));
+}
+.markdown-body .code-step-num {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.markdown-body .code-figure-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+.markdown-body .code-figure-note {
+  font-style: italic;
+}
+.markdown-body .code-copy {
+  margin-left: auto;
+  padding: 0.15em 0.6em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.markdown-body .code-copy:hover {
+  background: var(--accent);
+}
+.markdown-body .code-copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.markdown-body .code-figure pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Mermaid diagrams (diagrams.ts): the SVG above the source, which stays as the
+   fallback and shows again with the Source toggle. pele draws with these
+   variables, so the theme switches without a re-render. */
+.markdown-body .code-diagram {
+  --pele-bg: var(--background);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--muted-foreground);
+  --pele-surface: var(--muted);
+  --pele-surface-alt: var(--accent);
+  --pele-border: color-mix(in oklab, var(--foreground) 35%, var(--background));
+  --pele-accent: var(--primary);
+  --pele-radius: var(--radius-sm);
+}
+.markdown-body .diagram-svg {
+  display: flex;
+  justify-content: center;
+  padding: 1em;
+  overflow-x: auto;
+  background: var(--background);
+}
+.markdown-body .diagram-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+.markdown-body .diagram-rendered > pre {
+  display: none;
+}
+.markdown-body .diagram-rendered.diagram-show-source > pre {
+  display: block;
+  border-top: 1px solid var(--border);
+}
+.markdown-body .diagram-source {
+  display: none;
+  margin-left: auto;
+  padding: 0.15em 0.6em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.markdown-body .diagram-rendered .diagram-source {
+  display: inline-block;
+}
+.markdown-body .diagram-rendered .diagram-source + .code-copy {
+  margin-left: 0;
+}
+.markdown-body .diagram-source:hover,
+.markdown-body .diagram-source[aria-pressed="true"] {
+  background: var(--accent);
+}
+.markdown-body .diagram-source:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.markdown-body .diagram-error {
+  margin: 0;
+  padding: 0.35em 0.8em;
+  font-size: 0.8em;
+  color: var(--destructive);
+  border-top: 1px solid var(--border);
+}
+
+/* Custom emojis (:name:): inline, as tall as the text. */
+.markdown-body img.emoji {
+  display: inline;
+  height: 1.25em;
+  width: auto;
+  vertical-align: -0.25em;
+  margin: 0;
+  border: 0;
+}

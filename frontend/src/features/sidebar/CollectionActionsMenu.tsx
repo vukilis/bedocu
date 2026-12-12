@@ -3,6 +3,7 @@ import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
 import FilePlusIcon from "lucide-react/icons/file-plus";
 import FolderInputIcon from "lucide-react/icons/folder-input";
 import FolderPlusIcon from "lucide-react/icons/folder-plus";
+import LayoutTemplateIcon from "lucide-react/icons/layout-template";
 import PencilIcon from "lucide-react/icons/pencil";
 import PlusIcon from "lucide-react/icons/plus";
 import Trash2Icon from "lucide-react/icons/trash-2";
@@ -39,6 +40,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { ProjectSelect } from "@/features/documents/ProjectSelect";
+import { NewFromTemplateDialog } from "@/features/templates/lazy";
 import { useDeleteCollection, useMoveCollection } from "@/lib/api/collections";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { Collection, MoveFolderResponse, UserRef } from "@/lib/api/types";
@@ -99,15 +101,17 @@ function RowMenu({
   );
 }
 
-/** "New" submenu: Note (a link to /new) and an inline folder item. */
+/** "New" submenu: Note (a link to /new), From template… (a dialog) and an inline folder item. */
 function NewSubmenu({
   search,
   folderText,
   onNewFolder,
+  onFromTemplate,
 }: {
   search: { project: number; collection: number; folder?: string };
   folderText: string;
   onNewFolder: () => void;
+  onFromTemplate: () => void;
 }) {
   return (
     <DropdownMenuSub>
@@ -119,6 +123,9 @@ function NewSubmenu({
           <Link to="/new" search={search}>
             <FilePlusIcon /> Note
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onFromTemplate}>
+          <LayoutTemplateIcon /> From template…
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onNewFolder}>
           <FolderPlusIcon /> {folderText}
@@ -142,7 +149,7 @@ export function CollectionActionsMenu({
   onRename: () => void;
   onNewFolder: () => void;
 }) {
-  const [dialog, setDialog] = useState<"move" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"move" | "delete" | "template" | null>(null);
   const close = (o: boolean) => {
     if (!o) setDialog(null);
   };
@@ -155,6 +162,7 @@ export function CollectionActionsMenu({
               search={{ project: collection.project_id, collection: collection.id }}
               folderText="Folder"
               onNewFolder={() => later(onNewFolder)}
+              onFromTemplate={() => setDialog("template")}
             />
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => later(onRename)}>
@@ -176,6 +184,11 @@ export function CollectionActionsMenu({
         collection={collection}
         open={dialog === "delete"}
         onOpenChange={close}
+      />
+      <NewFromTemplateDialog
+        open={dialog === "template"}
+        onOpenChange={close}
+        location={{ project: collection.project_id, collection: collection.id }}
       />
     </>
   );
@@ -204,6 +217,7 @@ export function FolderActionsMenu({
   onMoved?: (res: MoveFolderResponse) => void;
 }) {
   const [moving, setMoving] = useState(false);
+  const [fromTemplate, setFromTemplate] = useState(false);
   return (
     <>
       <RowMenu label={`Actions for folder ${folder}`}>
@@ -213,6 +227,7 @@ export function FolderActionsMenu({
               search={{ project: projectId, collection: collectionId, folder }}
               folderText="Subfolder"
               onNewFolder={() => later(onNewFolder)}
+              onFromTemplate={() => setFromTemplate(true)}
             />
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => later(onRename)}>
@@ -224,6 +239,11 @@ export function FolderActionsMenu({
           </>
         )}
       </RowMenu>
+      <NewFromTemplateDialog
+        open={fromTemplate}
+        onOpenChange={setFromTemplate}
+        location={{ project: projectId, collection: collectionId, folder }}
+      />
       {moving && (
         <Suspense fallback={null}>
           <MoveFolderDialog

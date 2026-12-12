@@ -21,6 +21,8 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as AppDDocIdRouteImport } from './routes/_app/d/$docId'
 import { Route as AppDocsSplatRouteImport } from './routes/_app/docs/$'
+import { Route as AppTemplatesTemplateIdRouteImport } from './routes/_app/templates/$templateId'
+import { Route as AppTemplatesNewRouteImport } from './routes/_app/templates/new'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -81,6 +83,16 @@ const AppDocsSplatRoute = AppDocsSplatRouteImport.update({
   path: '/docs/$',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTemplatesTemplateIdRoute = AppTemplatesTemplateIdRouteImport.update({
+  id: '/templates/$templateId',
+  path: '/templates/$templateId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTemplatesNewRoute = AppTemplatesNewRouteImport.update({
+  id: '/templates/new',
+  path: '/templates/new',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -94,6 +106,8 @@ export interface FileRoutesByFullPath {
   '/s/$token': typeof STokenRoute
   '/d/$docId': typeof AppDDocIdRoute
   '/docs/$': typeof AppDocsSplatRoute
+  '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
+  '/templates/new': typeof AppTemplatesNewRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -107,6 +121,8 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/d/$docId': typeof AppDDocIdRoute
   '/docs/$': typeof AppDocsSplatRoute
+  '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
+  '/templates/new': typeof AppTemplatesNewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -122,6 +138,8 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/d/$docId': typeof AppDDocIdRoute
   '/_app/docs/$': typeof AppDocsSplatRoute
+  '/_app/templates/$templateId': typeof AppTemplatesTemplateIdRoute
+  '/_app/templates/new': typeof AppTemplatesNewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -137,6 +155,8 @@ export interface FileRouteTypes {
     | '/s/$token'
     | '/d/$docId'
     | '/docs/$'
+    | '/templates/$templateId'
+    | '/templates/new'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -150,6 +170,8 @@ export interface FileRouteTypes {
     | '/'
     | '/d/$docId'
     | '/docs/$'
+    | '/templates/$templateId'
+    | '/templates/new'
   id:
     | '__root__'
     | '/_app'
@@ -164,6 +186,8 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/d/$docId'
     | '/_app/docs/$'
+    | '/_app/templates/$templateId'
+    | '/_app/templates/new'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -258,6 +282,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDocsSplatRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/templates/$templateId': {
+      id: '/_app/templates/$templateId'
+      path: '/templates/$templateId'
+      fullPath: '/templates/$templateId'
+      preLoaderRoute: typeof AppTemplatesTemplateIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/templates/new': {
+      id: '/_app/templates/new'
+      path: '/templates/new'
+      fullPath: '/templates/new'
+      preLoaderRoute: typeof AppTemplatesNewRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -271,6 +309,8 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppDDocIdRoute: typeof AppDDocIdRoute
   AppDocsSplatRoute: typeof AppDocsSplatRoute
+  AppTemplatesTemplateIdRoute: typeof AppTemplatesTemplateIdRoute
+  AppTemplatesNewRoute: typeof AppTemplatesNewRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -283,6 +323,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppDDocIdRoute: AppDDocIdRoute,
   AppDocsSplatRoute: AppDocsSplatRoute,
+  AppTemplatesTemplateIdRoute: AppTemplatesTemplateIdRoute,
+  AppTemplatesNewRoute: AppTemplatesNewRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

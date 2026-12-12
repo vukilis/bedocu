@@ -14,6 +14,7 @@ type ClientConfig struct {
 	MaxDocumentMB      int      `json:"max_document_mb"`
 	AutosaveDebounceMS int      `json:"autosave_debounce_ms"`
 	MaxAvatarKB        int      `json:"max_avatar_kb"`
+	MaxEmojiKB         int      `json:"max_emoji_kb"` // custom emoji upload limit (admins)
 	MaxImportMB        int      `json:"max_import_mb"`
 	PasswordMinLength  int      `json:"password_min_length"`
 	// ArchiveRetentionDays: archived documents are deleted for good this many
@@ -36,6 +37,7 @@ func handleClientConfig(d Deps) http.HandlerFunc {
 		MaxDocumentMB:      c.Notes.MaxDocumentMB,
 		AutosaveDebounceMS: c.Notes.AutosaveDebounceMS,
 		MaxAvatarKB:        c.Uploads.MaxAvatarKB,
+		MaxEmojiKB:         c.Uploads.MaxEmojiKB,
 		MaxImportMB:        c.Uploads.MaxImportMB,
 		PasswordMinLength:  c.Auth.PasswordMinLength,
 

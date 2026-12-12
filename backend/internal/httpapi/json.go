@@ -27,6 +27,7 @@ const (
 	CodeCollectionNameTaken  = "collection_name_taken" // 409: the project already has a collection with this name
 	CodeCollectionNotEmpty   = "collection_not_empty"  // 409: delete of a collection with documents
 	CodeInvalidLocation      = "invalid_location"      // 400: collection of another project, or a folder without a collection
+	CodeInvalidType          = "invalid_type"          // 400: document type not documentation, install or diagram
 	CodeVersionConflict      = "version_conflict"      // 409: stale If-Match; body also has "current"
 
 	CodeTooLarge        = "too_large"        // 413: upload over uploads.max_upload_mb
@@ -44,6 +45,10 @@ const (
 	CodeViewOnly = "view_only" // 403: document content in a view-only project; body also has "document"
 
 	CodeDocumentLocked = "document_locked" // 423: another editor holds the edit lock; body also has "lock"
+
+	CodeTemplateNameTaken = "template_name_taken" // 409: the workspace or project already has a template with this name
+	CodeInvalidName       = "invalid_name"        // 400: custom emoji name not [a-z0-9_+-]{1,32}
+	CodeEmojiNameTaken    = "emoji_name_taken"    // 409: a custom emoji with this name exists
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

@@ -1,5 +1,6 @@
 // Attachment link helpers (kept apart from markdown.ts so the editor route
 // can use them without pulling markdown-it into its chunk).
+import type { DocType } from "@/lib/api/types";
 
 /** Where a document lives, to resolve relative attachment links. */
 export interface RenderEnv {
@@ -24,6 +25,10 @@ export interface RenderEnv {
   mentions?: ReadonlySet<string>;
   /** My username (lower case): my mentions are highlighted. */
   me?: string;
+  /** The note's type: install notes number their shell steps, diagram notes label diagram sources. */
+  docType?: DocType;
+  /** Custom emojis: name → image URL; ":name:" of one renders as its image. */
+  emojis?: ReadonlyMap<string, string>;
 }
 
 /**
