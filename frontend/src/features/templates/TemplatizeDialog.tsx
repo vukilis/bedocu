@@ -39,7 +39,7 @@ export function TemplatizeDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  doc: Pick<Document, "title" | "content" | "type" | "project_id" | "dir">;
+  doc: Pick<Document, "title" | "content" | "type" | "project_id" | "collection_id" | "dir">;
 }) {
   const navigate = useNavigate();
   const nameId = useId();
@@ -62,6 +62,8 @@ export function TemplatizeDialog({
         project_id: scope === WORKSPACE ? null : doc.project_id,
         name: name.trim(),
         type: doc.type,
+        // The server checks write in the note's collection too.
+        collection_id: doc.collection_id,
         // Attachment links are relative to the file: rebase them for
         // <project>/_templates/ (a workspace template has no attachments).
         content:

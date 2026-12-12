@@ -754,6 +754,8 @@ export interface CreateTemplateRequest {
   name: string;
   type?: DocType;
   content: string;
+  /** Collection of the source note (Templatize); the server checks write there too. */
+  collection_id?: number | null;
 }
 
 /** PATCH /api/v1/templates/{id} body; absent fields are kept. */

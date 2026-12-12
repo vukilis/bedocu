@@ -39,7 +39,7 @@ export function TemplatizeNoteDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  doc: Pick<Document, "title" | "content" | "type" | "project_id" | "dir">;
+  doc: Pick<Document, "title" | "content" | "type" | "project_id" | "collection_id" | "dir">;
 }) {
   if (!open) return null;
   return (

@@ -272,3 +272,40 @@ func (e *notesEnv) attachmentCount(t *testing.T, projectID int64) int {
 	}
 	return n
 }
+
+// TestTemplatizeCollectionWrite: a template made from a note (collection_id
+// of its source) needs write in that collection too, not only at the root.
+func TestTemplatizeCollectionWrite(t *testing.T) {
+	e := newNotesEnv(t)
+	p := e.createProject(t, "alice", "Handbook")
+	open := e.createCollection(t, "alice", p.ID, "Open")
+	locked := e.createCollection(t, "alice", p.ID, "Locked")
+	hidden := e.createCollection(t, "alice", e.createProject(t, "alice", "Private").ID, "Inner")
+	own := e.createCollection(t, "bob", e.createProject(t, "bob", "Mine").ID, "Stuff")
+	team := e.newRole(t, "team", "bob")
+	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/permissions/%d", p.ID, team), `{"access":"write"}`), http.StatusOK, "")
+	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/collections/%d/permissions/%d", locked.ID, team), `{"access":"read"}`), http.StatusOK, "")
+
+	body := func(name string, collectionID int64) string {
+		return fmt.Sprintf(`{"project_id":%d,"name":%q,"content":"x","collection_id":%d}`, p.ID, name, collectionID)
+	}
+	cases := []struct {
+		name         string
+		collectionID int64
+		status       int
+		code         string
+	}{
+		{"writable collection", open.ID, http.StatusCreated, ""},
+		{"read-only collection", locked.ID, http.StatusForbidden, CodeForbidden},
+		{"hidden project's collection", hidden.ID, http.StatusNotFound, CodeNotFound},
+		{"collection of another project", own.ID, http.StatusBadRequest, CodeInvalidLocation},
+		{"unknown collection", 9999, http.StatusNotFound, CodeNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantStatus(t, e.as("bob", http.MethodPost, "/api/v1/templates", body(tc.name, tc.collectionID)), tc.status, tc.code)
+		})
+	}
+	// Without a source collection (a note at the project root) root write is enough.
+	e.createTemplate(t, "bob", fmt.Sprintf(`{"project_id":%d,"name":"Root note","content":"x"}`, p.ID))
+}

@@ -16,21 +16,10 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v2.1.0 / v2.1.1**: folder moves, folder menu, configurable container port; branding assets.
 - **v2.2.0**: document types (documentation, install, diagram).
 - **v2.3.0 / v2.3.1**: table of contents, templates, custom emojis, mermaid diagrams, link hover preview.
+- **v2.4.0**: collection permission overrides, project/collection side panel (icon, colour, permissions), Settings → Projects / Collections / Templates managers.
+- **v2.5.0**: permissions follow-ups: Templatize checks write at the note's collection, stale `?project=` dropped in Settings → Collections, attachments stay project-level (decided).
 
-## In progress — v2.4.0
-
-See AGENTS.md → v2.4.0 decisions.
-
-- [x] Collection overrides of project role bindings (migration `00021`), effective access in one SQL fragment, table-driven test matrix
-- [x] Side panel for a project or collection: name, icon, colour, permissions (inherited with source + overrides); audit-logged
-- [x] Location picker: "— Project root —" renamed to "No collection"
-- [x] Settings → Projects / Collections / Templates managers with `?tab=` deep links; helper tests and browser check done
-- [ ] Templatize: check write at the source note's collection, not only the project root (send the collection to the server)
-- [ ] Attachments: decide whether read on a view-only collection should hide attachments linked only from it (today read anywhere in a project reads every attachment)
-- [ ] Collections manager: drop a stale `?project=` from the URL when it falls back to the first writable project
-- [ ] Tag v2.4.0: CHANGELOG date, `just lint` + `just test`, move this section to Shipped
-
-## v2.x — Track 1: Databases and upgrade (rest of v2)
+## v3.0.0 — Track 1: Databases and upgrade
 
 See AGENTS.md → v2.0.0 decisions → Databases.
 
@@ -43,12 +32,12 @@ See AGENTS.md → v2.0.0 decisions → Databases.
 - [ ] Health check and startup errors name an unreachable database clearly
 - [ ] DOCUMENTATION.md: with Postgres/MariaDB `data/` holds only files; backup = `notes/` + `data/` + `pg_dump`/`mariadb-dump`; one bedocu process only (no replicas); Postgres major upgrade = dump → new image → restore
 - [ ] Run `just bench` and `just loadtest` on each engine and record the results here
-- [ ] First v2 start upgrades a v1 instance with DB migrations only; the upgrade guide recommends a backup first
+- [ ] First v3 start upgrades a v2 instance with DB migrations only; the upgrade guide recommends a backup first
 - [ ] `bedocu migrate-db --from sqlite --to postgres|mariadb` copies an instance to another engine
 - [ ] DOCUMENTATION.md upgrade guide: backup, upgrade, rollback, changed URLs/API, DB switch
-- [ ] Round-trip test: v1 data dir → v2; every note, version, attachment, share link, permission and old URL still works
+- [ ] Round-trip test: v2 data dir → v3; every note, version, attachment, share link, permission and old URL still works
 
-## v3.0.0 — Track 2: Authentication & access control
+## v4.0.0 — Track 2: Authentication & access control
 
 - [ ] Decide: email transport for codes and magic links — recommend SMTP from env; without SMTP those methods stay disabled
 - [ ] Decide: unique, verified `users.email` (optional today) and what happens to users without one
@@ -73,7 +62,7 @@ See AGENTS.md → v2.0.0 decisions → Databases.
 - [ ] Content blacklist: blocked words/patterns in documents and comments; action reject or flag for an admin
 - [ ] Admin → Blacklist page; audit-log blocked attempts
 
-## v4.0.0 — Track 3: Workspace settings & branding
+## v5.0.0 — Track 3: Workspace settings & branding
 
 - [ ] Migration `workspace_settings` (key/value, admin-only), exposed through `GET /api/v1/config`; audit every change (`settings`, old/new value in meta)
 - [ ] Settings → Appearance: workspace title, description, logo, default TOC position (`left` | `right` | `off`)
@@ -81,7 +70,7 @@ See AGENTS.md → v2.0.0 decisions → Databases.
 - [ ] More themes plus custom **Accent color** / **Accent text color** with a contrast check against light and dark
 - [ ] Themes as CSS variables only; keep the `/theme-init.js` bootstrap
 - [ ] Behavior → Start view (last opened note, a chosen project/document, search, recent changes); users can override it in preferences
-- [ ] Notification settings per user and kind (mentions, followed-note changes): in-app or email (v3 mailer), digest; workspace defaults in config
+- [ ] Notification settings per user and kind (mentions, followed-note changes): in-app or email (v4 mailer), digest; workspace defaults in config
 - [ ] About page: sponsor links (GitHub Sponsors, Ko-fi `vukilis`, Buy Me a Coffee `vukilis`, PayPal `vuklekic`) as plain links, no third-party scripts
 
 ## v6.0.0 — Track 5: Live collaboration

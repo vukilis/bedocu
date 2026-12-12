@@ -47,6 +47,10 @@ type CreateTemplateRequest struct {
 	Name      string `json:"name"`
 	Type      string `json:"type"` // "" = documentation
 	Content   string `json:"content"`
+	// CollectionID is the collection of the note the template is made from
+	// (Templatize); null/absent = the project root or no source note. It
+	// must belong to project_id, and the user needs write there too.
+	CollectionID *int64 `json:"collection_id"`
 }
 
 // UpdateTemplateRequest is the body of PATCH /api/v1/templates/{id}; absent
@@ -92,6 +96,27 @@ func authorizeTemplateScope(w http.ResponseWriter, r *http.Request, d Deps, act 
 	}
 	if act != rbac.Read && !auth.IsAdmin(r.Context()) {
 		WriteError(w, http.StatusForbidden, CodeForbidden, "only admins can manage workspace templates")
+		return false
+	}
+	return true
+}
+
+// authorizeTemplateSource checks write in collection collectionID, where the
+// note a template is made from lives (Templatize): a collection override may
+// narrow write at the project root to read there. For a project template the
+// collection must belong to that project.
+func authorizeTemplateSource(w http.ResponseWriter, r *http.Request, d Deps, projectID *int64, collectionID int64) bool {
+	c, err := d.Notes.CollectionMeta(r.Context(), collectionID)
+	if err != nil {
+		writeNotesError(w, r, d, "load collection", err)
+		return false
+	}
+	// Access first, so a collection of a hidden project answers 404.
+	if !authorizeAt(w, r, d, rbac.Write, c.ProjectID, &c.ID) {
+		return false
+	}
+	if projectID != nil && c.ProjectID != *projectID {
+		WriteError(w, http.StatusBadRequest, CodeInvalidLocation, "the collection belongs to another project")
 		return false
 	}
 	return true
@@ -209,6 +234,9 @@ func handleCreateTemplate(d Deps) http.HandlerFunc {
 			req.ProjectID = nil
 		}
 		if !authorizeTemplateScope(w, r, d, rbac.Write, req.ProjectID) {
+			return
+		}
+		if req.CollectionID != nil && !authorizeTemplateSource(w, r, d, req.ProjectID, *req.CollectionID) {
 			return
 		}
 		u := auth.UserFromContext(r.Context())

@@ -45,6 +45,7 @@ function SettingsRoute() {
       onProjectChange={(id) =>
         navigate({ search: { tab: "collections", project: id }, replace: true })
       }
+      onProjectReset={() => navigate({ search: { tab: "collections" }, replace: true })}
     />
   );
 }

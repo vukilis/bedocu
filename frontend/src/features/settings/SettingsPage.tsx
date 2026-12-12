@@ -51,12 +51,15 @@ export function SettingsPage({
   onTabChange,
   project,
   onProjectChange,
+  onProjectReset,
 }: {
   tab: Tab;
   onTabChange: (t: Tab) => void;
   project: number | undefined;
   /** Shows the Collections tab with this project. */
   onProjectChange: (projectId: number) => void;
+  /** Drops the Collections tab's project from the URL. */
+  onProjectReset: () => void;
 }) {
   return (
     <>
@@ -85,7 +88,11 @@ export function SettingsPage({
             <ProjectsManagerPanel onOpenCollections={onProjectChange} />
           </TabsContent>
           <TabsContent value="collections" className="pt-2">
-            <CollectionsManagerPanel projectId={project} onProjectChange={onProjectChange} />
+            <CollectionsManagerPanel
+              projectId={project}
+              onProjectChange={onProjectChange}
+              onProjectReset={onProjectReset}
+            />
           </TabsContent>
           <TabsContent value="templates" className="pt-2">
             <TemplatesManagerPanel />

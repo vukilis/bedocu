@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v2.5.0]
+
+### Changed
+
+- **Templatize** checks write access at the note's own location: a collection
+  override that narrows a role to read there now hides the action, and the
+  server refuses it. `POST /api/v1/templates` takes an optional `collection_id`
+  (the source note's collection); the user needs write there as well as at the
+  project root (`403`; a collection of another project is `400 invalid_location`).
+- Settings → Collections drops a stale `?project=` (deleted, hidden or unknown
+  project) from the URL when it falls back to another project.
+
 ## [v2.4.0]
 
 ### Added
@@ -492,7 +504,11 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
-[Unreleased]: https://github.com/vukilis/bedocu/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/vukilis/bedocu/compare/v2.5.0...HEAD
+[v2.5.0]: https://github.com/vukilis/bedocu/compare/v2.4.0...v2.5.0
+[v2.4.0]: https://github.com/vukilis/bedocu/compare/v2.3.1...v2.4.0
+[v2.3.1]: https://github.com/vukilis/bedocu/compare/v2.3.0...v2.3.1
+[v2.3.0]: https://github.com/vukilis/bedocu/compare/v2.2.0...v2.3.0
 [v2.2.0]: https://github.com/vukilis/bedocu/compare/v2.1.1...v2.2.0
 [v1.0.0]: https://github.com/vukilis/bedocu/compare/v0.9.0...v1.0.0
 [v0.9.0]: https://github.com/vukilis/bedocu/compare/07f9297...v0.9.0

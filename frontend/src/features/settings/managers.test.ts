@@ -5,6 +5,7 @@ import {
   collectionsProject,
   filterByName,
   filterTemplatesByScope,
+  isStaleProject,
   projectAccess,
   scopeProjectId,
   templateScopes,
@@ -101,4 +102,14 @@ describe("templates", () => {
     expect(ids("p7")).toEqual([4, 1]);
     expect(ids("p7", "run")).toEqual([1]);
   });
+});
+
+describe("isStaleProject", () => {
+  const projects = [{ id: 1 }, { id: 2 }];
+  it("is stale when the requested project is not visible", () =>
+    expect(isStaleProject(projects, 99)).toBe(true));
+  it("is stale when there are no projects", () => expect(isStaleProject([], 1)).toBe(true));
+  it("keeps a visible one", () => expect(isStaleProject(projects, 2)).toBe(false));
+  it("ignores no request", () => expect(isStaleProject(projects, undefined)).toBe(false));
+  it("waits for the projects", () => expect(isStaleProject(undefined, 99)).toBe(false));
 });

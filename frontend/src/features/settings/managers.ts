@@ -45,6 +45,20 @@ export function collectionsProject(
   return (projects.find((p) => p.can_write) ?? projects[0])?.id ?? null;
 }
 
+/**
+ * Whether the Collections tab's requested project (from the URL) is stale:
+ * the projects are loaded and it is not among them, so the tab fell back to
+ * another one and the URL should drop it.
+ */
+export function isStaleProject(
+  projects: readonly Pick<Project, "id">[] | undefined,
+  requested: number | undefined,
+): boolean {
+  return (
+    projects !== undefined && requested !== undefined && !projects.some((p) => p.id === requested)
+  );
+}
+
 /** "all", "workspace" or "p<project id>". */
 export type TemplateScope = string;
 

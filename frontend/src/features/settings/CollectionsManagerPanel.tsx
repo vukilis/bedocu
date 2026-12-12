@@ -6,7 +6,7 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -39,7 +39,7 @@ import { useProjects } from "@/lib/api/projects";
 import type { Collection } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { AccessBadge, ManagerHeader, ManagerState, NameDialog, RowMenuTrigger } from "./manager-ui";
-import { collectionAccess, collectionsProject, filterByName } from "./managers";
+import { collectionAccess, collectionsProject, filterByName, isStaleProject } from "./managers";
 
 const LocationSettingsSheet = lazy(() =>
   import("@/features/sidebar/LocationSettingsSheet").then((m) => ({
@@ -59,13 +59,20 @@ type Dialog =
 export function CollectionsManagerPanel({
   projectId: requested,
   onProjectChange,
+  onProjectReset,
 }: {
   projectId: number | undefined;
   onProjectChange: (projectId: number) => void;
+  /** Drops a stale project from the URL (deleted, hidden or unknown). */
+  onProjectReset: () => void;
 }) {
   const selectId = useId();
   const projects = useProjects();
   const projectId = collectionsProject(projects.data ?? [], requested);
+  const stale = isStaleProject(projects.data, requested);
+  useEffect(() => {
+    if (stale) onProjectReset();
+  }, [stale, onProjectReset]);
   const project = projects.data?.find((p) => p.id === projectId);
   const collections = useCollections(projectId);
   const create = useCreateCollection();

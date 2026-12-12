@@ -71,7 +71,7 @@ export function DocumentMenu({
   doc: Document;
   onHistory: () => void;
   canArchive: boolean;
-  /** Write access to the note's project: "Templatize" saves it as a template. */
+  /** Write access at the note's location and its project root: "Templatize" saves it as a template. */
   canTemplatize?: boolean;
   /** The editor's unsaved title, content and type, used by Templatize instead of the saved ones. */
   current?: { title: string; content: string; type: DocType };
@@ -183,7 +183,12 @@ export function DocumentMenu({
         <TemplatizeNoteDialog
           open={templatizeOpen}
           onOpenChange={setTemplatizeOpen}
-          doc={{ project_id: doc.project_id, dir: doc.dir, ...(current ?? doc) }}
+          doc={{
+            project_id: doc.project_id,
+            collection_id: doc.collection_id,
+            dir: doc.dir,
+            ...(current ?? doc),
+          }}
         />
       )}
       {canArchive && <ArchiveDialog doc={doc} open={archiveOpen} onOpenChange={setArchiveOpen} />}

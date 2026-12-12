@@ -94,9 +94,10 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const project = projects.data?.find((c) => c.id === doc.project_id);
-  // Effective access at the note's location; project templates follow the project root.
+  // Effective access at the note's location; Templatize needs it and write at
+  // the project root (project templates).
   const canWrite = doc.can_write;
-  const canTemplatize = project?.can_write ?? false;
+  const canTemplatize = canWrite && (project?.can_write ?? false);
   const syntaxTheme = prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME;
   const fontSize = prefs?.note_text_size ?? 16;
   const insights = prefs?.viewer_insights === true;
