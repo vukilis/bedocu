@@ -19,29 +19,8 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v2.4.0**: collection permission overrides, project/collection side panel (icon, colour, permissions), Settings → Projects / Collections / Templates managers.
 - **v2.5.0**: permissions follow-ups: Templatize checks write at the note's collection, stale `?project=` dropped in Settings → Collections, attachments stay project-level (decided).
 - **v2.6.0**: sidebar section navigation on /settings and /admin (Archive, Attachments, About became Settings sections), Admin → Dashboard counts, customizable keyboard shortcuts.
-
-## v3.0.0 — Track 1: Databases and upgrade
-
-See AGENTS.md → v2.0.0 decisions → Databases.
-
-- [x] Config `database.driver` (`sqlite` | `postgres` | `mariadb`), `host`, `port`, `name`, `user`, `password`, `sslmode`; env `BEDOCU_DB_DRIVER`, `_HOST`, `_PORT`, `_NAME`, `_USER`, `_PASSWORD`, `_PASSWORD_FILE`, optional `BEDOCU_DB_URL` overriding the parts; SQLite stays default and needs none
-- [x] Driver abstraction: read/write pools per engine (SQLite keeps one writer), transactions, error mapping (unique violation, busy/deadlock retry)
-- [x] One `sqlc` query set and `goose` migration set per engine; `just test-pg` and `just test-mariadb` run the tests against all three
-- [x] Full-text search per engine behind `notes.FTSIndex` / `search.go` with the same ranking and snippet API
-- [x] `compose.yml`: commented-out `db` services `postgres:19-alpine` (volume `./db:/var/lib/postgresql`) and `mariadb:lts`, each with env, healthcheck, `./db` bind mount, plus commented `depends_on: db: condition: service_healthy`; `.env.example` gets a commented Database section
-- [x] Startup retries the DB connection with backoff up to ~60 s (logged), so a plain `depends_on` works
-- [x] Health check and startup errors name an unreachable database clearly
-- [x] DOCUMENTATION.md: with Postgres/MariaDB `data/` holds only files; backup = `notes/` + `data/` + `pg_dump`/`mariadb-dump`; one bedocu process only (no replicas); Postgres major upgrade = dump → new image → restore
-- [x] Run `just bench` and `just loadtest` on each engine and record the results here (2026-12-13, 24 cores, DB in local Docker):
-  - DocumentSave / DocumentList / ProjectList: SQLite 0.99 / 0.70 / 0.39 ms; PostgreSQL 19 20.2 / 0.76 / 0.52 ms (3.3 ms save with `synchronous_commit=off`); MariaDB 3.8 / 1.3 / 0.87 ms (tmpfs, durability off)
-  - Loadtest 50 editors × 20 saves: SQLite 857 saves/s (p95 134 ms); PostgreSQL 71 saves/s (p95 812 ms; 316 saves/s with `synchronous_commit=off`); MariaDB 222 saves/s (p95 392 ms, tmpfs)
-  - PostgreSQL saves are bound by the commit fsync of this machine's Docker storage; MariaDB still needs a run on durable storage
-- [x] First v3 start upgrades a v2 instance with DB migrations only; the upgrade guide recommends a backup first
-- [x] `bedocu migrate-db --from sqlite --to postgres|mariadb` copies an instance to another engine
-- [x] DOCUMENTATION.md upgrade guide: backup, upgrade, rollback, changed URLs/API, DB switch
-- [x] Round-trip test: v2 data dir → v3; every note, version, attachment, share link, permission and old URL still works
-- [ ] MariaDB bench/loadtest on durable storage (recorded numbers are tmpfs)
-- [ ] Each save runs `GetDocument` 3 times; noticeable on PostgreSQL/MariaDB round trips
+- **v3.0.0**: PostgreSQL and MariaDB next to SQLite (`migrate-db`, full-text search per engine, Postgres/MariaDB compose services, upgrade guide).
+- **v3.1.0**: MariaDB benchmarks on durable storage, one `GetDocument` less per save.
 
 ## v4.0.0 — Track 2: Authentication & access control
 

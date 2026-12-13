@@ -969,7 +969,49 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		s.pruneEmptyFolders(ctx, cur.Path)
 		s.relinkSources(ctx, rel, false)
 	}
-	return s.loadDocument(ctx, s.db.Write, id)
+	return s.savedDocument(ctx, cur, userID, p, savedState{
+		id: id, slug: slug, title: title, typ: typ, rel: rel, content: in.Content, hash: hash,
+		version: newVersion, now: now, fi: fi,
+	})
+}
+
+// savedState is what UpdateDocument wrote, for savedDocument.
+type savedState struct {
+	id, version, now                int64
+	slug, title, rel, content, hash string
+	typ                             DocType
+	fi                              fs.FileInfo
+}
+
+// savedDocument answers a successful save without reading the row back: every
+// field the UPDATE set is known, the rest carries over from cur (created_by,
+// created_at, collection name from p). Only when another user saved last is
+// their username read. If that lookup fails, the row is read as a fallback.
+// Document rows are not reloaded per save, so a save costs one row read (cur).
+func (s *Service) savedDocument(ctx context.Context, cur Document, userID int64, p place, w savedState) (Document, error) {
+	updater := cur.UpdatedByUsername
+	if cur.UpdatedBy == nil || *cur.UpdatedBy != userID {
+		u, err := s.db.Read.GetUserByID(ctx, userID)
+		if err != nil {
+			return s.loadDocument(ctx, s.db.Write, w.id)
+		}
+		updater = u.Username
+	}
+	uid := userID
+	collectionName := ""
+	if p.collection != nil {
+		collectionName = p.collection.Name
+	}
+	return Document{
+		GetDocumentRow: gen.GetDocumentRow{
+			ID: w.id, ProjectID: p.project.ID, Slug: w.slug, Title: w.title, Path: w.rel,
+			CreatedBy: cur.CreatedBy, UpdatedBy: &uid, CreatedAt: cur.CreatedAt, UpdatedAt: w.now,
+			ContentHash: w.hash, Version: w.version, FileSize: w.fi.Size(), FileMtime: w.fi.ModTime().UnixNano(),
+			Folder: p.folder, CollectionID: p.collectionID(), Type: string(w.typ), Dir: p.dir,
+			CollectionName: collectionName, CreatedByUsername: cur.CreatedByUsername, UpdatedByUsername: updater,
+		},
+		Content: w.content,
+	}, nil
 }
 
 // actorOf is who notifications of a save come from (nil: nobody is notified).

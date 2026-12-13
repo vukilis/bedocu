@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v3.1.0]
+
+### Changed
+
+- A document save no longer reads its row back after writing it: the response
+  is built from the values the save wrote (one read less per save, on every
+  engine). The response is unchanged.
+
+### Performance
+
+- Measured on MariaDB with durable storage (not tmpfs): document save ~20 ms,
+  50 editors × 20 autosaves at 51 saves/s (p95 1.08 s). Saves are bound by the
+  commit fsync.
+
 ## [v3.0.0]
 
 ### Added
