@@ -155,7 +155,7 @@ func (m *Manager) CreateRole(ctx context.Context, name, description string) (gen
 		return gen.Role{}, err
 	}
 	var out gen.Role
-	err = m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = m.db.WithTx(ctx, func(q gen.Querier) error {
 		taken, err := q.RoleNameTaken(ctx, gen.RoleNameTakenParams{Name: name})
 		if err != nil {
 			return fmt.Errorf("check role name: %w", err)
@@ -179,7 +179,7 @@ func (m *Manager) UpdateRole(ctx context.Context, id int64, name, description st
 	if err != nil {
 		return err
 	}
-	err = m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = m.db.WithTx(ctx, func(q gen.Querier) error {
 		if err := requireCustomRole(ctx, q, id); err != nil {
 			return err
 		}
@@ -202,7 +202,7 @@ func (m *Manager) UpdateRole(ctx context.Context, id int64, name, description st
 // DeleteRole deletes a custom role; its user assignments and project
 // bindings go with it (ON DELETE CASCADE). Errors: ErrRoleNotFound, ErrBuiltinRole.
 func (m *Manager) DeleteRole(ctx context.Context, id int64) error {
-	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := m.db.WithTx(ctx, func(q gen.Querier) error {
 		if err := requireCustomRole(ctx, q, id); err != nil {
 			return err
 		}
@@ -215,7 +215,7 @@ func (m *Manager) DeleteRole(ctx context.Context, id int64) error {
 	return nil
 }
 
-func requireCustomRole(ctx context.Context, q *gen.Queries, id int64) error {
+func requireCustomRole(ctx context.Context, q gen.Querier, id int64) error {
 	r, err := q.GetRole(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRoleNotFound
@@ -237,7 +237,7 @@ func requireCustomRole(ctx context.Context, q *gen.Queries, id int64) error {
 // regular user. Errors: ErrRoleNotFound, ErrProjectNotFound, ErrBuiltinRole.
 func (m *Manager) SetBinding(ctx context.Context, roleID, projectID int64, g Grant) error {
 	g = g.normalized()
-	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := m.db.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrRoleNotFound
@@ -270,7 +270,7 @@ func (m *Manager) SetBinding(ctx context.Context, roleID, projectID int64, g Gra
 // the project's collections. Missing bindings are not an error
 // (idempotent), but a missing role is (ErrRoleNotFound).
 func (m *Manager) DeleteBinding(ctx context.Context, roleID, projectID int64) error {
-	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := m.db.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrRoleNotFound
@@ -287,7 +287,7 @@ func (m *Manager) DeleteBinding(ctx context.Context, roleID, projectID int64) er
 
 // deleteBinding removes a binding and, in the same transaction, the role's
 // collection overrides in that project (they only count through it).
-func deleteBinding(ctx context.Context, q *gen.Queries, roleID, projectID int64) error {
+func deleteBinding(ctx context.Context, q gen.Querier, roleID, projectID int64) error {
 	if _, err := q.DeleteProjectPermission(ctx, gen.DeleteProjectPermissionParams{RoleID: roleID, ProjectID: projectID}); err != nil {
 		return fmt.Errorf("delete binding: %w", err)
 	}

@@ -22,7 +22,7 @@ import (
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/prefs"
@@ -49,11 +49,7 @@ func newAccountEnv(t *testing.T) *accountEnv {
 func newAccountEnvAt(t *testing.T, dir string) *accountEnv {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	logger := slog.New(slog.DiscardHandler)
 	opts := auth.DefaultOptions()
 	opts.BaseURL = testOrigin

@@ -63,15 +63,15 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return err // already lists every problem
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.Server.SlogLevel()}))
-	logger.Info("config loaded", "version", version, "file", cfg.ConfigFile, "notes", cfg.Paths.Notes, "data", cfg.Paths.Data)
+	logger.Info("config loaded", "version", version, "file", cfg.ConfigFile, "notes", cfg.Paths.Notes, "data", cfg.Paths.Data, "database", cfg.Database.Driver)
 
 	// Fail fast on unwritable bind mounts (the container runs as UID 65532).
 	if err := os.MkdirAll(cfg.Paths.Notes, 0o750); err != nil {
 		return fmt.Errorf("create notes directory (check ownership/permissions): %w", err)
 	}
-	database, err := db.Open(ctx, cfg.DBPath())
+	database, err := openDatabase(ctx, cfg, logger)
 	if err != nil {
-		return fmt.Errorf("open database %s (check ownership/permissions of %s): %w", cfg.DBPath(), cfg.Paths.Data, err)
+		return err
 	}
 	defer func() {
 		if cerr := database.Close(); cerr != nil {

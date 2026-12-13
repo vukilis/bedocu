@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,7 +19,7 @@ import (
 func openTest(t *testing.T) (*DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "nested", "dir", FileName)
-	d, err := Open(t.Context(), path)
+	d, err := Open(t.Context(), Options{Path: path})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -50,16 +49,16 @@ func TestOpenPragmas(t *testing.T) {
 		name string
 		want string
 	}{
-		{"write", d.WriteDB, "journal_mode", "wal"},
-		{"write", d.WriteDB, "busy_timeout", "5000"},
-		{"write", d.WriteDB, "foreign_keys", "1"},
-		{"write", d.WriteDB, "synchronous", "1"}, // NORMAL
-		{"write", d.WriteDB, "query_only", "0"},
-		{"read", d.ReadDB, "journal_mode", "wal"},
-		{"read", d.ReadDB, "busy_timeout", "5000"},
-		{"read", d.ReadDB, "foreign_keys", "1"},
-		{"read", d.ReadDB, "synchronous", "1"},
-		{"read", d.ReadDB, "query_only", "1"},
+		{"write", d.write, "journal_mode", "wal"},
+		{"write", d.write, "busy_timeout", "5000"},
+		{"write", d.write, "foreign_keys", "1"},
+		{"write", d.write, "synchronous", "1"}, // NORMAL
+		{"write", d.write, "query_only", "0"},
+		{"read", d.read, "journal_mode", "wal"},
+		{"read", d.read, "busy_timeout", "5000"},
+		{"read", d.read, "foreign_keys", "1"},
+		{"read", d.read, "synchronous", "1"},
+		{"read", d.read, "query_only", "1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.pool+"/"+tt.name, func(t *testing.T) {
@@ -80,7 +79,7 @@ func TestMigrationsApplied(t *testing.T) {
 	}
 	for _, table := range want {
 		var n int
-		err := d.ReadDB.QueryRowContext(t.Context(),
+		err := d.read.QueryRowContext(t.Context(),
 			"SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", table).Scan(&n)
 		if err != nil || n != 1 {
 			t.Errorf("table %s missing (n=%d, err=%v)", table, n, err)
@@ -91,7 +90,7 @@ func TestMigrationsApplied(t *testing.T) {
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}
-	d2, err := Open(t.Context(), path)
+	d2, err := Open(t.Context(), Options{Path: path})
 	if err != nil {
 		t.Fatalf("re-Open: %v", err)
 	}
@@ -136,7 +135,7 @@ func insertUser(t *testing.T, ctx context.Context, q *sql.DB, username string) i
 func TestConstraints(t *testing.T) {
 	d, _ := openTest(t)
 	ctx := t.Context()
-	uid := insertUser(t, ctx, d.WriteDB, "alice")
+	uid := insertUser(t, ctx, d.write, "alice")
 
 	tests := []struct {
 		name    string
@@ -157,7 +156,7 @@ func TestConstraints(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := d.WriteDB.ExecContext(ctx, tt.query, tt.args...)
+			_, err := d.write.ExecContext(ctx, tt.query, tt.args...)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("err = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -165,10 +164,10 @@ func TestConstraints(t *testing.T) {
 	}
 
 	// ON DELETE CASCADE removes the user's role links.
-	if _, err := d.WriteDB.ExecContext(ctx, "DELETE FROM projects"); err != nil {
+	if _, err := d.write.ExecContext(ctx, "DELETE FROM projects"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.WriteDB.ExecContext(ctx, "DELETE FROM users WHERE id = ?", uid); err != nil {
+	if _, err := d.write.ExecContext(ctx, "DELETE FROM users WHERE id = ?", uid); err != nil {
 		t.Fatal(err)
 	}
 	names, err := d.Read.ListUserRoleNames(ctx, uid)
@@ -179,7 +178,7 @@ func TestConstraints(t *testing.T) {
 
 func TestReadPoolIsQueryOnly(t *testing.T) {
 	d, _ := openTest(t)
-	_, err := d.ReadDB.ExecContext(t.Context(),
+	_, err := d.read.ExecContext(t.Context(),
 		"INSERT INTO roles (name, created_at) VALUES ('x', 0)")
 	if err == nil {
 		t.Fatal("write through read pool succeeded, want error")
@@ -190,7 +189,7 @@ func TestWritePoolSerialized(t *testing.T) {
 	d, _ := openTest(t)
 	ctx := t.Context()
 
-	if got := d.WriteDB.Stats().MaxOpenConnections; got != 1 {
+	if got := d.write.Stats().MaxOpenConnections; got != 1 {
 		t.Fatalf("write pool MaxOpenConnections = %d, want 1", got)
 	}
 
@@ -202,7 +201,7 @@ func TestWritePoolSerialized(t *testing.T) {
 	errs := make(chan error, 2*n)
 	for i := range n {
 		wg.Go(func() {
-			errs <- d.WithTx(ctx, func(q *gen.Queries) error {
+			errs <- d.WithTx(ctx, func(q gen.Querier) error {
 				_, err := q.CreateRole(ctx, gen.CreateRoleParams{
 					Name: fmt.Sprintf("role-%d", i), CreatedAt: NowMillis(),
 				})
@@ -231,7 +230,7 @@ func TestWithTxRollback(t *testing.T) {
 	d, _ := openTest(t)
 	ctx := t.Context()
 	boom := errors.New("boom")
-	err := d.WithTx(ctx, func(q *gen.Queries) error {
+	err := d.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := q.CreateRole(ctx, gen.CreateRoleParams{Name: "temp", CreatedAt: NowMillis()}); err != nil {
 			return err
 		}
@@ -249,12 +248,12 @@ func TestWithTxRollback(t *testing.T) {
 // goose provider over its write pool (closed by the test cleanup).
 func gooseAt(t *testing.T, path string) (*sql.DB, *goose.Provider) {
 	t.Helper()
-	pool, err := openPool(t.Context(), dsn(path, slices.Concat([]string{"journal_mode(WAL)"}, commonPragmas), true), 1)
+	pool, err := connect(t.Context(), Options{Path: path}, false, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pool.Close() })
-	fsys, err := fs.Sub(migrationsFS, "migrations")
+	fsys, err := fs.Sub(sqliteMigrations, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +407,7 @@ func TestMigrationRenameCategoryToProject(t *testing.T) {
 // schema: tables, columns, indexes, triggers.
 func TestSchemaHasNoCategory(t *testing.T) {
 	d, _ := openTest(t)
-	rows, err := d.ReadDB.QueryContext(t.Context(),
+	rows, err := d.read.QueryContext(t.Context(),
 		`SELECT type, name FROM sqlite_schema
 		 WHERE (lower(name) LIKE '%categor%' OR lower(coalesce(sql, '')) LIKE '%categor%') AND name <> 'audit_logs'`)
 	if err != nil {

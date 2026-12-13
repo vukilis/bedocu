@@ -4,24 +4,19 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/config"
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
 func newTestService(t *testing.T) (*Service, int64) {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	u, err := d.Write.CreateUser(ctx, gen.CreateUserParams{Username: "alice", PasswordHash: "x", Now: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +63,7 @@ func TestGet(t *testing.T) {
 			ctx := context.Background()
 			s, uid := newTestService(t)
 			if r := tt.row; r != nil {
-				_, err := s.db.WriteDB.ExecContext(ctx,
+				_, err := s.db.Writer().ExecContext(ctx,
 					`INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week,
 					 autosave, note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, updated_at)
 					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
@@ -231,7 +226,7 @@ func TestUpdateShortcuts(t *testing.T) {
 	}
 
 	// A corrupt stored value reads as no overrides instead of failing Get.
-	if _, err := s.db.WriteDB.ExecContext(ctx, `UPDATE user_preferences SET shortcuts = 'not json' WHERE user_id = ?`, uid); err != nil {
+	if _, err := s.db.Writer().ExecContext(ctx, `UPDATE user_preferences SET shortcuts = 'not json' WHERE user_id = ?`, uid); err != nil {
 		t.Fatal(err)
 	}
 	p, err = s.Get(ctx, uid)

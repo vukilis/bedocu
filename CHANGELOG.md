@@ -5,6 +5,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v3.0.0]
+
+### Added
+
+- **PostgreSQL and MariaDB** as database options next to SQLite (still the
+  default). Choose with `BEDOCU_DB_DRIVER` (`sqlite` | `postgres` | `mariadb`)
+  and `BEDOCU_DB_HOST`, `_PORT`, `_NAME`, `_USER`, `_PASSWORD` (or
+  `_PASSWORD_FILE`), `_SSLMODE`, or one `BEDOCU_DB_URL`. The chosen engine holds
+  everything `bedocu.db` held; notes stay Markdown files in `notes/`.
+  Supported: PostgreSQL 15+ (with `unaccent`), MariaDB 10.11+.
+- Full-text search on every engine with the same results shape: PostgreSQL
+  `tsvector` + `unaccent`, MariaDB `FULLTEXT` (needs
+  `--innodb-ft-min-token-size=1 --innodb-ft-enable-stopword=0`).
+- `bedocu migrate-db --from sqlite --to postgres|mariadb` copies an instance
+  into an empty PostgreSQL or MariaDB database in one transaction and rebuilds
+  the search index.
+- `compose.yml` carries commented-out `db` services (`postgres:19-alpine`,
+  `mariadb:lts`) with health checks and a `./db` bind mount; `.env.example` a
+  commented Database section.
+- Startup waits for the database with backoff (up to 60 s,
+  `BEDOCU_DB_CONNECT_TIMEOUT`) and logs each attempt; `/healthz` answers `503`
+  with `"database": "unreachable"` when the database is down.
+- The Go tests run against SQLite, PostgreSQL and MariaDB: `just test-pg` and
+  `just test-mariadb` start a throwaway container for each.
+- Settings that had only a `config.yaml` key now have an environment variable:
+  `BEDOCU_NOTES_DIR`, `BEDOCU_DATA_DIR`, `BEDOCU_VERSION_INTERVAL`,
+  `BEDOCU_AUTOSAVE_DEBOUNCE_MS`, `BEDOCU_PUBLIC_RATE_LIMIT_PER_MIN`,
+  `BEDOCU_SEARCH_MAX_RESULTS` and `BEDOCU_ALLOWED_TYPES` (comma-separated).
+
+### Removed
+
+- The committed `config.yaml`: the image no longer ships one and compose no
+  longer mounts it. All settings come from `.env`; defaults are unchanged.
+
+### Changed
+
+- Nothing for existing instances: v3 adds no SQLite migration, and URLs and the
+  HTTP API are unchanged. See the Database section of DOCUMENTATION.md.
+
 ## [v2.6.0]
 
 ### Added
@@ -27,9 +66,9 @@ version may contain breaking changes).
 - On **/settings** and **/admin** the sidebar lists the page's sections instead
   of the project tree, with **Back to notes** and, for admins, a Settings ↔
   Admin jump. Settings groups them as **Settings** (Profile, Preferences,
-  Shortcuts, Sessions, Logs, Account) and **Content** (Projects, Collections, Templates,
-  Archive, Attachments), with About on its own. The in-page tab strips are gone
-  at every width; each section is a `?tab=` of its page.
+  Shortcuts, Sessions, Logs, Account) and **Content** (Projects, Collections,
+  Templates, Archive, Attachments), with About on its own. The in-page tab
+  strips are gone at every width; each section is a `?tab=` of its page.
 - **Archive**, **Attachments** and **About** are now Settings sections
   (`/settings?tab=archive|attachments|about`); `/archive`, `/attachments` and
   `/about` redirect there, and the three entries left the avatar menu.
@@ -535,7 +574,8 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
-[Unreleased]: https://github.com/vukilis/bedocu/compare/v2.5.0...HEAD
+[v3.0.0]: https://github.com/vukilis/bedocu/compare/v2.6.0...v3.0.0
+[v2.6.0]: https://github.com/vukilis/bedocu/compare/v2.5.0...v2.6.0
 [v2.5.0]: https://github.com/vukilis/bedocu/compare/v2.4.0...v2.5.0
 [v2.4.0]: https://github.com/vukilis/bedocu/compare/v2.3.1...v2.4.0
 [v2.3.1]: https://github.com/vukilis/bedocu/compare/v2.3.0...v2.3.1

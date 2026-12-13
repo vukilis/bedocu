@@ -14,7 +14,6 @@ import (
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
-	"github.com/vukilis/bedocu/internal/db"
 )
 
 // runResetAdmin is the admin recovery path (see AGENTS.md "Admin bootstrap").
@@ -80,9 +79,9 @@ func resetAdmin(ctx context.Context, args []string, stdin io.Reader, stdout io.W
 	if err != nil {
 		return err
 	}
-	database, err := db.Open(ctx, cfg.DBPath())
+	database, err := openDatabase(ctx, cfg, nil)
 	if err != nil {
-		return fmt.Errorf("open database %s: %w", cfg.DBPath(), err)
+		return err
 	}
 	defer func() { _ = database.Close() }()
 

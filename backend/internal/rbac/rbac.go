@@ -67,7 +67,7 @@ func (a Action) String() string {
 
 // Checker answers permission questions from the read pool.
 type Checker struct {
-	q *gen.Queries
+	q gen.Querier
 }
 
 // New returns a Checker reading from d's read pool.

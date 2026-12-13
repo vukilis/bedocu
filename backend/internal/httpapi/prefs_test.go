@@ -52,9 +52,9 @@ func TestGetPreferences(t *testing.T) {
 	}
 
 	// A stored row overrides the defaults; NULL columns keep them.
-	if _, err := e.db.WriteDB.ExecContext(t.Context(),
+	if _, err := e.db.Writer().ExecContext(t.Context(),
 		`INSERT INTO user_preferences (user_id, theme, autosave, note_text_size, updated_at)
-		 SELECT id, 'dark', 0, 20, 1 FROM users WHERE username = 'admin'`); err != nil {
+		 SELECT id, 'dark', false, 20, 1 FROM users WHERE username = 'admin'`); err != nil {
 		t.Fatal(err)
 	}
 	rec = e.do(http.MethodGet, "/api/v1/me/preferences", "", withCookie(cookie))
@@ -194,7 +194,7 @@ func TestPreferencesShortcuts(t *testing.T) {
 	if err := auditLog.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := e.db.ReadDB.QueryContext(context.Background(),
+	rows, err := e.db.Reader().QueryContext(context.Background(),
 		"SELECT meta_json FROM audit_logs WHERE action = 'preferences_update' ORDER BY id")
 	if err != nil {
 		t.Fatal(err)

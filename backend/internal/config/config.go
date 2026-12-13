@@ -10,9 +10,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -59,6 +61,7 @@ type Config struct {
 	Uploads  Uploads  `yaml:"uploads"`
 	Logs     Logs     `yaml:"logs"`
 	Defaults Defaults `yaml:"defaults"`
+	Database Database `yaml:"database"`
 
 	// Auth holds session and security settings (env only).
 	Auth Auth `yaml:"-"`
@@ -146,6 +149,55 @@ type Defaults struct {
 	TocPosition string `yaml:"toc_position"`
 }
 
+// Database engines (database.driver / BEDOCU_DB_DRIVER).
+const (
+	DriverSQLite   = "sqlite"
+	DriverPostgres = "postgres"
+	DriverMariaDB  = "mariadb"
+)
+
+// Drivers are the supported database.driver values; SSLModes the supported
+// database.sslmode values.
+var (
+	Drivers  = []string{DriverSQLite, DriverPostgres, DriverMariaDB}
+	SSLModes = []string{"disable", "require", "verify-full"}
+)
+
+// Database selects the database engine. SQLite (the default) ignores every
+// other field and keeps <paths.data>/bedocu.db. The password is env-only
+// (BEDOCU_DB_PASSWORD, BEDOCU_DB_PASSWORD_FILE or BEDOCU_DB_URL).
+type Database struct {
+	Driver string `yaml:"driver"` // BEDOCU_DB_DRIVER: sqlite|postgres|mariadb
+	Host   string `yaml:"host"`   // BEDOCU_DB_HOST
+	// Port: 0 = the engine default (5432 / 3306), filled in by Load.
+	Port     int    `yaml:"port"`    // BEDOCU_DB_PORT
+	Name     string `yaml:"name"`    // BEDOCU_DB_NAME
+	User     string `yaml:"user"`    // BEDOCU_DB_USER
+	Password string `yaml:"-"`       // BEDOCU_DB_PASSWORD / _PASSWORD_FILE (env only)
+	SSLMode  string `yaml:"sslmode"` // BEDOCU_DB_SSLMODE: disable|require|verify-full
+	// ConnectTimeout bounds the connection retries at startup.
+	ConnectTimeout time.Duration `yaml:"connect_timeout"` // BEDOCU_DB_CONNECT_TIMEOUT
+}
+
+// DefaultPort is the engine's standard port, 0 for SQLite.
+func (d Database) DefaultPort() int {
+	switch d.Driver {
+	case DriverPostgres:
+		return 5432
+	case DriverMariaDB:
+		return 3306
+	}
+	return 0
+}
+
+// Server reports whether the engine is a database server (not SQLite).
+func (d Database) Server() bool { return d.Driver == DriverPostgres || d.Driver == DriverMariaDB }
+
+// Addr is host:port of a database server, for messages.
+func (d Database) Addr() string {
+	return net.JoinHostPort(d.Host, strconv.Itoa(d.Port))
+}
+
 // Auth holds session and login security settings (env only).
 type Auth struct {
 	CookieSecure       bool          // BEDOCU_COOKIE_SECURE
@@ -205,6 +257,12 @@ func Default() Config {
 			SyntaxTheme:    "github-dark",
 			ViewerInsights: true,
 			TocPosition:    "right",
+		},
+		Database: Database{
+			Driver:         DriverSQLite,
+			Name:           "bedocu",
+			SSLMode:        "disable",
+			ConnectTimeout: 60 * time.Second,
 		},
 		Auth: Auth{
 			CookieSecure:       false,

@@ -43,7 +43,7 @@ func (e *notesEnv) createDocAt(t *testing.T, user string, projectID, collectionI
 func (e *notesEnv) overrideCount(t *testing.T, collectionID int64) int {
 	t.Helper()
 	var n int
-	if err := e.db.ReadDB.QueryRowContext(context.Background(),
+	if err := e.db.Reader().QueryRowContext(context.Background(),
 		"SELECT COUNT(*) FROM collection_permissions WHERE collection_id = ?", collectionID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

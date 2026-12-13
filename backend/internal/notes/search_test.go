@@ -2,7 +2,6 @@ package notes
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -11,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -256,7 +257,7 @@ func TestSearchPlainText(t *testing.T) {
 func (e *env) ftsRows(t *testing.T) int {
 	t.Helper()
 	var n int
-	if err := e.d.ReadDB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM documents_fts").Scan(&n); err != nil {
+	if err := e.d.Reader().QueryRowContext(context.Background(), "SELECT COUNT(*) FROM documents_fts").Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -280,7 +281,7 @@ func TestSearchReconcile(t *testing.T) {
 	if err := e.svc.store.Remove(gone.Path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.d.WriteDB.ExecContext(ctx, "DELETE FROM documents_fts WHERE rowid = ?", kept.ID); err != nil {
+	if err := FTSRemove(ctx, e.d.Writer(), kept.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -328,7 +329,7 @@ func BenchmarkSearch10k(b *testing.B) {
 		"pregled izveštaj korisnik uloga dozvola kategorija dokument verzija arhiva prilog pretraga indeks " +
 		"brzina keš red poruka događaj zapis greška upozorenje informacija sesija lozinka token")
 	const n = 10_000
-	err = e.d.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = e.d.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		for i := range n {
 			var body strings.Builder
 			for j := range 300 {
@@ -443,8 +444,9 @@ func TestSearchCollections(t *testing.T) {
 // are checked on the row each match fetches by primary key; no table is
 // scanned.
 func TestSearchCollectionFilterPlan(t *testing.T) {
+	dbtest.SkipUnlessSQLite(t) // EXPLAIN QUERY PLAN of the FTS5 query
 	e := newEnv(t)
-	rows, err := e.d.ReadDB.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install", 5)
+	rows, err := e.d.Reader().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install", 5)
 	if err != nil {
 		t.Fatal(err)
 	}

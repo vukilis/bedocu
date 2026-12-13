@@ -23,7 +23,7 @@ func (s *Service) TransferProject(ctx context.Context, id, newOwnerID int64) (ge
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out gen.Project
-	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
 		c, err := q.GetProject(ctx, id)
 		if err != nil {
 			return notFound(err)
@@ -75,7 +75,7 @@ func (s *Service) WithProjectLock(fn func() error) error {
 // "<name> (<fromUsername>) 2", ... (truncated to MaxProjectNameLen). Only the
 // display name changes; the directory slug stays. Returns the number of
 // projects moved.
-func TransferOwnedProjects(ctx context.Context, q *gen.Queries, fromID, toID int64, fromUsername string, now int64) (int, error) {
+func TransferOwnedProjects(ctx context.Context, q gen.Querier, fromID, toID int64, fromUsername string, now int64) (int, error) {
 	cats, err := q.ListOwnedProjects(ctx, fromID)
 	if err != nil {
 		return 0, fmt.Errorf("list owned projects: %w", err)
@@ -94,7 +94,7 @@ func TransferOwnedProjects(ctx context.Context, q *gen.Queries, fromID, toID int
 
 // freeProjectName returns name if ownerID has no other project with it,
 // else the first free "<name> (<tag>)", "<name> (<tag>) 2", ...
-func freeProjectName(ctx context.Context, q *gen.Queries, ownerID, catID int64, name, tag string) (string, error) {
+func freeProjectName(ctx context.Context, q gen.Querier, ownerID, catID int64, name, tag string) (string, error) {
 	for n := 0; n < maxSuffix; n++ {
 		cand := name
 		switch n {

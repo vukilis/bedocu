@@ -115,7 +115,7 @@ func noteLinkTargets(content, dir string) []string {
 // at where that note lives now. Links to unknown paths keep pointing at the
 // same path. q sees the state the links must match (the write transaction's
 // or the committed one).
-func rewriteNoteLinks(ctx context.Context, q *gen.Queries, content, fromDir, toDir string) (string, error) {
+func rewriteNoteLinks(ctx context.Context, q gen.Querier, content, fromDir, toDir string) (string, error) {
 	if !strings.Contains(content, fileExt) {
 		return content, nil
 	}
@@ -189,7 +189,7 @@ func mentionNames(content string) []string {
 
 // mentionedUsers resolves the names of content to active users. Of a name
 // and its trimmed form only the first that exists counts.
-func mentionedUsers(ctx context.Context, q *gen.Queries, content string) (map[int64]bool, error) {
+func mentionedUsers(ctx context.Context, q gen.Querier, content string) (map[int64]bool, error) {
 	names := mentionNames(content)
 	ids := make(map[int64]bool, len(names))
 	matched := map[string]bool{}
@@ -215,7 +215,7 @@ func mentionedUsers(ctx context.Context, q *gen.Queries, content string) (map[in
 // other than the actor are notified; mentions that went away drop their
 // unread notifications either way. Call it in the transaction that writes
 // the document row.
-func syncRefs(ctx context.Context, q *gen.Queries, docID int64, dir, content string, actor *int64, now int64) error {
+func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content string, actor *int64, now int64) error {
 	if err := q.DeleteDocumentLinks(ctx, docID); err != nil {
 		return fmt.Errorf("sync links: %w", err)
 	}
@@ -270,12 +270,12 @@ func pathRange(p string, dir bool) (lo, hi string) {
 		lo = strings.TrimSuffix(p, "/") + "/"
 		return lo, lo[:len(lo)-1] + "0" // '0' follows '/'
 	}
-	return p, p + "\x00"
+	return p, p + "\x01" // exactly p: no path holds a control character (Postgres text cannot hold NUL)
 }
 
 // retargetLinks points the link rows into from (a note path, or a directory
 // with dir) at to, in the transaction that moves the notes there.
-func retargetLinks(ctx context.Context, q *gen.Queries, from, to string, dir bool) error {
+func retargetLinks(ctx context.Context, q gen.Querier, from, to string, dir bool) error {
 	lo, hi := pathRange(from, dir)
 	newPrefix := to
 	if dir {
@@ -348,7 +348,7 @@ func (s *Service) syncPendingRefs(ctx context.Context) (int, error) {
 			return n, nil
 		}
 		now := s.now().UnixMilli()
-		err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+		err = s.db.WithTx(ctx, func(q gen.Querier) error {
 			for _, r := range rows {
 				var content string
 				if r.MissingAt == nil {

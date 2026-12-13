@@ -1,4 +1,4 @@
-# Keep the build context small; only backend/, frontend/ and config.yaml are needed.
+# Keep the build context small; only backend/ and frontend/ are needed.
 .git
 .direnv
 .go

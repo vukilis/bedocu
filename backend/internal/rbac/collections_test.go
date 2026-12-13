@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/auth"
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -40,11 +39,7 @@ func levelName(l int) Level {
 // collection (and inside a sibling collection without an override).
 func TestCollectionOverrideMatrix(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "m.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	c, m := New(d), NewManager(d)
 
 	owner, err := d.Write.CreateUser(ctx, gen.CreateUserParams{Username: "owner", PasswordHash: "x", Now: 1})

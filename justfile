@@ -20,15 +20,51 @@ dev:
     pnpm -C frontend dev &
     wait -n
 
-# Generate typed SQL code (run after editing backend/internal/db/queries or migrations).
+# Generate typed SQL code for every engine (run after editing backend/internal/db/{,postgres/,mariadb/}{queries,migrations}).
 gen:
-    cd backend && sqlc generate
+    cd backend && sqlc generate -f sqlc.yaml && sqlc generate -f sqlc.postgres.yaml && sqlc generate -f sqlc.mariadb.yaml
+    cd backend && go run ./internal/db/internal/adaptgen -engine postgres -strict
+    cd backend && go run ./internal/db/internal/adaptgen -engine mariadb -strict
 
 # Run all tests. -race needs cgo; the Nix shell ships a C compiler, so enable it just for tests
 # (the shipped binary stays CGO_ENABLED=0).
 test:
     cd backend && CGO_ENABLED=1 go test -race ./...
     pnpm -C frontend test
+
+# Backend tests against a throwaway PostgreSQL container (each test gets its own database).
+test-pg *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name=bedocu-test-pg-$$
+    trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT INT TERM
+    docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=bedocu -p 127.0.0.1::5432 postgres:19-alpine >/dev/null
+    port=$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')
+    # pg_isready over TCP: the image's init phase only listens on the socket.
+    for _ in $(seq 1 60); do
+      docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break
+      sleep 1
+    done
+    cd backend && BEDOCU_TEST_DB="postgres://postgres:bedocu@127.0.0.1:$port/postgres?sslmode=disable" go test {{args}} ./...
+
+# Backend tests against a throwaway MariaDB container (each test gets its own database).
+test-mariadb *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name=bedocu-test-mariadb-$$
+    trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT INT TERM
+    # Data on tmpfs and no durability: each test creates and migrates its own
+    # database, which takes minutes per package on disk.
+    docker run -d --rm --name "$name" --tmpfs /var/lib/mysql -e MARIADB_ROOT_PASSWORD=bedocu -p 127.0.0.1::3306 mariadb:lts \
+      --innodb-ft-min-token-size=1 --innodb-ft-enable-stopword=0 \
+      --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=0 --skip-log-bin >/dev/null
+    port=$(docker port "$name" 3306/tcp | head -n1 | sed 's/.*://')
+    # healthcheck.sh --connect uses TCP, so it fails during the init phase.
+    for _ in $(seq 1 90); do
+      docker exec "$name" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+      sleep 1
+    done
+    cd backend && BEDOCU_TEST_DB="mariadb://root:bedocu@127.0.0.1:$port/" go test {{args}} ./...
 
 # Lint and type-check backend and frontend.
 lint:

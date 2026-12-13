@@ -24,3 +24,6 @@ backend/internal/web/dist/*
 # Claude Code: local settings and the session handoff note
 .claude/settings.local.json
 HANDOFF.md
+
+# Database server files (compose db service)
+/db/

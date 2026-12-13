@@ -36,20 +36,6 @@ func TestDefaultsAreValid(t *testing.T) {
 	}
 }
 
-// The committed config.yaml must decode cleanly and match the code defaults.
-func TestRepoConfigMatchesDefaults(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "config.yaml")
-	got, err := Load(env(map[string]string{"BEDOCU_CONFIG": path}))
-	if err != nil {
-		t.Fatalf("Load repo config.yaml: %v", err)
-	}
-	want := Default()
-	want.ConfigFile = path
-	if !reflect.DeepEqual(*got, want) {
-		t.Errorf("config.yaml differs from Default():\n got  %+v\n want %+v", *got, want)
-	}
-}
-
 func TestLoadPrecedence(t *testing.T) {
 	yamlPath := writeYAML(t, `
 server:
@@ -128,6 +114,12 @@ defaults:
 				"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "Sunday",
 				"BEDOCU_DEFAULT_TOC_POSITION":      "Left",
 				"BEDOCU_MAX_EMOJI_KB":              "64",
+				"BEDOCU_NOTES_DIR":                 "/srv/notes",
+				"BEDOCU_DATA_DIR":                  "/srv/data",
+				"BEDOCU_PUBLIC_RATE_LIMIT_PER_MIN": "30",
+				"BEDOCU_SEARCH_MAX_RESULTS":        "20",
+				"BEDOCU_AUTOSAVE_DEBOUNCE_MS":      "800",
+				"BEDOCU_ALLOWED_TYPES":             " image/png, application/pdf ,,",
 			},
 			check: func(t *testing.T, c *Config) {
 				if c.Server.Port != 9100 || c.Defaults.Theme != "light" || !c.Defaults.Autosave {
@@ -159,6 +151,14 @@ defaults:
 				}
 				if c.Defaults.TocPosition != "left" || c.Uploads.MaxEmojiBytes() != 64<<10 {
 					t.Errorf("toc/emoji = %q %d", c.Defaults.TocPosition, c.Uploads.MaxEmojiKB)
+				}
+				if c.Paths != (Paths{Notes: "/srv/notes", Data: "/srv/data"}) || c.Sharing.PublicRateLimitPerMin != 30 ||
+					c.Search.MaxResults != 20 || c.Notes.AutosaveDebounceMS != 800 {
+					t.Errorf("paths=%+v rate=%d search=%d debounce=%d", c.Paths, c.Sharing.PublicRateLimitPerMin,
+						c.Search.MaxResults, c.Notes.AutosaveDebounceMS)
+				}
+				if !reflect.DeepEqual(c.Uploads.AllowedTypes, []string{"image/png", "application/pdf"}) {
+					t.Errorf("allowed types = %q", c.Uploads.AllowedTypes)
 				}
 				if c.Defaults.NoteTextSize != 18 || c.Defaults.DateFormat != "YYYY-MM-DD" || c.Defaults.FirstDayOfWeek != "sunday" {
 					t.Errorf("defaults = %+v", c.Defaults)

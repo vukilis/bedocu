@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 )
 
 const (
@@ -30,11 +30,7 @@ type authEnv struct {
 func newAuthEnv(t *testing.T, secure bool) *authEnv {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 
 	logger := slog.New(slog.DiscardHandler)
 	opts := auth.DefaultOptions()
@@ -189,7 +185,7 @@ func TestLoginRateLimitedEndpoint(t *testing.T) {
 
 func TestLoginDisabledEndpoint(t *testing.T) {
 	e := newAuthEnv(t, false)
-	if _, err := e.db.WriteDB.Exec(`UPDATE users SET disabled_at = 1`); err != nil {
+	if _, err := e.db.Writer().ExecContext(context.Background(), `UPDATE users SET disabled_at = 1`); err != nil {
 		t.Fatal(err)
 	}
 	rec := e.do(http.MethodPost, "/api/v1/auth/login", goodLogin)

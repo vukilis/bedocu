@@ -2,11 +2,11 @@ package rbac
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -19,11 +19,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "rbac.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 
 	f := &fixture{d: d}
 	mkUser := func(name string, roles ...string) *auth.User {
@@ -72,13 +68,13 @@ func newFixture(t *testing.T) *fixture {
 	// Role grants (role management is Phase 6; plain SQL here).
 	for _, q := range []string{
 		`INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
-		 SELECT id, ?, 0, 0 FROM roles WHERE name = 'viewers'`,
+		 SELECT id, ?, false, false FROM roles WHERE name = 'viewers'`,
 		`INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
-		 SELECT id, ?, 1, 0 FROM roles WHERE name = 'readers'`,
+		 SELECT id, ?, true, false FROM roles WHERE name = 'readers'`,
 		`INSERT INTO project_permissions (role_id, project_id, can_read, can_write)
-		 SELECT id, ?, 1, 1 FROM roles WHERE name = 'writers'`,
+		 SELECT id, ?, true, true FROM roles WHERE name = 'writers'`,
 	} {
-		if _, err := d.WriteDB.ExecContext(ctx, q, f.cat); err != nil {
+		if _, err := d.Writer().ExecContext(ctx, q, f.cat); err != nil {
 			t.Fatal(err)
 		}
 	}

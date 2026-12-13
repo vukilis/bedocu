@@ -395,7 +395,7 @@ func (s *Service) UpdateTemplate(ctx context.Context, uid, id int64, p TemplateP
 	if target != 0 {
 		pid = &target
 	}
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		if err := q.UpdateTemplate(ctx, gen.UpdateTemplateParams{
 			ID: id, ProjectID: pid, Slug: slug, Name: name, Type: string(typ), UserID: userPtr(uid), Now: now,
 		}); err != nil {

@@ -118,7 +118,7 @@ func (s *Service) Create(ctx context.Context, userID, docID int64, expiryDays in
 	var share gen.DocumentShare
 	// The check and the insert share one write transaction (BEGIN
 	// IMMEDIATE), so two concurrent creates cannot both succeed.
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		doc, err := q.GetDocument(ctx, docID)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && doc.ArchivedAt != nil) {
 			return ErrNotFound

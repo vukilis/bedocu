@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,10 @@ var envVars = []envVar{
 		return err
 	}},
 
+	// Paths.
+	{"BEDOCU_NOTES_DIR", func(c *Config, v string) error { c.Paths.Notes = v; return nil }},
+	{"BEDOCU_DATA_DIR", func(c *Config, v string) error { c.Paths.Data = v; return nil }},
+
 	// Sessions & security.
 	{"BEDOCU_COOKIE_SECURE", boolVar(func(c *Config) *bool { return &c.Auth.CookieSecure })},
 	{"BEDOCU_SESSION_TTL", durationVar(func(c *Config) *time.Duration { return &c.Auth.SessionTTL })},
@@ -41,6 +46,7 @@ var envVars = []envVar{
 	{"BEDOCU_GEOIP_DB", func(c *Config, v string) error { c.Auth.GeoIPDB = v; return nil }},
 	{"BEDOCU_PPROF", boolVar(func(c *Config) *bool { return &c.Server.Pprof })},
 	{"BEDOCU_PUBLIC_SHARING", boolVar(func(c *Config) *bool { return &c.Sharing.PublicLinks })},
+	{"BEDOCU_PUBLIC_RATE_LIMIT_PER_MIN", intVar(func(c *Config) *int { return &c.Sharing.PublicRateLimitPerMin })},
 
 	// Retention & limits.
 	{"BEDOCU_LOG_RETENTION_DAYS", intVar(func(c *Config) *int { return &c.Logs.RetentionDays })},
@@ -51,6 +57,10 @@ var envVars = []envVar{
 	{"BEDOCU_MAX_AVATAR_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxAvatarKB })},
 	{"BEDOCU_MAX_EMOJI_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxEmojiKB })},
 	{"BEDOCU_MAX_IMPORT_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxImportMB })},
+	{"BEDOCU_ALLOWED_TYPES", func(c *Config, v string) error { c.Uploads.AllowedTypes = splitList(v); return nil }},
+	{"BEDOCU_VERSION_INTERVAL", durationVar(func(c *Config) *time.Duration { return &c.Notes.VersionInterval })},
+	{"BEDOCU_AUTOSAVE_DEBOUNCE_MS", intVar(func(c *Config) *int { return &c.Notes.AutosaveDebounceMS })},
+	{"BEDOCU_SEARCH_MAX_RESULTS", intVar(func(c *Config) *int { return &c.Search.MaxResults })},
 
 	// Default user preferences.
 	{"BEDOCU_DEFAULT_THEME", func(c *Config, v string) error { c.Defaults.Theme = v; return nil }},
@@ -63,16 +73,39 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_NOTE_TEXT_SIZE", intVar(func(c *Config) *int { return &c.Defaults.NoteTextSize })},
 	{"BEDOCU_DEFAULT_SYNTAX_THEME", func(c *Config, v string) error { c.Defaults.SyntaxTheme = v; return nil }},
 	{"BEDOCU_DEFAULT_TOC_POSITION", func(c *Config, v string) error { c.Defaults.TocPosition = strings.ToLower(v); return nil }},
+
+	// Database. BEDOCU_DB_URL comes last: it overrides the parts it carries.
+	{"BEDOCU_DB_DRIVER", func(c *Config, v string) error { c.Database.Driver = strings.ToLower(v); return nil }},
+	{"BEDOCU_DB_HOST", func(c *Config, v string) error { c.Database.Host = v; return nil }},
+	{"BEDOCU_DB_PORT", intVar(func(c *Config) *int { return &c.Database.Port })},
+	{"BEDOCU_DB_NAME", func(c *Config, v string) error { c.Database.Name = v; return nil }},
+	{"BEDOCU_DB_USER", func(c *Config, v string) error { c.Database.User = v; return nil }},
+	{"BEDOCU_DB_PASSWORD", func(c *Config, v string) error { c.Database.Password = v; return nil }},
+	{"BEDOCU_DB_PASSWORD_FILE", func(c *Config, v string) error {
+		b, err := os.ReadFile(v) //nolint:gosec // path comes from the operator
+		if err != nil {
+			return fmt.Errorf("read password file: %w", err)
+		}
+		c.Database.Password = strings.TrimRight(string(b), "\r\n")
+		return nil
+	}},
+	{"BEDOCU_DB_SSLMODE", func(c *Config, v string) error { c.Database.SSLMode = strings.ToLower(v); return nil }},
+	{"BEDOCU_DB_CONNECT_TIMEOUT", durationVar(func(c *Config) *time.Duration { return &c.Database.ConnectTimeout })},
+	{"BEDOCU_DB_URL", func(c *Config, v string) error { return c.Database.applyURL(v) }},
 }
+
+// rawEnv are variables whose value is used as is, not trimmed (passwords
+// may start or end with spaces).
+var rawEnv = map[string]bool{"BEDOCU_ADMIN_PASSWORD": true, "BEDOCU_DB_PASSWORD": true}
 
 // applyEnv overlays BEDOCU_* variables. An unset or empty variable leaves the
 // lower layer untouched (compose's env_file passes `X=` as an empty string).
-// Secrets are trimmed of surrounding whitespace except the admin password.
+// Values are trimmed of surrounding whitespace except the passwords (rawEnv).
 func applyEnv(c *Config, lookup LookupFunc) []string {
 	var problems []string
 	for _, ev := range envVars {
 		v, ok := lookup(ev.name)
-		if ev.name != "BEDOCU_ADMIN_PASSWORD" {
+		if !rawEnv[ev.name] {
 			v = strings.TrimSpace(v)
 		}
 		if !ok || v == "" {
@@ -116,6 +149,17 @@ func durationVar(field func(*Config) *time.Duration) func(*Config, string) error
 		*field(c) = d
 		return nil
 	}
+}
+
+// splitList splits a comma-separated value, dropping empty items.
+func splitList(v string) []string {
+	var out []string
+	for s := range strings.SplitSeq(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // parsePrefixes parses comma-separated CIDRs or bare IPs (a bare IP becomes

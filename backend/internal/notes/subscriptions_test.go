@@ -33,7 +33,7 @@ func TestSubscriptionNotifications(t *testing.T) {
 	}
 	changes := func(uid int64) []row {
 		t.Helper()
-		rows, err := e.d.ReadDB.Query(`SELECT id, actor_id, seen_at FROM notifications WHERE user_id = ? AND kind = 'change' ORDER BY id`, uid)
+		rows, err := e.d.Reader().QueryContext(context.Background(), `SELECT id, actor_id, seen_at FROM notifications WHERE user_id = ? AND kind = 'change' ORDER BY id`, uid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestSubscriptionNotifications(t *testing.T) {
 	}
 
 	// The admin opens the panel; autosaves soon after fold into one row that stays seen.
-	if _, err := e.d.WriteDB.Exec(`UPDATE notifications SET seen_at = 5 WHERE user_id = ?`, e.admin); err != nil {
+	if _, err := e.d.Writer().ExecContext(context.Background(), `UPDATE notifications SET seen_at = 5 WHERE user_id = ?`, e.admin); err != nil {
 		t.Fatal(err)
 	}
 	clock = clock.Add(time.Minute)
@@ -94,7 +94,7 @@ func TestSubscriptionNotifications(t *testing.T) {
 		t.Errorf("after the gap: %+v, want one new unseen row", got)
 	}
 	// Once read, the next change is a new notification next to the read one.
-	if _, err := e.d.WriteDB.Exec(`UPDATE notifications SET read_at = 9 WHERE user_id = ?`, e.admin); err != nil {
+	if _, err := e.d.Writer().ExecContext(context.Background(), `UPDATE notifications SET read_at = 9 WHERE user_id = ?`, e.admin); err != nil {
 		t.Fatal(err)
 	}
 	save(e.user, "six", false)
@@ -105,7 +105,7 @@ func TestSubscriptionNotifications(t *testing.T) {
 	if err := e.d.Write.UnsubscribeDocument(ctx, gen.UnsubscribeDocumentParams{UserID: e.admin, DocumentID: doc.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.d.WriteDB.Exec(`DELETE FROM notifications`); err != nil {
+	if _, err := e.d.Writer().ExecContext(context.Background(), `DELETE FROM notifications`); err != nil {
 		t.Fatal(err)
 	}
 	save(e.user, "seven", false)

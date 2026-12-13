@@ -142,7 +142,7 @@ func TestReconcile(t *testing.T) {
 func TestReconcileWithoutAdmin(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if _, err := e.d.WriteDB.ExecContext(ctx, "DELETE FROM user_roles WHERE role_id = 1"); err != nil {
+	if _, err := e.d.Writer().ExecContext(ctx, "DELETE FROM user_roles WHERE role_id = 1"); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(e.root, "orphans", "a.md"), "a")
@@ -200,7 +200,7 @@ func TestReconcileHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE documents SET collection_id = NULL WHERE id = ?", broken.ID); err != nil {
+	if _, err := e.d.Writer().ExecContext(ctx, "UPDATE documents SET collection_id = NULL WHERE id = ?", broken.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -242,7 +242,7 @@ func TestReconcileHierarchy(t *testing.T) {
 	}
 
 	// Collections: slug → name, per project slug.
-	rows, err := e.d.ReadDB.QueryContext(ctx,
+	rows, err := e.d.Reader().QueryContext(ctx,
 		"SELECT p.slug, c.slug, c.name FROM collections c JOIN projects p ON p.id = c.project_id")
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestReconcileHierarchy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			var coll, folder string
-			err := e.d.ReadDB.QueryRowContext(ctx, `
+			err := e.d.Reader().QueryRowContext(ctx, `
 				SELECT COALESCE(c.slug, ''), d.folder FROM documents d
 				LEFT JOIN collections c ON c.id = d.collection_id
 				WHERE d.path = ?`, tt.path).Scan(&coll, &folder)
@@ -308,7 +308,7 @@ func TestReconcileHierarchy(t *testing.T) {
 		})
 	}
 	var n int
-	if err := e.d.ReadDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents WHERE path LIKE '%too-deep%'").Scan(&n); err != nil || n != 0 {
+	if err := e.d.Reader().QueryRowContext(ctx, "SELECT COUNT(*) FROM documents WHERE path LIKE '%too-deep%'").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("too-deep indexed: %d %v", n, err)
 	}
 	if d, err := e.svc.GetDocument(ctx, broken.ID); err != nil || d.Version != 2 {

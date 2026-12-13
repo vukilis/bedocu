@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -51,8 +52,14 @@ func probe(ctx context.Context, url string) error {
 		return fmt.Errorf("healthcheck: %w", err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode != http.StatusOK {
+		var health struct {
+			Database string `json:"database"`
+		}
+		if json.Unmarshal(body, &health) == nil && health.Database != "" {
+			return fmt.Errorf("healthcheck: database %s (%s returned %s)", health.Database, url, resp.Status)
+		}
 		return fmt.Errorf("healthcheck: %s returned %s", url, resp.Status)
 	}
 	return nil

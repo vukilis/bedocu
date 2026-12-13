@@ -81,7 +81,7 @@ func refsEnv(t *testing.T) (*env, int64) {
 
 func (e *env) links(t *testing.T, docID int64) []string {
 	t.Helper()
-	rows, err := e.d.ReadDB.Query(`SELECT target_path FROM document_links WHERE source_id = ? ORDER BY target_path`, docID)
+	rows, err := e.d.Reader().QueryContext(context.Background(), `SELECT target_path FROM document_links WHERE source_id = ? ORDER BY target_path`, docID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func (e *env) links(t *testing.T, docID int64) []string {
 func (e *env) notifications(t *testing.T, userID int64) int {
 	t.Helper()
 	var n int
-	if err := e.d.ReadDB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id = ?`, userID).Scan(&n); err != nil {
+	if err := e.d.Reader().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM notifications WHERE user_id = ?`, userID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -246,7 +246,7 @@ func TestMentionNotifications(t *testing.T) {
 		t.Errorf("quiet save notified: %d", n)
 	}
 	var mentions int
-	if err := e.d.ReadDB.QueryRow(`SELECT COUNT(*) FROM document_mentions WHERE document_id = ?`, doc.ID).Scan(&mentions); err != nil || mentions != 1 {
+	if err := e.d.Reader().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM document_mentions WHERE document_id = ?`, doc.ID).Scan(&mentions); err != nil || mentions != 1 {
 		t.Errorf("mentions = %d, %v", mentions, err)
 	}
 }
@@ -266,7 +266,7 @@ func TestReconcileIndexesRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var a int64
-	if err := e.d.ReadDB.QueryRow(`SELECT id FROM documents WHERE path = 'docs/a.md'`).Scan(&a); err != nil {
+	if err := e.d.Reader().QueryRowContext(context.Background(), `SELECT id FROM documents WHERE path = 'docs/a.md'`).Scan(&a); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.links(t, a); !reflect.DeepEqual(got, []string{"docs/b.md"}) {
@@ -277,8 +277,10 @@ func TestReconcileIndexesRefs(t *testing.T) {
 	}
 
 	// The migration's backfill queue: pending rows are indexed and removed.
-	if _, err := e.d.WriteDB.Exec(`DELETE FROM document_links; INSERT INTO document_refs_pending (document_id) SELECT id FROM documents`); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{`DELETE FROM document_links`, `INSERT INTO document_refs_pending (document_id) SELECT id FROM documents`} {
+		if _, err := e.d.Writer().ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st, err := e.svc.Reconcile(ctx)
 	if err != nil {

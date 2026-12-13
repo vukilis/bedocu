@@ -28,12 +28,14 @@ services:
       # to publish on another host port.
       - "${BEDOCU_PORT:-8080}:${BEDOCU_PORT:-8080}"
     env_file: .env
+    # With PostgreSQL or MariaDB (one of the db services below), wait until it
+    # is healthy. bedocu also retries the connection for up to 60 s.
+    # depends_on:
+    #   db:
+    #     condition: service_healthy
     volumes:
       - ./notes:/app/notes
       - ./data:/app/data
-      # The image ships the default config.yaml; mount your own to change defaults
-      # (the file must exist, or Docker creates a directory in its place).
-      # - ./config.yaml:/app/config.yaml:ro
     healthcheck:
       test: ["CMD", "/app/bedocu", "healthcheck"]
       interval: 30s
@@ -41,3 +43,50 @@ services:
       start_period: 10s
       retries: 3
     restart: unless-stopped
+
+  # Optional database server. bedocu uses SQLite (data/bedocu.db) unless
+  # BEDOCU_DB_DRIVER is set in .env. To use PostgreSQL or MariaDB instead,
+  # uncomment ONE of the two db services, the depends_on block above and the
+  # Database section of .env, then `mkdir -p db && docker compose up -d`.
+  # To move an existing SQLite instance over, see "Switch the database" in
+  # DOCUMENTATION.md (bedocu migrate-db). Run one bedocu container per database.
+  #
+  # PostgreSQL. Major upgrades (19 -> 20) need dump and restore, see
+  # DOCUMENTATION.md.
+  # db:
+  #   container_name: bedocu-db
+  #   image: postgres:19-alpine
+  #   environment:
+  #     POSTGRES_DB: ${BEDOCU_DB_NAME:-bedocu}
+  #     POSTGRES_USER: ${BEDOCU_DB_USER:-bedocu}
+  #     POSTGRES_PASSWORD: ${BEDOCU_DB_PASSWORD:?set BEDOCU_DB_PASSWORD in .env}
+  #   volumes:
+  #     - ./db:/var/lib/postgresql
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     start_period: 20s
+  #     retries: 5
+  #   restart: unless-stopped
+  #
+  # MariaDB. The two flags let full-text search find short words and words
+  # like "the" (bedocu's search expects them).
+  # db:
+  #   container_name: bedocu-db
+  #   image: mariadb:lts
+  #   command: ["--innodb-ft-min-token-size=1", "--innodb-ft-enable-stopword=0"]
+  #   environment:
+  #     MARIADB_DATABASE: ${BEDOCU_DB_NAME:-bedocu}
+  #     MARIADB_USER: ${BEDOCU_DB_USER:-bedocu}
+  #     MARIADB_PASSWORD: ${BEDOCU_DB_PASSWORD:?set BEDOCU_DB_PASSWORD in .env}
+  #     MARIADB_RANDOM_ROOT_PASSWORD: "1"
+  #   volumes:
+  #     - ./db:/var/lib/mysql
+  #   healthcheck:
+  #     test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     start_period: 20s
+  #     retries: 5
+  #   restart: unless-stopped

@@ -282,7 +282,7 @@ func (s *Service) RenameCollection(ctx context.Context, uid, id int64, name stri
 	if err != nil {
 		return gen.Collection{}, fmt.Errorf("rename collection: %w", err)
 	}
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		if err := q.RenameCollection(ctx, gen.RenameCollectionParams{Name: name, Slug: newSlug, Now: now, ID: id}); err != nil {
 			return err
 		}
@@ -428,7 +428,7 @@ func (s *Service) MoveCollection(ctx context.Context, uid, id, targetProjectID i
 	}
 
 	now := s.now().UnixMilli()
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		// The collection first: the location trigger checks each note
 		// against its collection's project.
 		if err := q.MoveCollection(ctx, gen.MoveCollectionParams{

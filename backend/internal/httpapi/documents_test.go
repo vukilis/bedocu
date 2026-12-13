@@ -16,7 +16,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
@@ -35,11 +35,7 @@ func newNotesEnv(t *testing.T) *notesEnv {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	logger := slog.New(slog.DiscardHandler)
 	opts := auth.DefaultOptions()
 	opts.BaseURL = testOrigin
@@ -200,7 +196,7 @@ func (e *notesEnv) bind(t *testing.T, user string, catID int64, read, write bool
 	if err := e.db.Write.AddUserRole(ctx, gen.AddUserRoleParams{UserID: e.ids[user], RoleID: role.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.WriteDB.ExecContext(ctx,
+	if _, err := e.db.Writer().ExecContext(ctx,
 		"INSERT INTO project_permissions (role_id, project_id, can_read, can_write) VALUES (?, ?, ?, ?)",
 		role.ID, catID, read, write); err != nil {
 		t.Fatal(err)

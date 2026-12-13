@@ -78,7 +78,7 @@ func sameID(a, b *int64) bool {
 // clean (CleanFolder). A missing project is ErrNotFound; a collection that
 // is missing or belongs to another project, and a folder without a
 // collection, are ErrInvalidLocation.
-func resolveLocation(ctx context.Context, q *gen.Queries, loc Location) (place, error) {
+func resolveLocation(ctx context.Context, q gen.Querier, loc Location) (place, error) {
 	if !ValidFolder(loc.Folder) {
 		return place{}, ErrInvalidLocation
 	}
@@ -109,7 +109,7 @@ func resolveLocation(ctx context.Context, q *gen.Queries, loc Location) (place, 
 }
 
 // documentPlace is the resolved location of a document row.
-func documentPlace(ctx context.Context, q *gen.Queries, row gen.GetDocumentRow) (place, error) {
+func documentPlace(ctx context.Context, q gen.Querier, row gen.GetDocumentRow) (place, error) {
 	return resolveLocation(ctx, q, Location{ProjectID: row.ProjectID, CollectionID: row.CollectionID, Folder: row.Folder})
 }
 

@@ -51,7 +51,7 @@ func (s *Service) Profile(ctx context.Context, id int64) (gen.User, error) {
 // ErrUsernameTaken, ErrNotFound.
 func (s *Service) UpdateProfile(ctx context.Context, id int64, in ProfileInput) (ProfileChange, error) {
 	var res ProfileChange
-	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
 		u, err := requireUser(ctx, q, id)
 		if err != nil {
 			return err
@@ -144,7 +144,7 @@ func (s *Service) RemoveAvatar(ctx context.Context, id int64) (gen.User, error) 
 // failure the new file (if any) is deleted instead.
 func (s *Service) replaceAvatar(ctx context.Context, id int64, newPath string) (gen.User, error) {
 	var u gen.User
-	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
 		var err error
 		u, err = requireUser(ctx, q, id)
 		if err != nil {

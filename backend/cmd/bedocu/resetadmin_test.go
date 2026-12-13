@@ -93,7 +93,7 @@ func TestResetAdminState(t *testing.T) {
 	if err := resetAdmin(ctx, []string{"-username", "admin"}, strings.NewReader(""), io.Discard, lookup, nil); err != nil {
 		t.Fatal(err)
 	}
-	d, err := db.Open(ctx, filepath.Join(dataDir, db.FileName))
+	d, err := db.Open(ctx, db.Options{Path: filepath.Join(dataDir, db.FileName)})
 	if err != nil {
 		t.Fatal(err)
 	}

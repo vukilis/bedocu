@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 )
 
 func TestRouter(t *testing.T) {
@@ -76,5 +81,44 @@ func TestWriteErrorShape(t *testing.T) {
 	want := map[string]string{"code": "conflict", "message": "stale version"}
 	if len(got) != 1 || got["error"]["code"] != want["code"] || got["error"]["message"] != want["message"] {
 		t.Fatalf("body = %v, want {error: %v}", got, want)
+	}
+}
+
+type fakePinger struct{ err error }
+
+func (f fakePinger) Ping(context.Context) error { return f.err }
+
+func TestHealthzDatabase(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		db         pinger
+		wantStatus int
+		wantBody   string
+	}{
+		{"no database", nil, http.StatusOK, `{"status":"ok"}`},
+		{"reachable", fakePinger{}, http.StatusOK, `{"status":"ok"}`},
+		{"unreachable", fakePinger{errors.New("connection refused")}, http.StatusServiceUnavailable, `{"database":"unreachable","status":"unavailable"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			handleHealthz(tt.db, slog.New(slog.DiscardHandler)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			if rec.Code != tt.wantStatus || strings.TrimSpace(rec.Body.String()) != tt.wantBody {
+				t.Errorf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tt.wantStatus, tt.wantBody)
+			}
+		})
+	}
+}
+
+// A real database: /healthz pings it through the router.
+func TestHealthzRouterPingsDB(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	rec := httptest.NewRecorder()
+	NewRouter(Deps{DB: d}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
 	}
 }

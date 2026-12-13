@@ -80,7 +80,7 @@ type CollectionPermissions struct {
 	Roles     []RoleRef // roles bound to the project (what an override can target)
 }
 
-func projectBindings(ctx context.Context, q *gen.Queries, projectID int64) ([]RoleLevel, error) {
+func projectBindings(ctx context.Context, q gen.Querier, projectID int64) ([]RoleLevel, error) {
 	rows, err := q.ListProjectBindings(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list bindings: %w", err)
@@ -172,7 +172,7 @@ func (m *Manager) CollectionLevel(ctx context.Context, roleID, collectionID int6
 // ErrRoleNotBound.
 func (m *Manager) SetCollectionOverride(ctx context.Context, roleID, collectionID int64, l Level) error {
 	g := l.Grant()
-	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := m.db.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := q.GetRole(ctx, roleID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrRoleNotFound
@@ -208,7 +208,7 @@ func (m *Manager) SetCollectionOverride(ctx context.Context, roleID, collectionI
 // DeleteCollectionOverride removes role roleID's override on a collection
 // (idempotent).
 func (m *Manager) DeleteCollectionOverride(ctx context.Context, roleID, collectionID int64) error {
-	err := m.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := m.db.WithTx(ctx, func(q gen.Querier) error {
 		_, err := q.DeleteCollectionPermission(ctx, gen.DeleteCollectionPermissionParams{RoleID: roleID, CollectionID: collectionID})
 		return err
 	})

@@ -54,10 +54,12 @@ func TestProbe(t *testing.T) {
 	tests := []struct {
 		name    string
 		status  int
-		wantErr bool
+		body    string
+		wantErr string
 	}{
-		{"ok", http.StatusOK, false},
-		{"unhealthy", http.StatusServiceUnavailable, true},
+		{"ok", http.StatusOK, `{"status":"ok"}`, ""},
+		{"unhealthy", http.StatusServiceUnavailable, "", "returned 503"},
+		{"database unreachable", http.StatusServiceUnavailable, `{"status":"unavailable","database":"unreachable"}`, "healthcheck: database unreachable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,10 +70,12 @@ func TestProbe(t *testing.T) {
 					return
 				}
 				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			if err := probe(context.Background(), srv.URL+"/healthz"); (err != nil) != tt.wantErr {
-				t.Fatalf("probe err = %v, wantErr %v", err, tt.wantErr)
+			err := probe(context.Background(), srv.URL+"/healthz")
+			if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("probe err = %v, want %q", err, tt.wantErr)
 			}
 		})
 	}

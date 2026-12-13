@@ -148,7 +148,7 @@ func TestSharesAPI(t *testing.T) {
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
 	wantStatus(t, e.do(http.MethodGet, "/api/v1/public/shares/"+s3.Token, ""), http.StatusNotFound, "")
 	var revoked *int64
-	if err := e.db.ReadDB.QueryRowContext(context.Background(), "SELECT revoked_at FROM document_shares WHERE id = ?", s3.ID).Scan(&revoked); err != nil || revoked == nil {
+	if err := e.db.Reader().QueryRowContext(context.Background(), "SELECT revoked_at FROM document_shares WHERE id = ?", s3.ID).Scan(&revoked); err != nil || revoked == nil {
 		t.Fatalf("archive did not revoke: %v %v", revoked, err)
 	}
 	// Restore keeps it revoked; permanent delete removes the rows.
@@ -157,7 +157,7 @@ func TestSharesAPI(t *testing.T) {
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", doc.ID), ""), http.StatusNoContent, "")
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/archive/%d", doc.ID), ""), http.StatusNoContent, "")
 	var left int
-	if err := e.db.ReadDB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM document_shares WHERE document_id = ?", doc.ID).Scan(&left); err != nil || left != 0 {
+	if err := e.db.Reader().QueryRowContext(context.Background(), "SELECT COUNT(*) FROM document_shares WHERE document_id = ?", doc.ID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("shares after purge: %d %v", left, err)
 	}
 }

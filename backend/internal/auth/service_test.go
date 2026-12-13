@@ -5,11 +5,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 )
 
 const testPassword = "correct horse battery"
@@ -18,11 +18,7 @@ var testIP = netip.MustParseAddr("203.0.113.10")
 
 func openTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	return d
 }
 
@@ -109,7 +105,7 @@ func TestLogin(t *testing.T) {
 	}
 
 	var os, browser, ip, loc string
-	if err := e.db.ReadDB.QueryRow(`SELECT os, browser, ip, location FROM sessions LIMIT 1`).Scan(&os, &browser, &ip, &loc); err != nil {
+	if err := e.db.Reader().QueryRowContext(context.Background(), `SELECT os, browser, ip, location FROM sessions LIMIT 1`).Scan(&os, &browser, &ip, &loc); err != nil {
 		t.Fatal(err)
 	}
 	if os != "Linux" || browser != "Firefox 126" || ip != testIP.String() || loc != UnknownLocation {
@@ -124,7 +120,7 @@ func TestLoginDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.WriteDB.Exec(`UPDATE users SET disabled_at = 1 WHERE id = ?`, id); err != nil {
+	if _, err := e.db.Writer().ExecContext(context.Background(), `UPDATE users SET disabled_at = 1 WHERE id = ?`, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.login(t, "admin", testPassword); !errors.Is(err, ErrUserDisabled) {
@@ -208,7 +204,7 @@ func TestSessionExpiry(t *testing.T) {
 			}
 			if tt.wantErr {
 				var n int
-				_ = e.db.ReadDB.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&n)
+				_ = e.db.Reader().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM sessions`).Scan(&n)
 				if n != 0 {
 					t.Fatalf("dead session not deleted (%d rows)", n)
 				}
@@ -224,7 +220,7 @@ func TestTouchThrottled(t *testing.T) {
 	res, _ := e.login(t, "admin", testPassword)
 	lastSeen := func() int64 {
 		var v int64
-		_ = e.db.ReadDB.QueryRow(`SELECT last_seen_at FROM sessions`).Scan(&v)
+		_ = e.db.Reader().QueryRowContext(context.Background(), `SELECT last_seen_at FROM sessions`).Scan(&v)
 		return v
 	}
 	start := lastSeen()
@@ -353,12 +349,12 @@ func TestResetAdmin(t *testing.T) {
 	}
 
 	// Existing, disabled, non-admin user with sessions.
-	if _, err := e.db.WriteDB.Exec(`DELETE FROM user_roles WHERE user_id = ?`, res.UserID); err != nil {
+	if _, err := e.db.Writer().ExecContext(context.Background(), `DELETE FROM user_roles WHERE user_id = ?`, res.UserID); err != nil {
 		t.Fatal(err)
 	}
 	s1, _ := e.login(t, "root", testPassword)
 	s2, _ := e.login(t, "root", testPassword)
-	if _, err := e.db.WriteDB.Exec(`UPDATE users SET disabled_at = 1 WHERE id = ?`, res.UserID); err != nil {
+	if _, err := e.db.Writer().ExecContext(context.Background(), `UPDATE users SET disabled_at = 1 WHERE id = ?`, res.UserID); err != nil {
 		t.Fatal(err)
 	}
 

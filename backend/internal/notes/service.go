@@ -336,7 +336,7 @@ func (s *Service) RenameProject(ctx context.Context, id int64, name string) (gen
 		}
 		done = append(done, m)
 	}
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		if err := q.RenameProject(ctx, gen.RenameProjectParams{Name: name, Slug: newSlug, Now: now, ID: id}); err != nil {
 			return err
 		}
@@ -543,7 +543,7 @@ func (s *Service) GetDocument(ctx context.Context, id int64) (Document, error) {
 	return s.loadDocument(ctx, s.db.Read, id)
 }
 
-func (s *Service) loadDocument(ctx context.Context, q *gen.Queries, id int64) (Document, error) {
+func (s *Service) loadDocument(ctx context.Context, q gen.Querier, id int64) (Document, error) {
 	row, err := q.GetDocument(ctx, id)
 	if err != nil {
 		return Document{}, notFound(err)
@@ -698,7 +698,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	}
 	hash, now, uid := hashContent(data), s.now().UnixMilli(), &userID
 	var id int64
-	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
 			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
@@ -845,7 +845,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		// Nothing to save; keep the version. An explicit save still records a
 		// snapshot if autosaves skipped this content (snapshotVersion dedups).
 		if !in.Autosave {
-			err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+			err := s.db.WithTx(ctx, func(q gen.Querier) error {
 				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false,
 					Origin{ProjectID: cur.ProjectID, Dir: cur.Dir})
 			})
@@ -912,7 +912,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 
 	now, uid := s.now().UnixMilli(), &userID
 	newVersion := cur.Version + 1
-	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
 			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
 			UserID: uid, Now: now,
@@ -1010,7 +1010,7 @@ var errStaleRow = errors.New("document row changed concurrently")
 // content equals the newest version; on autosave also skip if the newest
 // version is younger than VersionInterval. Then prune to MaxVersionsPerDoc.
 // at is where content was written, so a restore can rebase its links.
-func (s *Service) snapshotVersion(ctx context.Context, q *gen.Queries, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, at Origin) error {
+func (s *Service) snapshotVersion(ctx context.Context, q gen.Querier, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, at Origin) error {
 	last, err := q.LatestDocumentVersion(ctx, docID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -1097,7 +1097,7 @@ func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
 	// Archived documents leave the search index and their public links stop
 	// working (revoked, so a restore does not re-publish them).
 	now := s.now().UnixMilli()
-	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		n, err := q.ArchiveDocument(ctx, gen.ArchiveDocumentParams{
 			Path: dest, Now: now, UserID: &userID, ID: id,
 		})

@@ -2,12 +2,12 @@ package notes
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
 
+	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -23,9 +23,10 @@ import (
 // Reconcile also repairs any drift at startup (syncFTS), and Search joins
 // documents and filters archived/missing rows, so a stale row is never shown.
 
-// Execer runs a statement: *sql.Tx (inside db.WithRawTx) or *sql.DB.
-type Execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+// Only SQLite has a full-text index so far (FTS5); the other engines answer
+// an errors.ErrUnsupported error until theirs is written.
+func ftsUnsupported(e db.Engine) error {
+	return fmt.Errorf("notes: full-text search on %s: %w", e, errors.ErrUnsupported)
 }
 
 // Control characters used as snippet() markers; foldText removes them from
@@ -54,7 +55,16 @@ func foldText(s string) string {
 // the transaction that writes the document row, whenever an active
 // document's title or content changes or it becomes active again (restore
 // from the archive).
-func FTSIndex(ctx context.Context, ex Execer, id int64, title, content string) error {
+func FTSIndex(ctx context.Context, ex db.Runner, id int64, title, content string) error {
+	switch e := ex.Engine(); e {
+	case db.EnginePostgres:
+		return ftsIndexPostgres(ctx, ex, id, title, content)
+	case db.EngineMariaDB:
+		return ftsIndexMariaDB(ctx, ex, id, title, content)
+	case db.EngineSQLite:
+	default:
+		return ftsUnsupported(e)
+	}
 	if _, err := ex.ExecContext(ctx, `DELETE FROM documents_fts WHERE rowid = ?`, id); err != nil {
 		return fmt.Errorf("fts delete %d: %w", id, err)
 	}
@@ -67,7 +77,16 @@ func FTSIndex(ctx context.Context, ex Execer, id int64, title, content string) e
 
 // FTSRemove deletes the search entry of document id (archive, permanent
 // delete). Call it in the transaction that archives or deletes the row.
-func FTSRemove(ctx context.Context, ex Execer, id int64) error {
+func FTSRemove(ctx context.Context, ex db.Runner, id int64) error {
+	switch e := ex.Engine(); e {
+	case db.EnginePostgres:
+		return ftsRemovePostgres(ctx, ex, id)
+	case db.EngineMariaDB:
+		return ftsRemoveMariaDB(ctx, ex, id)
+	case db.EngineSQLite:
+	default:
+		return ftsUnsupported(e)
+	}
 	if _, err := ex.ExecContext(ctx, `DELETE FROM documents_fts WHERE rowid = ?`, id); err != nil {
 		return fmt.Errorf("fts delete %d: %w", id, err)
 	}
@@ -83,7 +102,16 @@ const ftsBatch = 256
 // back, rows written by code that bypassed FTSIndex). Returns how many
 // entries were added and removed. Caller holds mu.
 func (s *Service) syncFTS(ctx context.Context) (added, removed int, err error) {
-	res, err := s.db.WriteDB.ExecContext(ctx, `DELETE FROM documents_fts WHERE rowid NOT IN (
+	switch e := s.db.Engine(); e {
+	case db.EnginePostgres:
+		return s.syncFTSPostgres(ctx)
+	case db.EngineMariaDB:
+		return s.syncFTSMariaDB(ctx)
+	case db.EngineSQLite:
+	default:
+		return 0, 0, ftsUnsupported(e)
+	}
+	res, err := s.db.Writer().ExecContext(ctx, `DELETE FROM documents_fts WHERE rowid NOT IN (
 		SELECT id FROM documents WHERE archived_at IS NULL AND missing_at IS NULL)`)
 	if err != nil {
 		return 0, 0, fmt.Errorf("fts prune: %w", err)
@@ -97,7 +125,7 @@ func (s *Service) syncFTS(ctx context.Context) (added, removed int, err error) {
 	}
 	for start := 0; start < len(list); start += ftsBatch {
 		batch := list[start:min(start+ftsBatch, len(list))]
-		err := s.db.WithRawTx(ctx, func(tx *sql.Tx, _ *gen.Queries) error {
+		err := s.db.WithRawTx(ctx, func(tx *db.Tx, _ gen.Querier) error {
 			for _, t := range batch {
 				b, err := s.store.Read(t.path)
 				if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrUnsafePath) {
@@ -127,7 +155,7 @@ type unindexedDoc struct {
 
 // unindexedDocs lists active, present documents without an index entry.
 func (s *Service) unindexedDocs(ctx context.Context) ([]unindexedDoc, error) {
-	rows, err := s.db.ReadDB.QueryContext(ctx, `SELECT d.id, d.title, d.path FROM documents d
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT d.id, d.title, d.path FROM documents d
 		WHERE d.archived_at IS NULL AND d.missing_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM documents_fts f WHERE f.rowid = d.id)
 		ORDER BY d.id`)

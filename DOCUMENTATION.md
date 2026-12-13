@@ -15,8 +15,10 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
     - [What lives where](#what-lives-where)
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
   - [Optional features](#optional-features)
+  - [Database](#database)
+    - [PostgreSQL or MariaDB](#postgresql-or-mariadb)
+    - [Switch the database](#switch-the-database)
   - [Update](#update)
-    - [Upgrading from v1](#upgrading-from-v1)
   - [Back up and restore](#back-up-and-restore)
   - [Recover the admin account](#recover-the-admin-account)
   - [Without Docker](#without-docker)
@@ -66,10 +68,8 @@ The admin is created only on the first start, when the database has no users.
 Changing these variables later does not change an existing admin (see
 [Recover the admin account](#recover-the-admin-account)).
 
-Every other setting has a working default; `.env.example` and `config.yaml` explain
-each one. Precedence is **code defaults < `config.yaml` < `.env`**. The image ships
-the default `config.yaml`; to change it, put your own next to `compose.yml` and
-uncomment its line under `volumes`.
+Every other setting has a working default; `.env.example` explains each one.
+All configuration comes from `.env` (`BEDOCU_*` variables).
 
 ### 3. Prepare the data directories
 
@@ -107,7 +107,7 @@ docker run -d --name bedocu --restart unless-stopped -p 8080:8080 \
 ```
 
 To build the image from a checkout instead of pulling it, add the build override
-(it also mounts the checkout's `config.yaml`):
+(`compose.build.yml`):
 
 ```sh
 BEDOCU_VERSION=$(git describe --tags --abbrev=0) \
@@ -132,8 +132,8 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 | Host path | Container path | Contents |
 | --- | --- | --- |
 | `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `<project>/_templates/`, `_templates/` (workspace templates), `.archive/` |
-| `./data` | `/app/data` | `bedocu.db` (SQLite), `avatars/`, `emojis/` |
-| `./config.yaml` (optional) | `/app/config.yaml` (read-only) | App defaults; the image has a built-in copy |
+| `./data` | `/app/data` | `bedocu.db` (SQLite; absent with PostgreSQL/MariaDB), `avatars/`, `emojis/` |
+| `./db` (optional) | the `db` service | PostgreSQL or MariaDB data files, see [Database](#database) |
 
 ## Behind a reverse proxy (HTTPS)
 
@@ -179,10 +179,9 @@ When the proxy runs on the host itself, you can bind bedocu to localhost only by
 changing the port mapping in `compose.yml` to `"127.0.0.1:${BEDOCU_PORT:-8080}:${BEDOCU_PORT:-8080}"`.
 
 The image does not declare a fixed port (no `EXPOSE`): the server listens on
-`BEDOCU_PORT` (or `server.port` in `config.yaml`, default 8080), and `compose.yml`
-publishes the same port from `.env`. With `docker run`, publish the port you set
-(`-p 9000:9000` for `BEDOCU_PORT=9000`). If you set the port only in a mounted
-`config.yaml`, change the `ports:` mapping in `compose.yml` to match.
+`BEDOCU_PORT` (default 8080), and `compose.yml` publishes the same port from
+`.env`. With `docker run`, publish the port you set (`-p 9000:9000` for
+`BEDOCU_PORT=9000`).
 
 ## Optional features
 
@@ -193,6 +192,74 @@ publishes the same port from `.env`. With `docker run`, publish the port you set
   off `/s/<token>` links entirely.
 - **Profiling:** `BEDOCU_PPROF=true` exposes pprof to admins at
   `/api/v1/admin/debug/pprof/`. Leave it off in normal use.
+
+## Database
+
+bedocu keeps users, sessions, roles, permissions, logs, preferences, document
+metadata, versions and the search index in one database. By default that is
+SQLite (`data/bedocu.db`), which needs no setup and suits most instances.
+PostgreSQL (15 or newer) and MariaDB (10.11 or newer) are options when you
+already run one or want to back it up with its own tools. Documents stay plain
+Markdown files in `notes/` whatever the engine.
+
+Only **one** bedocu process may use a database: edit locks, presence and rate
+limits live in memory, so don't run replicas against a shared server.
+
+### PostgreSQL or MariaDB
+
+1. In `compose.yml`, uncomment one of the two `db` services and the
+   `depends_on` block of `bedocu`.
+2. In `.env`, uncomment the Database section and set at least:
+
+   ```sh
+   BEDOCU_DB_DRIVER=postgres   # or mariadb
+   BEDOCU_DB_HOST=db
+   BEDOCU_DB_PASSWORD=change-me
+   ```
+
+   `BEDOCU_DB_PORT` (5432 / 3306), `BEDOCU_DB_NAME` and `BEDOCU_DB_USER` (both
+   `bedocu`) have defaults. Put the password in a file with
+   `BEDOCU_DB_PASSWORD_FILE` instead, or give everything as one URL with
+   `BEDOCU_DB_URL` (`postgres://user:pass@host:5432/bedocu?sslmode=require`,
+   `mariadb://user:pass@host:3306/bedocu`), which overrides the parts.
+   `BEDOCU_DB_SSLMODE` is `disable`, `require` or `verify-full`.
+3. `mkdir -p db && docker compose up -d`.
+
+On start bedocu waits up to 60 s (`BEDOCU_DB_CONNECT_TIMEOUT`) for the database,
+logging each attempt, then creates its tables. `bedocu healthcheck` and `/healthz`
+report an unreachable database by name.
+
+- **PostgreSQL** needs the `unaccent` extension (part of the official image; the
+  migration creates it, which the database owner may do since PostgreSQL 13).
+- **MariaDB** must run with `--innodb-ft-min-token-size=1
+  --innodb-ft-enable-stopword=0`, as the compose service does; otherwise search
+  can't find words shorter than three letters or common English words. Changing
+  the flags later needs `OPTIMIZE TABLE documents_fts` to rebuild the index.
+
+### Switch the database
+
+`bedocu migrate-db` copies an SQLite instance to PostgreSQL or MariaDB. The
+target database must be empty; the SQLite file is only read.
+
+1. Take a backup (see [Back up and restore](#back-up-and-restore)) and stop bedocu:
+   `docker compose stop bedocu`.
+2. Start the database: uncomment the `db` service, `docker compose up -d db`.
+3. Set the Database section of `.env` as above and run the copy:
+
+   ```sh
+   docker compose run --rm bedocu /app/bedocu migrate-db --from sqlite --to postgres
+   ```
+
+   (`--to mariadb` for MariaDB; `BEDOCU_DB_DRIVER` must name the same engine.) It
+   creates the tables, copies every row in one transaction, prints the row count
+   of each table and rebuilds the search index; on any error nothing is kept.
+   Don't start bedocu on the new database before the copy: its first start
+   creates the admin, and `migrate-db` refuses a database that already holds rows
+   (drop and recreate it, then run the copy again).
+4. Uncomment `depends_on` and `docker compose up -d`. `data/bedocu.db` is no longer
+   used; keep it until you are happy with the switch.
+
+`notes/` and `data/` (avatars, emojis) stay where they are.
 
 ## Update
 
@@ -205,41 +272,7 @@ With a pinned release, change the tag in `BEDOCU_IMAGE` first. When building fro
 checkout: `git pull`, then the `compose.build.yml` command above.
 
 Database migrations run automatically on startup. Back up `notes/` and `data/`
-before updating (see below).
-
-### Upgrading from v1
-
-v2 renames **categories** to **projects** and adds **collections**: the hierarchy is
-Project → Collection → Folder → Document, and folders live inside a collection.
-
-1. **Take a backup first:** stop the container and copy `data/` and `notes/` (see
-   [Back up and restore](#back-up-and-restore)).
-2. Start v2. Migrations `00015` and `00016` run automatically on start.
-3. Every first-level folder of a v1 project becomes a collection, named after its
-   slug (`api-docs` → "Api docs"); deeper folders stay folders inside it. Nothing
-   moves on disk: the files already sit where a collection goes. Paths, old URLs
-   and links between notes keep working. The activity log is rewritten to the new
-   names.
-
-Scripts that use the HTTP API need changes:
-
-- Routes: `/api/v1/categories/...` → `/api/v1/projects/...` (also under
-  `/api/v1/admin/`); the old routes are gone. Folder rename moved to
-  `POST /api/v1/collections/{id}/folders/rename`.
-- JSON fields: `category_id` → `project_id` and the like, in requests and
-  responses (no fallback). Query parameters: `?project_id=`, search `?project=`
-  (and the new `?collection=`).
-- Documents carry `collection_id`, and `folder` is now relative to the collection;
-  `dir` is the directory relative to the project.
-- Error codes: `project_name_taken`, `project_not_empty`, `collection_name_taken`,
-  `collection_not_empty`, `invalid_location`.
-- Backups write manifest version 2 with a `collections` map; v1 backup zips still
-  import (a first-level folder becomes a collection).
-
-The full list is in [CHANGELOG.md](CHANGELOG.md).
-
-**Rollback:** v2 does not run on a v1 binary. Stop the container, put the backup
-of `data/` and `notes/` back and start the v1 image.
+(and the database dump with PostgreSQL or MariaDB) before updating (see below).
 
 ## Back up and restore
 
@@ -253,6 +286,20 @@ docker compose start
 
 To restore, put `notes/` and `data/` back (owned by the container's `UID`/`GID`) and
 start the container.
+
+With PostgreSQL or MariaDB, `data/` holds only files (avatars, emojis); dump the
+database next to it while bedocu is stopped, so notes and rows match:
+
+```sh
+docker compose stop bedocu
+docker compose exec db pg_dump -U bedocu -Fc bedocu > bedocu.pgdump
+# MariaDB: docker compose exec db sh -c 'mariadb-dump -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" --single-transaction "$MARIADB_DATABASE"' > bedocu.sql
+tar czf bedocu-backup-$(date +%F).tar.gz notes data bedocu.pgdump
+docker compose start bedocu
+```
+
+Restore with `pg_restore -d bedocu --no-owner` (or `mariadb bedocu < bedocu.sql`)
+into an empty database, then start bedocu.
 
 Users can also download a zip of every note they can read, with attachments, from
 **Settings → Account**, and import such a zip on another instance. Markdown files
@@ -283,8 +330,8 @@ set -a; . ./.env; set +a
 ./bin/bedocu serve
 ```
 
-Or with Nix: `nix build` produces `./result/bin/bedocu`. The binary reads
-`./config.yaml` (override with `BEDOCU_CONFIG`) and stores data in `./notes` and
+Or with Nix: `nix build` produces `./result/bin/bedocu`. The binary reads its
+settings from `BEDOCU_*` environment variables and stores data in `./notes` and
 `./data` by default. `bedocu healthcheck` checks a running instance, and
 `bedocu version` prints the build version.
 

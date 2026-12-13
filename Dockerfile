@@ -64,7 +64,6 @@ WORKDIR /app
 COPY --from=backend /out/bedocu /app/bedocu
 COPY --from=backend --chown=65532:65532 /out/notes /app/notes
 COPY --from=backend --chown=65532:65532 /out/data /app/data
-COPY config.yaml /app/config.yaml
 USER 65532:65532
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["/app/bedocu", "healthcheck"]

@@ -111,7 +111,7 @@ func TestImportManifestVersions(t *testing.T) {
 				t.Fatalf("projects = %+v, %v; want name %q", projects, err, tc.project)
 			}
 			var title string
-			if err := e.d.ReadDB.QueryRowContext(ctx, "SELECT title FROM documents").Scan(&title); err != nil || title != tc.title {
+			if err := e.d.Reader().QueryRowContext(ctx, "SELECT title FROM documents").Scan(&title); err != nil || title != tc.title {
 				t.Fatalf("title = %q, %v; want %q", title, err, tc.title)
 			}
 		})
@@ -184,7 +184,7 @@ func (e *env) importZip(t *testing.T, zr *zip.Reader, writable ...ImportTarget) 
 // placedDoc is where a document landed: "<collection name>|<folder>|<title>".
 func (e *env) placedDocs(t *testing.T, projectID int64) []string {
 	t.Helper()
-	rows, err := e.d.ReadDB.QueryContext(context.Background(), `SELECT COALESCE(c.name, ''), d.folder, d.title
+	rows, err := e.d.Reader().QueryContext(context.Background(), `SELECT COALESCE(c.name, ''), d.folder, d.title
 		FROM documents d LEFT JOIN collections c ON c.id = d.collection_id
 		WHERE d.project_id = ? AND d.archived_at IS NULL ORDER BY d.path`, projectID)
 	if err != nil {

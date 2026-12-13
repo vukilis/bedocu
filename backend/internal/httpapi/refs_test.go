@@ -150,7 +150,7 @@ func TestNotificationsAPI(t *testing.T) {
 		t.Fatalf("unread = %d, want 1", n)
 	}
 	// Losing read access hides them.
-	if _, err := e.db.WriteDB.Exec(`DELETE FROM user_roles WHERE user_id = ? AND role_id > 2`, e.ids["bob"]); err != nil {
+	if _, err := e.db.Writer().ExecContext(t.Context(), `DELETE FROM user_roles WHERE user_id = ? AND role_id > 2`, e.ids["bob"]); err != nil {
 		t.Fatal(err)
 	}
 	if n := unread(); n != 0 {

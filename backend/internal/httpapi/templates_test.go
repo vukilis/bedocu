@@ -267,7 +267,7 @@ func TestCreateDocumentFromTemplate(t *testing.T) {
 func (e *notesEnv) attachmentCount(t *testing.T, projectID int64) int {
 	t.Helper()
 	var n int
-	if err := e.db.ReadDB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM attachments WHERE project_id = ?", projectID).Scan(&n); err != nil {
+	if err := e.db.Reader().QueryRowContext(context.Background(), "SELECT COUNT(*) FROM attachments WHERE project_id = ?", projectID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

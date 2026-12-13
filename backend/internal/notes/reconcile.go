@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -489,7 +490,7 @@ func (s *Service) reconcileKnown(ctx context.Context, row reconcileRow, fi fs.Fi
 		}
 		return nil
 	}
-	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		if err := q.SetDocumentChangedOnDisk(ctx, gen.SetDocumentChangedOnDiskParams{
 			ContentHash: hash, FileSize: size, FileMtime: mtime, UpdatedAt: fi.ModTime().UnixMilli(), ID: row.ID,
 		}); err != nil {
@@ -563,7 +564,7 @@ func (s *Service) indexFile(ctx context.Context, p place, name string, st *Recon
 	if title, err = cleanTitle(title); err != nil {
 		title = slug
 	}
-	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		id, err := q.CreateDocument(ctx, gen.CreateDocumentParams{
 			ProjectID: cat.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(DocTypeDocumentation), Path: rel,
 			Now:         fi.ModTime().UnixMilli(),

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/auth"
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -28,11 +28,7 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	logger := slog.New(slog.DiscardHandler)
 	opts := auth.DefaultOptions()
 	opts.BaseURL = testOrigin

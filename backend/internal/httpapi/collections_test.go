@@ -33,7 +33,7 @@ func (e *notesEnv) auditEntries(t *testing.T, targetType string) []auditEntry {
 	if err := e.audit.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := e.db.ReadDB.QueryContext(ctx,
+	rows, err := e.db.Reader().QueryContext(ctx,
 		"SELECT category, action, target_type, COALESCE(target_id, ''), meta_json FROM audit_logs WHERE target_type = ? ORDER BY id", targetType)
 	if err != nil {
 		t.Fatal(err)

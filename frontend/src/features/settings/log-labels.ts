@@ -69,6 +69,7 @@ const LABELS: Record<string, string> = {
   "admin/share_revoke": "Revoked a public link",
   "admin/emoji_create": "Added a custom emoji",
   "admin/emoji_delete": "Deleted a custom emoji",
+  "admin/migrate_db": "Database copied from SQLite (command line)",
 };
 
 /** "Signed in", "Saved a document", ...; unknown actions are de-snake-cased. */

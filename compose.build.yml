@@ -11,5 +11,3 @@ services:
         VCS_REF: ${BEDOCU_VCS_REF:-unknown}
     image: bedocu:local
     pull_policy: build
-    volumes:
-      - ./config.yaml:/app/config.yaml:ro

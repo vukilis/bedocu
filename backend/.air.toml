@@ -1,5 +1,5 @@
 # Hot reload for `just dev`, run from the repo root (`air -c backend/.air.toml`)
-# so ./config.yaml, ./data and ./notes resolve like in the container.
+# so ./data and ./notes resolve like in the container.
 # Serves the API on :8080; the UI comes from Vite on :5173.
 root = "backend"
 tmp_dir = "tmp"

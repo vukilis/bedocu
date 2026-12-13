@@ -265,7 +265,7 @@ func (s *Service) run() {
 
 // insert writes entries in one transaction.
 func (s *Service) insert(ctx context.Context, entries []Entry) error {
-	return s.db.WithTx(ctx, func(q *gen.Queries) error {
+	return s.db.WithTx(ctx, func(q gen.Querier) error {
 		for _, e := range entries {
 			if err := q.InsertAuditLog(ctx, toParams(e, s.now)); err != nil {
 				return err
@@ -278,7 +278,7 @@ func (s *Service) insert(ctx context.Context, entries []Entry) error {
 // Insert writes entries synchronously, for code paths without a running
 // writer (the reset-admin CLI).
 func Insert(ctx context.Context, d *db.DB, entries ...Entry) error {
-	err := d.WithTx(ctx, func(q *gen.Queries) error {
+	err := d.WithTx(ctx, func(q gen.Querier) error {
 		for _, e := range entries {
 			if err := q.InsertAuditLog(ctx, toParams(e, time.Now)); err != nil {
 				return err

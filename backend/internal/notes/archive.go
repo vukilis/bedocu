@@ -2,11 +2,11 @@ package notes
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -117,7 +117,7 @@ func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Docume
 		}
 	}
 	if err == nil {
-		err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+		err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 			n, err := q.RestoreArchivedDocument(ctx, gen.RestoreArchivedDocumentParams{
 				Slug: slug, Path: dest, Now: s.now().UnixMilli(), UserID: &userID, ID: id,
 			})
@@ -165,7 +165,7 @@ func (s *Service) PurgeDocument(ctx context.Context, id int64) (gen.GetDocumentR
 	}
 	// document_shares rows go with the row (ON DELETE CASCADE); archived
 	// documents have no search entry, FTSRemove only guards against drift.
-	err = s.db.WithRawTx(ctx, func(tx *sql.Tx, q *gen.Queries) error {
+	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		n, err := q.DeleteArchivedDocument(ctx, id)
 		if err == nil && n != 1 {
 			err = errStaleRow

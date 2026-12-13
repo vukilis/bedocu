@@ -78,7 +78,7 @@ func TestTransferOwnedProjectsRenames(t *testing.T) {
 		}
 	}
 	err := s.WithProjectLock(func() error {
-		return d.WithTx(ctx, func(q *gen.Queries) error {
+		return d.WithTx(ctx, func(q gen.Querier) error {
 			n, err := TransferOwnedProjects(ctx, q, alice, admin, "alice", 5)
 			if err == nil && n != 3 {
 				t.Errorf("moved %d, want 3", n)

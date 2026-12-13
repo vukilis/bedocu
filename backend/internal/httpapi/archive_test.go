@@ -103,7 +103,7 @@ func TestArchiveAPI(t *testing.T) {
 		t.Fatal("archived file still there after purge")
 	}
 	var n int
-	if err := e.db.ReadDB.QueryRow("SELECT COUNT(*) FROM document_versions WHERE document_id = ?", b.ID).Scan(&n); err != nil || n != 0 {
+	if err := e.db.Reader().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM document_versions WHERE document_id = ?", b.ID).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("versions left: %d %v", n, err)
 	}
 	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/archive/%d", b.ID), ""), http.StatusNotFound, CodeNotFound)

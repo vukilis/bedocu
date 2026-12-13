@@ -2,8 +2,10 @@
 package httpapi
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
@@ -100,7 +102,11 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", handleHealthz)
+	var dbPing pinger
+	if d.DB != nil {
+		dbPing = d.DB
+	}
+	mux.HandleFunc("GET /healthz", handleHealthz(dbPing, d.Logger))
 
 	// Session-protected API. Its catch-all must stay a JSON 404 so API
 	// clients never get index.html.
@@ -175,9 +181,31 @@ func NewRouter(d Deps) http.Handler {
 	return securityHeaders(mux)
 }
 
-func handleHealthz(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+// pinger checks that the database answers (*db.DB).
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// healthzPingTimeout bounds the database ping of /healthz.
+const healthzPingTimeout = 2 * time.Second
+
+// handleHealthz answers 200 {"status":"ok"} while the database answers a
+// ping (database nil: no check), else 503 {"status":"unavailable","database":"unreachable"}.
+func handleHealthz(database pinger, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if database != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), healthzPingTimeout)
+			err := database.Ping(ctx)
+			cancel()
+			if err != nil {
+				logger.Warn("healthz: database unreachable", "err", err.Error())
+				WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable", "database": "unreachable"})
+				return
+			}
+		}
+		WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	}
 }
 
 func handleAPINotFound(w http.ResponseWriter, _ *http.Request) {

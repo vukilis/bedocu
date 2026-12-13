@@ -19,7 +19,7 @@ const ChangeNotifyGap = 10 * time.Minute
 // notifySubscribers tells docID's subscribers (except actor, and those who
 // can't read it any more) that actor changed it; each keeps one unread change
 // notification per note. Runs in the save's transaction.
-func notifySubscribers(ctx context.Context, q *gen.Queries, docID int64, actor *int64, now int64) error {
+func notifySubscribers(ctx context.Context, q gen.Querier, docID int64, actor *int64, now int64) error {
 	if err := q.CreateChangeNotifications(ctx, gen.CreateChangeNotificationsParams{
 		ActorID: actor, Now: now, Gap: ChangeNotifyGap.Milliseconds(), DocumentID: docID,
 	}); err != nil {

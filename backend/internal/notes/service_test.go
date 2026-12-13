@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -27,11 +28,7 @@ func newEnv(t testing.TB) *env {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	root := filepath.Join(dir, "notes")
 	st, err := OpenStore(root)
 	if err != nil {
@@ -79,7 +76,7 @@ func (e *env) file(t *testing.T, rel string) (string, bool) {
 func (e *env) versions(t *testing.T, docID int64) int {
 	t.Helper()
 	var n int
-	if err := e.d.ReadDB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM document_versions WHERE document_id = ?", docID).Scan(&n); err != nil {
+	if err := e.d.Reader().QueryRowContext(context.Background(), "SELECT COUNT(*) FROM document_versions WHERE document_id = ?", docID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

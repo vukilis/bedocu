@@ -5,22 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
 func newTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	return d
 }
 
@@ -44,7 +40,7 @@ func newService(t *testing.T, d *db.DB, opts Options) *Service {
 func countRows(t *testing.T, d *db.DB) int {
 	t.Helper()
 	var n int
-	if err := d.ReadDB.QueryRow("SELECT COUNT(*) FROM audit_logs").Scan(&n); err != nil {
+	if err := d.Reader().QueryRowContext(context.Background(), "SELECT COUNT(*) FROM audit_logs").Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

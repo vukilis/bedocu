@@ -28,7 +28,7 @@ func TestFoldedNamesAreUnique(t *testing.T) {
 	}
 	// yamlFields would silently keep one of two colliding tags.
 	checkYAMLFolds(t, "Config", yamlFieldsOf(t, Config{}))
-	for _, sec := range []any{Server{}, Paths{}, Notes{}, Sharing{}, Search{}, Uploads{}, Logs{}, Defaults{}} {
+	for _, sec := range []any{Server{}, Paths{}, Notes{}, Sharing{}, Search{}, Uploads{}, Logs{}, Defaults{}, Database{}} {
 		checkYAMLFolds(t, "section", yamlFieldsOf(t, sec))
 	}
 }

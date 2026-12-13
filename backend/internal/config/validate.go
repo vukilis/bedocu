@@ -102,6 +102,9 @@ func (c *Config) validate() []string {
 	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
 	oneOf("defaults.toc_position / BEDOCU_DEFAULT_TOC_POSITION", c.Defaults.TocPosition, TocPositions)
 
+	// Database.
+	p = append(p, c.Database.validate()...)
+
 	// Auth.
 	if c.Auth.SessionTTL <= 0 {
 		add("BEDOCU_SESSION_TTL must be greater than 0 (got %s)", c.Auth.SessionTTL)
@@ -135,5 +138,41 @@ func (c *Config) validate() []string {
 		}
 	}
 
+	return p
+}
+
+// validate checks the database settings and fills in the engine's default
+// port. SQLite ignores everything but the driver.
+func (d *Database) validate() []string {
+	var p []string
+	add := func(format string, args ...any) { p = append(p, fmt.Sprintf(format, args...)) }
+	if !slices.Contains(Drivers, d.Driver) {
+		add("database.driver / BEDOCU_DB_DRIVER must be one of %s (got %q)", strings.Join(Drivers, "|"), d.Driver)
+		return p
+	}
+	if !d.Server() {
+		return p
+	}
+	if d.Port == 0 {
+		d.Port = d.DefaultPort()
+	}
+	if d.Port < 1 || d.Port > 65535 {
+		add("database.port / BEDOCU_DB_PORT must be between 1 and 65535 (got %d)", d.Port)
+	}
+	if strings.TrimSpace(d.Host) == "" {
+		add("database.host / BEDOCU_DB_HOST must be set for %s", d.Driver)
+	}
+	if strings.TrimSpace(d.User) == "" {
+		add("database.user / BEDOCU_DB_USER must be set for %s", d.Driver)
+	}
+	if strings.TrimSpace(d.Name) == "" {
+		add("database.name / BEDOCU_DB_NAME must not be empty for %s", d.Driver)
+	}
+	if !slices.Contains(SSLModes, d.SSLMode) {
+		add("database.sslmode / BEDOCU_DB_SSLMODE must be one of %s (got %q)", strings.Join(SSLModes, "|"), d.SSLMode)
+	}
+	if d.ConnectTimeout <= 0 {
+		add("database.connect_timeout / BEDOCU_DB_CONNECT_TIMEOUT must be greater than 0 (got %s)", d.ConnectTimeout)
+	}
 	return p
 }

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
 )
@@ -24,11 +24,7 @@ func newTestService(t *testing.T, maxBytes int64) (*Service, *notes.Service, str
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	root := filepath.Join(dir, "notes")
 	st, err := notes.OpenStore(root)
 	if err != nil {

@@ -24,7 +24,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -40,11 +40,7 @@ func newPerfEnv(tb testing.TB, n int) *perfEnv {
 	tb.Helper()
 	ctx := context.Background()
 	dir := tb.TempDir()
-	d, err := db.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		tb.Fatal(err)
-	}
-	tb.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(tb)
 	logger := slog.New(slog.DiscardHandler)
 	opts := auth.DefaultOptions()
 	opts.BaseURL = testOrigin

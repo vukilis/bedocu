@@ -2,29 +2,24 @@ package insights
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
 func TestRecordCountsAfterGap(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	u, err := d.Write.CreateUser(ctx, gen.CreateUserParams{Username: "alice", PasswordHash: "x", Now: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.WriteDB.ExecContext(ctx, `INSERT INTO projects (id, name, slug, owner_id, created_at, updated_at) VALUES (1, 'C', 'c', ?, 1, 1)`, u.ID); err != nil {
+	if _, err := d.Writer().ExecContext(ctx, `INSERT INTO projects (id, name, slug, owner_id, created_at, updated_at) VALUES (1, 'C', 'c', ?, 1, 1)`, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.WriteDB.ExecContext(ctx, `INSERT INTO documents (id, project_id, slug, title, path, created_by, updated_by, created_at, updated_at, content_hash, version)
+	if _, err := d.Writer().ExecContext(ctx, `INSERT INTO documents (id, project_id, slug, title, path, created_by, updated_by, created_at, updated_at, content_hash, version)
 		VALUES (1, 1, 'd', 'D', 'c/d.md', ?, ?, 1, 1, '', 1)`, u.ID, u.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -185,7 +185,7 @@ func (s *Service) Get(ctx context.Context, id int64) (User, error) {
 	return get(ctx, s.db.Read, id)
 }
 
-func get(ctx context.Context, q *gen.Queries, id int64) (User, error) {
+func get(ctx context.Context, q gen.Querier, id int64) (User, error) {
 	if id <= 0 {
 		return User{}, ErrNotFound
 	}
@@ -279,7 +279,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
 		return User{}, fmt.Errorf("users: create: %w", err)
 	}
 	var id int64
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		taken, err := q.UsernameTaken(ctx, in.Username)
 		if err != nil {
 			return fmt.Errorf("check username: %w", err)
@@ -309,7 +309,7 @@ func uniqueIDs(ids []int64) []int64 {
 	return slices.Compact(out)
 }
 
-func assignRoles(ctx context.Context, q *gen.Queries, userID int64, roleIDs []int64) error {
+func assignRoles(ctx context.Context, q gen.Querier, userID int64, roleIDs []int64) error {
 	for _, rid := range roleIDs {
 		if _, err := q.GetRole(ctx, rid); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -326,7 +326,7 @@ func assignRoles(ctx context.Context, q *gen.Queries, userID int64, roleIDs []in
 
 // guardLastAdmin returns ErrLastAdmin when id is an active admin and no other
 // active admin exists. Runs inside the caller's write transaction.
-func guardLastAdmin(ctx context.Context, q *gen.Queries, id int64) error {
+func guardLastAdmin(ctx context.Context, q gen.Querier, id int64) error {
 	active, err := q.IsActiveAdmin(ctx, id)
 	if err != nil {
 		return fmt.Errorf("check admin: %w", err)
@@ -344,7 +344,7 @@ func guardLastAdmin(ctx context.Context, q *gen.Queries, id int64) error {
 	return nil
 }
 
-func requireUser(ctx context.Context, q *gen.Queries, id int64) (gen.User, error) {
+func requireUser(ctx context.Context, q gen.Querier, id int64) (gen.User, error) {
 	u, err := q.GetUserByID(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return gen.User{}, ErrNotFound
@@ -360,7 +360,7 @@ func requireUser(ctx context.Context, q *gen.Queries, id int64) (gen.User, error
 // ErrLastAdmin.
 func (s *Service) SetRoles(ctx context.Context, id int64, roleIDs []int64) (User, error) {
 	roleIDs = uniqueIDs(roleIDs)
-	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := requireUser(ctx, q, id); err != nil {
 			return err
 		}
@@ -389,7 +389,7 @@ func (s *Service) SetDisabled(ctx context.Context, actorID, id int64, disabled b
 		return User{}, ErrSelf
 	}
 	now := s.now().UnixMilli()
-	err := s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := requireUser(ctx, q, id); err != nil {
 			return err
 		}
@@ -428,7 +428,7 @@ func (s *Service) ResetPassword(ctx context.Context, id int64, password string, 
 		return fmt.Errorf("users: reset password: %w", err)
 	}
 	now := s.now().UnixMilli()
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		if _, err := requireUser(ctx, q, id); err != nil {
 			return err
 		}
@@ -469,7 +469,7 @@ func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error
 	var res DeleteResult
 	var avatar string
 	err := s.notes.WithProjectLock(func() error {
-		return s.db.WithTx(ctx, func(q *gen.Queries) error {
+		return s.db.WithTx(ctx, func(q gen.Querier) error {
 			u, err := requireUser(ctx, q, id)
 			if err != nil {
 				return err

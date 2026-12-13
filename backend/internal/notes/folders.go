@@ -102,7 +102,7 @@ func (s *Service) RenameFolder(ctx context.Context, collectionID int64, folder, 
 		}
 	}
 	var moved int64
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		var err error
 		moved, err = q.RenameFolder(ctx, gen.RenameFolderParams{
 			NewFolder: newFolder, OldFolder: old, NewPrefix: newRel + "/", OldPrefix: oldRel + "/", CollectionID: &collectionID,
@@ -319,7 +319,7 @@ func (s *Service) MoveFolder(ctx context.Context, uid, collectionID int64, folde
 
 	var moved int64
 	now := s.now().UnixMilli()
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		var err error
 		moved, err = q.MoveFolderDocuments(ctx, gen.MoveFolderDocumentsParams{
 			ProjectID: dst.ID, ToCollectionID: &dstColl.ID, NewFolder: newFolder, OldFolder: old,

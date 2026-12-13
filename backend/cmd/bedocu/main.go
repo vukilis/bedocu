@@ -18,6 +18,7 @@ Commands:
   serve         start the HTTP server
   healthcheck   probe GET /healthz on the local server (for container health checks)
   reset-admin   reset or recreate the admin account
+  migrate-db    copy the SQLite database to PostgreSQL or MariaDB
   version       print version and build date
   help          show this help
 `
@@ -62,6 +63,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runHealthcheck(ctx, rest, stdout)
 	case "reset-admin":
 		return runResetAdmin(ctx, rest, stdout, logger)
+	case "migrate-db":
+		return runMigrateDB(ctx, rest, stdout, logger)
 	case "version", "--version":
 		fmt.Fprintf(stdout, "bedocu %s (built %s)\n", version, buildDate)
 		return nil

@@ -46,7 +46,7 @@ func Bootstrap(ctx context.Context, d *db.DB, h *Hasher, creds AdminCredentials,
 	}
 
 	created := false
-	err = d.WithTx(ctx, func(q *gen.Queries) error {
+	err = d.WithTx(ctx, func(q gen.Querier) error {
 		// Re-check inside the write transaction: another process may have won.
 		n, err := q.CountUsers(ctx)
 		if err != nil {
@@ -101,7 +101,7 @@ func ResetAdmin(ctx context.Context, d *db.DB, h *Hasher, creds AdminCredentials
 		return res, fmt.Errorf("reset-admin: %w", err)
 	}
 	now := time.Now().UnixMilli()
-	err = d.WithTx(ctx, func(q *gen.Queries) error {
+	err = d.WithTx(ctx, func(q gen.Querier) error {
 		u, err := q.GetUserByUsername(ctx, creds.Username)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -135,7 +135,7 @@ func ResetAdmin(ctx context.Context, d *db.DB, h *Hasher, creds AdminCredentials
 	return res, nil
 }
 
-func grantRole(ctx context.Context, q *gen.Queries, userID int64, role string) error {
+func grantRole(ctx context.Context, q gen.Querier, userID int64, role string) error {
 	r, err := q.GetRoleByName(ctx, role)
 	if err != nil {
 		return fmt.Errorf("get role %q: %w", role, err)

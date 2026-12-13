@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vukilis/bedocu/internal/db"
 )
 
 // Search limits.
@@ -162,7 +164,16 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 	if err != nil {
 		return nil, "", fmt.Errorf("search: %w", err)
 	}
-	hits, paths, snips, err := s.searchRows(ctx, match, string(ids), in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+	var hits []SearchHit
+	var paths, snips []string
+	switch e := s.db.Engine(); e {
+	case db.EnginePostgres:
+		hits, paths, snips, err = s.searchRowsPostgres(ctx, in.Query, in.ProjectIDs, in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+	case db.EngineMariaDB:
+		hits, paths, snips, err = s.searchRowsMariaDB(ctx, in.Query, in.ProjectIDs, in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+	default:
+		hits, paths, snips, err = s.searchRows(ctx, match, string(ids), in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -182,7 +193,10 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 // searchRows runs searchSQL; paths and snips (raw snippet() output) are
 // parallel to hits.
 func (s *Service) searchRows(ctx context.Context, match, ids string, readAs int64, collectionID *int64, typ DocType, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
-	rows, err := s.db.ReadDB.QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID, string(typ), readAs)
+	if e := s.db.Engine(); e != db.EngineSQLite {
+		return nil, nil, nil, ftsUnsupported(e)
+	}
+	rows, err := s.db.Reader().QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID, string(typ), readAs)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search: %w", err)
 	}

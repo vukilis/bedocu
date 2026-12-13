@@ -241,7 +241,7 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 	}
 
 	// A version from before migration 00009 (no location) is restored as written.
-	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET dir = NULL, project_id = NULL WHERE id = ?", v1); err != nil {
+	if _, err := e.d.Writer().ExecContext(ctx, "UPDATE document_versions SET dir = NULL, project_id = NULL WHERE id = ?", v1); err != nil {
 		t.Fatal(err)
 	}
 	e.tick(time.Second)
@@ -254,7 +254,7 @@ func TestRestoreVersionRebasesAttachments(t *testing.T) {
 	}
 
 	// A deleted version project: the folder is still rebased, nothing copied.
-	if _, err := e.d.WriteDB.ExecContext(ctx, "UPDATE document_versions SET dir = '', project_id = NULL WHERE id = ?", v1); err != nil {
+	if _, err := e.d.Writer().ExecContext(ctx, "UPDATE document_versions SET dir = '', project_id = NULL WHERE id = ?", v1); err != nil {
 		t.Fatal(err)
 	}
 	e.tick(time.Second)

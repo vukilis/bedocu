@@ -18,7 +18,7 @@ func TestMiddleware(t *testing.T) {
 	if _, err := ResetAdmin(context.Background(), e.db, e.svc.Hasher(), AdminCredentials{Username: "bob", Password: testPassword}, 12); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.WriteDB.Exec(`DELETE FROM user_roles WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`); err != nil {
+	if _, err := e.db.Writer().ExecContext(context.Background(), `DELETE FROM user_roles WHERE user_id = (SELECT id FROM users WHERE username = 'bob')`); err != nil {
 		t.Fatal(err)
 	}
 	bob, err := e.login(t, "bob", testPassword)

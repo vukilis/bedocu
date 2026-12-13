@@ -219,7 +219,7 @@ func (s *Service) createSession(ctx context.Context, userID int64, ip netip.Addr
 	now := s.now()
 	expires := now.Add(s.opts.SessionTTL)
 	var id int64
-	err = s.db.WithTx(ctx, func(q *gen.Queries) error {
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		var err error
 		id, err = q.CreateSession(ctx, gen.CreateSessionParams{
 			TokenHash: hash, UserID: userID, UserAgent: userAgent, Os: ua.OS, Browser: ua.Browser,
