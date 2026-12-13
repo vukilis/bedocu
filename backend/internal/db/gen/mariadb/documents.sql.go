@@ -455,6 +455,97 @@ func (q *Queries) ListProjectDocuments(ctx context.Context, arg ListProjectDocum
 	return items, nil
 }
 
+const listRecentDocuments = `-- name: ListRecentDocuments :many
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM project_permissions pp
+        JOIN user_roles ur ON ur.role_id = pp.role_id
+        WHERE ur.user_id = ? AND pp.project_id = c.id
+  ))
+ORDER BY d.updated_at DESC, d.id DESC
+LIMIT ?
+`
+
+type ListRecentDocumentsParams struct {
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	Lim       int64 `json:"limit"`
+}
+
+type ListRecentDocumentsRow struct {
+	ID                int64  `json:"id"`
+	Type              string `json:"type"`
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
+	CollectionID      *int64 `json:"collection_id"`
+	CollectionName    string `json:"collection_name"`
+	Folder            string `json:"folder"`
+	Dir               string `json:"dir"`
+	Slug              string `json:"slug"`
+	Title             string `json:"title"`
+	UpdatedAt         int64  `json:"updated_at"`
+	UpdatedBy         *int64 `json:"updated_by"`
+	UpdatedByUsername string `json:"updated_by_username"`
+}
+
+// Recent changes (v4.0.0): active notes in the projects the user can view
+// (visible set, permissions.sql), newest updated_at first (index
+// documents_updated). project_id 0 = every visible project.
+func (q *Queries) ListRecentDocuments(ctx context.Context, arg ListRecentDocumentsParams) ([]ListRecentDocumentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentDocuments,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentDocumentsRow{}
+	for rows.Next() {
+		var i ListRecentDocumentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.CollectionID,
+			&i.CollectionName,
+			&i.Folder,
+			&i.Dir,
+			&i.Slug,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+			&i.UpdatedByUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveFolderDocuments = `-- name: MoveFolderDocuments :execrows
 UPDATE documents
 SET project_id    = ?,

@@ -42,8 +42,13 @@ type Options struct {
 	MaxVersionsPerDoc int
 	// MaxContentBytes is the size limit of one document (0: DefaultMaxContentBytes).
 	MaxContentBytes int64
-	Logger          *slog.Logger     // nil: slog.Default()
-	Now             func() time.Time // nil: time.Now
+	// NotifyMentionOff, NotifyChangeOff: the config defaults of the
+	// notify_mention / notify_change preferences are "off" (zero value:
+	// in_app). A user's own preference wins.
+	NotifyMentionOff bool
+	NotifyChangeOff  bool
+	Logger           *slog.Logger     // nil: slog.Default()
+	Now              func() time.Time // nil: time.Now
 }
 
 // Service implements projects and documents on top of the Store and SQLite.
@@ -720,7 +725,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 				return err
 			}
 		}
-		if err := syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now); err != nil {
+		if err := syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
 			return err
 		}
 		return FTSIndex(ctx, tx, id, title, in.Content)
@@ -935,11 +940,11 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		if err := FTSIndex(ctx, tx, id, title, in.Content); err != nil {
 			return err
 		}
-		if err := syncRefs(ctx, q, id, toDir, in.Content, actorOf(uid, in.Quiet), now); err != nil {
+		if err := syncRefs(ctx, q, id, toDir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
 			return err
 		}
 		if actor := actorOf(uid, in.Quiet); actor != nil && (hash != cur.ContentHash || title != cur.Title) {
-			if err := notifySubscribers(ctx, q, id, actor, now); err != nil {
+			if err := notifySubscribers(ctx, q, id, actor, now, onFlag(!s.opts.NotifyChangeOff)); err != nil {
 				return err
 			}
 		}

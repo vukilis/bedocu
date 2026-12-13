@@ -15,18 +15,22 @@ type ClientConfig struct {
 	AutosaveDebounceMS int      `json:"autosave_debounce_ms"`
 	MaxAvatarKB        int      `json:"max_avatar_kb"`
 	MaxEmojiKB         int      `json:"max_emoji_kb"` // custom emoji upload limit (admins)
+	MaxLogoKB          int      `json:"max_logo_kb"`  // workspace logo upload limit (admins)
 	MaxImportMB        int      `json:"max_import_mb"`
 	PasswordMinLength  int      `json:"password_min_length"`
 	// ArchiveRetentionDays: archived documents are deleted for good this many
 	// days after archiving; 0 = kept forever.
 	ArchiveRetentionDays int `json:"archive_retention_days"`
+	// Workspace is the effective workspace settings (v4.0.0).
+	Workspace WorkspaceResponse `json:"workspace"`
 }
 
 func registerClientConfigRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/config", handleClientConfig(d))
 }
 
-// GET /api/v1/config: needs a session like every other API route.
+// GET /api/v1/config: needs a session like every other API route. The
+// workspace part is read per request (admins change it at runtime).
 func handleClientConfig(d Deps) http.HandlerFunc {
 	c := d.Config
 	body := ClientConfig{
@@ -38,13 +42,16 @@ func handleClientConfig(d Deps) http.HandlerFunc {
 		AutosaveDebounceMS: c.Notes.AutosaveDebounceMS,
 		MaxAvatarKB:        c.Uploads.MaxAvatarKB,
 		MaxEmojiKB:         c.Uploads.MaxEmojiKB,
+		MaxLogoKB:          c.Uploads.MaxLogoKB,
 		MaxImportMB:        c.Uploads.MaxImportMB,
 		PasswordMinLength:  c.Auth.PasswordMinLength,
 
 		ArchiveRetentionDays: c.Notes.ArchiveRetentionDays,
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {
+		out := body
+		out.Workspace = workspaceResponse(workspaceSettings(d))
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, body)
+		WriteJSON(w, http.StatusOK, out)
 	}
 }

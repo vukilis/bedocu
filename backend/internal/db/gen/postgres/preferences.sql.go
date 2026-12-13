@@ -11,7 +11,7 @@ import (
 
 const getUserPreferences = `-- name: GetUserPreferences :one
 
-SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts FROM user_preferences WHERE user_id = $1
+SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo FROM user_preferences WHERE user_id = $1
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
@@ -33,18 +33,162 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 		&i.SilentNotifications,
 		&i.TocPosition,
 		&i.Shortcuts,
+		&i.ColorTheme,
+		&i.AccentColor,
+		&i.AccentTextColor,
+		&i.StartView,
+		&i.NotifyMention,
+		&i.NotifyChange,
+		&i.BrandName,
+		&i.BrandDescription,
+		&i.BrandLogo,
 	)
 	return i, err
+}
+
+const resetUserPreferenceAccentColor = `-- name: ResetUserPreferenceAccentColor :exec
+UPDATE user_preferences SET accent_color = NULL, updated_at = $1 WHERE user_id = $2
+`
+
+type ResetUserPreferenceAccentColorParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Back to the workspace default (a PATCH with "").
+func (q *Queries) ResetUserPreferenceAccentColor(ctx context.Context, arg ResetUserPreferenceAccentColorParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferenceAccentColor, arg.Now, arg.UserID)
+	return err
+}
+
+const resetUserPreferenceAccentTextColor = `-- name: ResetUserPreferenceAccentTextColor :exec
+UPDATE user_preferences SET accent_text_color = NULL, updated_at = $1 WHERE user_id = $2
+`
+
+type ResetUserPreferenceAccentTextColorParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Back to the workspace default (a PATCH with "").
+func (q *Queries) ResetUserPreferenceAccentTextColor(ctx context.Context, arg ResetUserPreferenceAccentTextColorParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferenceAccentTextColor, arg.Now, arg.UserID)
+	return err
+}
+
+const resetUserPreferenceBrandDescription = `-- name: ResetUserPreferenceBrandDescription :exec
+UPDATE user_preferences SET brand_description = NULL, updated_at = $1 WHERE user_id = $2
+`
+
+type ResetUserPreferenceBrandDescriptionParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Back to the workspace description (a PATCH with "").
+func (q *Queries) ResetUserPreferenceBrandDescription(ctx context.Context, arg ResetUserPreferenceBrandDescriptionParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferenceBrandDescription, arg.Now, arg.UserID)
+	return err
+}
+
+const resetUserPreferenceBrandName = `-- name: ResetUserPreferenceBrandName :exec
+UPDATE user_preferences SET brand_name = NULL, updated_at = $1 WHERE user_id = $2
+`
+
+type ResetUserPreferenceBrandNameParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Back to the workspace name (a PATCH with "").
+func (q *Queries) ResetUserPreferenceBrandName(ctx context.Context, arg ResetUserPreferenceBrandNameParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferenceBrandName, arg.Now, arg.UserID)
+	return err
+}
+
+const resetUserPreferenceColorTheme = `-- name: ResetUserPreferenceColorTheme :exec
+UPDATE user_preferences SET color_theme = NULL, updated_at = $1 WHERE user_id = $2
+`
+
+type ResetUserPreferenceColorThemeParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Back to the workspace default (a PATCH with "").
+func (q *Queries) ResetUserPreferenceColorTheme(ctx context.Context, arg ResetUserPreferenceColorThemeParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferenceColorTheme, arg.Now, arg.UserID)
+	return err
+}
+
+const resetUserPreferenceStartView = `-- name: ResetUserPreferenceStartView :exec
+UPDATE user_preferences SET start_view = NULL, updated_at = $1 WHERE user_id = $2
+`
+
+type ResetUserPreferenceStartViewParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Back to the workspace default (a PATCH with "").
+func (q *Queries) ResetUserPreferenceStartView(ctx context.Context, arg ResetUserPreferenceStartViewParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferenceStartView, arg.Now, arg.UserID)
+	return err
+}
+
+const resetUserPreferences = `-- name: ResetUserPreferences :exec
+UPDATE user_preferences SET
+    theme = NULL, date_format = NULL, time_format = NULL, first_day_of_week = NULL, autosave = NULL,
+    note_text_size = NULL, syntax_theme = NULL, viewer_insights = NULL, silent_notifications = NULL,
+    toc_position = NULL, color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
+    start_view = NULL, notify_mention = NULL, notify_change = NULL, brand_name = NULL,
+    brand_description = NULL, updated_at = $1
+WHERE user_id = $2
+`
+
+type ResetUserPreferencesParams struct {
+	Now    int64 `json:"now"`
+	UserID int64 `json:"user_id"`
+}
+
+// Settings -> Preferences "Reset to defaults": every preference back to its
+// default, except shortcuts (reset on their own page) and the logo file.
+func (q *Queries) ResetUserPreferences(ctx context.Context, arg ResetUserPreferencesParams) error {
+	_, err := q.db.ExecContext(ctx, resetUserPreferences, arg.Now, arg.UserID)
+	return err
+}
+
+const setUserPreferenceBrandLogo = `-- name: SetUserPreferenceBrandLogo :exec
+INSERT INTO user_preferences (user_id, brand_logo, updated_at)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET
+    brand_logo = excluded.brand_logo,
+    updated_at = excluded.updated_at
+`
+
+type SetUserPreferenceBrandLogoParams struct {
+	UserID    int64   `json:"user_id"`
+	BrandLogo *string `json:"brand_logo"`
+	Now       int64   `json:"now"`
+}
+
+// The user's personal logo (file name in <data>/branding; NULL = none).
+func (q *Queries) SetUserPreferenceBrandLogo(ctx context.Context, arg SetUserPreferenceBrandLogoParams) error {
+	_, err := q.db.ExecContext(ctx, setUserPreferenceBrandLogo, arg.UserID, arg.BrandLogo, arg.Now)
+	return err
 }
 
 const updateUserPreferences = `-- name: UpdateUserPreferences :exec
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
                               note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, shortcuts,
-                              updated_at)
+                              color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change,
+                              brand_name, brand_description, updated_at)
 VALUES ($1, $2, $3, $4,
         $5, $6, $7, $8,
         $9, $10, $11, $12,
-        $13)
+        $13, $14, $15, $16,
+        $17, $18, $19, $20,
+        $21)
 ON CONFLICT (user_id) DO UPDATE SET
     theme             = COALESCE(excluded.theme, user_preferences.theme),
     date_format       = COALESCE(excluded.date_format, user_preferences.date_format),
@@ -57,6 +201,14 @@ ON CONFLICT (user_id) DO UPDATE SET
     silent_notifications = COALESCE(excluded.silent_notifications, user_preferences.silent_notifications),
     toc_position      = COALESCE(excluded.toc_position, user_preferences.toc_position),
     shortcuts         = COALESCE(excluded.shortcuts, user_preferences.shortcuts),
+    color_theme       = COALESCE(excluded.color_theme, user_preferences.color_theme),
+    accent_color      = COALESCE(excluded.accent_color, user_preferences.accent_color),
+    accent_text_color = COALESCE(excluded.accent_text_color, user_preferences.accent_text_color),
+    start_view        = COALESCE(excluded.start_view, user_preferences.start_view),
+    notify_mention    = COALESCE(excluded.notify_mention, user_preferences.notify_mention),
+    notify_change     = COALESCE(excluded.notify_change, user_preferences.notify_change),
+    brand_name        = COALESCE(excluded.brand_name, user_preferences.brand_name),
+    brand_description = COALESCE(excluded.brand_description, user_preferences.brand_description),
     updated_at        = excluded.updated_at
 `
 
@@ -73,6 +225,14 @@ type UpdateUserPreferencesParams struct {
 	SilentNotifications *bool   `json:"silent_notifications"`
 	TocPosition         *string `json:"toc_position"`
 	Shortcuts           *string `json:"shortcuts"`
+	ColorTheme          *string `json:"color_theme"`
+	AccentColor         *string `json:"accent_color"`
+	AccentTextColor     *string `json:"accent_text_color"`
+	StartView           *string `json:"start_view"`
+	NotifyMention       *string `json:"notify_mention"`
+	NotifyChange        *string `json:"notify_change"`
+	BrandName           *string `json:"brand_name"`
+	BrandDescription    *string `json:"brand_description"`
 	Now                 int64   `json:"now"`
 }
 
@@ -91,6 +251,14 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		arg.SilentNotifications,
 		arg.TocPosition,
 		arg.Shortcuts,
+		arg.ColorTheme,
+		arg.AccentColor,
+		arg.AccentTextColor,
+		arg.StartView,
+		arg.NotifyMention,
+		arg.NotifyChange,
+		arg.BrandName,
+		arg.BrandDescription,
 		arg.Now,
 	)
 	return err

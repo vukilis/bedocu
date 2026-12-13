@@ -114,6 +114,108 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/*
+ * Colour themes (v4.0.0). `neutral` is the look above (no data-palette, or
+ * data-palette="neutral"). Each palette sets a hue (--p-h), a light-mode and a
+ * dark-mode primary and a tint chroma (--p-t); the rules below derive the
+ * shadcn variables from them, with a subtle tint of the surfaces. Primaries
+ * keep >= 4.5:1 against their foreground. Accent colours (user or workspace)
+ * are inline styles on <html> and win over these (features/theme/appearance.ts).
+ * Keep the list in sync with features/theme/palettes.ts and config.ColorThemes.
+ */
+[data-palette="slate"] {
+  --p-h: 257;
+  --p-t: 0.012;
+  --p-light: oklch(0.372 0.044 257.287);
+  --p-dark: oklch(0.704 0.04 256.788);
+}
+[data-palette="ocean"] {
+  --p-h: 237;
+  --p-t: 0.018;
+  --p-light: oklch(0.5 0.134 242.749);
+  --p-dark: oklch(0.746 0.16 232.661);
+}
+[data-palette="forest"] {
+  --p-h: 150;
+  --p-t: 0.016;
+  --p-light: oklch(0.527 0.154 150.069);
+  --p-dark: oklch(0.792 0.209 151.711);
+}
+[data-palette="rose"] {
+  --p-h: 12;
+  --p-t: 0.016;
+  --p-light: oklch(0.514 0.222 16.935);
+  --p-dark: oklch(0.712 0.194 13.428);
+}
+[data-palette="amber"] {
+  --p-h: 70;
+  --p-t: 0.02;
+  --p-light: oklch(0.555 0.163 48.998);
+  --p-dark: oklch(0.828 0.189 84.429);
+}
+[data-palette="violet"] {
+  --p-h: 293;
+  --p-t: 0.018;
+  --p-light: oklch(0.491 0.27 292.581);
+  --p-dark: oklch(0.702 0.183 293.541);
+}
+
+[data-palette]:not([data-palette="neutral"]) {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 calc(var(--p-t) * 1.5) var(--p-h));
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --primary: var(--p-light);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.967 var(--p-t) var(--p-h));
+  --secondary-foreground: oklch(0.21 calc(var(--p-t) * 2) var(--p-h));
+  --muted: oklch(0.967 var(--p-t) var(--p-h));
+  --muted-foreground: oklch(0.54 calc(var(--p-t) * 2) var(--p-h));
+  --accent: oklch(0.955 calc(var(--p-t) * 2) var(--p-h));
+  --accent-foreground: oklch(0.21 calc(var(--p-t) * 2) var(--p-h));
+  --border: oklch(0.92 var(--p-t) var(--p-h));
+  --input: oklch(0.92 var(--p-t) var(--p-h));
+  --ring: color-mix(in oklab, var(--p-light) 55%, white);
+  --sidebar: oklch(0.984 calc(var(--p-t) * 0.6) var(--p-h));
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--p-light);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.95 calc(var(--p-t) * 2) var(--p-h));
+  --sidebar-accent-foreground: oklch(0.21 calc(var(--p-t) * 2) var(--p-h));
+  --sidebar-border: oklch(0.92 var(--p-t) var(--p-h));
+  --sidebar-ring: color-mix(in oklab, var(--p-light) 55%, white);
+}
+
+.dark[data-palette]:not([data-palette="neutral"]) {
+  --background: oklch(0.15 var(--p-t) var(--p-h));
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.2 var(--p-t) var(--p-h));
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.2 var(--p-t) var(--p-h));
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: var(--p-dark);
+  --primary-foreground: oklch(0.2 calc(var(--p-t) * 2) var(--p-h));
+  --secondary: oklch(0.27 calc(var(--p-t) * 1.5) var(--p-h));
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.27 calc(var(--p-t) * 1.5) var(--p-h));
+  --muted-foreground: oklch(0.72 calc(var(--p-t) * 1.5) var(--p-h));
+  --accent: oklch(0.3 calc(var(--p-t) * 2.5) var(--p-h));
+  --accent-foreground: oklch(0.985 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: color-mix(in oklab, var(--p-dark) 60%, black);
+  --sidebar: oklch(0.2 var(--p-t) var(--p-h));
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: var(--p-dark);
+  --sidebar-primary-foreground: oklch(0.2 calc(var(--p-t) * 2) var(--p-h));
+  --sidebar-accent: oklch(0.3 calc(var(--p-t) * 2.5) var(--p-h));
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: color-mix(in oklab, var(--p-dark) 60%, black);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

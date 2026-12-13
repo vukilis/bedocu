@@ -163,3 +163,26 @@ WHERE collection_id = sqlc.arg(collection_id) AND archived_at IS NULL
   AND (folder = sqlc.arg(old_folder)
        OR substr(folder, 1, length(CAST(sqlc.arg(old_folder) AS TEXT)) + 1) = sqlc.arg(old_folder) || '/')
   AND substr(path, 1, length(CAST(sqlc.arg(old_prefix) AS TEXT))) = sqlc.arg(old_prefix);
+
+-- name: ListRecentDocuments :many
+-- Recent changes (v4.0.0): active notes in the projects the user can view
+-- (visible set, permissions.sql), newest updated_at first (index
+-- documents_updated). project_id 0 = every visible project.
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       CAST(COALESCE(co.name, '') AS TEXT) AS collection_name, d.folder,
+       CAST(btrim(COALESCE(co.slug, '') || '/' || d.folder, '/') AS TEXT) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS BIGINT) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS BIGINT) OR EXISTS (
+        SELECT 1 FROM project_permissions pp
+        JOIN user_roles ur ON ur.role_id = pp.role_id
+        WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = c.id
+  ))
+ORDER BY d.updated_at DESC, d.id DESC
+LIMIT sqlc.arg(lim)::bigint;

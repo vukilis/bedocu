@@ -18,10 +18,13 @@ const ChangeNotifyGap = 10 * time.Minute
 
 // notifySubscribers tells docID's subscribers (except actor, and those who
 // can't read it any more) that actor changed it; each keeps one unread change
-// notification per note. Runs in the save's transaction.
-func notifySubscribers(ctx context.Context, q gen.Querier, docID int64, actor *int64, now int64) error {
+// notification per note. notifyDefaultOn is 1 when the config default of
+// notify_change is in_app (a follower's own preference wins). Runs in the
+// save's transaction.
+func notifySubscribers(ctx context.Context, q gen.Querier, docID int64, actor *int64, now, notifyDefaultOn int64) error {
 	if err := q.CreateChangeNotifications(ctx, gen.CreateChangeNotificationsParams{
 		ActorID: actor, Now: now, Gap: ChangeNotifyGap.Milliseconds(), DocumentID: docID,
+		NotifyDefaultOn: notifyDefaultOn,
 	}); err != nil {
 		return fmt.Errorf("notify subscribers: %w", err)
 	}
@@ -29,4 +32,12 @@ func notifySubscribers(ctx context.Context, q gen.Querier, docID int64, actor *i
 		return fmt.Errorf("notify subscribers: %w", err)
 	}
 	return nil
+}
+
+// onFlag is 1 for true, 0 for false (SQL flag parameters).
+func onFlag(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
 }

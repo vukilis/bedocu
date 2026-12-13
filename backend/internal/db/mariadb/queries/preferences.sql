@@ -8,10 +8,13 @@ SELECT * FROM user_preferences WHERE user_id = ?;
 -- Sets the non-NULL arguments and keeps the other columns (PATCH semantics).
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
                               note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, shortcuts,
-                              updated_at)
+                              color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change,
+                              brand_name, brand_description, updated_at)
 VALUES (sqlc.arg(user_id), sqlc.narg(theme), sqlc.narg(date_format), sqlc.narg(time_format),
         sqlc.narg(first_day_of_week), sqlc.narg(autosave), sqlc.narg(note_text_size), sqlc.narg(syntax_theme),
         sqlc.narg(viewer_insights), sqlc.narg(silent_notifications), sqlc.narg(toc_position), sqlc.narg(shortcuts),
+        sqlc.narg(color_theme), sqlc.narg(accent_color), sqlc.narg(accent_text_color), sqlc.narg(start_view),
+        sqlc.narg(notify_mention), sqlc.narg(notify_change), sqlc.narg(brand_name), sqlc.narg(brand_description),
         sqlc.arg(now))
 ON DUPLICATE KEY UPDATE
     theme             = COALESCE(VALUES(theme), user_preferences.theme),
@@ -25,4 +28,55 @@ ON DUPLICATE KEY UPDATE
     silent_notifications = COALESCE(VALUES(silent_notifications), user_preferences.silent_notifications),
     toc_position      = COALESCE(VALUES(toc_position), user_preferences.toc_position),
     shortcuts         = COALESCE(VALUES(shortcuts), user_preferences.shortcuts),
+    color_theme       = COALESCE(VALUES(color_theme), user_preferences.color_theme),
+    accent_color      = COALESCE(VALUES(accent_color), user_preferences.accent_color),
+    accent_text_color = COALESCE(VALUES(accent_text_color), user_preferences.accent_text_color),
+    start_view        = COALESCE(VALUES(start_view), user_preferences.start_view),
+    notify_mention    = COALESCE(VALUES(notify_mention), user_preferences.notify_mention),
+    notify_change     = COALESCE(VALUES(notify_change), user_preferences.notify_change),
+    brand_name        = COALESCE(VALUES(brand_name), user_preferences.brand_name),
+    brand_description = COALESCE(VALUES(brand_description), user_preferences.brand_description),
     updated_at        = VALUES(updated_at);
+
+-- name: ResetUserPreferenceColorTheme :exec
+-- Back to the workspace default (a PATCH with "").
+UPDATE user_preferences SET color_theme = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
+
+-- name: ResetUserPreferenceAccentColor :exec
+-- Back to the workspace default (a PATCH with "").
+UPDATE user_preferences SET accent_color = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
+
+-- name: ResetUserPreferenceAccentTextColor :exec
+-- Back to the workspace default (a PATCH with "").
+UPDATE user_preferences SET accent_text_color = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
+
+-- name: ResetUserPreferenceStartView :exec
+-- Back to the workspace default (a PATCH with "").
+UPDATE user_preferences SET start_view = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
+
+-- name: ResetUserPreferenceBrandName :exec
+-- Back to the workspace name (a PATCH with "").
+UPDATE user_preferences SET brand_name = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
+
+-- name: ResetUserPreferenceBrandDescription :exec
+-- Back to the workspace description (a PATCH with "").
+UPDATE user_preferences SET brand_description = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
+
+-- name: ResetUserPreferences :exec
+-- Settings -> Preferences "Reset to defaults": every preference back to its
+-- default, except shortcuts (reset on their own page) and the logo file.
+UPDATE user_preferences SET
+    theme = NULL, date_format = NULL, time_format = NULL, first_day_of_week = NULL, autosave = NULL,
+    note_text_size = NULL, syntax_theme = NULL, viewer_insights = NULL, silent_notifications = NULL,
+    toc_position = NULL, color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
+    start_view = NULL, notify_mention = NULL, notify_change = NULL, brand_name = NULL,
+    brand_description = NULL, updated_at = sqlc.arg(now)
+WHERE user_id = sqlc.arg(user_id);
+
+-- name: SetUserPreferenceBrandLogo :exec
+-- The user's personal logo (file name in <data>/branding; NULL = none).
+INSERT INTO user_preferences (user_id, brand_logo, updated_at)
+VALUES (sqlc.arg(user_id), sqlc.narg(brand_logo), sqlc.arg(now))
+ON DUPLICATE KEY UPDATE
+    brand_logo = VALUES(brand_logo),
+    updated_at = VALUES(updated_at);

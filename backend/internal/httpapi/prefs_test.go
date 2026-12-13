@@ -115,7 +115,8 @@ func TestPatchPreferences(t *testing.T) {
 func TestPatchPreferencesAllFields(t *testing.T) {
 	e, cookie := newPrefsEnv(t)
 	body := `{"theme":"dark","date_format":"YYYY-MM-DD","time_format":"12h","first_day_of_week":"sunday",` +
-		`"autosave":false,"note_text_size":20,"syntax_theme":"nord","viewer_insights":false,"silent_notifications":true,"toc_position":"left"}`
+		`"autosave":false,"note_text_size":20,"syntax_theme":"nord","viewer_insights":false,"silent_notifications":true,"toc_position":"left",` +
+		`"brand_name":"Mine","brand_description":"About"}`
 	rec := e.do(http.MethodPatch, "/api/v1/me/preferences", body, withCookie(cookie))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
@@ -123,7 +124,8 @@ func TestPatchPreferencesAllFields(t *testing.T) {
 	want := prefs.Preferences{
 		Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h", FirstDayOfWeek: "sunday",
 		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord", SilentNotifications: true, TocPosition: "left",
-		Shortcuts: map[string]string{},
+		Shortcuts: map[string]string{}, ColorTheme: "neutral", StartView: "home",
+		NotifyMention: "in_app", NotifyChange: "in_app", BrandName: "Mine", BrandDescription: "About",
 	}
 	if got := decodePrefs(t, rec.Body.Bytes()); !reflect.DeepEqual(got, want) {
 		t.Fatalf("PATCH response %+v, want %+v", got, want)

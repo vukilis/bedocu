@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { loadPreview, preloadEditor } from "@/features/editor/preload";
 import { VersionHistory } from "@/features/editor/VersionHistory";
+import { rememberLastNote } from "@/features/start-view/start-view";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { useMe } from "@/lib/api/auth";
@@ -101,6 +102,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const fontSize = prefs?.note_text_size ?? 16;
   const insights = prefs?.viewer_insights === true;
   useRecordView(doc.id, insights);
+  // The "last opened note" start view (per browser).
+  useEffect(() => rememberLastNote(doc.id), [doc.id]);
   // Other readers right now (shown to writers only; the server decides).
   const online = usePresence(doc.id, insights);
 

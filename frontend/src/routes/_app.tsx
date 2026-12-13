@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { AppSidebar } from "@/features/sidebar/AppSidebar";
 import { SidebarProvider } from "@/features/sidebar/sidebar-context";
+import { takeFirstLanding } from "@/features/start-view/start-view";
 import { ThemeSync } from "@/features/theme/theme-provider";
 import { TopNavSlotProvider } from "@/features/topnav/slot";
 import { TopNav } from "@/features/topnav/TopNav";
@@ -14,11 +15,14 @@ import { projectsQueryOptions } from "@/lib/api/projects";
  * context (`Route.useRouteContext().user`) or `useMe()`.
  */
 export const Route = createFileRoute("/_app")({
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, preload }) => {
     const user = await context.queryClient.ensureQueryData(meQueryOptions);
     if (!user) {
       throw redirect({ to: "/login", search: { redirect: location.href } });
     }
+    // The start view applies only when `/` is the first app page of a page
+    // load; landing anywhere else uses it up (see routes/_app/index.tsx).
+    if (!preload && location.pathname !== "/") takeFirstLanding();
     return { user };
   },
   // Start the shell's requests while the route chunks load; don't block on them.

@@ -1,7 +1,8 @@
 import { SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ariaCombo, formatCombo } from "@/lib/shortcuts";
 import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
+import { onOpenSearchRequest } from "./open-search";
 import { SearchPalette } from "./SearchPalette";
 
 /**
@@ -12,6 +13,7 @@ import { SearchPalette } from "./SearchPalette";
  */
 export function SearchButton() {
   const [open, setOpen] = useState(false);
+  useEffect(() => onOpenSearchRequest(() => setOpen(true)), []);
 
   const combo = useShortcuts().search;
   useShortcut(combo, (e) => {

@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo } from "react";
-import { Logo } from "@/components/logo";
+import { lazy, Suspense, useMemo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  useDocumentTitle,
+  useWorkspaceBranding,
+  WorkspaceLogo,
+} from "@/features/branding/branding";
 import { loadPreview } from "@/features/editor/preload";
-import { useTheme } from "@/features/theme/theme-provider";
+import { PublicThemeSync, useTheme } from "@/features/theme/theme-provider";
 import { isApiError } from "@/lib/api/client";
 import { publicAttachmentBase, publicShareQueryOptions } from "@/lib/api/shares";
 import { formatDateTime } from "@/lib/datetime";
@@ -45,17 +49,19 @@ function PublicSharePage() {
   const emojis = useMemo(() => new Map(Object.entries(emojiData ?? {})), [emojiData]);
 
   const title = doc.data?.title;
-  useEffect(() => {
-    document.title = title ? `${title} · BeDocu` : "BeDocu";
-  }, [title]);
+  const { name, logoUrl } = useWorkspaceBranding();
+  useDocumentTitle(title || undefined);
 
   return (
     <div className="flex h-svh flex-col bg-background">
+      <PublicThemeSync />
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
-        <Logo className="size-5" />
-        <h1 className="min-w-0 flex-1 truncate font-semibold text-sm">
-          {title ?? (doc.isPending ? "" : "bedocu")}
-        </h1>
+        <WorkspaceLogo logoUrl={logoUrl} className="size-5" />
+        <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-sm">{name}</span>
+        <span aria-hidden="true" className="text-muted-foreground text-sm">
+          /
+        </span>
+        <h1 className="min-w-0 flex-1 truncate font-semibold text-sm">{title ?? ""}</h1>
         <span className="text-muted-foreground text-xs">Read-only</span>
       </header>
       <main className="flex min-h-0 flex-1 flex-col">

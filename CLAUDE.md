@@ -5,11 +5,9 @@
 ## Claude Code specifics
 
 - `AGENTS.md` (imported above) is the single source of truth for stack, architecture and conventions. Update it there, not here, so other agents see the same rules.
-- Work through [TODO.md](TODO.md) in order. Tick `- [x]` items when done and add new work as one-line unchecked items under the right version. When a version is tagged, delete its ticked items and add one line under **Shipped** (details go in `CHANGELOG.md`).
-- Run commands inside the Nix dev shell: `nix develop -c <cmd>` if the shell isn't already active.
-- After editing SQL in `backend/internal/db/`, run `just gen` before building; never hand-edit `backend/internal/db/gen/`.
+- Work through [TODO.md](TODO.md) in order. Add new work as one-line unchecked items under the right version. As soon as every item of a version is ticked (implementation finished, `just lint` / `just test` and the browser check pass), delete its section and add one line under **Shipped** in the same session, without waiting for the tag (details go in `CHANGELOG.md`).
 - Verify UI changes in a browser (`just dev`, open http://localhost:5173) before reporting them done; type-checking alone does not prove a feature works.
-- Ask before: changing the stack, adding a heavy dependency (> ~50 KB gzipped on the frontend), changing the on-disk `notes/` layout, or editing a committed migration.
+- Ask before: changing the stack, adding a heavy dependency (> ~50 KB gzipped on the frontend), or changing the on-disk `notes/` layout.
 - The user writes in Serbian; reply in Serbian. Code, comments, commit messages and docs stay in English.
 
 ## HANDOFF.md (where the work stopped)

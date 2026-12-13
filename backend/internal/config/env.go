@@ -56,6 +56,7 @@ var envVars = []envVar{
 	{"BEDOCU_MAX_UPLOAD_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxUploadMB })},
 	{"BEDOCU_MAX_AVATAR_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxAvatarKB })},
 	{"BEDOCU_MAX_EMOJI_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxEmojiKB })},
+	{"BEDOCU_MAX_LOGO_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxLogoKB })},
 	{"BEDOCU_MAX_IMPORT_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxImportMB })},
 	{"BEDOCU_ALLOWED_TYPES", func(c *Config, v string) error { c.Uploads.AllowedTypes = splitList(v); return nil }},
 	{"BEDOCU_VERSION_INTERVAL", durationVar(func(c *Config) *time.Duration { return &c.Notes.VersionInterval })},
@@ -73,6 +74,10 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_NOTE_TEXT_SIZE", intVar(func(c *Config) *int { return &c.Defaults.NoteTextSize })},
 	{"BEDOCU_DEFAULT_SYNTAX_THEME", func(c *Config, v string) error { c.Defaults.SyntaxTheme = v; return nil }},
 	{"BEDOCU_DEFAULT_TOC_POSITION", func(c *Config, v string) error { c.Defaults.TocPosition = strings.ToLower(v); return nil }},
+	{"BEDOCU_DEFAULT_COLOR_THEME", func(c *Config, v string) error { c.Defaults.ColorTheme = strings.ToLower(v); return nil }},
+	{"BEDOCU_DEFAULT_START_VIEW", func(c *Config, v string) error { c.Defaults.StartView = strings.ToLower(v); return nil }},
+	{"BEDOCU_DEFAULT_NOTIFY_MENTION", func(c *Config, v string) error { c.Defaults.NotifyMention = strings.ToLower(v); return nil }},
+	{"BEDOCU_DEFAULT_NOTIFY_CHANGE", func(c *Config, v string) error { c.Defaults.NotifyChange = strings.ToLower(v); return nil }},
 
 	// Database. BEDOCU_DB_URL comes last: it overrides the parts it carries.
 	{"BEDOCU_DB_DRIVER", func(c *Config, v string) error { c.Database.Driver = strings.ToLower(v); return nil }},

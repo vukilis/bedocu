@@ -1,8 +1,8 @@
 # TODO — bedocu roadmap
 
 Open work, newest release first. Rules and decisions live in [AGENTS.md](AGENTS.md); what each release shipped is in [CHANGELOG.md](CHANGELOG.md).
-Legend: `- [ ]` open, `- [x]` done in the current unreleased version.
-When a version is tagged, delete its ticked items and add one line to Shipped; CHANGELOG.md has the details.
+Legend: `- [ ]` open, `- [x]` done.
+When every item of a version is done, delete its section and add one line to Shipped right away (don't wait for the tag); CHANGELOG.md has the details.
 Roadmap: one major release per track (see AGENTS.md → Deployment → Releases). Track 4 (editor & content) shipped inside v2 as v2.3.0.
 
 ## Shipped
@@ -21,8 +21,9 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v2.6.0**: sidebar section navigation on /settings and /admin (Archive, Attachments, About became Settings sections), Admin → Dashboard counts, customizable keyboard shortcuts.
 - **v3.0.0**: PostgreSQL and MariaDB next to SQLite (`migrate-db`, full-text search per engine, Postgres/MariaDB compose services, upgrade guide).
 - **v3.1.0**: MariaDB benchmarks on durable storage, one `GetDocument` less per save.
+- **v4.0.0**: workspace settings (API, admin-only), personal branding (logo, name, description), colour themes and accent colours with a contrast check, start view, recent changes, notification settings, About sponsor links.
 
-## v4.0.0 — Track 2: Authentication & access control
+## v5.0.0 — Track 2: Authentication & access control
 
 - [ ] Decide: email transport for codes and magic links — recommend SMTP from env; without SMTP those methods stay disabled
 - [ ] Decide: unique, verified `users.email` (optional today) and what happens to users without one
@@ -46,17 +47,6 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - [ ] Sign-up blacklist: blocked email domains/addresses and IPs for every self-sign-up path (OIDC auto-create, invites)
 - [ ] Content blacklist: blocked words/patterns in documents and comments; action reject or flag for an admin
 - [ ] Admin → Blacklist page; audit-log blocked attempts
-
-## v5.0.0 — Track 3: Workspace settings & branding
-
-- [ ] Migration `workspace_settings` (key/value, admin-only), exposed through `GET /api/v1/config`; audit every change (`settings`, old/new value in meta)
-- [ ] Settings → Appearance: workspace title, description, logo, default TOC position (`left` | `right` | `off`)
-- [ ] Editable logo and logo name: upload processed like avatars (no SVG unless sanitized), shown in sidebar, login page, public share page and favicon
-- [ ] More themes plus custom **Accent color** / **Accent text color** with a contrast check against light and dark
-- [ ] Themes as CSS variables only; keep the `/theme-init.js` bootstrap
-- [ ] Behavior → Start view (last opened note, a chosen project/document, search, recent changes); users can override it in preferences
-- [ ] Notification settings per user and kind (mentions, followed-note changes): in-app or email (v4 mailer), digest; workspace defaults in config
-- [ ] About page: sponsor links (GitHub Sponsors, Ko-fi `vukilis`, Buy Me a Coffee `vukilis`, PayPal `vuklekic`) as plain links, no third-party scripts
 
 ## v6.0.0 — Track 5: Live collaboration
 

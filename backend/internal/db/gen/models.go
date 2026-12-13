@@ -229,9 +229,25 @@ type UserPreference struct {
 	SilentNotifications *bool   `json:"silent_notifications"`
 	TocPosition         *string `json:"toc_position"`
 	Shortcuts           *string `json:"shortcuts"`
+	ColorTheme          *string `json:"color_theme"`
+	AccentColor         *string `json:"accent_color"`
+	AccentTextColor     *string `json:"accent_text_color"`
+	StartView           *string `json:"start_view"`
+	NotifyMention       *string `json:"notify_mention"`
+	NotifyChange        *string `json:"notify_change"`
+	BrandName           *string `json:"brand_name"`
+	BrandDescription    *string `json:"brand_description"`
+	BrandLogo           *string `json:"brand_logo"`
 }
 
 type UserRole struct {
 	UserID int64 `json:"user_id"`
 	RoleID int64 `json:"role_id"`
+}
+
+type WorkspaceSetting struct {
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	UpdatedBy *int64 `json:"updated_by"`
+	UpdatedAt int64  `json:"updated_at"`
 }

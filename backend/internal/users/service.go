@@ -95,8 +95,11 @@ type Config struct {
 	Avatars *AvatarStore
 	// MaxAvatarBytes is the upload limit for avatars (uploads.max_avatar_kb).
 	MaxAvatarBytes int64
-	Logger         *slog.Logger     // nil: slog.Default()
-	Now            func() time.Time // nil: time.Now
+	// RemoveBrandLogo deletes a personal logo file (user_preferences.
+	// brand_logo) after its user is deleted; nil = leave it.
+	RemoveBrandLogo func(name string)
+	Logger          *slog.Logger     // nil: slog.Default()
+	Now             func() time.Time // nil: time.Now
 }
 
 // Service implements user management.
@@ -107,6 +110,7 @@ type Service struct {
 	minPw     int
 	avatars   *AvatarStore
 	maxAvatar int64
+	rmLogo    func(name string)
 	logger    *slog.Logger
 	now       func() time.Time
 }
@@ -115,7 +119,7 @@ type Service struct {
 func NewService(c Config) *Service {
 	s := &Service{
 		db: c.DB, hasher: c.Hasher, notes: c.Notes, minPw: c.PasswordMinLength,
-		avatars: c.Avatars, maxAvatar: c.MaxAvatarBytes, logger: c.Logger, now: c.Now,
+		avatars: c.Avatars, maxAvatar: c.MaxAvatarBytes, rmLogo: c.RemoveBrandLogo, logger: c.Logger, now: c.Now,
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -467,7 +471,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id int64) (DeleteResult, 
 
 func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error) {
 	var res DeleteResult
-	var avatar string
+	var avatar, logo string
 	err := s.notes.WithProjectLock(func() error {
 		return s.db.WithTx(ctx, func(q gen.Querier) error {
 			u, err := requireUser(ctx, q, id)
@@ -475,6 +479,12 @@ func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error
 				return err
 			}
 			avatar = u.AvatarPath
+			switch p, err := q.GetUserPreferences(ctx, id); {
+			case err == nil && p.BrandLogo != nil:
+				logo = *p.BrandLogo
+			case err != nil && !errors.Is(err, sql.ErrNoRows):
+				return fmt.Errorf("read preferences: %w", err)
+			}
 			if err := guardLastAdmin(ctx, q, id); err != nil {
 				return err
 			}
@@ -504,6 +514,9 @@ func (s *Service) deleteUser(ctx context.Context, id int64) (DeleteResult, error
 		return DeleteResult{}, fmt.Errorf("users: delete: %w", err)
 	}
 	s.removeAvatarFile(ctx, avatar)
+	if logo != "" && s.rmLogo != nil {
+		s.rmLogo(logo)
+	}
 	return res, nil
 }
 

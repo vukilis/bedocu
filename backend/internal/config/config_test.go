@@ -114,6 +114,11 @@ defaults:
 				"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "Sunday",
 				"BEDOCU_DEFAULT_TOC_POSITION":      "Left",
 				"BEDOCU_MAX_EMOJI_KB":              "64",
+				"BEDOCU_MAX_LOGO_KB":               "512",
+				"BEDOCU_DEFAULT_COLOR_THEME":       "Ocean",
+				"BEDOCU_DEFAULT_START_VIEW":        "project:4",
+				"BEDOCU_DEFAULT_NOTIFY_MENTION":    "off",
+				"BEDOCU_DEFAULT_NOTIFY_CHANGE":     "IN_APP",
 				"BEDOCU_NOTES_DIR":                 "/srv/notes",
 				"BEDOCU_DATA_DIR":                  "/srv/data",
 				"BEDOCU_PUBLIC_RATE_LIMIT_PER_MIN": "30",
@@ -148,6 +153,10 @@ defaults:
 				}
 				if c.Admin != (Admin{Username: "root", Password: "a-long-enough-password", Email: "root@example.com"}) {
 					t.Errorf("admin = %+v", c.Admin)
+				}
+				if c.Uploads.MaxLogoBytes() != 512<<10 || c.Defaults.ColorTheme != "ocean" || c.Defaults.StartView != "project:4" ||
+					c.Defaults.NotifyMention != "off" || c.Defaults.NotifyChange != "in_app" {
+					t.Errorf("v4 defaults = %+v, logo %d", c.Defaults, c.Uploads.MaxLogoKB)
 				}
 				if c.Defaults.TocPosition != "left" || c.Uploads.MaxEmojiBytes() != 64<<10 {
 					t.Errorf("toc/emoji = %q %d", c.Defaults.TocPosition, c.Uploads.MaxEmojiKB)
@@ -232,6 +241,11 @@ func TestLoadErrors(t *testing.T) {
 		{name: "unknown syntax theme", env: map[string]string{"BEDOCU_DEFAULT_SYNTAX_THEME": "neon"}, want: []string{"defaults.syntax_theme"}},
 		{name: "unknown toc position", env: map[string]string{"BEDOCU_DEFAULT_TOC_POSITION": "top"}, want: []string{"defaults.toc_position"}},
 		{name: "zero emoji limit", env: map[string]string{"BEDOCU_MAX_EMOJI_KB": "0"}, want: []string{"uploads.max_emoji_kb"}},
+		{name: "zero logo limit", env: map[string]string{"BEDOCU_MAX_LOGO_KB": "0"}, want: []string{"uploads.max_logo_kb"}},
+		{name: "unknown color theme", env: map[string]string{"BEDOCU_DEFAULT_COLOR_THEME": "neon"}, want: []string{"defaults.color_theme"}},
+		{name: "bad start view", env: map[string]string{"BEDOCU_DEFAULT_START_VIEW": "project:"}, want: []string{"defaults.start_view"}},
+		{name: "bad notify mode", env: map[string]string{"BEDOCU_DEFAULT_NOTIFY_MENTION": "email"}, want: []string{"defaults.notify_mention"}},
+		{name: "bad notify change", env: map[string]string{"BEDOCU_DEFAULT_NOTIFY_CHANGE": "digest"}, want: []string{"defaults.notify_change"}},
 		{name: "bad time format", env: map[string]string{"BEDOCU_DEFAULT_TIME_FORMAT": "13h"}, want: []string{"time_format"}},
 		{name: "bad first day", env: map[string]string{"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "friday"}, want: []string{"first_day_of_week"}},
 		{name: "bad date format", env: map[string]string{"BEDOCU_DEFAULT_DATE_FORMAT": "YY"}, want: []string{"date_format"}},
@@ -295,5 +309,22 @@ func TestHelpers(t *testing.T) {
 	}
 	if got := c.Uploads.MaxUploadBytes(); got != 25<<20 {
 		t.Errorf("MaxUploadBytes = %d", got)
+	}
+}
+
+func TestValidStartView(t *testing.T) {
+	for v, want := range map[string]bool{
+		"home": true, "last": true, "search": true, "recent": true, "project:1": true, "document:12345": true,
+		"": false, "Home": false, "project:": false, "project:0": false, "project:01": false, "project:-1": false,
+		"document:1a": false, "folder:1": false, "project:1234567890123456789": false,
+	} {
+		if got := ValidStartView(v); got != want {
+			t.Errorf("ValidStartView(%q) = %v, want %v", v, got, want)
+		}
+	}
+	for v, want := range map[string]bool{"#a1b2c3": true, "#A1B2C3": false, "#abc": false, "a1b2c3d": false, "": false, "#gggggg": false} {
+		if got := ValidColor(v); got != want {
+			t.Errorf("ValidColor(%q) = %v, want %v", v, got, want)
+		}
 	}
 }

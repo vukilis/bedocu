@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from "lucide-react";
+import { CoffeeIcon, ExternalLinkIcon, HandHeartIcon, HeartIcon, WalletIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,6 +17,14 @@ const LINKS = [
   { label: "Report an issue", href: `${REPO_URL}/issues` },
   { label: "Releases", href: `${REPO_URL}/releases` },
   { label: "Package", href: `${REPO_URL}/pkgs/container/bedocu` },
+] as const;
+
+// Plain links only: no third-party scripts, buttons or images (AGENTS.md v4.0.0).
+const SPONSORS = [
+  { label: "GitHub Sponsors", href: `https://github.com/sponsors/${AUTHOR}`, icon: HeartIcon },
+  { label: "Ko-fi", href: "https://ko-fi.com/vukilis", icon: CoffeeIcon },
+  { label: "Buy Me a Coffee", href: "https://buymeacoffee.com/vukilis", icon: HandHeartIcon },
+  { label: "PayPal", href: "https://paypal.me/vuklekic", icon: WalletIcon },
 ] as const;
 
 /** App description, version and build of the running server, and project links. */
@@ -107,6 +115,29 @@ export function AboutPage() {
           </li>
         ))}
       </ul>
+
+      <section aria-labelledby="about-support" className="flex flex-col gap-2">
+        <h3 id="about-support" className="font-semibold text-base">
+          Support BeDocu
+        </h3>
+        <p className="text-muted-foreground text-sm">
+          BeDocu is free and open source. If it helps you, you can support its development.
+        </p>
+        <ul className="flex flex-wrap gap-2">
+          {SPONSORS.map((s) => (
+            <li key={s.href}>
+              <a
+                href={s.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <s.icon className="size-4" aria-hidden="true" /> {s.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

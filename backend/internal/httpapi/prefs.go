@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/workspace"
 )
 
 // PreferencesPatch is the body of PATCH /api/v1/me/preferences: every
@@ -20,6 +21,7 @@ type PreferencesPatch = prefs.Patch
 func registerPrefsRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/me/preferences", handleGetPrefs(d))
 	api.HandleFunc("PATCH /api/v1/me/preferences", handlePatchPrefs(d))
+	api.HandleFunc("DELETE /api/v1/me/preferences", handleResetPrefs(d))
 }
 
 // handleGetPrefs returns the user's effective preferences (row over defaults).
@@ -56,7 +58,7 @@ func handlePatchPrefs(d Deps) http.HandlerFunc {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "nothing to update")
 			return
 		}
-		p, changed, err := d.Prefs.Update(r.Context(), u.ID, req)
+		before, p, changed, err := d.Prefs.UpdateDiff(r.Context(), u.ID, req)
 		var inv *prefs.InvalidError
 		switch {
 		case err == nil:
@@ -68,19 +70,74 @@ func handlePatchPrefs(d Deps) http.HandlerFunc {
 			WriteError(w, http.StatusInternalServerError, CodeInternal, "internal error")
 			return
 		}
-		if d.Insights != nil && !p.ViewerInsights {
-			d.Insights.LeaveAll(u.ID) // opted out: no longer shown as online
+		prefsSideEffects(d, r, u.ID, p, changed)
+		// Personal branding is logged per key with its values (like the
+		// workspace settings); everything else as one list of names.
+		brand := map[string][2]string{
+			"brand_name":        {before.BrandName, p.BrandName},
+			"brand_description": {before.BrandDescription, p.BrandDescription},
 		}
-		if d.Notify != nil && slices.Contains(changed, "silent_notifications") {
-			// What arrived while silent stays quiet once the badge is back.
-			if err := d.Notify.MarkSeen(r.Context(), u.ID); err != nil {
-				d.Logger.ErrorContext(r.Context(), "mark notifications seen", "err", err)
+		changed = slices.DeleteFunc(changed, func(name string) bool {
+			v, ok := brand[name]
+			if ok {
+				record(d, r, audit.Entry{
+					Category: audit.CatSettings, Action: "brand_update", TargetType: "user", TargetID: audit.ID(u.ID),
+					Meta: map[string]any{"key": name, "old": truncAudit(v[0]), "new": truncAudit(v[1])},
+				})
 			}
-		}
+			return ok
+		})
 		if len(changed) > 0 {
 			record(d, r, audit.Entry{Category: audit.CatSettings, Action: "preferences_update", Meta: map[string]any{"changed": changed}})
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, p)
+	}
+}
+
+// handleResetPrefs is DELETE /api/v1/me/preferences: every preference of
+// the Preferences page back to its default, the personal logo removed;
+// keyboard shortcuts stay. Answers the effective set.
+func handleResetPrefs(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFromContext(r.Context())
+		_, p, changed, err := d.Prefs.Reset(r.Context(), u.ID)
+		if err != nil {
+			internalError(w, r, d, "reset preferences", err)
+			return
+		}
+		if d.Workspace != nil {
+			switch err := d.Workspace.DeleteUserLogo(r.Context(), u.ID); {
+			case err == nil:
+				changed = append(changed, "brand_logo")
+			case errors.Is(err, workspace.ErrNoLogo):
+			default:
+				internalError(w, r, d, "reset preferences: delete user logo", err)
+				return
+			}
+			if p, err = d.Prefs.Get(r.Context(), u.ID); err != nil {
+				internalError(w, r, d, "get preferences", err)
+				return
+			}
+		}
+		prefsSideEffects(d, r, u.ID, p, changed)
+		if len(changed) > 0 {
+			record(d, r, audit.Entry{Category: audit.CatSettings, Action: "preferences_reset", Meta: map[string]any{"changed": changed}})
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, p)
+	}
+}
+
+// prefsSideEffects follows a preferences change (PATCH or reset).
+func prefsSideEffects(d Deps, r *http.Request, userID int64, p prefs.Preferences, changed []string) {
+	if d.Insights != nil && !p.ViewerInsights {
+		d.Insights.LeaveAll(userID) // opted out: no longer shown as online
+	}
+	if d.Notify != nil && slices.Contains(changed, "silent_notifications") {
+		// What arrived while silent stays quiet once the badge is back.
+		if err := d.Notify.MarkSeen(r.Context(), userID); err != nil {
+			d.Logger.ErrorContext(r.Context(), "mark notifications seen", "err", err)
+		}
 	}
 }

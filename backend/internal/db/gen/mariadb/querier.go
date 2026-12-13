@@ -51,6 +51,8 @@ type Querier interface {
 	// unread change notification per note: the new row replaces the old one
 	// (DeleteStaleChangeNotifications) and stays seen while the edits continue
 	// within gap ms of the last one, so autosaves don't re-light the bell.
+	// Subscribers whose notify_change preference is 'off' are skipped (NULL:
+	// notify_default_on, 1 = in_app).
 	CreateChangeNotifications(ctx context.Context, arg CreateChangeNotificationsParams) error
 	// MariaDB has no RETURNING here: the adapter's CreateCollection reads the row
 	// back with GetCollection.
@@ -72,7 +74,9 @@ type Querier interface {
 	// its note is active and the user can still read it (at its location, permissions.sql).
 	// Notifies user_id that actor_id mentioned them in document_id, if the user
 	// is active and can read the note at its location, and has no unread mention
-	// notification for the note yet (autosaves must not stack them).
+	// notification for the note yet (autosaves must not stack them). Users whose
+	// notify_mention preference is 'off' are skipped (NULL: notify_default_on,
+	// 1 = in_app).
 	CreateMentionNotification(ctx context.Context, arg CreateMentionNotificationParams) (int64, error)
 	// Projects. Access checks live in permissions.sql / internal/rbac.
 	// MariaDB has no RETURNING here: the adapter's CreateProject reads the row
@@ -138,6 +142,7 @@ type Querier interface {
 	DeleteUserSessions(ctx context.Context, userID int64) (int64, error)
 	// Revoke every session of a user except keep_id (0 = revoke all).
 	DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) (int64, error)
+	DeleteWorkspaceSetting(ctx context.Context, setting string) error
 	DisableUser(ctx context.Context, arg DisableUserParams) (int64, error)
 	DocumentPathTaken(ctx context.Context, path string) (bool, error)
 	// collection_key: the collection id, 0 = the project root (index documents_location_slug).
@@ -303,6 +308,10 @@ type Querier interface {
 	// (ANY >= 2): the candidate set of search; the per-note rule is applied by
 	// the search query itself.
 	ListReadableProjectIDs(ctx context.Context, arg ListReadableProjectIDsParams) ([]int64, error)
+	// Recent changes (v4.0.0): active notes in the projects the user can view
+	// (visible set, permissions.sql), newest updated_at first (index
+	// documents_updated). project_id 0 = every visible project.
+	ListRecentDocuments(ctx context.Context, arg ListRecentDocumentsParams) ([]ListRecentDocumentsRow, error)
 	// Startup reconcile (internal/notes/reconcile.go).
 	// Every document row with what reconcile compares against the walk: the
 	// path, the location (to repair a row whose collection_id/folder disagrees
@@ -335,6 +344,10 @@ type Querier interface {
 	// (0 = all) restricts it to one project. Sorted owned first, then by name
 	// (NOCASE column collation).
 	ListVisibleProjects(ctx context.Context, arg ListVisibleProjectsParams) ([]ListVisibleProjectsRow, error)
+	// Workspace settings (migration 00003): one row per key; a missing key means
+	// the config default. internal/workspace caches them in memory. `key` is a
+	// reserved word in MariaDB.
+	ListWorkspaceSettings(ctx context.Context) ([]WorkspaceSetting, error)
 	// Opening the note marks its notifications read.
 	MarkDocumentNotificationsRead(ctx context.Context, arg MarkDocumentNotificationsReadParams) error
 	// Marks one notification (id) or all of them (id = 0) read. Seen is separate:
@@ -423,6 +436,21 @@ type Querier interface {
 	// After a project directory rename: rewrite document paths that start with
 	// old_prefix (e.g. "ideas/" or ".archive/ideas/").
 	ReplaceProjectPathPrefix(ctx context.Context, arg ReplaceProjectPathPrefixParams) error
+	// Back to the workspace default (a PATCH with "").
+	ResetUserPreferenceAccentColor(ctx context.Context, arg ResetUserPreferenceAccentColorParams) error
+	// Back to the workspace default (a PATCH with "").
+	ResetUserPreferenceAccentTextColor(ctx context.Context, arg ResetUserPreferenceAccentTextColorParams) error
+	// Back to the workspace description (a PATCH with "").
+	ResetUserPreferenceBrandDescription(ctx context.Context, arg ResetUserPreferenceBrandDescriptionParams) error
+	// Back to the workspace name (a PATCH with "").
+	ResetUserPreferenceBrandName(ctx context.Context, arg ResetUserPreferenceBrandNameParams) error
+	// Back to the workspace default (a PATCH with "").
+	ResetUserPreferenceColorTheme(ctx context.Context, arg ResetUserPreferenceColorThemeParams) error
+	// Back to the workspace default (a PATCH with "").
+	ResetUserPreferenceStartView(ctx context.Context, arg ResetUserPreferenceStartViewParams) error
+	// Settings -> Preferences "Reset to defaults": every preference back to its
+	// default, except shortcuts (reset on their own page) and the logo file.
+	ResetUserPreferences(ctx context.Context, arg ResetUserPreferencesParams) error
 	// Readable /docs/... links: where a notes/-relative path points now.
 	// The active document at path: the one there now wins, else the last one that
 	// left it (document_paths, filled by the documents_path_history trigger).
@@ -463,6 +491,9 @@ type Querier interface {
 	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error
 	// A real password change (reset-admin, settings): bumps password_changed_at.
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
+	// The user's personal logo (file name in <data>/branding; NULL = none).
+	SetUserPreferenceBrandLogo(ctx context.Context, arg SetUserPreferenceBrandLogoParams) error
+	SetWorkspaceSetting(ctx context.Context, arg SetWorkspaceSettingParams) error
 	// Note subscriptions (migration 00013).
 	SubscribeDocument(ctx context.Context, arg SubscribeDocumentParams) error
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.

@@ -91,6 +91,18 @@ export type Theme = "light" | "dark" | "system";
 
 export type TocPosition = "right" | "left" | "off";
 
+/** Colour theme (palette); light/dark stays `theme`. Go: config.ColorThemes. */
+export type ColorTheme = "neutral" | "slate" | "ocean" | "forest" | "rose" | "amber" | "violet";
+
+/**
+ * What `/` opens (v4.0.0): "home" | "last" | "search" | "recent" |
+ * `project:<id>` | `document:<id>`.
+ */
+export type StartView = string;
+
+/** Delivery of one notification kind; digest and email come later ("Soon" in the UI). */
+export type NotifyMode = "in_app" | "off";
+
 /** GET /api/v1/me/preferences: effective preferences, user values over server defaults (Go: prefs.Preferences). */
 export interface Preferences {
   theme: Theme;
@@ -113,10 +125,60 @@ export interface Preferences {
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.
    */
   shortcuts: Record<string, string>;
+  /** Effective colour theme (user override, else workspace default). */
+  color_theme: ColorTheme;
+  /** "#rrggbb"; "" = the palette's own. PATCH "" resets to the workspace default. */
+  accent_color: string;
+  /** "#rrggbb"; "" = the palette's own. PATCH "" resets to the workspace default. */
+  accent_text_color: string;
+  /** PATCH "" resets to the workspace default. */
+  start_view: StartView;
+  notify_mention: NotifyMode;
+  notify_change: NotifyMode;
+  /** Effective name (the user's, else the workspace's), ≤ 64 runes. PATCH "" resets. */
+  brand_name: string;
+  /** Effective description, ≤ 280 runes, shown on Home. PATCH "" resets. */
+  brand_description: string;
+  /** The user's logo, else the workspace logo, else null (built-in). Carries ?v=. Read-only. */
+  brand_logo_url: string | null;
 }
 
-/** PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept. */
-export type PreferencesPatch = Partial<Preferences>;
+/** GET /api/v1/branding (no session): what the login and public share pages show. */
+export interface Branding {
+  name: string;
+  description: string;
+  /** null = the built-in logo. Carries ?v=. */
+  logo_url: string | null;
+  color_theme: ColorTheme;
+  accent_color: string;
+  accent_text_color: string;
+}
+
+/** Effective workspace settings (GET /config `workspace`, PATCH /admin/workspace answer). */
+export interface WorkspaceSettings extends Branding {
+  toc_position: TocPosition;
+  start_view: StartView;
+}
+
+/** PATCH /api/v1/admin/workspace body; "" deletes the key (back to the config default). */
+export type WorkspacePatch = Partial<
+  Omit<WorkspaceSettings, "logo_url" | "color_theme" | "toc_position">
+> & { color_theme?: ColorTheme | ""; toc_position?: TocPosition | "" };
+
+/** GET /api/v1/documents/recent row: a search hit without snippet. */
+export interface RecentDocument extends Omit<SearchHit, "snippet"> {
+  /** null = deleted user. */
+  updated_by: UserRef | null;
+}
+
+/**
+ * PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept;
+ * "" for color_theme, accent_color, accent_text_color or start_view resets to
+ * the workspace default.
+ */
+export type PreferencesPatch = Partial<Omit<Preferences, "color_theme" | "brand_logo_url">> & {
+  color_theme?: ColorTheme | "";
+};
 
 /** POST /api/v1/auth/login body (Go: httpapi.LoginRequest). */
 export interface LoginRequest {
@@ -497,6 +559,10 @@ export interface ClientConfig {
   archive_retention_days: number;
   /** Size limit of a custom emoji upload (Admin → Emojis). */
   max_emoji_kb: number;
+  /** Size limit of a workspace logo upload (admins). */
+  max_logo_kb: number;
+  /** Effective workspace settings (v4.0.0). */
+  workspace: WorkspaceSettings;
 }
 
 /** What a backup import does with a note that already exists at the same path. */

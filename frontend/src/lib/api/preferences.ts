@@ -22,3 +22,37 @@ export function useUpdatePreferences() {
     onSuccess: (prefs) => qc.setQueryData(queryKeys.preferences, prefs),
   });
 }
+
+/**
+ * Resets every preference of Settings → Preferences to its default and
+ * removes the personal logo (DELETE /me/preferences); shortcuts stay.
+ */
+export function useResetPreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<Preferences>("me/preferences"),
+    onSuccess: (prefs) => qc.setQueryData(queryKeys.preferences, prefs),
+  });
+}
+
+/** Uploads the user's personal logo (POST /me/logo); answers the new preferences. */
+export function useUploadMyLogo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api.post<Preferences>("me/logo", form);
+    },
+    onSuccess: (prefs) => qc.setQueryData(queryKeys.preferences, prefs),
+  });
+}
+
+/** Removes the user's personal logo (back to the workspace logo). */
+export function useDeleteMyLogo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<void>("me/logo"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.preferences }),
+  });
+}

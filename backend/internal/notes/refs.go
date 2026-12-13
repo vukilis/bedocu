@@ -213,9 +213,10 @@ func mentionedUsers(ctx context.Context, q gen.Querier, content string) (map[int
 // syncRefs replaces document docID's link rows and mentions with those of
 // content (the note lives in dir). With actor set, newly mentioned users
 // other than the actor are notified; mentions that went away drop their
-// unread notifications either way. Call it in the transaction that writes
-// the document row.
-func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content string, actor *int64, now int64) error {
+// unread notifications either way. notifyDefaultOn is 1 when the config
+// default of notify_mention is in_app (a user's own preference wins). Call
+// it in the transaction that writes the document row.
+func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content string, actor *int64, now, notifyDefaultOn int64) error {
 	if err := q.DeleteDocumentLinks(ctx, docID); err != nil {
 		return fmt.Errorf("sync links: %w", err)
 	}
@@ -252,7 +253,7 @@ func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content stri
 			continue
 		}
 		if _, err := q.CreateMentionNotification(ctx, gen.CreateMentionNotificationParams{
-			ActorID: actor, Now: now, UserID: uid, DocumentID: docID,
+			ActorID: actor, Now: now, UserID: uid, DocumentID: docID, NotifyDefaultOn: notifyDefaultOn,
 		}); err != nil {
 			return fmt.Errorf("notify mention: %w", err)
 		}
@@ -359,7 +360,7 @@ func (s *Service) syncPendingRefs(ctx context.Context) (int, error) {
 						content = string(b)
 					}
 				}
-				if err := syncRefs(ctx, q, r.DocumentID, noteDir(r.Path), content, nil, now); err != nil {
+				if err := syncRefs(ctx, q, r.DocumentID, noteDir(r.Path), content, nil, now, 1); err != nil {
 					return err
 				}
 				n++

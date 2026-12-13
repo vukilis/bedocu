@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { ChevronDownIcon, FolderPlusIcon, LayoutTemplateIcon, PlusIcon } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
-import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,6 +10,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { WorkspaceLogo } from "@/features/branding/branding";
+import { useMyBranding } from "@/features/branding/my-branding";
 import { useActiveDocumentId } from "@/features/documents/links";
 import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
 import { NewFromTemplateDialog } from "@/features/templates/lazy";
@@ -89,14 +90,15 @@ function SidebarBody() {
 }
 
 function SidebarHeader({ children }: { children?: ReactNode }) {
+  const { name, logoUrl } = useMyBranding();
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
       <Link
         to="/"
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
       >
-        <Logo />
-        <span className="truncate">BeDocu</span>
+        <WorkspaceLogo logoUrl={logoUrl} />
+        <span className="truncate">{name}</span>
       </Link>
       {children}
     </div>

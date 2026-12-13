@@ -16,7 +16,7 @@ import (
 // its concurrency cap) and the notes service's project lock (ownership
 // transfer on user delete). The returned close func releases the avatars
 // directory handle.
-func newUsersService(cfg *config.Config, database *db.DB, authSvc *auth.Service, notesSvc *notes.Service, logger *slog.Logger) (*users.Service, func() error, error) {
+func newUsersService(cfg *config.Config, database *db.DB, authSvc *auth.Service, notesSvc *notes.Service, removeLogo func(string), logger *slog.Logger) (*users.Service, func() error, error) {
 	avatars, err := users.OpenAvatarStore(cfg.AvatarsDir())
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w (check ownership/permissions of %s)", err, cfg.Paths.Data)
@@ -28,6 +28,7 @@ func newUsersService(cfg *config.Config, database *db.DB, authSvc *auth.Service,
 		PasswordMinLength: cfg.Auth.PasswordMinLength,
 		Avatars:           avatars,
 		MaxAvatarBytes:    cfg.Uploads.MaxAvatarBytes(),
+		RemoveBrandLogo:   removeLogo,
 		Logger:            logger,
 	})
 	return svc, avatars.Close, nil

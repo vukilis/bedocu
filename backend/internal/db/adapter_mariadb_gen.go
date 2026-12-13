@@ -221,6 +221,10 @@ func (a mariadbQuerier) DeleteUserSessionsExcept(ctx context.Context, arg gen.De
 	return a.q.DeleteUserSessionsExcept(ctx, mariadb.DeleteUserSessionsExceptParams(arg))
 }
 
+func (a mariadbQuerier) DeleteWorkspaceSetting(ctx context.Context, setting string) error {
+	return a.q.DeleteWorkspaceSetting(ctx, setting)
+}
+
 func (a mariadbQuerier) DisableUser(ctx context.Context, arg gen.DisableUserParams) (int64, error) {
 	return a.q.DisableUser(ctx, mariadb.DisableUserParams(arg))
 }
@@ -693,6 +697,18 @@ func (a mariadbQuerier) ListReadableProjectIDs(ctx context.Context, arg gen.List
 	return a.q.ListReadableProjectIDs(ctx, mariadb.ListReadableProjectIDsParams(arg))
 }
 
+func (a mariadbQuerier) ListRecentDocuments(ctx context.Context, arg gen.ListRecentDocumentsParams) ([]gen.ListRecentDocumentsRow, error) {
+	r, err := a.q.ListRecentDocuments(ctx, mariadb.ListRecentDocumentsParams(arg))
+	var out []gen.ListRecentDocumentsRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListReconcileDocuments(ctx context.Context) ([]gen.ListReconcileDocumentsRow, error) {
 	r, err := a.q.ListReconcileDocuments(ctx)
 	var out []gen.ListReconcileDocumentsRow
@@ -809,6 +825,18 @@ func (a mariadbQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVis
 	return out, err
 }
 
+func (a mariadbQuerier) ListWorkspaceSettings(ctx context.Context) ([]gen.WorkspaceSetting, error) {
+	r, err := a.q.ListWorkspaceSettings(ctx)
+	var out []gen.WorkspaceSetting
+	if r != nil {
+		out = make([]gen.WorkspaceSetting, len(r))
+		for i := range r {
+			out[i] = gen.WorkspaceSetting(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) MarkDocumentNotificationsRead(ctx context.Context, arg gen.MarkDocumentNotificationsReadParams) error {
 	return a.q.MarkDocumentNotificationsRead(ctx, mariadb.MarkDocumentNotificationsReadParams(arg))
 }
@@ -886,6 +914,34 @@ func (a mariadbQuerier) ReplaceProjectPathPrefix(ctx context.Context, arg gen.Re
 	return a.q.ReplaceProjectPathPrefix(ctx, mariadb.ReplaceProjectPathPrefixParams(arg))
 }
 
+func (a mariadbQuerier) ResetUserPreferenceAccentColor(ctx context.Context, arg gen.ResetUserPreferenceAccentColorParams) error {
+	return a.q.ResetUserPreferenceAccentColor(ctx, mariadb.ResetUserPreferenceAccentColorParams(arg))
+}
+
+func (a mariadbQuerier) ResetUserPreferenceAccentTextColor(ctx context.Context, arg gen.ResetUserPreferenceAccentTextColorParams) error {
+	return a.q.ResetUserPreferenceAccentTextColor(ctx, mariadb.ResetUserPreferenceAccentTextColorParams(arg))
+}
+
+func (a mariadbQuerier) ResetUserPreferenceBrandDescription(ctx context.Context, arg gen.ResetUserPreferenceBrandDescriptionParams) error {
+	return a.q.ResetUserPreferenceBrandDescription(ctx, mariadb.ResetUserPreferenceBrandDescriptionParams(arg))
+}
+
+func (a mariadbQuerier) ResetUserPreferenceBrandName(ctx context.Context, arg gen.ResetUserPreferenceBrandNameParams) error {
+	return a.q.ResetUserPreferenceBrandName(ctx, mariadb.ResetUserPreferenceBrandNameParams(arg))
+}
+
+func (a mariadbQuerier) ResetUserPreferenceColorTheme(ctx context.Context, arg gen.ResetUserPreferenceColorThemeParams) error {
+	return a.q.ResetUserPreferenceColorTheme(ctx, mariadb.ResetUserPreferenceColorThemeParams(arg))
+}
+
+func (a mariadbQuerier) ResetUserPreferenceStartView(ctx context.Context, arg gen.ResetUserPreferenceStartViewParams) error {
+	return a.q.ResetUserPreferenceStartView(ctx, mariadb.ResetUserPreferenceStartViewParams(arg))
+}
+
+func (a mariadbQuerier) ResetUserPreferences(ctx context.Context, arg gen.ResetUserPreferencesParams) error {
+	return a.q.ResetUserPreferences(ctx, mariadb.ResetUserPreferencesParams(arg))
+}
+
 func (a mariadbQuerier) ResolveDocumentPath(ctx context.Context, path string) (gen.ResolveDocumentPathRow, error) {
 	r, err := a.q.ResolveDocumentPath(ctx, path)
 	return gen.ResolveDocumentPathRow(r), err
@@ -949,6 +1005,14 @@ func (a mariadbQuerier) SetUserAvatar(ctx context.Context, arg gen.SetUserAvatar
 
 func (a mariadbQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, mariadb.SetUserPasswordParams(arg))
+}
+
+func (a mariadbQuerier) SetUserPreferenceBrandLogo(ctx context.Context, arg gen.SetUserPreferenceBrandLogoParams) error {
+	return a.q.SetUserPreferenceBrandLogo(ctx, mariadb.SetUserPreferenceBrandLogoParams(arg))
+}
+
+func (a mariadbQuerier) SetWorkspaceSetting(ctx context.Context, arg gen.SetWorkspaceSettingParams) error {
+	return a.q.SetWorkspaceSetting(ctx, mariadb.SetWorkspaceSettingParams(arg))
 }
 
 func (a mariadbQuerier) SubscribeDocument(ctx context.Context, arg gen.SubscribeDocumentParams) error {

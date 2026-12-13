@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { applyBranding, DEFAULT_WORKSPACE_NAME } from "@/features/theme/appearance";
 import { isTheme } from "@/features/theme/theme";
 import { useThemePreference } from "@/features/theme/theme-provider";
 import { useLogout } from "@/lib/api/auth";
@@ -102,7 +103,11 @@ export function UserMenu({ user }: { user: User }) {
           disabled={logout.isPending}
           onSelect={() =>
             logout.mutate(undefined, {
-              onSettled: () => navigate({ to: "/login", search: {}, replace: true }),
+              onSettled: () => {
+                // Forget the personal branding; the login page shows the workspace's.
+                applyBranding({ name: DEFAULT_WORKSPACE_NAME, logoUrl: null });
+                navigate({ to: "/login", search: {}, replace: true });
+              },
             })
           }
         >

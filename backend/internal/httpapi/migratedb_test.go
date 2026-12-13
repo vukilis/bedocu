@@ -29,6 +29,7 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/users"
+	"github.com/vukilis/bedocu/internal/workspace"
 )
 
 // fullEnv is the whole router (every service) over database d and
@@ -71,6 +72,11 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = em.Close() })
+	ws, err := workspace.Open(ctx, workspace.Config{DB: d, Dir: filepath.Join(dir, "data", workspace.DirName), Defaults: config.Default().Defaults})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.Close() })
 	auditLog := audit.New(d, audit.Options{Logger: logger, FlushInterval: time.Hour})
 	t.Cleanup(func() { _ = auditLog.Close(context.Background()) })
 	cfg := config.Default()
@@ -80,17 +86,20 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 	defaults := cfg.Defaults
 	defaults.ViewerInsights = true
 
+	ps := prefs.NewService(d, defaults)
+	ps.SetWorkspace(ws.PrefsDefaults)
 	h := NewRouter(Deps{
 		Logger: logger, DB: d, Config: &cfg, Auth: svc, Notes: ns, RBAC: rbac.New(d), Attachments: atts,
-		Prefs: prefs.NewService(d, defaults),
+		Prefs: ps,
 		Users: users.NewService(users.Config{
 			DB: d, Hasher: hasher, Notes: ns, PasswordMinLength: 12, Avatars: avatars, MaxAvatarBytes: 64 << 10, Logger: logger,
 		}),
 		Roles: rbac.NewManager(d), Audit: auditLog, Locks: locks.New(),
-		Shares:   shares.NewService(d, ns, shares.Options{Logger: logger}),
-		Insights: insights.NewService(d, true),
-		Notify:   notify.NewService(d, logger),
-		Emojis:   em,
+		Shares:    shares.NewService(d, ns, shares.Options{Logger: logger}),
+		Insights:  insights.NewService(d, true),
+		Notify:    notify.NewService(d, logger),
+		Emojis:    em,
+		Workspace: ws,
 	})
 	e := &fullEnv{
 		notesEnv: &notesEnv{
@@ -210,7 +219,10 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	wantStatus(t, e.as("admin", http.MethodPost, "/api/v1/admin/emojis?name=party", body, withHeader("Content-Type", ct)), http.StatusCreated, "")
 	f.emojis = 1
 	wantStatus(t, e.as("alice", http.MethodPatch, "/api/v1/me/preferences",
-		`{"theme":"dark","viewer_insights":true,"shortcuts":{"bold":"Mod+Alt+1","h1":""}}`), http.StatusOK, "")
+		`{"theme":"dark","viewer_insights":true,"shortcuts":{"bold":"Mod+Alt+1","h1":""},"color_theme":"forest","notify_change":"off","brand_name":"Alice docs"}`), http.StatusOK, "")
+	body, ct = multipartBody(t, "file", "logo.png", png)
+	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/me/logo", body, withHeader("Content-Type", ct)), http.StatusOK, "")
+	wantStatus(t, e.as("admin", http.MethodPatch, "/api/v1/admin/workspace", `{"name":"Acme","accent_color":"#112233"}`), http.StatusOK, "")
 
 	if err := e.audit.Flush(context.Background()); err != nil {
 		t.Fatal(err)
@@ -322,13 +334,22 @@ func TestMigrateDBCopy(t *testing.T) {
 	}
 	rec = de.as("alice", http.MethodGet, "/api/v1/me/preferences", "")
 	wantStatus(t, rec, http.StatusOK, "")
-	if b := rec.Body.String(); !strings.Contains(b, `"Mod+Alt+1"`) || !strings.Contains(b, `"dark"`) {
+	if b := rec.Body.String(); !strings.Contains(b, `"Mod+Alt+1"`) || !strings.Contains(b, `"dark"`) ||
+		!strings.Contains(b, `"color_theme":"forest"`) || !strings.Contains(b, `"accent_color":"#112233"`) {
 		t.Fatalf("alice's preferences = %s", b)
+	}
+	if p := decodePrefs(t, rec.Body.Bytes()); p.BrandName != "Alice docs" || p.BrandLogoURL == nil {
+		t.Fatalf("alice's branding = %+v", p)
+	} else {
+		wantStatus(t, de.as("alice", http.MethodGet, *p.BrandLogoURL, ""), http.StatusOK, "")
 	}
 	if l := decodeBody[TemplateList](t, de.as("alice", http.MethodGet, fmt.Sprintf("/api/v1/templates?project_id=%d&workspace=1", f.project), "")); len(l.Items) != 2 {
 		t.Fatalf("templates = %+v", l.Items)
 	}
 	wantStatus(t, de.as("alice", http.MethodGet, "/api/v1/emojis/party", ""), http.StatusOK, "")
+	if b := decodeBody[BrandingResponse](t, de.do(http.MethodGet, "/api/v1/branding", "")); b.Name != "Acme" {
+		t.Fatalf("branding after the copy = %+v", b)
+	}
 
 	// New rows get fresh ids (identity sequences moved past the copied ones).
 	np := de.createProject(t, "alice", "Second")
@@ -371,7 +392,15 @@ func dumpTable(t *testing.T, r db.Runner, table string, cols []string) []string 
 	t.Helper()
 	sel := "*"
 	if cols != nil {
-		sel = strings.Join(cols, ", ")
+		q := `"`
+		if r.Engine() == db.EngineMariaDB {
+			q = "`" // workspace_settings.key is a reserved word there
+		}
+		quoted := make([]string, len(cols))
+		for i, c := range cols {
+			quoted[i] = q + c + q
+		}
+		sel = strings.Join(quoted, ", ")
 	}
 	rows, err := r.QueryContext(context.Background(), "SELECT "+sel+" FROM "+table)
 	if err != nil {

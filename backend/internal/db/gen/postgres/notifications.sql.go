@@ -55,6 +55,8 @@ JOIN users u ON u.id = s.user_id
 JOIN documents d ON d.id = s.document_id
 JOIN projects c ON c.id = d.project_id
 WHERE s.document_id = $4 AND s.user_id != $1 AND u.disabled_at IS NULL
+  AND COALESCE((SELECT CAST(up.notify_change = 'in_app' AS INTEGER) FROM user_preferences up WHERE up.user_id = u.id),
+               CAST($5 AS BIGINT)) = 1
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR COALESCE((SELECT MAX(COALESCE(
@@ -66,10 +68,11 @@ WHERE s.document_id = $4 AND s.user_id != $1 AND u.disabled_at IS NULL
 `
 
 type CreateChangeNotificationsParams struct {
-	ActorID    *int64 `json:"actor_id"`
-	Now        int64  `json:"now"`
-	Gap        int64  `json:"gap"`
-	DocumentID int64  `json:"document_id"`
+	ActorID         *int64 `json:"actor_id"`
+	Now             int64  `json:"now"`
+	Gap             int64  `json:"gap"`
+	DocumentID      int64  `json:"document_id"`
+	NotifyDefaultOn int64  `json:"notify_default_on"`
 }
 
 // Notifies the subscribers of document_id (except the actor) who are active
@@ -77,12 +80,15 @@ type CreateChangeNotificationsParams struct {
 // unread change notification per note: the new row replaces the old one
 // (DeleteStaleChangeNotifications) and stays seen while the edits continue
 // within gap ms of the last one, so autosaves don't re-light the bell.
+// Subscribers whose notify_change preference is 'off' are skipped (NULL:
+// notify_default_on, 1 = in_app).
 func (q *Queries) CreateChangeNotifications(ctx context.Context, arg CreateChangeNotificationsParams) error {
 	_, err := q.db.ExecContext(ctx, createChangeNotifications,
 		arg.ActorID,
 		arg.Now,
 		arg.Gap,
 		arg.DocumentID,
+		arg.NotifyDefaultOn,
 	)
 	return err
 }
@@ -94,6 +100,8 @@ SELECT u.id, 'mention', d.id, $1, $2
 FROM users u, documents d
 JOIN projects c ON c.id = d.project_id
 WHERE u.id = $3 AND d.id = $4 AND u.disabled_at IS NULL
+  AND COALESCE((SELECT CAST(up.notify_mention = 'in_app' AS INTEGER) FROM user_preferences up WHERE up.user_id = u.id),
+               CAST($5 AS BIGINT)) = 1
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR COALESCE((SELECT MAX(COALESCE(
@@ -109,23 +117,27 @@ WHERE u.id = $3 AND d.id = $4 AND u.disabled_at IS NULL
 `
 
 type CreateMentionNotificationParams struct {
-	ActorID    *int64 `json:"actor_id"`
-	Now        int64  `json:"now"`
-	UserID     int64  `json:"user_id"`
-	DocumentID int64  `json:"document_id"`
+	ActorID         *int64 `json:"actor_id"`
+	Now             int64  `json:"now"`
+	UserID          int64  `json:"user_id"`
+	DocumentID      int64  `json:"document_id"`
+	NotifyDefaultOn int64  `json:"notify_default_on"`
 }
 
 // In-app notifications (migration 00011). A notification is shown only while
 // its note is active and the user can still read it (at its location, permissions.sql).
 // Notifies user_id that actor_id mentioned them in document_id, if the user
 // is active and can read the note at its location, and has no unread mention
-// notification for the note yet (autosaves must not stack them).
+// notification for the note yet (autosaves must not stack them). Users whose
+// notify_mention preference is 'off' are skipped (NULL: notify_default_on,
+// 1 = in_app).
 func (q *Queries) CreateMentionNotification(ctx context.Context, arg CreateMentionNotificationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, createMentionNotification,
 		arg.ActorID,
 		arg.Now,
 		arg.UserID,
 		arg.DocumentID,
+		arg.NotifyDefaultOn,
 	)
 	if err != nil {
 		return 0, err

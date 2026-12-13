@@ -256,6 +256,10 @@ func (a postgresQuerier) DeleteUserSessionsExcept(ctx context.Context, arg gen.D
 	return a.q.DeleteUserSessionsExcept(ctx, postgres.DeleteUserSessionsExceptParams(arg))
 }
 
+func (a postgresQuerier) DeleteWorkspaceSetting(ctx context.Context, setting string) error {
+	return a.q.DeleteWorkspaceSetting(ctx, setting)
+}
+
 func (a postgresQuerier) DisableUser(ctx context.Context, arg gen.DisableUserParams) (int64, error) {
 	return a.q.DisableUser(ctx, postgres.DisableUserParams(arg))
 }
@@ -740,6 +744,18 @@ func (a postgresQuerier) ListReadableProjectIDs(ctx context.Context, arg gen.Lis
 	return a.q.ListReadableProjectIDs(ctx, postgres.ListReadableProjectIDsParams(arg))
 }
 
+func (a postgresQuerier) ListRecentDocuments(ctx context.Context, arg gen.ListRecentDocumentsParams) ([]gen.ListRecentDocumentsRow, error) {
+	r, err := a.q.ListRecentDocuments(ctx, postgres.ListRecentDocumentsParams(arg))
+	var out []gen.ListRecentDocumentsRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListReconcileDocuments(ctx context.Context) ([]gen.ListReconcileDocumentsRow, error) {
 	r, err := a.q.ListReconcileDocuments(ctx)
 	var out []gen.ListReconcileDocumentsRow
@@ -856,6 +872,18 @@ func (a postgresQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVi
 	return out, err
 }
 
+func (a postgresQuerier) ListWorkspaceSettings(ctx context.Context) ([]gen.WorkspaceSetting, error) {
+	r, err := a.q.ListWorkspaceSettings(ctx)
+	var out []gen.WorkspaceSetting
+	if r != nil {
+		out = make([]gen.WorkspaceSetting, len(r))
+		for i := range r {
+			out[i] = gen.WorkspaceSetting(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) MarkDocumentNotificationsRead(ctx context.Context, arg gen.MarkDocumentNotificationsReadParams) error {
 	return a.q.MarkDocumentNotificationsRead(ctx, postgres.MarkDocumentNotificationsReadParams(arg))
 }
@@ -933,6 +961,34 @@ func (a postgresQuerier) ReplaceProjectPathPrefix(ctx context.Context, arg gen.R
 	return a.q.ReplaceProjectPathPrefix(ctx, postgres.ReplaceProjectPathPrefixParams(arg))
 }
 
+func (a postgresQuerier) ResetUserPreferenceAccentColor(ctx context.Context, arg gen.ResetUserPreferenceAccentColorParams) error {
+	return a.q.ResetUserPreferenceAccentColor(ctx, postgres.ResetUserPreferenceAccentColorParams(arg))
+}
+
+func (a postgresQuerier) ResetUserPreferenceAccentTextColor(ctx context.Context, arg gen.ResetUserPreferenceAccentTextColorParams) error {
+	return a.q.ResetUserPreferenceAccentTextColor(ctx, postgres.ResetUserPreferenceAccentTextColorParams(arg))
+}
+
+func (a postgresQuerier) ResetUserPreferenceBrandDescription(ctx context.Context, arg gen.ResetUserPreferenceBrandDescriptionParams) error {
+	return a.q.ResetUserPreferenceBrandDescription(ctx, postgres.ResetUserPreferenceBrandDescriptionParams(arg))
+}
+
+func (a postgresQuerier) ResetUserPreferenceBrandName(ctx context.Context, arg gen.ResetUserPreferenceBrandNameParams) error {
+	return a.q.ResetUserPreferenceBrandName(ctx, postgres.ResetUserPreferenceBrandNameParams(arg))
+}
+
+func (a postgresQuerier) ResetUserPreferenceColorTheme(ctx context.Context, arg gen.ResetUserPreferenceColorThemeParams) error {
+	return a.q.ResetUserPreferenceColorTheme(ctx, postgres.ResetUserPreferenceColorThemeParams(arg))
+}
+
+func (a postgresQuerier) ResetUserPreferenceStartView(ctx context.Context, arg gen.ResetUserPreferenceStartViewParams) error {
+	return a.q.ResetUserPreferenceStartView(ctx, postgres.ResetUserPreferenceStartViewParams(arg))
+}
+
+func (a postgresQuerier) ResetUserPreferences(ctx context.Context, arg gen.ResetUserPreferencesParams) error {
+	return a.q.ResetUserPreferences(ctx, postgres.ResetUserPreferencesParams(arg))
+}
+
 func (a postgresQuerier) ResolveDocumentPath(ctx context.Context, path string) (gen.ResolveDocumentPathRow, error) {
 	r, err := a.q.ResolveDocumentPath(ctx, path)
 	return gen.ResolveDocumentPathRow(r), err
@@ -996,6 +1052,14 @@ func (a postgresQuerier) SetUserAvatar(ctx context.Context, arg gen.SetUserAvata
 
 func (a postgresQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, postgres.SetUserPasswordParams(arg))
+}
+
+func (a postgresQuerier) SetUserPreferenceBrandLogo(ctx context.Context, arg gen.SetUserPreferenceBrandLogoParams) error {
+	return a.q.SetUserPreferenceBrandLogo(ctx, postgres.SetUserPreferenceBrandLogoParams(arg))
+}
+
+func (a postgresQuerier) SetWorkspaceSetting(ctx context.Context, arg gen.SetWorkspaceSettingParams) error {
+	return a.q.SetWorkspaceSetting(ctx, postgres.SetWorkspaceSettingParams(arg))
 }
 
 func (a postgresQuerier) SubscribeDocument(ctx context.Context, arg gen.SubscribeDocumentParams) error {

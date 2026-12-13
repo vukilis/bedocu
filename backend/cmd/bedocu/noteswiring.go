@@ -24,6 +24,8 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, l
 		VersionInterval:   cfg.Notes.VersionInterval,
 		MaxVersionsPerDoc: cfg.Notes.MaxVersionsPerDoc,
 		MaxContentBytes:   cfg.Notes.MaxDocumentBytes(),
+		NotifyMentionOff:  cfg.Defaults.NotifyMention == "off",
+		NotifyChangeOff:   cfg.Defaults.NotifyChange == "off",
 		Logger:            logger,
 	})
 	start := time.Now()

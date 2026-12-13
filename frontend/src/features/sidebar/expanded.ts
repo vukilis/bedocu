@@ -3,6 +3,17 @@ import { renameFolderPath } from "@/lib/folders";
 import { loadJSON, STORAGE_PREFIX, saveJSON } from "@/lib/storage";
 
 const EXPANDED_KEY = "sidebar-expanded";
+const EXPAND_EVENT = "bedocu:expand-project";
+
+/**
+ * Expands a project in the sidebar from elsewhere (the `project:<id>` start
+ * view). Stored too, so a sidebar that mounts later starts with it open.
+ */
+export function requestExpandProject(id: number): void {
+  const stored = parseExpanded(loadJSON(EXPANDED_KEY));
+  if (!stored.has(id)) saveJSON(EXPANDED_KEY, [...stored, id]);
+  window.dispatchEvent(new CustomEvent<number>(EXPAND_EVENT, { detail: id }));
+}
 
 /** Parses the stored expanded-project list, dropping anything that isn't a positive integer. */
 export function parseExpanded(v: unknown): Set<number> {
@@ -29,6 +40,15 @@ export function useExpandedProjects() {
   const expand = useCallback((id: number) => {
     setExpanded((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
   }, []);
+
+  useEffect(() => {
+    const onExpand = (e: Event) => {
+      const id = (e as CustomEvent<unknown>).detail;
+      if (typeof id === "number") expand(id);
+    };
+    window.addEventListener(EXPAND_EVENT, onExpand);
+    return () => window.removeEventListener(EXPAND_EVENT, onExpand);
+  }, [expand]);
 
   /** Forgets projects that no longer exist (deleted, or access revoked). */
   const prune = useCallback((existing: readonly number[]) => {

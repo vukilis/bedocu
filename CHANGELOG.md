@@ -5,6 +5,56 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v4.0.0]
+
+### Added
+
+- **Personal branding** (Settings → Preferences → Appearance, every user): your
+  own logo (PNG/JPEG/WebP/GIF, resized to 256 px; also the favicon), name and
+  description, shown only to you in the sidebar, the browser tab and under the
+  welcome line on Home. An empty name or logo falls back to the workspace's; an
+  empty description shows a short line about the app. New
+  `POST`/`GET`/`DELETE /api/v1/me/logo`; changes are audit-logged
+  (`settings/brand_update`, `brand_logo_update`, `brand_logo_delete`).
+- **Workspace settings** (admins, API only: `PATCH /api/v1/admin/workspace`,
+  `POST`/`DELETE /api/v1/admin/workspace/logo`; there is no screen for them):
+  workspace name, description and logo, shown on the login page and on public
+  share pages (name and logo are also every user's default), plus workspace
+  defaults for colour theme, accent colours, table of contents position and
+  start view. Every change is audit-logged (`settings/workspace_update`,
+  `workspace_logo_update`, `workspace_logo_delete`). Without a workspace
+  description, the login page shows a short line about the app.
+- **Reset to defaults** in Settings → Preferences: puts every preference on
+  the page back to its default and removes your own logo, name and
+  description. New `DELETE /api/v1/me/preferences`; audit-logged as
+  `settings/preferences_reset`.
+- **Colour themes** Neutral, Slate, Ocean, Forest, Rose, Amber and Violet, each
+  with a light and dark variant, plus custom **accent** and **accent text**
+  colours with a contrast check (too little contrast between accent and accent
+  text blocks saving). Users can override the workspace defaults.
+- **Start view**: what `/` opens (home, last opened note, search, recent
+  changes, a chosen project or note), with a workspace default and a user
+  override. New `GET /api/v1/documents/recent`.
+- **Notification settings** per kind (mentions, followed-note changes): in-app
+  on or off; digest and email are marked "Soon".
+- Settings → Preferences is grouped into Appearance, Behavior and
+  Notifications.
+- About page: sponsor links (GitHub Sponsors, Ko-fi, Buy Me a Coffee, PayPal).
+- New settings `BEDOCU_DEFAULT_COLOR_THEME`, `BEDOCU_DEFAULT_START_VIEW`,
+  `BEDOCU_DEFAULT_NOTIFY_MENTION`, `BEDOCU_DEFAULT_NOTIFY_CHANGE`,
+  `BEDOCU_MAX_LOGO_KB` (workspace and personal logos).
+- Unauthenticated `GET /api/v1/branding` and `/api/v1/branding/logo` for the
+  login and public share pages; `GET /api/v1/config` carries the effective
+  `workspace` values and `max_logo_kb`.
+
+### Changed
+
+- Migrations `00023`, `00024` (SQLite) / `00003`, `00004` (PostgreSQL,
+  MariaDB): table `workspace_settings` and new `user_preferences` columns
+  (`color_theme`, `accent_color`, `accent_text_color`, `start_view`,
+  `notify_mention`, `notify_change`, `brand_name`, `brand_description`,
+  `brand_logo`).
+
 ## [v3.1.0]
 
 ### Changed
@@ -12,12 +62,6 @@ version may contain breaking changes).
 - A document save no longer reads its row back after writing it: the response
   is built from the values the save wrote (one read less per save, on every
   engine). The response is unchanged.
-
-### Performance
-
-- Measured on MariaDB with durable storage (not tmpfs): document save ~20 ms,
-  50 editors × 20 autosaves at 51 saves/s (p95 1.08 s). Saves are bound by the
-  commit fsync.
 
 ## [v3.0.0]
 
@@ -588,6 +632,8 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
+[v4.0.0]: https://github.com/vukilis/bedocu/compare/v3.1.0...v4.0.0
+[v3.1.0]: https://github.com/vukilis/bedocu/compare/v3.0.0...v3.1.0
 [v3.0.0]: https://github.com/vukilis/bedocu/compare/v2.6.0...v3.0.0
 [v2.6.0]: https://github.com/vukilis/bedocu/compare/v2.5.0...v2.6.0
 [v2.5.0]: https://github.com/vukilis/bedocu/compare/v2.4.0...v2.5.0

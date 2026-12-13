@@ -4,12 +4,16 @@
 -- name: CreateMentionNotification :execrows
 -- Notifies user_id that actor_id mentioned them in document_id, if the user
 -- is active and can read the note at its location, and has no unread mention
--- notification for the note yet (autosaves must not stack them).
+-- notification for the note yet (autosaves must not stack them). Users whose
+-- notify_mention preference is 'off' are skipped (NULL: notify_default_on,
+-- 1 = in_app).
 INSERT INTO notifications (user_id, kind, document_id, actor_id, created_at)
 SELECT u.id, 'mention', d.id, sqlc.arg(actor_id), sqlc.arg(now)
 FROM users u, documents d
 JOIN projects c ON c.id = d.project_id
 WHERE u.id = sqlc.arg(user_id) AND d.id = sqlc.arg(document_id) AND u.disabled_at IS NULL
+  AND COALESCE((SELECT CAST(up.notify_mention = 'in_app' AS INTEGER) FROM user_preferences up WHERE up.user_id = u.id),
+               CAST(sqlc.arg(notify_default_on) AS BIGINT)) = 1
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR COALESCE((SELECT MAX(COALESCE(
@@ -112,6 +116,8 @@ SELECT EXISTS (
 -- unread change notification per note: the new row replaces the old one
 -- (DeleteStaleChangeNotifications) and stays seen while the edits continue
 -- within gap ms of the last one, so autosaves don't re-light the bell.
+-- Subscribers whose notify_change preference is 'off' are skipped (NULL:
+-- notify_default_on, 1 = in_app).
 INSERT INTO notifications (user_id, kind, document_id, actor_id, created_at, seen_at)
 SELECT s.user_id, 'change', d.id, sqlc.arg(actor_id), sqlc.arg(now),
        (SELECT CASE WHEN sqlc.arg(now) - n.created_at < sqlc.arg(gap) THEN n.seen_at END
@@ -123,6 +129,8 @@ JOIN users u ON u.id = s.user_id
 JOIN documents d ON d.id = s.document_id
 JOIN projects c ON c.id = d.project_id
 WHERE s.document_id = sqlc.arg(document_id) AND s.user_id != sqlc.arg(actor_id) AND u.disabled_at IS NULL
+  AND COALESCE((SELECT CAST(up.notify_change = 'in_app' AS INTEGER) FROM user_preferences up WHERE up.user_id = u.id),
+               CAST(sqlc.arg(notify_default_on) AS BIGINT)) = 1
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR COALESCE((SELECT MAX(COALESCE(

@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
@@ -41,6 +43,66 @@ type Preferences struct {
 	// combo, "" = disabled); never nil. The client merges them over its
 	// built-in defaults.
 	Shortcuts map[string]string `json:"shortcuts"`
+	// ColorTheme is the colour palette (config.ColorThemes).
+	ColorTheme string `json:"color_theme"`
+	// AccentColor, AccentTextColor: #rrggbb, "" = the palette's own.
+	AccentColor     string `json:"accent_color"`
+	AccentTextColor string `json:"accent_text_color"`
+	// StartView: what / opens (config.ValidStartView).
+	StartView string `json:"start_view"`
+	// NotifyMention, NotifyChange: in_app | off.
+	NotifyMention string `json:"notify_mention"`
+	NotifyChange  string `json:"notify_change"`
+	// BrandName: the user's personal name, else the workspace's (v4.0.0).
+	// BrandDescription: the user's own, else DefaultBrandDescription (what
+	// the app is); the workspace description is only for the login page.
+	BrandName        string `json:"brand_name"`
+	BrandDescription string `json:"brand_description"`
+	// BrandLogoURL: the user's own logo, else the workspace logo, else nil
+	// (the built-in logo).
+	BrandLogoURL *string `json:"brand_logo_url"`
+}
+
+// DefaultBrandName is the brand name without a workspace service.
+const DefaultBrandName = "bedocu"
+
+// DefaultBrandDescription is what the app is: the description on Home for a
+// user who set none, and the login page's when the workspace set none.
+const DefaultBrandDescription = "BeDocu is a self-hosted web app for writing project documentation in Markdown"
+
+// MaxBrandNameRunes and MaxBrandDescriptionRunes cap the personal branding
+// (same limits as the workspace name and description).
+const (
+	MaxBrandNameRunes        = 64
+	MaxBrandDescriptionRunes = 280
+)
+
+// UserLogoURL is the URL of a user's own logo stored under file (?v= is the
+// file name without its extension, new for every upload).
+func UserLogoURL(file string) string {
+	return "/api/v1/me/logo?v=" + strings.TrimSuffix(file, path.Ext(file))
+}
+
+// ValidLogoFile reports whether name can be a stored logo file name (a
+// bare name, no directory parts).
+func ValidLogoFile(name string) bool {
+	return name != "" && name == path.Base(name) && !strings.ContainsAny(name, `/\`) && name != "." && name != ".."
+}
+
+// Workspace are the workspace defaults layered between config and the
+// user (v4.0.0): effective values, config defaults already applied.
+type Workspace struct {
+	ColorTheme      string
+	AccentColor     string
+	AccentTextColor string
+	TocPosition     string
+	StartView       string
+	// Name, LogoURL: the workspace branding, the default of the user's
+	// personal branding (LogoURL "" = the built-in logo). Description is not
+	// a user default: users without one get DefaultBrandDescription.
+	Name        string
+	Description string
+	LogoURL     string
 }
 
 // Service reads and writes user preferences.
@@ -48,6 +110,8 @@ type Service struct {
 	db       *db.DB
 	defaults config.Defaults
 	now      func() time.Time
+	// workspace returns the workspace defaults; nil = config only.
+	workspace func() Workspace
 }
 
 // NewService returns a Service backed by d, falling back to defaults.
@@ -55,16 +119,46 @@ func NewService(d *db.DB, defaults config.Defaults) *Service {
 	return &Service{db: d, defaults: defaults, now: time.Now}
 }
 
-// Defaults returns the server-wide default preferences.
+// SetWorkspace layers the workspace defaults fn returns over the config
+// defaults (fn is called on every read, so it must be cheap: the workspace
+// service answers from memory). Call it before serving requests.
+func (s *Service) SetWorkspace(fn func() Workspace) { s.workspace = fn }
+
+// Defaults returns the default preferences: config overlaid with the
+// workspace defaults.
 func (s *Service) Defaults() Preferences {
 	d := s.defaults
-	return Preferences{
+	p := Preferences{
 		Theme: d.Theme, DateFormat: d.DateFormat, TimeFormat: d.TimeFormat,
 		FirstDayOfWeek: d.FirstDayOfWeek, Autosave: d.Autosave,
 		NoteTextSize: d.NoteTextSize, SyntaxTheme: d.SyntaxTheme, ViewerInsights: d.ViewerInsights,
 		SilentNotifications: d.SilentNotifications, TocPosition: d.TocPosition,
-		Shortcuts: map[string]string{},
+		Shortcuts:  map[string]string{},
+		ColorTheme: d.ColorTheme, StartView: d.StartView,
+		NotifyMention: d.NotifyMention, NotifyChange: d.NotifyChange,
+		BrandName: DefaultBrandName, BrandDescription: DefaultBrandDescription,
 	}
+	if s.workspace != nil {
+		w := s.workspace()
+		if w.Name != "" {
+			p.BrandName = w.Name
+		}
+		if w.LogoURL != "" {
+			u := w.LogoURL
+			p.BrandLogoURL = &u
+		}
+		if w.ColorTheme != "" {
+			p.ColorTheme = w.ColorTheme
+		}
+		if w.TocPosition != "" {
+			p.TocPosition = w.TocPosition
+		}
+		if w.StartView != "" {
+			p.StartView = w.StartView
+		}
+		p.AccentColor, p.AccentTextColor = w.AccentColor, w.AccentTextColor
+	}
+	return p
 }
 
 // Get returns userID's effective preferences.
@@ -100,13 +194,27 @@ type Patch struct {
 	TocPosition         *string `json:"toc_position"`
 	// Shortcuts, when set, replaces the whole override map ({} clears it).
 	Shortcuts *map[string]string `json:"shortcuts"`
+	// ColorTheme, AccentColor, AccentTextColor, StartView: "" stores NULL
+	// (back to the workspace default).
+	ColorTheme      *string `json:"color_theme"`
+	AccentColor     *string `json:"accent_color"`
+	AccentTextColor *string `json:"accent_text_color"`
+	StartView       *string `json:"start_view"`
+	NotifyMention   *string `json:"notify_mention"`
+	NotifyChange    *string `json:"notify_change"`
+	// BrandName (one line, trimmed) and BrandDescription (trimmed): ""
+	// stores NULL (back to the workspace's).
+	BrandName        *string `json:"brand_name"`
+	BrandDescription *string `json:"brand_description"`
 }
 
 // Empty reports whether the patch changes nothing.
 func (p Patch) Empty() bool {
 	return p.Theme == nil && p.DateFormat == nil && p.TimeFormat == nil && p.FirstDayOfWeek == nil &&
 		p.Autosave == nil && p.NoteTextSize == nil && p.SyntaxTheme == nil && p.ViewerInsights == nil &&
-		p.SilentNotifications == nil && p.TocPosition == nil && p.Shortcuts == nil
+		p.SilentNotifications == nil && p.TocPosition == nil && p.Shortcuts == nil &&
+		p.ColorTheme == nil && p.AccentColor == nil && p.AccentTextColor == nil && p.StartView == nil &&
+		p.NotifyMention == nil && p.NotifyChange == nil && p.BrandName == nil && p.BrandDescription == nil
 }
 
 // InvalidError names the preference that has a bad value.
@@ -150,6 +258,34 @@ func (p Patch) Validate() error {
 	if err := validateShortcuts(p.Shortcuts); err != nil {
 		return err
 	}
+	if v := p.ColorTheme; v != nil && *v != "" {
+		if err := oneOf("color_theme", v, config.ColorThemes); err != nil {
+			return err
+		}
+	}
+	for _, c := range []struct {
+		field string
+		v     *string
+	}{{"accent_color", p.AccentColor}, {"accent_text_color", p.AccentTextColor}} {
+		if c.v != nil && *c.v != "" && !config.ValidColor(*c.v) {
+			return &InvalidError{Field: c.field, Msg: "must be a colour like #1a2b3c (lowercase) or empty"}
+		}
+	}
+	if v := p.StartView; v != nil && *v != "" && !config.ValidStartView(*v) {
+		return &InvalidError{Field: "start_view", Msg: "must be home, last, search, recent, project:<id> or document:<id>"}
+	}
+	if err := oneOf("notify_mention", p.NotifyMention, config.NotifyModes); err != nil {
+		return err
+	}
+	if err := oneOf("notify_change", p.NotifyChange, config.NotifyModes); err != nil {
+		return err
+	}
+	if v := p.BrandName; v != nil && (!utf8.ValidString(*v) || utf8.RuneCountInString(*v) > MaxBrandNameRunes || strings.ContainsAny(*v, "\r\n\x00")) {
+		return &InvalidError{Field: "brand_name", Msg: fmt.Sprintf("must be at most %d characters on one line", MaxBrandNameRunes)}
+	}
+	if v := p.BrandDescription; v != nil && (!utf8.ValidString(*v) || utf8.RuneCountInString(*v) > MaxBrandDescriptionRunes || strings.ContainsRune(*v, 0)) {
+		return &InvalidError{Field: "brand_description", Msg: fmt.Sprintf("must be at most %d characters", MaxBrandDescriptionRunes)}
+	}
 	if n := p.NoteTextSize; n != nil && (*n < config.MinNoteTextPx || *n > config.MaxNoteTextPx) {
 		return &InvalidError{Field: "note_text_size", Msg: fmt.Sprintf("must be between %d and %d", config.MinNoteTextPx, config.MaxNoteTextPx)}
 	}
@@ -160,12 +296,27 @@ func (p Patch) Validate() error {
 // preferences plus the names of the preferences whose effective value
 // changed. Errors: *InvalidError (wraps ErrInvalid).
 func (s *Service) Update(ctx context.Context, userID int64, p Patch) (Preferences, []string, error) {
-	if err := p.Validate(); err != nil {
-		return Preferences{}, nil, err
+	_, after, changed, err := s.UpdateDiff(ctx, userID, p)
+	return after, changed, err
+}
+
+// UpdateDiff is Update that also returns the effective preferences before
+// the change.
+func (s *Service) UpdateDiff(ctx context.Context, userID int64, p Patch) (before, after Preferences, changedNames []string, err error) {
+	if p.BrandName != nil {
+		v := strings.TrimSpace(*p.BrandName)
+		p.BrandName = &v
 	}
-	before, err := s.Get(ctx, userID)
+	if p.BrandDescription != nil {
+		v := strings.TrimSpace(*p.BrandDescription)
+		p.BrandDescription = &v
+	}
+	if err := p.Validate(); err != nil {
+		return Preferences{}, Preferences{}, nil, err
+	}
+	before, err = s.Get(ctx, userID)
 	if err != nil {
-		return Preferences{}, nil, err
+		return Preferences{}, Preferences{}, nil, err
 	}
 	var size *int64
 	if p.NoteTextSize != nil {
@@ -180,25 +331,92 @@ func (s *Service) Update(ctx context.Context, userID int64, p Patch) (Preference
 		}
 		b, err := json.Marshal(m)
 		if err != nil {
-			return Preferences{}, nil, fmt.Errorf("prefs: encode shortcuts: %w", err)
+			return Preferences{}, Preferences{}, nil, fmt.Errorf("prefs: encode shortcuts: %w", err)
 		}
 		js := string(b)
 		shortcuts = &js
 	}
-	err = s.db.Write.UpdateUserPreferences(ctx, gen.UpdateUserPreferencesParams{
-		UserID: userID, Theme: p.Theme, DateFormat: p.DateFormat, TimeFormat: p.TimeFormat,
-		FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: size, SyntaxTheme: p.SyntaxTheme,
-		ViewerInsights: p.ViewerInsights, SilentNotifications: p.SilentNotifications, TocPosition: p.TocPosition,
-		Shortcuts: shortcuts, Now: s.now().UnixMilli(),
+	now := s.now().UnixMilli()
+	// "" resets a workspace-defaulted preference: the upsert keeps the
+	// column (nil), then the reset query stores NULL.
+	set := func(v *string) *string {
+		if v == nil || *v == "" {
+			return nil
+		}
+		return v
+	}
+	resets := []struct {
+		v     *string
+		reset func(context.Context, gen.Querier) error
+	}{
+		{p.ColorTheme, func(ctx context.Context, q gen.Querier) error {
+			return q.ResetUserPreferenceColorTheme(ctx, gen.ResetUserPreferenceColorThemeParams{UserID: userID, Now: now})
+		}},
+		{p.AccentColor, func(ctx context.Context, q gen.Querier) error {
+			return q.ResetUserPreferenceAccentColor(ctx, gen.ResetUserPreferenceAccentColorParams{UserID: userID, Now: now})
+		}},
+		{p.AccentTextColor, func(ctx context.Context, q gen.Querier) error {
+			return q.ResetUserPreferenceAccentTextColor(ctx, gen.ResetUserPreferenceAccentTextColorParams{UserID: userID, Now: now})
+		}},
+		{p.StartView, func(ctx context.Context, q gen.Querier) error {
+			return q.ResetUserPreferenceStartView(ctx, gen.ResetUserPreferenceStartViewParams{UserID: userID, Now: now})
+		}},
+		{p.BrandName, func(ctx context.Context, q gen.Querier) error {
+			return q.ResetUserPreferenceBrandName(ctx, gen.ResetUserPreferenceBrandNameParams{UserID: userID, Now: now})
+		}},
+		{p.BrandDescription, func(ctx context.Context, q gen.Querier) error {
+			return q.ResetUserPreferenceBrandDescription(ctx, gen.ResetUserPreferenceBrandDescriptionParams{UserID: userID, Now: now})
+		}},
+	}
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
+		if err := q.UpdateUserPreferences(ctx, gen.UpdateUserPreferencesParams{
+			UserID: userID, Theme: p.Theme, DateFormat: p.DateFormat, TimeFormat: p.TimeFormat,
+			FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: size, SyntaxTheme: p.SyntaxTheme,
+			ViewerInsights: p.ViewerInsights, SilentNotifications: p.SilentNotifications, TocPosition: p.TocPosition,
+			Shortcuts: shortcuts, ColorTheme: set(p.ColorTheme), AccentColor: set(p.AccentColor),
+			AccentTextColor: set(p.AccentTextColor), StartView: set(p.StartView),
+			NotifyMention: p.NotifyMention, NotifyChange: p.NotifyChange,
+			BrandName: set(p.BrandName), BrandDescription: set(p.BrandDescription), Now: now,
+		}); err != nil {
+			return err
+		}
+		for _, r := range resets {
+			if r.v != nil && *r.v == "" {
+				if err := r.reset(ctx, q); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
-		return Preferences{}, nil, fmt.Errorf("prefs: update user %d: %w", userID, err)
+		return Preferences{}, Preferences{}, nil, fmt.Errorf("prefs: update user %d: %w", userID, err)
 	}
-	after, err := s.Get(ctx, userID)
+	after, err = s.Get(ctx, userID)
 	if err != nil {
-		return Preferences{}, nil, err
+		return Preferences{}, Preferences{}, nil, err
 	}
-	return after, changed(before, after), nil
+	return before, after, changed(before, after), nil
+}
+
+// Reset puts every preference of the Preferences page back to its default
+// (shortcuts and the logo file are left alone) and reports what changed.
+func (s *Service) Reset(ctx context.Context, userID int64) (before, after Preferences, changedNames []string, err error) {
+	before, err = s.Get(ctx, userID)
+	if err != nil {
+		return Preferences{}, Preferences{}, nil, err
+	}
+	now := s.now().UnixMilli()
+	if err := s.db.WithTx(ctx, func(q gen.Querier) error {
+		return q.ResetUserPreferences(ctx, gen.ResetUserPreferencesParams{UserID: userID, Now: now})
+	}); err != nil {
+		return Preferences{}, Preferences{}, nil, fmt.Errorf("prefs: reset user %d: %w", userID, err)
+	}
+	after, err = s.Get(ctx, userID)
+	if err != nil {
+		return Preferences{}, Preferences{}, nil, err
+	}
+	return before, after, changed(before, after), nil
 }
 
 func changed(a, b Preferences) []string {
@@ -219,6 +437,14 @@ func changed(a, b Preferences) []string {
 	add("silent_notifications", a.SilentNotifications != b.SilentNotifications)
 	add("toc_position", a.TocPosition != b.TocPosition)
 	add("shortcuts", !maps.Equal(a.Shortcuts, b.Shortcuts))
+	add("color_theme", a.ColorTheme != b.ColorTheme)
+	add("accent_color", a.AccentColor != b.AccentColor)
+	add("accent_text_color", a.AccentTextColor != b.AccentTextColor)
+	add("start_view", a.StartView != b.StartView)
+	add("notify_mention", a.NotifyMention != b.NotifyMention)
+	add("notify_change", a.NotifyChange != b.NotifyChange)
+	add("brand_name", a.BrandName != b.BrandName)
+	add("brand_description", a.BrandDescription != b.BrandDescription)
 	return out
 }
 
@@ -253,6 +479,35 @@ func merge(p Preferences, row gen.UserPreference) Preferences {
 	}
 	if row.TocPosition != nil {
 		p.TocPosition = *row.TocPosition
+	}
+	// Stored values no longer valid (e.g. a removed palette) fall back.
+	if v := row.ColorTheme; v != nil && slices.Contains(config.ColorThemes, *v) {
+		p.ColorTheme = *v
+	}
+	if v := row.AccentColor; v != nil && config.ValidColor(*v) {
+		p.AccentColor = *v
+	}
+	if v := row.AccentTextColor; v != nil && config.ValidColor(*v) {
+		p.AccentTextColor = *v
+	}
+	if v := row.StartView; v != nil && config.ValidStartView(*v) {
+		p.StartView = *v
+	}
+	if row.NotifyMention != nil {
+		p.NotifyMention = *row.NotifyMention
+	}
+	if row.NotifyChange != nil {
+		p.NotifyChange = *row.NotifyChange
+	}
+	if v := row.BrandName; v != nil && *v != "" {
+		p.BrandName = *v
+	}
+	if v := row.BrandDescription; v != nil && *v != "" {
+		p.BrandDescription = *v
+	}
+	if v := row.BrandLogo; v != nil && ValidLogoFile(*v) {
+		u := UserLogoURL(*v)
+		p.BrandLogoURL = &u
 	}
 	p.Shortcuts = map[string]string{}
 	if row.Shortcuts != nil {

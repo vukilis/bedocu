@@ -8,8 +8,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useTabTitle } from "@/features/branding/branding";
+import { useMyBranding } from "@/features/branding/my-branding";
 import { usePreferences, useUpdatePreferences } from "@/lib/api/preferences";
+import type { Branding, Preferences } from "@/lib/api/types";
+import { useBranding } from "@/lib/api/workspace";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { applyAppearance, applyBranding, type BrandingInfo, toAppearance } from "./appearance";
 import {
   applyTheme,
   type ResolvedTheme,
@@ -61,14 +66,62 @@ export function useTheme(): ThemeContextValue {
   return ctx;
 }
 
-/** Applies the server's theme preference whenever it loads or changes. Render once, logged in. */
+/**
+ * Applies the server's theme preference and the effective colour theme and
+ * accents (preferences: user value, else workspace default) whenever they
+ * load or change, plus the user's branding (favicon, tab title). Render once,
+ * logged in.
+ */
 export function ThemeSync() {
-  const serverTheme = usePreferences().data?.theme;
+  const prefs = usePreferences().data;
+  const serverTheme = prefs?.theme;
   const { setTheme } = useTheme();
   useEffect(() => {
     if (serverTheme) setTheme(serverTheme);
   }, [serverTheme, setTheme]);
+  useAppearanceFrom(prefs);
+  const brand = useMyBranding();
+  useBrandingSync(prefs ? { name: brand.name, logoUrl: brand.logoUrl } : undefined);
+  useTabTitle(brand.name);
   return null;
+}
+
+/**
+ * Logged-out pages (login) and the public share page: colour theme, accents
+ * and favicon from the workspace branding (GET /branding, no session).
+ */
+export function PublicThemeSync() {
+  const branding = useBranding().data;
+  useAppearanceFrom(branding);
+  useBrandingSync(branding ? { name: branding.name, logoUrl: branding.logo_url } : undefined);
+  return null;
+}
+
+function useAppearanceFrom(
+  src:
+    | Pick<Preferences | Branding, "color_theme" | "accent_color" | "accent_text_color">
+    | undefined,
+) {
+  const palette = src?.color_theme;
+  const accent = src?.accent_color;
+  const accentText = src?.accent_text_color;
+  const loaded = src !== undefined;
+  useLayoutEffect(() => {
+    if (!loaded) return; // keep what theme-init.js applied from the cache
+    applyAppearance(
+      toAppearance({ color_theme: palette, accent_color: accent, accent_text_color: accentText }),
+    );
+  }, [loaded, palette, accent, accentText]);
+}
+
+/** Sets the favicon and caches name and logo for theme-init.js (undefined = not loaded yet). */
+function useBrandingSync(b: BrandingInfo | undefined) {
+  const name = b?.name;
+  const logoUrl = b?.logoUrl;
+  useEffect(() => {
+    if (name === undefined) return;
+    applyBranding({ name, logoUrl: logoUrl ?? null });
+  }, [name, logoUrl]);
 }
 
 /**

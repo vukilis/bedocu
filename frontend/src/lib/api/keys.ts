@@ -91,6 +91,10 @@ export const queryKeys = {
   template: (id: number) => ["templates", id] as const,
   /** GET /emojis (custom emojis). */
   emojis: ["emojis"] as const,
+  /** GET /branding (no session). */
+  branding: ["branding"] as const,
+  /** GET /documents/recent?project_id= (0 = every project). */
+  recentDocuments: (projectId: number) => ["recentDocuments", projectId] as const,
   /** GET /public/shares/{token}. */
   publicShare: (token: string) => ["publicShare", token] as const,
 };

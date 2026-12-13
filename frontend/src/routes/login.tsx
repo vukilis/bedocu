@@ -4,6 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  useDocumentTitle,
+  useWorkspaceBranding,
+  WorkspaceLogo,
+} from "@/features/branding/branding";
+import { PublicThemeSync } from "@/features/theme/theme-provider";
 import { meQueryOptions, safeRedirect, useLogin } from "@/lib/api/auth";
 import { isApiError } from "@/lib/api/client";
 
@@ -42,6 +48,8 @@ function LoginPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const login = useLogin();
+  const { name, description, logoUrl } = useWorkspaceBranding();
+  useDocumentTitle("Sign in");
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -57,9 +65,14 @@ function LoginPage() {
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-muted/40 p-6">
+      <PublicThemeSync />
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-xl">bedocu</CardTitle>
+          <div className="flex items-center gap-3">
+            <WorkspaceLogo logoUrl={logoUrl} className="size-9" />
+            <CardTitle className="min-w-0 break-words text-xl">{name}</CardTitle>
+          </div>
+          {description && <p className="whitespace-pre-line break-words text-sm">{description}</p>}
           <CardDescription>Sign in to your account</CardDescription>
         </CardHeader>
         <CardContent>

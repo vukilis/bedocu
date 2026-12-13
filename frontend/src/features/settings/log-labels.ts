@@ -47,6 +47,7 @@ const LABELS: Record<string, string> = {
   "settings/avatar_update": "Changed the avatar",
   "settings/avatar_remove": "Removed the avatar",
   "settings/preferences_update": "Changed preferences",
+  "settings/preferences_reset": "Reset preferences to the defaults",
   "settings/account_delete": "Deleted the account",
   "session/revoke": "Signed out a session",
   "session/revoke_others": "Signed out all other sessions",

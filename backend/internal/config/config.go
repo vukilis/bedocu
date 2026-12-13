@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -38,7 +39,13 @@ var (
 	}
 	// TocPositions: where the table of contents shows. Keep in sync with
 	// the CHECK on user_preferences.toc_position.
-	TocPositions   = []string{"right", "left", "off"}
+	TocPositions = []string{"right", "left", "off"}
+	// ColorThemes are the colour palettes the frontend ships (CSS variable
+	// sets, [data-palette=...] in frontend/src/index.css).
+	ColorThemes = []string{"neutral", "slate", "ocean", "forest", "rose", "amber", "violet"}
+	// NotifyModes: how a kind of notification is delivered. Keep in sync
+	// with the CHECKs on user_preferences.notify_mention / notify_change.
+	NotifyModes    = []string{"in_app", "off"}
 	MinNoteTextPx  = 10 // keep in sync with the CHECK in user_preferences
 	MaxNoteTextPx  = 32
 	MinPasswordLen = 8
@@ -123,6 +130,7 @@ type Uploads struct {
 	MaxUploadMB  int      `yaml:"max_upload_mb"` // BEDOCU_MAX_UPLOAD_MB
 	MaxAvatarKB  int      `yaml:"max_avatar_kb"` // BEDOCU_MAX_AVATAR_KB
 	MaxEmojiKB   int      `yaml:"max_emoji_kb"`  // BEDOCU_MAX_EMOJI_KB; custom emoji upload limit
+	MaxLogoKB    int      `yaml:"max_logo_kb"`   // BEDOCU_MAX_LOGO_KB; workspace logo upload limit
 	MaxImportMB  int      `yaml:"max_import_mb"` // BEDOCU_MAX_IMPORT_MB; backup zip upload limit
 	AllowedTypes []string `yaml:"allowed_types"` // MIME types accepted for attachments
 }
@@ -147,6 +155,14 @@ type Defaults struct {
 	SilentNotifications bool `yaml:"silent_notifications"`
 	// TocPosition: where the table of contents shows (right|left|off).
 	TocPosition string `yaml:"toc_position"`
+	// ColorTheme: the colour palette (see ColorThemes).
+	ColorTheme string `yaml:"color_theme"`
+	// StartView: what / opens (see ValidStartView).
+	StartView string `yaml:"start_view"`
+	// NotifyMention, NotifyChange: in_app|off for @mentions and followed
+	// note changes.
+	NotifyMention string `yaml:"notify_mention"`
+	NotifyChange  string `yaml:"notify_change"`
 }
 
 // Database engines (database.driver / BEDOCU_DB_DRIVER).
@@ -240,6 +256,7 @@ func Default() Config {
 			MaxUploadMB: 25,
 			MaxAvatarKB: 1024,
 			MaxEmojiKB:  256,
+			MaxLogoKB:   1024,
 			MaxImportMB: 512,
 			AllowedTypes: []string{
 				"image/png", "image/jpeg", "image/webp", "image/gif",
@@ -257,6 +274,10 @@ func Default() Config {
 			SyntaxTheme:    "github-dark",
 			ViewerInsights: true,
 			TocPosition:    "right",
+			ColorTheme:     "neutral",
+			StartView:      "home",
+			NotifyMention:  "in_app",
+			NotifyChange:   "in_app",
 		},
 		Database: Database{
 			Driver:         DriverSQLite,
@@ -351,6 +372,48 @@ func (c *Config) EmojisDir() string { return filepath.Join(c.Paths.Data, "emojis
 
 // MaxEmojiBytes is the custom emoji upload limit in bytes.
 func (u Uploads) MaxEmojiBytes() int64 { return int64(u.MaxEmojiKB) << 10 }
+
+// BrandingDir is where the workspace logo is stored.
+func (c *Config) BrandingDir() string { return filepath.Join(c.Paths.Data, "branding") }
+
+// MaxLogoBytes is the workspace logo upload limit in bytes.
+func (u Uploads) MaxLogoBytes() int64 { return int64(u.MaxLogoKB) << 10 }
+
+// ValidColor reports whether v is an accent colour: #rrggbb in lowercase.
+func ValidColor(v string) bool {
+	if len(v) != 7 || v[0] != '#' {
+		return false
+	}
+	for _, r := range v[1:] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidStartView reports whether v is a start view: home, last, search,
+// recent, project:<id> or document:<id> (id a positive integer).
+func ValidStartView(v string) bool {
+	switch v {
+	case "home", "last", "search", "recent":
+		return true
+	}
+	for _, prefix := range []string{"project:", "document:"} {
+		if rest, ok := strings.CutPrefix(v, prefix); ok {
+			if rest == "" || rest[0] == '0' || len(rest) > 18 {
+				return false
+			}
+			for _, r := range rest {
+				if r < '0' || r > '9' {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
 
 // MaxAvatarBytes is the avatar size limit in bytes.
 func (u Uploads) MaxAvatarBytes() int64 { return int64(u.MaxAvatarKB) << 10 }

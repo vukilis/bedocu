@@ -78,6 +78,7 @@ func (c *Config) validate() []string {
 	positive("uploads.max_upload_mb / BEDOCU_MAX_UPLOAD_MB", c.Uploads.MaxUploadMB)
 	positive("uploads.max_avatar_kb / BEDOCU_MAX_AVATAR_KB", c.Uploads.MaxAvatarKB)
 	positive("uploads.max_emoji_kb / BEDOCU_MAX_EMOJI_KB", c.Uploads.MaxEmojiKB)
+	positive("uploads.max_logo_kb / BEDOCU_MAX_LOGO_KB", c.Uploads.MaxLogoKB)
 	positive("uploads.max_import_mb / BEDOCU_MAX_IMPORT_MB", c.Uploads.MaxImportMB)
 	if len(c.Uploads.AllowedTypes) == 0 {
 		add("uploads.allowed_types must list at least one MIME type")
@@ -101,6 +102,12 @@ func (c *Config) validate() []string {
 	}
 	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
 	oneOf("defaults.toc_position / BEDOCU_DEFAULT_TOC_POSITION", c.Defaults.TocPosition, TocPositions)
+	oneOf("defaults.color_theme / BEDOCU_DEFAULT_COLOR_THEME", c.Defaults.ColorTheme, ColorThemes)
+	if !ValidStartView(c.Defaults.StartView) {
+		add("defaults.start_view / BEDOCU_DEFAULT_START_VIEW must be home|last|search|recent|project:<id>|document:<id> (got %q)", c.Defaults.StartView)
+	}
+	oneOf("defaults.notify_mention / BEDOCU_DEFAULT_NOTIFY_MENTION", c.Defaults.NotifyMention, NotifyModes)
+	oneOf("defaults.notify_change / BEDOCU_DEFAULT_NOTIFY_CHANGE", c.Defaults.NotifyChange, NotifyModes)
 
 	// Database.
 	p = append(p, c.Database.validate()...)
