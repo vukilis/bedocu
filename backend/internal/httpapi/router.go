@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/emojis"
@@ -21,7 +22,6 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/users"
-	"github.com/vukilis/bedocu/internal/workspace"
 )
 
 // Deps carries everything handlers need. It is built in cmd/bedocu (serve.go).
@@ -72,10 +72,9 @@ type Deps struct {
 	// Emojis stores custom emojis; nil disables /api/v1/emojis and
 	// /api/v1/admin/emojis (and public shares list none).
 	Emojis *emojis.Service
-	// Workspace holds the workspace settings and logo; nil serves the config
-	// defaults from /api/v1/branding and /api/v1/config and disables
-	// /api/v1/admin/workspace.
-	Workspace *workspace.Service
+	// Branding stores the users' personal logos; nil disables
+	// /api/v1/me/logo.
+	Branding *branding.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -84,7 +83,7 @@ type Deps struct {
 //   - GET /healthz           liveness probe, used by `bedocu healthcheck`
 //   - /api/v1/...            JSON API; unknown API routes get a JSON 404, never the SPA
 //   - /api/v1/public/, /s/   public share API (no session, rate-limited) and its SPA page
-//   - /api/v1/branding[/logo] workspace branding (no session, rate-limited)
+//   - /api/v1/branding       public branding (no session, rate-limited)
 //   - everything else        SPA (static files, fallback to index.html)
 //
 // Every response carries the security headers from securityHeaders (CSP,
@@ -156,11 +155,11 @@ func NewRouter(d Deps) http.Handler {
 	if d.Config != nil {
 		registerClientConfigRoutes(api, d)
 	}
-	if d.Workspace != nil {
-		registerWorkspaceRoutes(api, d)
+	if d.Branding != nil {
+		registerUserLogoRoutes(api, d)
 	}
-	// Unauthenticated: the workspace name, description, logo and colours
-	// (login and public share pages).
+	// Unauthenticated: the name, colours and version of the login and
+	// public share pages.
 	registerBrandingRoutes(mux, d)
 	registerAboutRoutes(api, d)
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {

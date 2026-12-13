@@ -9,8 +9,8 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/prefs"
-	"github.com/vukilis/bedocu/internal/workspace"
 )
 
 // PreferencesPatch is the body of PATCH /api/v1/me/preferences: every
@@ -71,8 +71,8 @@ func handlePatchPrefs(d Deps) http.HandlerFunc {
 			return
 		}
 		prefsSideEffects(d, r, u.ID, p, changed)
-		// Personal branding is logged per key with its values (like the
-		// workspace settings); everything else as one list of names.
+		// Personal branding is logged per key with its values; everything
+		// else as one list of names.
 		brand := map[string][2]string{
 			"brand_name":        {before.BrandName, p.BrandName},
 			"brand_description": {before.BrandDescription, p.BrandDescription},
@@ -106,11 +106,11 @@ func handleResetPrefs(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "reset preferences", err)
 			return
 		}
-		if d.Workspace != nil {
-			switch err := d.Workspace.DeleteUserLogo(r.Context(), u.ID); {
+		if d.Branding != nil {
+			switch err := d.Branding.DeleteUserLogo(r.Context(), u.ID); {
 			case err == nil:
 				changed = append(changed, "brand_logo")
-			case errors.Is(err, workspace.ErrNoLogo):
+			case errors.Is(err, branding.ErrNoLogo):
 			default:
 				internalError(w, r, d, "reset preferences: delete user logo", err)
 				return

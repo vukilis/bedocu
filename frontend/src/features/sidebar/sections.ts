@@ -40,8 +40,7 @@ export type AdminTab = (typeof ADMIN_SECTIONS)[number]["value"];
 /**
  * How the Settings sidebar groups its tabs (decided 2026-12-13): personal
  * settings, then content the user manages, then About on its own
- * (SETTINGS_FOOTER_TAB). "Content", not "Workspace": that name belongs to the
- * admin's instance-wide settings (v4).
+ * (SETTINGS_FOOTER_TAB). "Content", not "Workspace" (decided 2026-12-13).
  */
 export const SETTINGS_NAV: readonly { label: string; tabs: readonly SettingsTab[] }[] = [
   {

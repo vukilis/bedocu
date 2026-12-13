@@ -53,25 +53,24 @@ type Preferences struct {
 	// NotifyMention, NotifyChange: in_app | off.
 	NotifyMention string `json:"notify_mention"`
 	NotifyChange  string `json:"notify_change"`
-	// BrandName: the user's personal name, else the workspace's (v4.0.0).
+	// BrandName: the user's personal name, else DefaultBrandName (v4.0.0).
 	// BrandDescription: the user's own, else DefaultBrandDescription (what
-	// the app is); the workspace description is only for the login page.
+	// the app is).
 	BrandName        string `json:"brand_name"`
 	BrandDescription string `json:"brand_description"`
-	// BrandLogoURL: the user's own logo, else the workspace logo, else nil
-	// (the built-in logo).
+	// BrandLogoURL: the user's own logo, else nil (the built-in logo).
 	BrandLogoURL *string `json:"brand_logo_url"`
 }
 
-// DefaultBrandName is the brand name without a workspace service.
+// DefaultBrandName is the brand name of a user who set none, and the name
+// on the login and public share pages.
 const DefaultBrandName = "bedocu"
 
 // DefaultBrandDescription is what the app is: the description on Home for a
-// user who set none, and the login page's when the workspace set none.
+// user who set none.
 const DefaultBrandDescription = "BeDocu is a self-hosted web app for writing project documentation in Markdown"
 
-// MaxBrandNameRunes and MaxBrandDescriptionRunes cap the personal branding
-// (same limits as the workspace name and description).
+// MaxBrandNameRunes and MaxBrandDescriptionRunes cap the personal branding.
 const (
 	MaxBrandNameRunes        = 64
 	MaxBrandDescriptionRunes = 280
@@ -89,29 +88,11 @@ func ValidLogoFile(name string) bool {
 	return name != "" && name == path.Base(name) && !strings.ContainsAny(name, `/\`) && name != "." && name != ".."
 }
 
-// Workspace are the workspace defaults layered between config and the
-// user (v4.0.0): effective values, config defaults already applied.
-type Workspace struct {
-	ColorTheme      string
-	AccentColor     string
-	AccentTextColor string
-	TocPosition     string
-	StartView       string
-	// Name, LogoURL: the workspace branding, the default of the user's
-	// personal branding (LogoURL "" = the built-in logo). Description is not
-	// a user default: users without one get DefaultBrandDescription.
-	Name        string
-	Description string
-	LogoURL     string
-}
-
 // Service reads and writes user preferences.
 type Service struct {
 	db       *db.DB
 	defaults config.Defaults
 	now      func() time.Time
-	// workspace returns the workspace defaults; nil = config only.
-	workspace func() Workspace
 }
 
 // NewService returns a Service backed by d, falling back to defaults.
@@ -119,13 +100,7 @@ func NewService(d *db.DB, defaults config.Defaults) *Service {
 	return &Service{db: d, defaults: defaults, now: time.Now}
 }
 
-// SetWorkspace layers the workspace defaults fn returns over the config
-// defaults (fn is called on every read, so it must be cheap: the workspace
-// service answers from memory). Call it before serving requests.
-func (s *Service) SetWorkspace(fn func() Workspace) { s.workspace = fn }
-
-// Defaults returns the default preferences: config overlaid with the
-// workspace defaults.
+// Defaults returns the default preferences (config: code < env).
 func (s *Service) Defaults() Preferences {
 	d := s.defaults
 	p := Preferences{
@@ -137,26 +112,6 @@ func (s *Service) Defaults() Preferences {
 		ColorTheme: d.ColorTheme, StartView: d.StartView,
 		NotifyMention: d.NotifyMention, NotifyChange: d.NotifyChange,
 		BrandName: DefaultBrandName, BrandDescription: DefaultBrandDescription,
-	}
-	if s.workspace != nil {
-		w := s.workspace()
-		if w.Name != "" {
-			p.BrandName = w.Name
-		}
-		if w.LogoURL != "" {
-			u := w.LogoURL
-			p.BrandLogoURL = &u
-		}
-		if w.ColorTheme != "" {
-			p.ColorTheme = w.ColorTheme
-		}
-		if w.TocPosition != "" {
-			p.TocPosition = w.TocPosition
-		}
-		if w.StartView != "" {
-			p.StartView = w.StartView
-		}
-		p.AccentColor, p.AccentTextColor = w.AccentColor, w.AccentTextColor
 	}
 	return p
 }
@@ -195,7 +150,7 @@ type Patch struct {
 	// Shortcuts, when set, replaces the whole override map ({} clears it).
 	Shortcuts *map[string]string `json:"shortcuts"`
 	// ColorTheme, AccentColor, AccentTextColor, StartView: "" stores NULL
-	// (back to the workspace default).
+	// (back to the config default).
 	ColorTheme      *string `json:"color_theme"`
 	AccentColor     *string `json:"accent_color"`
 	AccentTextColor *string `json:"accent_text_color"`
@@ -203,7 +158,7 @@ type Patch struct {
 	NotifyMention   *string `json:"notify_mention"`
 	NotifyChange    *string `json:"notify_change"`
 	// BrandName (one line, trimmed) and BrandDescription (trimmed): ""
-	// stores NULL (back to the workspace's).
+	// stores NULL (back to DefaultBrandName / DefaultBrandDescription).
 	BrandName        *string `json:"brand_name"`
 	BrandDescription *string `json:"brand_description"`
 }
@@ -337,7 +292,7 @@ func (s *Service) UpdateDiff(ctx context.Context, userID int64, p Patch) (before
 		shortcuts = &js
 	}
 	now := s.now().UnixMilli()
-	// "" resets a workspace-defaulted preference: the upsert keeps the
+	// "" resets a preference to its config default: the upsert keeps the
 	// column (nil), then the reset query stores NULL.
 	set := func(v *string) *string {
 		if v == nil || *v == "" {

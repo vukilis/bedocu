@@ -126,7 +126,6 @@ type Querier interface {
 	DeleteUserSessions(ctx context.Context, userID int64) (int64, error)
 	// Revoke every session of a user except keep_id (0 = revoke all).
 	DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) (int64, error)
-	DeleteWorkspaceSetting(ctx context.Context, setting string) error
 	DisableUser(ctx context.Context, arg DisableUserParams) (int64, error)
 	DocumentPathTaken(ctx context.Context, path string) (bool, error)
 	// collection_key: the collection id, 0 = the project root (index documents_location_slug).
@@ -306,6 +305,9 @@ type Querier interface {
 	ListTemplates(ctx context.Context, arg ListTemplatesParams) ([]ListTemplatesRow, error)
 	// One user's entries, newest first. Uses audit_logs_user_created.
 	ListUserAuditLogs(ctx context.Context, arg ListUserAuditLogsParams) ([]ListUserAuditLogsRow, error)
+	// Every stored personal logo file name (unused files in <data>/branding are
+	// removed at startup).
+	ListUserBrandLogos(ctx context.Context) ([]*string, error)
 	ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error)
 	ListUserRoleNames(ctx context.Context, userID int64) ([]string, error)
 	// Live sessions of one user, most recently active first (admin panel, settings).
@@ -321,9 +323,6 @@ type Querier interface {
 	// (0 = all) restricts it to one project. Sorted owned first, then by name
 	// (NOCASE column collation).
 	ListVisibleProjects(ctx context.Context, arg ListVisibleProjectsParams) ([]ListVisibleProjectsRow, error)
-	// Workspace settings (migration 00023): one row per key; a missing key means
-	// the config default. internal/workspace caches them in memory.
-	ListWorkspaceSettings(ctx context.Context) ([]WorkspaceSetting, error)
 	// Opening the note marks its notifications read.
 	MarkDocumentNotificationsRead(ctx context.Context, arg MarkDocumentNotificationsReadParams) error
 	// Marks one notification (id) or all of them (id = 0) read. Seen is separate:
@@ -412,17 +411,17 @@ type Querier interface {
 	// After a project directory rename: rewrite document paths that start with
 	// old_prefix (e.g. "ideas/" or ".archive/ideas/").
 	ReplaceProjectPathPrefix(ctx context.Context, arg ReplaceProjectPathPrefixParams) error
-	// Back to the workspace default (a PATCH with "").
+	// Back to the config default (a PATCH with "").
 	ResetUserPreferenceAccentColor(ctx context.Context, arg ResetUserPreferenceAccentColorParams) error
-	// Back to the workspace default (a PATCH with "").
+	// Back to the config default (a PATCH with "").
 	ResetUserPreferenceAccentTextColor(ctx context.Context, arg ResetUserPreferenceAccentTextColorParams) error
-	// Back to the workspace description (a PATCH with "").
+	// Back to the default description (a PATCH with "").
 	ResetUserPreferenceBrandDescription(ctx context.Context, arg ResetUserPreferenceBrandDescriptionParams) error
-	// Back to the workspace name (a PATCH with "").
+	// Back to the default name (a PATCH with "").
 	ResetUserPreferenceBrandName(ctx context.Context, arg ResetUserPreferenceBrandNameParams) error
-	// Back to the workspace default (a PATCH with "").
+	// Back to the config default (a PATCH with "").
 	ResetUserPreferenceColorTheme(ctx context.Context, arg ResetUserPreferenceColorThemeParams) error
-	// Back to the workspace default (a PATCH with "").
+	// Back to the config default (a PATCH with "").
 	ResetUserPreferenceStartView(ctx context.Context, arg ResetUserPreferenceStartViewParams) error
 	// Settings -> Preferences "Reset to defaults": every preference back to its
 	// default, except shortcuts (reset on their own page) and the logo file.
@@ -468,7 +467,6 @@ type Querier interface {
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	// The user's personal logo (file name in <data>/branding; NULL = none).
 	SetUserPreferenceBrandLogo(ctx context.Context, arg SetUserPreferenceBrandLogoParams) error
-	SetWorkspaceSetting(ctx context.Context, arg SetWorkspaceSettingParams) error
 	// Note subscriptions (migration 00013).
 	SubscribeDocument(ctx context.Context, arg SubscribeDocumentParams) error
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.

@@ -15,6 +15,7 @@ import (
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/dbcopy"
@@ -29,7 +30,6 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/users"
-	"github.com/vukilis/bedocu/internal/workspace"
 )
 
 // fullEnv is the whole router (every service) over database d and
@@ -72,11 +72,11 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = em.Close() })
-	ws, err := workspace.Open(ctx, workspace.Config{DB: d, Dir: filepath.Join(dir, "data", workspace.DirName), Defaults: config.Default().Defaults})
+	br, err := branding.Open(ctx, branding.Config{DB: d, Dir: filepath.Join(dir, "data", branding.DirName), Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ws.Close() })
+	t.Cleanup(func() { _ = br.Close() })
 	auditLog := audit.New(d, audit.Options{Logger: logger, FlushInterval: time.Hour})
 	t.Cleanup(func() { _ = auditLog.Close(context.Background()) })
 	cfg := config.Default()
@@ -87,7 +87,6 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 	defaults.ViewerInsights = true
 
 	ps := prefs.NewService(d, defaults)
-	ps.SetWorkspace(ws.PrefsDefaults)
 	h := NewRouter(Deps{
 		Logger: logger, DB: d, Config: &cfg, Auth: svc, Notes: ns, RBAC: rbac.New(d), Attachments: atts,
 		Prefs: ps,
@@ -95,11 +94,11 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 			DB: d, Hasher: hasher, Notes: ns, PasswordMinLength: 12, Avatars: avatars, MaxAvatarBytes: 64 << 10, Logger: logger,
 		}),
 		Roles: rbac.NewManager(d), Audit: auditLog, Locks: locks.New(),
-		Shares:    shares.NewService(d, ns, shares.Options{Logger: logger}),
-		Insights:  insights.NewService(d, true),
-		Notify:    notify.NewService(d, logger),
-		Emojis:    em,
-		Workspace: ws,
+		Shares:   shares.NewService(d, ns, shares.Options{Logger: logger}),
+		Insights: insights.NewService(d, true),
+		Notify:   notify.NewService(d, logger),
+		Emojis:   em,
+		Branding: br,
 	})
 	e := &fullEnv{
 		notesEnv: &notesEnv{
@@ -219,10 +218,9 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	wantStatus(t, e.as("admin", http.MethodPost, "/api/v1/admin/emojis?name=party", body, withHeader("Content-Type", ct)), http.StatusCreated, "")
 	f.emojis = 1
 	wantStatus(t, e.as("alice", http.MethodPatch, "/api/v1/me/preferences",
-		`{"theme":"dark","viewer_insights":true,"shortcuts":{"bold":"Mod+Alt+1","h1":""},"color_theme":"forest","notify_change":"off","brand_name":"Alice docs"}`), http.StatusOK, "")
+		`{"theme":"dark","viewer_insights":true,"shortcuts":{"bold":"Mod+Alt+1","h1":""},"color_theme":"forest","accent_color":"#112233","notify_change":"off","brand_name":"Alice docs"}`), http.StatusOK, "")
 	body, ct = multipartBody(t, "file", "logo.png", png)
 	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/me/logo", body, withHeader("Content-Type", ct)), http.StatusOK, "")
-	wantStatus(t, e.as("admin", http.MethodPatch, "/api/v1/admin/workspace", `{"name":"Acme","accent_color":"#112233"}`), http.StatusOK, "")
 
 	if err := e.audit.Flush(context.Background()); err != nil {
 		t.Fatal(err)
@@ -347,9 +345,6 @@ func TestMigrateDBCopy(t *testing.T) {
 		t.Fatalf("templates = %+v", l.Items)
 	}
 	wantStatus(t, de.as("alice", http.MethodGet, "/api/v1/emojis/party", ""), http.StatusOK, "")
-	if b := decodeBody[BrandingResponse](t, de.do(http.MethodGet, "/api/v1/branding", "")); b.Name != "Acme" {
-		t.Fatalf("branding after the copy = %+v", b)
-	}
 
 	// New rows get fresh ids (identity sequences moved past the copied ones).
 	np := de.createProject(t, "alice", "Second")
@@ -394,7 +389,7 @@ func dumpTable(t *testing.T, r db.Runner, table string, cols []string) []string 
 	if cols != nil {
 		q := `"`
 		if r.Engine() == db.EngineMariaDB {
-			q = "`" // workspace_settings.key is a reserved word there
+			q = "`" // quoted, so a reserved word as a column name works
 		}
 		quoted := make([]string, len(cols))
 		for i, c := range cols {

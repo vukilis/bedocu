@@ -1,4 +1,5 @@
-// Workspace settings & branding (v4.0.0). Rules: AGENTS.md → v4.0.0 decisions.
+// Public branding (GET /branding: default colours and the app version for the
+// logged-out pages), the personal logo upload types and recent changes.
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import { queryKeys } from "./keys";
@@ -13,7 +14,7 @@ export const brandingQueryOptions = queryOptions({
   staleTime: 5 * 60_000,
 });
 
-/** Workspace name, logo and colours; works without a session (login, share page). */
+/** Default colours and the app version; works without a session (login, share page). */
 export function useBranding() {
   return useQuery(brandingQueryOptions);
 }

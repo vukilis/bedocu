@@ -53,8 +53,6 @@ const (
 	CodeInvalidIcon  = "invalid_icon"   // 400: project/collection icon not [a-z0-9-]{0,48}
 	CodeInvalidColor = "invalid_color"  // 400: project/collection color not in the palette
 	CodeRoleNotBound = "role_not_bound" // 400: collection override for a role without a project binding
-
-	CodeInvalidValue = "invalid_value" // 400: bad workspace setting; the message names the field
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

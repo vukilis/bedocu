@@ -10,11 +10,19 @@ import {
 } from "react";
 import { useTabTitle } from "@/features/branding/branding";
 import { useMyBranding } from "@/features/branding/my-branding";
+import { useBranding } from "@/lib/api/branding";
 import { usePreferences, useUpdatePreferences } from "@/lib/api/preferences";
 import type { Branding, Preferences } from "@/lib/api/types";
-import { useBranding } from "@/lib/api/workspace";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { applyAppearance, applyBranding, type BrandingInfo, toAppearance } from "./appearance";
+import {
+  type AppearanceSource,
+  applyAppearance,
+  applyBranding,
+  type BrandingInfo,
+  DEFAULT_BRAND_NAME,
+  readCachedAppearance,
+  toAppearance,
+} from "./appearance";
 import {
   applyTheme,
   type ResolvedTheme,
@@ -68,7 +76,7 @@ export function useTheme(): ThemeContextValue {
 
 /**
  * Applies the server's theme preference and the effective colour theme and
- * accents (preferences: user value, else workspace default) whenever they
+ * accents (preferences: user value, else the server default) whenever they
  * load or change, plus the user's branding (favicon, tab title). Render once,
  * logged in.
  */
@@ -79,7 +87,7 @@ export function ThemeSync() {
   useEffect(() => {
     if (serverTheme) setTheme(serverTheme);
   }, [serverTheme, setTheme]);
-  useAppearanceFrom(prefs);
+  useAppearanceFrom(prefs, "user");
   const brand = useMyBranding();
   useBrandingSync(prefs ? { name: brand.name, logoUrl: brand.logoUrl } : undefined);
   useTabTitle(brand.name);
@@ -87,13 +95,16 @@ export function ThemeSync() {
 }
 
 /**
- * Logged-out pages (login) and the public share page: colour theme, accents
- * and favicon from the workspace branding (GET /branding, no session).
+ * Logged-out pages (login) and the public share page: the default colour
+ * theme and accents (GET /branding, no session) and the built-in favicon.
+ * `keepPersonal` (login page): when this browser cached a user's own colours,
+ * keep them (theme-init.js already applied them) instead of the defaults.
  */
-export function PublicThemeSync() {
+export function PublicThemeSync({ keepPersonal = false }: { keepPersonal?: boolean }) {
   const branding = useBranding().data;
-  useAppearanceFrom(branding);
-  useBrandingSync(branding ? { name: branding.name, logoUrl: branding.logo_url } : undefined);
+  const [personal] = useState(() => keepPersonal && readCachedAppearance().personal);
+  useAppearanceFrom(personal ? undefined : branding, "default");
+  useBrandingSync(branding ? { name: DEFAULT_BRAND_NAME, logoUrl: null } : undefined);
   return null;
 }
 
@@ -101,6 +112,7 @@ function useAppearanceFrom(
   src:
     | Pick<Preferences | Branding, "color_theme" | "accent_color" | "accent_text_color">
     | undefined,
+  source: AppearanceSource,
 ) {
   const palette = src?.color_theme;
   const accent = src?.accent_color;
@@ -110,8 +122,9 @@ function useAppearanceFrom(
     if (!loaded) return; // keep what theme-init.js applied from the cache
     applyAppearance(
       toAppearance({ color_theme: palette, accent_color: accent, accent_text_color: accentText }),
+      source,
     );
-  }, [loaded, palette, accent, accentText]);
+  }, [loaded, palette, accent, accentText, source]);
 }
 
 /** Sets the favicon and caches name and logo for theme-init.js (undefined = not loaded yet). */

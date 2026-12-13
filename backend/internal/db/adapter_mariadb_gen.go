@@ -221,10 +221,6 @@ func (a mariadbQuerier) DeleteUserSessionsExcept(ctx context.Context, arg gen.De
 	return a.q.DeleteUserSessionsExcept(ctx, mariadb.DeleteUserSessionsExceptParams(arg))
 }
 
-func (a mariadbQuerier) DeleteWorkspaceSetting(ctx context.Context, setting string) error {
-	return a.q.DeleteWorkspaceSetting(ctx, setting)
-}
-
 func (a mariadbQuerier) DisableUser(ctx context.Context, arg gen.DisableUserParams) (int64, error) {
 	return a.q.DisableUser(ctx, mariadb.DisableUserParams(arg))
 }
@@ -781,6 +777,10 @@ func (a mariadbQuerier) ListUserAuditLogs(ctx context.Context, arg gen.ListUserA
 	return out, err
 }
 
+func (a mariadbQuerier) ListUserBrandLogos(ctx context.Context) ([]*string, error) {
+	return a.q.ListUserBrandLogos(ctx)
+}
+
 func (a mariadbQuerier) ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.q.ListUserRoleIDs(ctx, userID)
 }
@@ -820,18 +820,6 @@ func (a mariadbQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVis
 		out = make([]gen.ListVisibleProjectsRow, len(r))
 		for i := range r {
 			out[i] = gen.ListVisibleProjectsRow(r[i])
-		}
-	}
-	return out, err
-}
-
-func (a mariadbQuerier) ListWorkspaceSettings(ctx context.Context) ([]gen.WorkspaceSetting, error) {
-	r, err := a.q.ListWorkspaceSettings(ctx)
-	var out []gen.WorkspaceSetting
-	if r != nil {
-		out = make([]gen.WorkspaceSetting, len(r))
-		for i := range r {
-			out[i] = gen.WorkspaceSetting(r[i])
 		}
 	}
 	return out, err
@@ -1009,10 +997,6 @@ func (a mariadbQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPass
 
 func (a mariadbQuerier) SetUserPreferenceBrandLogo(ctx context.Context, arg gen.SetUserPreferenceBrandLogoParams) error {
 	return a.q.SetUserPreferenceBrandLogo(ctx, mariadb.SetUserPreferenceBrandLogoParams(arg))
-}
-
-func (a mariadbQuerier) SetWorkspaceSetting(ctx context.Context, arg gen.SetWorkspaceSettingParams) error {
-	return a.q.SetWorkspaceSetting(ctx, mariadb.SetWorkspaceSettingParams(arg))
 }
 
 func (a mariadbQuerier) SubscribeDocument(ctx context.Context, arg gen.SubscribeDocumentParams) error {

@@ -22,13 +22,18 @@ type AboutResponse struct {
 	Arch      string `json:"arch"`
 }
 
+// appVersion is the stamped version, or "dev" for unstamped builds.
+func appVersion(d Deps) string {
+	if d.Build.Version == "" {
+		return "dev"
+	}
+	return d.Build.Version
+}
+
 func registerAboutRoutes(api *http.ServeMux, d Deps) {
 	body := AboutResponse{
-		Version: d.Build.Version, BuildDate: d.Build.BuildDate,
+		Version: appVersion(d), BuildDate: d.Build.BuildDate,
 		GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-	}
-	if body.Version == "" {
-		body.Version = "dev"
 	}
 	if body.BuildDate == "" {
 		body.BuildDate = "unknown"

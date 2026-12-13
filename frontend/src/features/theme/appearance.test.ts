@@ -78,20 +78,37 @@ describe("applyAppearance", () => {
   });
 
   it("keeps the cached branding", () => {
-    applyBranding({ name: "Acme", logoUrl: "/api/v1/branding/logo?v=1" });
+    applyBranding({ name: "Acme", logoUrl: "/api/v1/me/logo?v=1" });
     applyAppearance({ palette: "forest", accent: "", accentText: "" });
     expect(readCachedAppearance()).toMatchObject({
       palette: "forest",
       name: "Acme",
-      logoUrl: "/api/v1/branding/logo?v=1",
+      logoUrl: "/api/v1/me/logo?v=1",
+    });
+  });
+
+  it("never lets default colours replace cached personal ones", () => {
+    applyAppearance({ palette: "ocean", accent: "", accentText: "" }, "default");
+    expect(readCachedAppearance()).toMatchObject({ palette: "ocean", personal: false });
+
+    applyAppearance({ palette: "rose", accent: "#1d4ed8", accentText: "" }, "user");
+    expect(readCachedAppearance()).toMatchObject({ palette: "rose", personal: true });
+
+    // Logged out (login or share page): shown, but the cache keeps the user's.
+    applyAppearance({ palette: "neutral", accent: "", accentText: "" }, "default");
+    expect(root.attrs.has("data-palette")).toBe(false);
+    expect(readCachedAppearance()).toMatchObject({
+      palette: "rose",
+      accent: "#1d4ed8",
+      personal: true,
     });
   });
 });
 
 describe("applyBranding", () => {
   it("points the favicon at the logo, else the built-in one", () => {
-    applyBranding({ name: "Acme", logoUrl: "/api/v1/branding/logo?v=2" });
-    expect(icon.attrs.get("href")).toBe("/api/v1/branding/logo?v=2");
+    applyBranding({ name: "Acme", logoUrl: "/api/v1/me/logo?v=2" });
+    expect(icon.attrs.get("href")).toBe("/api/v1/me/logo?v=2");
     expect(icon.attrs.get("type")).toBe("image/png");
     applyBranding({ name: " ", logoUrl: null });
     expect(icon.attrs.get("href")).toBe("/favicon.svg");
@@ -113,6 +130,7 @@ describe("readCachedAppearance", () => {
       accentText: "",
       name: "bedocu",
       logoUrl: null,
+      personal: false,
     });
   });
 });

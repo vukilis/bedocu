@@ -48,7 +48,7 @@ export function useUploadMyLogo() {
   });
 }
 
-/** Removes the user's personal logo (back to the workspace logo). */
+/** Removes the user's personal logo (back to the built-in logo). */
 export function useDeleteMyLogo() {
   const qc = useQueryClient();
   return useMutation({

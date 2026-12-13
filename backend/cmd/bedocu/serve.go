@@ -14,6 +14,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
@@ -26,7 +27,6 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/web"
-	"github.com/vukilis/bedocu/internal/workspace"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -115,14 +115,14 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	workspaceSvc, err := workspace.Open(ctx, workspace.Config{
-		DB: database, Dir: cfg.BrandingDir(), MaxLogoBytes: cfg.Uploads.MaxLogoBytes(), Defaults: cfg.Defaults,
+	brandingSvc, err := branding.Open(ctx, branding.Config{
+		DB: database, Dir: cfg.BrandingDir(), MaxLogoBytes: cfg.Uploads.MaxLogoBytes(), Logger: logger,
 	})
 	if err != nil {
 		return fmt.Errorf("%w (check ownership/permissions of %s)", err, cfg.Paths.Data)
 	}
-	defer func() { _ = workspaceSvc.Close() }()
-	usersSvc, closeAvatars, err := newUsersService(cfg, database, authSvc, notesSvc, workspaceSvc.RemoveFile, logger)
+	defer func() { _ = brandingSvc.Close() }()
+	usersSvc, closeAvatars, err := newUsersService(cfg, database, authSvc, notesSvc, brandingSvc.RemoveFile, logger)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,6 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	}
 	defer func() { _ = emojisSvc.Close() }()
 	prefsSvc := prefs.NewService(database, cfg.Defaults)
-	prefsSvc.SetWorkspace(workspaceSvc.PrefsDefaults)
 	// Expired-session cleanup + limiter sweep and audit log retention;
 	// stopped and awaited before the DB closes.
 	bgCtx, stopBG := context.WithCancel(ctx)
@@ -177,7 +176,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Insights:    insights.NewService(database, cfg.Defaults.ViewerInsights),
 		Notify:      notifySvc,
 		Emojis:      emojisSvc,
-		Workspace:   workspaceSvc,
+		Branding:    brandingSvc,
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 

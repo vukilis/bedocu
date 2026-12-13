@@ -125,45 +125,36 @@ export interface Preferences {
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.
    */
   shortcuts: Record<string, string>;
-  /** Effective colour theme (user override, else workspace default). */
+  /** Effective colour theme (user override, else the config default). */
   color_theme: ColorTheme;
-  /** "#rrggbb"; "" = the palette's own. PATCH "" resets to the workspace default. */
+  /** "#rrggbb"; "" = the palette's own. PATCH "" resets to the config default. */
   accent_color: string;
-  /** "#rrggbb"; "" = the palette's own. PATCH "" resets to the workspace default. */
+  /** "#rrggbb"; "" = the palette's own. PATCH "" resets to the config default. */
   accent_text_color: string;
-  /** PATCH "" resets to the workspace default. */
+  /** PATCH "" resets to the config default. */
   start_view: StartView;
   notify_mention: NotifyMode;
   notify_change: NotifyMode;
-  /** Effective name (the user's, else the workspace's), ≤ 64 runes. PATCH "" resets. */
+  /** Effective name (the user's, else "bedocu"), ≤ 64 runes. PATCH "" resets. */
   brand_name: string;
   /** Effective description, ≤ 280 runes, shown on Home. PATCH "" resets. */
   brand_description: string;
-  /** The user's logo, else the workspace logo, else null (built-in). Carries ?v=. Read-only. */
+  /** The user's logo, else null (built-in). Carries ?v=. Read-only. */
   brand_logo_url: string | null;
 }
 
-/** GET /api/v1/branding (no session): what the login and public share pages show. */
+/** GET /api/v1/branding (no session): what the login and public share pages need. */
 export interface Branding {
+  /** The built-in brand name ("bedocu"). */
   name: string;
-  description: string;
-  /** null = the built-in logo. Carries ?v=. */
-  logo_url: string | null;
+  /** Default colour theme (config). */
   color_theme: ColorTheme;
+  /** Default accents; "" = the palette's own. */
   accent_color: string;
   accent_text_color: string;
+  /** App version ("dev" for unstamped builds), shown on the login page. */
+  version: string;
 }
-
-/** Effective workspace settings (GET /config `workspace`, PATCH /admin/workspace answer). */
-export interface WorkspaceSettings extends Branding {
-  toc_position: TocPosition;
-  start_view: StartView;
-}
-
-/** PATCH /api/v1/admin/workspace body; "" deletes the key (back to the config default). */
-export type WorkspacePatch = Partial<
-  Omit<WorkspaceSettings, "logo_url" | "color_theme" | "toc_position">
-> & { color_theme?: ColorTheme | ""; toc_position?: TocPosition | "" };
 
 /** GET /api/v1/documents/recent row: a search hit without snippet. */
 export interface RecentDocument extends Omit<SearchHit, "snippet"> {
@@ -174,7 +165,7 @@ export interface RecentDocument extends Omit<SearchHit, "snippet"> {
 /**
  * PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept;
  * "" for color_theme, accent_color, accent_text_color or start_view resets to
- * the workspace default.
+ * the config default.
  */
 export type PreferencesPatch = Partial<Omit<Preferences, "color_theme" | "brand_logo_url">> & {
   color_theme?: ColorTheme | "";
@@ -559,10 +550,8 @@ export interface ClientConfig {
   archive_retention_days: number;
   /** Size limit of a custom emoji upload (Admin → Emojis). */
   max_emoji_kb: number;
-  /** Size limit of a workspace logo upload (admins). */
+  /** Size limit of a personal logo upload. */
   max_logo_kb: number;
-  /** Effective workspace settings (v4.0.0). */
-  workspace: WorkspaceSettings;
 }
 
 /** What a backup import does with a note that already exists at the same path. */

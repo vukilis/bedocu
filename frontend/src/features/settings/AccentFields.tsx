@@ -26,7 +26,7 @@ interface Props {
   /** Saves a patch; "" resets a colour. */
   onSave: (patch: AccentPatch) => void;
   pending: boolean;
-  /** What "" means here, e.g. "Use workspace default". */
+  /** What "" means here, e.g. "Use the default". */
   resetLabel: string;
 }
 

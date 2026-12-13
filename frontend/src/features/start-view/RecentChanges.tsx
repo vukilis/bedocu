@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
+import { useRecentDocuments } from "@/lib/api/branding";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
-import { useRecentDocuments } from "@/lib/api/workspace";
 import { formatDateTime, formatRelative } from "@/lib/datetime";
 import { locationLabel } from "@/lib/location-label";
 

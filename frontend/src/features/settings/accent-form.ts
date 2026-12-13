@@ -1,4 +1,4 @@
-// Pure helpers of the accent colour fields (Settings → Preferences, Workspace).
+// Pure helpers of the accent colour fields (Settings → Preferences).
 import { HEX_COLOR } from "@/features/theme/palettes";
 
 /** "#ABCDEF", "abcdef", " #abcdef " → "#abcdef"; "" → ""; anything else → null. */

@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { WorkspaceLogo } from "@/features/branding/branding";
+import { BrandLogo } from "@/features/branding/branding";
 import { useMyBranding } from "@/features/branding/my-branding";
 import { useActiveDocumentId } from "@/features/documents/links";
 import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
@@ -97,7 +97,7 @@ function SidebarHeader({ children }: { children?: ReactNode }) {
         to="/"
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
       >
-        <WorkspaceLogo logoUrl={logoUrl} />
+        <BrandLogo logoUrl={logoUrl} />
         <span className="truncate">{name}</span>
       </Link>
       {children}

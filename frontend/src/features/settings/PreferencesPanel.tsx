@@ -130,7 +130,7 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
               className="shrink-0 text-muted-foreground text-xs underline-offset-4 hover:text-foreground hover:underline"
               onClick={() => save({ color_theme: "" })}
             >
-              Use workspace default
+              Use default
             </button>
           </div>
           <ColorThemePicker
@@ -146,7 +146,7 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
           fallbackAccent={swatch}
           onSave={save}
           pending={update.isPending}
-          resetLabel="Use the workspace default"
+          resetLabel="Use the default"
         />
         <Row label="Note text size" htmlFor={`${id}-size`} hint="Editor and preview.">
           <Select

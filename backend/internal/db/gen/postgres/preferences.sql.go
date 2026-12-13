@@ -46,6 +46,35 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 	return i, err
 }
 
+const listUserBrandLogos = `-- name: ListUserBrandLogos :many
+SELECT brand_logo FROM user_preferences WHERE brand_logo IS NOT NULL
+`
+
+// Every stored personal logo file name (unused files in <data>/branding are
+// removed at startup).
+func (q *Queries) ListUserBrandLogos(ctx context.Context) ([]*string, error) {
+	rows, err := q.db.QueryContext(ctx, listUserBrandLogos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var brand_logo *string
+		if err := rows.Scan(&brand_logo); err != nil {
+			return nil, err
+		}
+		items = append(items, brand_logo)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resetUserPreferenceAccentColor = `-- name: ResetUserPreferenceAccentColor :exec
 UPDATE user_preferences SET accent_color = NULL, updated_at = $1 WHERE user_id = $2
 `
@@ -55,7 +84,7 @@ type ResetUserPreferenceAccentColorParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Back to the workspace default (a PATCH with "").
+// Back to the config default (a PATCH with "").
 func (q *Queries) ResetUserPreferenceAccentColor(ctx context.Context, arg ResetUserPreferenceAccentColorParams) error {
 	_, err := q.db.ExecContext(ctx, resetUserPreferenceAccentColor, arg.Now, arg.UserID)
 	return err
@@ -70,7 +99,7 @@ type ResetUserPreferenceAccentTextColorParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Back to the workspace default (a PATCH with "").
+// Back to the config default (a PATCH with "").
 func (q *Queries) ResetUserPreferenceAccentTextColor(ctx context.Context, arg ResetUserPreferenceAccentTextColorParams) error {
 	_, err := q.db.ExecContext(ctx, resetUserPreferenceAccentTextColor, arg.Now, arg.UserID)
 	return err
@@ -85,7 +114,7 @@ type ResetUserPreferenceBrandDescriptionParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Back to the workspace description (a PATCH with "").
+// Back to the default description (a PATCH with "").
 func (q *Queries) ResetUserPreferenceBrandDescription(ctx context.Context, arg ResetUserPreferenceBrandDescriptionParams) error {
 	_, err := q.db.ExecContext(ctx, resetUserPreferenceBrandDescription, arg.Now, arg.UserID)
 	return err
@@ -100,7 +129,7 @@ type ResetUserPreferenceBrandNameParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Back to the workspace name (a PATCH with "").
+// Back to the default name (a PATCH with "").
 func (q *Queries) ResetUserPreferenceBrandName(ctx context.Context, arg ResetUserPreferenceBrandNameParams) error {
 	_, err := q.db.ExecContext(ctx, resetUserPreferenceBrandName, arg.Now, arg.UserID)
 	return err
@@ -115,7 +144,7 @@ type ResetUserPreferenceColorThemeParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Back to the workspace default (a PATCH with "").
+// Back to the config default (a PATCH with "").
 func (q *Queries) ResetUserPreferenceColorTheme(ctx context.Context, arg ResetUserPreferenceColorThemeParams) error {
 	_, err := q.db.ExecContext(ctx, resetUserPreferenceColorTheme, arg.Now, arg.UserID)
 	return err
@@ -130,7 +159,7 @@ type ResetUserPreferenceStartViewParams struct {
 	UserID int64 `json:"user_id"`
 }
 
-// Back to the workspace default (a PATCH with "").
+// Back to the config default (a PATCH with "").
 func (q *Queries) ResetUserPreferenceStartView(ctx context.Context, arg ResetUserPreferenceStartViewParams) error {
 	_, err := q.db.ExecContext(ctx, resetUserPreferenceStartView, arg.Now, arg.UserID)
 	return err

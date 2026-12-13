@@ -1,13 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo } from "react";
+import { Logo } from "@/components/logo";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  useDocumentTitle,
-  useWorkspaceBranding,
-  WorkspaceLogo,
-} from "@/features/branding/branding";
+import { useDocumentTitle } from "@/features/branding/branding";
 import { loadPreview } from "@/features/editor/preload";
+import { DEFAULT_BRAND_NAME } from "@/features/theme/appearance";
 import { PublicThemeSync, useTheme } from "@/features/theme/theme-provider";
 import { isApiError } from "@/lib/api/client";
 import { publicAttachmentBase, publicShareQueryOptions } from "@/lib/api/shares";
@@ -49,15 +47,16 @@ function PublicSharePage() {
   const emojis = useMemo(() => new Map(Object.entries(emojiData ?? {})), [emojiData]);
 
   const title = doc.data?.title;
-  const { name, logoUrl } = useWorkspaceBranding();
   useDocumentTitle(title || undefined);
 
   return (
     <div className="flex h-svh flex-col bg-background">
       <PublicThemeSync />
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
-        <WorkspaceLogo logoUrl={logoUrl} className="size-5" />
-        <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-sm">{name}</span>
+        <Logo className="size-5" />
+        <span className="max-w-[40%] shrink-0 truncate text-muted-foreground text-sm">
+          {DEFAULT_BRAND_NAME}
+        </span>
         <span aria-hidden="true" className="text-muted-foreground text-sm">
           /
         </span>

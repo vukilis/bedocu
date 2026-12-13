@@ -39,27 +39,27 @@ ON DUPLICATE KEY UPDATE
     updated_at        = VALUES(updated_at);
 
 -- name: ResetUserPreferenceColorTheme :exec
--- Back to the workspace default (a PATCH with "").
+-- Back to the config default (a PATCH with "").
 UPDATE user_preferences SET color_theme = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
 
 -- name: ResetUserPreferenceAccentColor :exec
--- Back to the workspace default (a PATCH with "").
+-- Back to the config default (a PATCH with "").
 UPDATE user_preferences SET accent_color = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
 
 -- name: ResetUserPreferenceAccentTextColor :exec
--- Back to the workspace default (a PATCH with "").
+-- Back to the config default (a PATCH with "").
 UPDATE user_preferences SET accent_text_color = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
 
 -- name: ResetUserPreferenceStartView :exec
--- Back to the workspace default (a PATCH with "").
+-- Back to the config default (a PATCH with "").
 UPDATE user_preferences SET start_view = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
 
 -- name: ResetUserPreferenceBrandName :exec
--- Back to the workspace name (a PATCH with "").
+-- Back to the default name (a PATCH with "").
 UPDATE user_preferences SET brand_name = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
 
 -- name: ResetUserPreferenceBrandDescription :exec
--- Back to the workspace description (a PATCH with "").
+-- Back to the default description (a PATCH with "").
 UPDATE user_preferences SET brand_description = NULL, updated_at = sqlc.arg(now) WHERE user_id = sqlc.arg(user_id);
 
 -- name: ResetUserPreferences :exec
@@ -80,3 +80,8 @@ VALUES (sqlc.arg(user_id), sqlc.narg(brand_logo), sqlc.arg(now))
 ON DUPLICATE KEY UPDATE
     brand_logo = VALUES(brand_logo),
     updated_at = VALUES(updated_at);
+
+-- name: ListUserBrandLogos :many
+-- Every stored personal logo file name (unused files in <data>/branding are
+-- removed at startup).
+SELECT brand_logo FROM user_preferences WHERE brand_logo IS NOT NULL;

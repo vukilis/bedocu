@@ -237,7 +237,7 @@ func TestUpdateShortcuts(t *testing.T) {
 	}
 }
 
-func TestWorkspacePrecedence(t *testing.T) {
+func TestAppearancePrecedence(t *testing.T) {
 	ctx := context.Background()
 	s, uid := newTestService(t)
 
@@ -247,35 +247,23 @@ func TestWorkspacePrecedence(t *testing.T) {
 		p.AccentColor != "" || p.NotifyMention != "in_app" || p.NotifyChange != "in_app" {
 		t.Fatalf("config defaults: %v %+v", err, p)
 	}
-	// The workspace overrides config.
-	ws := Workspace{ColorTheme: "ocean", AccentColor: "#112233", AccentTextColor: "#ffffff", TocPosition: "left", StartView: "recent"}
-	s.SetWorkspace(func() Workspace { return ws })
-	p, _ = s.Get(ctx, uid)
-	if p.ColorTheme != "ocean" || p.AccentColor != "#112233" || p.AccentTextColor != "#ffffff" || p.TocPosition != "left" || p.StartView != "recent" {
-		t.Fatalf("workspace defaults: %+v", p)
-	}
-	// The user overrides the workspace.
+	// The user overrides config.
 	p, changed, err := s.Update(ctx, uid, Patch{
-		ColorTheme: ptr("rose"), AccentColor: ptr("#abcdef"), StartView: ptr("project:7"), NotifyMention: ptr("off"),
+		ColorTheme: ptr("rose"), AccentColor: ptr("#abcdef"), AccentTextColor: ptr("#000000"),
+		StartView: ptr("project:7"), NotifyMention: ptr("off"),
 	})
 	if err != nil || p.ColorTheme != "rose" || p.AccentColor != "#abcdef" || p.StartView != "project:7" || p.NotifyMention != "off" {
 		t.Fatalf("user override: %v %+v", err, p)
 	}
-	if strings.Join(changed, ",") != "color_theme,accent_color,start_view,notify_mention" {
+	if strings.Join(changed, ",") != "color_theme,accent_color,accent_text_color,start_view,notify_mention" {
 		t.Errorf("changed = %v", changed)
 	}
-	// A workspace change shows through only where the user has no value.
-	ws.AccentTextColor = "#000000"
-	p, _ = s.Get(ctx, uid)
-	if p.AccentTextColor != "#000000" || p.AccentColor != "#abcdef" {
-		t.Fatalf("after workspace change: %+v", p)
-	}
-	// "" resets to the workspace default (stores NULL), other fields stay.
+	// "" resets to the config default (stores NULL), other fields stay.
 	p, changed, err = s.Update(ctx, uid, Patch{ColorTheme: ptr(""), AccentColor: ptr(""), StartView: ptr(""), AccentTextColor: ptr("")})
-	if err != nil || p.ColorTheme != "ocean" || p.AccentColor != "#112233" || p.StartView != "recent" || p.NotifyMention != "off" {
+	if err != nil || p.ColorTheme != "neutral" || p.AccentColor != "" || p.AccentTextColor != "" || p.StartView != "home" || p.NotifyMention != "off" {
 		t.Fatalf("reset: %v %+v", err, p)
 	}
-	if strings.Join(changed, ",") != "color_theme,accent_color,start_view" {
+	if strings.Join(changed, ",") != "color_theme,accent_color,accent_text_color,start_view" {
 		t.Errorf("changed after reset = %v", changed)
 	}
 	var nulls int
@@ -310,27 +298,22 @@ func TestBrandPrecedence(t *testing.T) {
 	if err != nil || p.BrandName != DefaultBrandName || p.BrandDescription != DefaultBrandDescription || p.BrandLogoURL != nil {
 		t.Fatalf("config defaults: %v %+v", err, p)
 	}
-	ws := Workspace{Name: "Acme", Description: "Docs", LogoURL: "/api/v1/branding/logo?v=ws"}
-	s.SetWorkspace(func() Workspace { return ws })
-	if p, _ = s.Get(ctx, uid); p.BrandName != "Acme" || p.BrandDescription != DefaultBrandDescription || p.BrandLogoURL == nil || *p.BrandLogoURL != ws.LogoURL {
-		t.Fatalf("workspace: %+v", p)
-	}
 	before, p, changed, err := s.UpdateDiff(ctx, uid, Patch{BrandName: ptr(" Mine "), BrandDescription: ptr("Hello")})
-	if err != nil || before.BrandName != "Acme" || p.BrandName != "Mine" || p.BrandDescription != "Hello" {
+	if err != nil || before.BrandName != DefaultBrandName || p.BrandName != "Mine" || p.BrandDescription != "Hello" {
 		t.Fatalf("user: %v %+v", err, p)
 	}
 	if strings.Join(changed, ",") != "brand_name,brand_description" {
 		t.Errorf("changed = %v", changed)
 	}
-	// The user's logo wins over the workspace's.
+	// The user's logo replaces the built-in one.
 	if _, err := s.db.Writer().ExecContext(ctx, `UPDATE user_preferences SET brand_logo = 'abc.png' WHERE user_id = ?`, uid); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ = s.Get(ctx, uid); p.BrandLogoURL == nil || *p.BrandLogoURL != "/api/v1/me/logo?v=abc" {
 		t.Fatalf("user logo: %+v", p.BrandLogoURL)
 	}
-	// "" (also after trimming) resets to the workspace.
-	if p, _, err = s.Update(ctx, uid, Patch{BrandName: ptr(""), BrandDescription: ptr("  ")}); err != nil || p.BrandName != "Acme" || p.BrandDescription != DefaultBrandDescription {
+	// "" (also after trimming) resets to the defaults.
+	if p, _, err = s.Update(ctx, uid, Patch{BrandName: ptr(""), BrandDescription: ptr("  ")}); err != nil || p.BrandName != DefaultBrandName || p.BrandDescription != DefaultBrandDescription {
 		t.Fatalf("reset: %v %+v", err, p)
 	}
 	var inv *InvalidError

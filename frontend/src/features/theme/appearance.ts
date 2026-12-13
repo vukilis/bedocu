@@ -1,4 +1,4 @@
-// Colour theme, accent colours and workspace branding on <html> (v4.0.0).
+// Colour theme, accent colours and branding (favicon, name) on <html> (v4.0.0).
 // public/theme-init.js applies the same cache before first paint: keep the
 // key (APPEARANCE_KEY), the cache shape (CachedAppearance), the variable
 // lists (ACCENT_VARS, ACCENT_TEXT_VARS) and the favicon logic in sync with it.
@@ -9,8 +9,8 @@ import { HEX_COLOR, isColorTheme } from "./palettes";
 /** localStorage key (after the "bedocu:" prefix). public/theme-init.js reads it too. */
 export const APPEARANCE_KEY = "appearance";
 
-/** The workspace name the server uses when none is set (config default). */
-export const DEFAULT_WORKSPACE_NAME = "bedocu";
+/** The built-in brand name (Go: prefs.DefaultBrandName); a user may set their own. */
+export const DEFAULT_BRAND_NAME = "bedocu";
 
 /** The built-in favicon (public/favicon.svg), used while there is no logo. */
 export const DEFAULT_FAVICON = "/favicon.svg";
@@ -34,14 +34,23 @@ export interface BrandingInfo {
   logoUrl: string | null;
 }
 
-export type CachedAppearance = Appearance & BrandingInfo;
+export type CachedAppearance = Appearance &
+  BrandingInfo & {
+    /**
+     * The colours come from a logged-in user's preferences (true) or from the
+     * server default (false, GET /branding). Logged-out pages never overwrite personal
+     * colours, and the login page keeps showing them (v4.1.0).
+     */
+    personal: boolean;
+  };
 
 const EMPTY: CachedAppearance = {
   palette: "neutral",
   accent: "",
   accentText: "",
-  name: DEFAULT_WORKSPACE_NAME,
+  name: DEFAULT_BRAND_NAME,
   logoUrl: null,
+  personal: false,
 };
 
 function hex(v: unknown): string {
@@ -70,8 +79,9 @@ export function readCachedAppearance(): CachedAppearance {
     palette: isColorTheme(c.palette) ? c.palette : "neutral",
     accent: hex(c.accent),
     accentText: hex(c.accentText),
-    name: typeof c.name === "string" && c.name.trim() ? c.name : DEFAULT_WORKSPACE_NAME,
+    name: typeof c.name === "string" && c.name.trim() ? c.name : DEFAULT_BRAND_NAME,
     logoUrl: typeof c.logoUrl === "string" && c.logoUrl ? c.logoUrl : null,
+    personal: c.personal === true,
   };
 }
 
@@ -79,12 +89,16 @@ function updateCache(patch: Partial<CachedAppearance>): void {
   saveJSON(APPEARANCE_KEY, { ...readCachedAppearance(), ...patch });
 }
 
+/** Where applied colours come from: the user's preferences or the server default (GET /branding). */
+export type AppearanceSource = "user" | "default";
+
 /**
  * Sets the colour theme (`data-palette` on <html>, none for neutral) and the
  * accent overrides (inline custom properties; "" removes them), and caches
- * them for theme-init.js.
+ * them for theme-init.js. Default colours never replace cached personal
+ * ones, so logging out keeps the user's palette in this browser.
  */
-export function applyAppearance(a: Appearance): void {
+export function applyAppearance(a: Appearance, source: AppearanceSource = "user"): void {
   const root = document.documentElement;
   const palette = isColorTheme(a.palette) ? a.palette : "neutral";
   if (palette === "neutral") root.removeAttribute("data-palette");
@@ -100,12 +114,13 @@ export function applyAppearance(a: Appearance): void {
     if (accentText) root.style.setProperty(name, accentText);
     else root.style.removeProperty(name);
   }
-  updateCache({ palette, accent, accentText });
+  if (source === "user") updateCache({ palette, accent, accentText, personal: true });
+  else if (!readCachedAppearance().personal) updateCache({ palette, accent, accentText });
 }
 
-/** Sets the favicon to the workspace logo (or the built-in one) and caches the branding. */
+/** Sets the favicon to the user's logo (or the built-in one) and caches the branding. */
 export function applyBranding(b: BrandingInfo): void {
-  const name = b.name.trim() || DEFAULT_WORKSPACE_NAME;
+  const name = b.name.trim() || DEFAULT_BRAND_NAME;
   const logoUrl = b.logoUrl || null;
   setFavicon(logoUrl);
   updateCache({ name, logoUrl });
@@ -125,8 +140,8 @@ function setFavicon(logoUrl: string | null): void {
   if (link.getAttribute("type") !== type) link.setAttribute("type", type);
 }
 
-/** Browser tab title: "<page> · <workspace>", or just the workspace name. */
-export function documentTitle(workspace: string, page?: string): string {
-  const name = workspace.trim() || DEFAULT_WORKSPACE_NAME;
+/** Browser tab title: "<page> · <brand>", or just the brand name. */
+export function documentTitle(brand: string, page?: string): string {
+  const name = brand.trim() || DEFAULT_BRAND_NAME;
   return page ? `${page} · ${name}` : name;
 }

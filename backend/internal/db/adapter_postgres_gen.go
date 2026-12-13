@@ -256,10 +256,6 @@ func (a postgresQuerier) DeleteUserSessionsExcept(ctx context.Context, arg gen.D
 	return a.q.DeleteUserSessionsExcept(ctx, postgres.DeleteUserSessionsExceptParams(arg))
 }
 
-func (a postgresQuerier) DeleteWorkspaceSetting(ctx context.Context, setting string) error {
-	return a.q.DeleteWorkspaceSetting(ctx, setting)
-}
-
 func (a postgresQuerier) DisableUser(ctx context.Context, arg gen.DisableUserParams) (int64, error) {
 	return a.q.DisableUser(ctx, postgres.DisableUserParams(arg))
 }
@@ -828,6 +824,10 @@ func (a postgresQuerier) ListUserAuditLogs(ctx context.Context, arg gen.ListUser
 	return out, err
 }
 
+func (a postgresQuerier) ListUserBrandLogos(ctx context.Context) ([]*string, error) {
+	return a.q.ListUserBrandLogos(ctx)
+}
+
 func (a postgresQuerier) ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.q.ListUserRoleIDs(ctx, userID)
 }
@@ -867,18 +867,6 @@ func (a postgresQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVi
 		out = make([]gen.ListVisibleProjectsRow, len(r))
 		for i := range r {
 			out[i] = gen.ListVisibleProjectsRow(r[i])
-		}
-	}
-	return out, err
-}
-
-func (a postgresQuerier) ListWorkspaceSettings(ctx context.Context) ([]gen.WorkspaceSetting, error) {
-	r, err := a.q.ListWorkspaceSettings(ctx)
-	var out []gen.WorkspaceSetting
-	if r != nil {
-		out = make([]gen.WorkspaceSetting, len(r))
-		for i := range r {
-			out[i] = gen.WorkspaceSetting(r[i])
 		}
 	}
 	return out, err
@@ -1056,10 +1044,6 @@ func (a postgresQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPas
 
 func (a postgresQuerier) SetUserPreferenceBrandLogo(ctx context.Context, arg gen.SetUserPreferenceBrandLogoParams) error {
 	return a.q.SetUserPreferenceBrandLogo(ctx, postgres.SetUserPreferenceBrandLogoParams(arg))
-}
-
-func (a postgresQuerier) SetWorkspaceSetting(ctx context.Context, arg gen.SetWorkspaceSettingParams) error {
-	return a.q.SetWorkspaceSetting(ctx, postgres.SetWorkspaceSettingParams(arg))
 }
 
 func (a postgresQuerier) SubscribeDocument(ctx context.Context, arg gen.SubscribeDocumentParams) error {

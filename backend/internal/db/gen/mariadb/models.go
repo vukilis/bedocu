@@ -245,10 +245,3 @@ type UserRole struct {
 	UserID int64 `json:"user_id"`
 	RoleID int64 `json:"role_id"`
 }
-
-type WorkspaceSetting struct {
-	Key       string `json:"key"`
-	Value     string `json:"value"`
-	UpdatedBy *int64 `json:"updated_by"`
-	UpdatedAt int64  `json:"updated_at"`
-}

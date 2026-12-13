@@ -130,7 +130,7 @@ type Uploads struct {
 	MaxUploadMB  int      `yaml:"max_upload_mb"` // BEDOCU_MAX_UPLOAD_MB
 	MaxAvatarKB  int      `yaml:"max_avatar_kb"` // BEDOCU_MAX_AVATAR_KB
 	MaxEmojiKB   int      `yaml:"max_emoji_kb"`  // BEDOCU_MAX_EMOJI_KB; custom emoji upload limit
-	MaxLogoKB    int      `yaml:"max_logo_kb"`   // BEDOCU_MAX_LOGO_KB; workspace logo upload limit
+	MaxLogoKB    int      `yaml:"max_logo_kb"`   // BEDOCU_MAX_LOGO_KB; personal logo upload limit
 	MaxImportMB  int      `yaml:"max_import_mb"` // BEDOCU_MAX_IMPORT_MB; backup zip upload limit
 	AllowedTypes []string `yaml:"allowed_types"` // MIME types accepted for attachments
 }
@@ -373,10 +373,10 @@ func (c *Config) EmojisDir() string { return filepath.Join(c.Paths.Data, "emojis
 // MaxEmojiBytes is the custom emoji upload limit in bytes.
 func (u Uploads) MaxEmojiBytes() int64 { return int64(u.MaxEmojiKB) << 10 }
 
-// BrandingDir is where the workspace logo is stored.
+// BrandingDir is where the personal logos are stored.
 func (c *Config) BrandingDir() string { return filepath.Join(c.Paths.Data, "branding") }
 
-// MaxLogoBytes is the workspace logo upload limit in bytes.
+// MaxLogoBytes is the personal logo upload limit in bytes.
 func (u Uploads) MaxLogoBytes() int64 { return int64(u.MaxLogoKB) << 10 }
 
 // ValidColor reports whether v is an accent colour: #rrggbb in lowercase.

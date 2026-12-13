@@ -13,40 +13,37 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/users"
-	"github.com/vukilis/bedocu/internal/workspace"
 )
 
-// newWorkspaceEnv is a notesEnv whose router also has the workspace,
+// newBrandingEnv is a notesEnv whose router also has the personal logos,
 // preferences and client config.
-func newWorkspaceEnv(t *testing.T) *notesEnv {
+func newBrandingEnv(t *testing.T) *notesEnv {
 	t.Helper()
-	e, _ := newWorkspaceEnvDir(t)
+	e, _ := newBrandingEnvDir(t)
 	return e
 }
 
-// newWorkspaceEnvDir is newWorkspaceEnv that also returns the branding
+// newBrandingEnvDir is newBrandingEnv that also returns the branding
 // directory; its router has the users service (account delete).
-func newWorkspaceEnvDir(t *testing.T) (*notesEnv, string) {
+func newBrandingEnvDir(t *testing.T) (*notesEnv, string) {
 	t.Helper()
 	e := newNotesEnv(t)
 	logger := slog.New(slog.DiscardHandler)
 	cfg := config.Default()
-	dir := filepath.Join(t.TempDir(), workspace.DirName)
-	ws, err := workspace.Open(context.Background(), workspace.Config{
-		DB: e.db, Dir: dir, MaxLogoBytes: 64 << 10, Defaults: cfg.Defaults,
-	})
+	dir := filepath.Join(t.TempDir(), branding.DirName)
+	br, err := branding.Open(context.Background(), branding.Config{DB: e.db, Dir: dir, MaxLogoBytes: 64 << 10, Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ws.Close() })
+	t.Cleanup(func() { _ = br.Close() })
 	p := prefs.NewService(e.db, cfg.Defaults)
-	p.SetWorkspace(ws.PrefsDefaults)
 	store, err := notes.OpenStore(e.root)
 	if err != nil {
 		t.Fatal(err)
@@ -54,76 +51,49 @@ func newWorkspaceEnvDir(t *testing.T) (*notesEnv, string) {
 	t.Cleanup(func() { _ = store.Close() })
 	ns := notes.NewService(e.db, store, notes.Options{MaxVersionsPerDoc: 10, Logger: logger})
 	e.h = NewRouter(Deps{
-		Logger: logger, DB: e.db, Auth: e.svc, Config: &cfg, Prefs: p, Workspace: ws, Notes: ns,
+		Logger: logger, DB: e.db, Auth: e.svc, Config: &cfg, Prefs: p, Branding: br, Notes: ns,
 		RBAC: rbac.New(e.db), Roles: rbac.NewManager(e.db), Locks: locks.New(), Audit: e.audit,
 		Users: users.NewService(users.Config{
-			DB: e.db, Hasher: e.svc.Hasher(), Notes: ns, PasswordMinLength: 12, RemoveBrandLogo: ws.RemoveFile, Logger: logger,
+			DB: e.db, Hasher: e.svc.Hasher(), Notes: ns, PasswordMinLength: 12, RemoveBrandLogo: br.RemoveFile, Logger: logger,
 		}),
 	})
 	return e, dir
 }
 
-func TestBrandingAndWorkspaceAPI(t *testing.T) {
-	e := newWorkspaceEnv(t)
+func TestBrandingAPI(t *testing.T) {
+	e := newBrandingEnv(t)
 
-	// Public: no session needed.
+	// Public: no session needed; built-in name, config colour theme.
 	rec := e.do(http.MethodGet, "/api/v1/branding", "")
 	wantStatus(t, rec, http.StatusOK, "")
 	if rec.Header().Get("Cache-Control") != "no-cache" || rec.Header().Get("Content-Security-Policy") == "" {
 		t.Fatalf("branding headers = %v", rec.Header())
 	}
-	if !strings.Contains(rec.Body.String(), `"logo_url":null`) {
-		t.Fatalf("branding = %s", rec.Body)
-	}
-	b := decodeBody[BrandingResponse](t, rec)
-	if b.Name != "bedocu" || b.ColorTheme != "neutral" || b.LogoURL != nil {
-		t.Fatalf("branding = %+v", b)
-	}
-	wantStatus(t, e.do(http.MethodGet, "/api/v1/branding/logo", ""), http.StatusNotFound, CodeNotFound)
-
-	tests := []struct {
-		name, user, body string
-		status           int
-		code             string
-	}{
-		{"not an admin", "alice", `{"name":"Mine"}`, http.StatusForbidden, ""},
-		{"empty patch", "admin", `{}`, http.StatusBadRequest, CodeBadRequest},
-		{"bad theme", "admin", `{"color_theme":"neon"}`, http.StatusBadRequest, CodeInvalidValue},
-		{"bad accent", "admin", `{"accentColor":"#ABC"}`, http.StatusBadRequest, CodeInvalidValue},
-		{"name too long", "admin", `{"name":"` + strings.Repeat("x", 65) + `"}`, http.StatusBadRequest, CodeInvalidValue},
-		{"ok", "admin", `{"name":" Acme ","description":"Our docs","color_theme":"ocean","accent_color":"#112233",` +
-			`"accent_text_color":"#ffffff","toc_position":"left","start_view":"recent"}`, http.StatusOK, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			wantStatus(t, e.as(tt.user, http.MethodPatch, "/api/v1/admin/workspace", tt.body), tt.status, tt.code)
-		})
-	}
-	rec = e.as("admin", http.MethodPatch, "/api/v1/admin/workspace", `{"description":"Our docs!"}`)
-	wantStatus(t, rec, http.StatusOK, "")
-	want := WorkspaceResponse{
-		Name: "Acme", Description: "Our docs!", ColorTheme: "ocean", AccentColor: "#112233",
-		AccentTextColor: "#ffffff", TocPosition: "left", StartView: "recent",
-	}
-	if got := decodeBody[WorkspaceResponse](t, rec); got != want {
-		t.Fatalf("workspace = %+v, want %+v", got, want)
-	}
-	b = decodeBody[BrandingResponse](t, e.do(http.MethodGet, "/api/v1/branding", ""))
-	if b.Name != "Acme" || b.Description != "Our docs!" || b.AccentColor != "#112233" {
-		t.Fatalf("branding after patch = %+v", b)
+	if got, want := strings.TrimSpace(rec.Body.String()),
+		`{"name":"bedocu","color_theme":"neutral","accent_color":"","accent_text_color":"","version":"dev"}`; got != want {
+		t.Fatalf("branding = %s, want %s", got, want)
 	}
 
-	// /api/v1/config carries the workspace (per request) and the logo limit.
+	// The workspace settings routes are gone.
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPatch, "/api/v1/admin/workspace"},
+		{http.MethodPost, "/api/v1/admin/workspace/logo"},
+		{http.MethodDelete, "/api/v1/admin/workspace/logo"},
+		{http.MethodGet, "/api/v1/branding/logo"},
+	} {
+		wantStatus(t, e.as("admin", r.method, r.path, `{}`), http.StatusNotFound, CodeNotFound)
+	}
+
+	// /api/v1/config carries the personal logo limit and no workspace.
 	rec = e.as("alice", http.MethodGet, "/api/v1/config", "")
 	wantStatus(t, rec, http.StatusOK, "")
-	cc := decodeBody[ClientConfig](t, rec)
-	if cc.Workspace != want || cc.MaxLogoKB != config.Default().Uploads.MaxLogoKB {
-		t.Fatalf("config = %+v", cc)
+	if cc := decodeBody[ClientConfig](t, rec); cc.MaxLogoKB != config.Default().Uploads.MaxLogoKB || strings.Contains(rec.Body.String(), "workspace") {
+		t.Fatalf("config = %s", rec.Body)
 	}
 
-	// Preferences: config < workspace < user; "" goes back to the workspace.
+	// Preferences: config < user; "" goes back to the config default.
 	p := decodePrefs(t, e.as("alice", http.MethodGet, "/api/v1/me/preferences", "").Body.Bytes())
-	if p.ColorTheme != "ocean" || p.TocPosition != "left" || p.StartView != "recent" || p.AccentColor != "#112233" {
+	if p.ColorTheme != "neutral" || p.TocPosition != "right" || p.StartView != "home" || p.AccentColor != "" {
 		t.Fatalf("alice prefs = %+v", p)
 	}
 	rec = e.as("alice", http.MethodPatch, "/api/v1/me/preferences", `{"color_theme":"rose","start_view":"search","notify_change":"off"}`)
@@ -132,77 +102,14 @@ func TestBrandingAndWorkspaceAPI(t *testing.T) {
 		t.Fatalf("alice override = %+v", p)
 	}
 	rec = e.as("alice", http.MethodPatch, "/api/v1/me/preferences", `{"color_theme":""}`)
-	if p = decodePrefs(t, rec.Body.Bytes()); p.ColorTheme != "ocean" || p.StartView != "search" {
+	if p = decodePrefs(t, rec.Body.Bytes()); p.ColorTheme != "neutral" || p.StartView != "search" {
 		t.Fatalf("alice reset = %+v", p)
 	}
 	wantStatus(t, e.as("alice", http.MethodPatch, "/api/v1/me/preferences", `{"notify_mention":""}`), http.StatusBadRequest, CodeBadRequest)
-
-	// Logo: admins upload, everyone (no session) loads it.
-	upload := func(user string, img []byte) *httptest.ResponseRecorder {
-		body, ct := multipartBody(t, "file", "logo.png", img)
-		return e.as(user, http.MethodPost, "/api/v1/admin/workspace/logo", body, withHeader("Content-Type", ct))
-	}
-	if rec := upload("alice", testPNG(t, 8)); rec.Code != http.StatusForbidden {
-		t.Fatalf("alice upload: %d", rec.Code)
-	}
-	wantStatus(t, upload("admin", []byte("plain text")), http.StatusUnsupportedMediaType, CodeUnsupportedType)
-	wantStatus(t, upload("admin", bytes.Repeat([]byte{0x89}, 70<<10)), http.StatusRequestEntityTooLarge, CodeTooLarge)
-	rec = upload("admin", testPNG(t, 300))
-	wantStatus(t, rec, http.StatusOK, "")
-	ws := decodeBody[WorkspaceResponse](t, rec)
-	if ws.LogoURL == nil || !strings.HasPrefix(*ws.LogoURL, "/api/v1/branding/logo?v=") {
-		t.Fatalf("after upload = %+v", ws)
-	}
-	if b = decodeBody[BrandingResponse](t, e.do(http.MethodGet, "/api/v1/branding", "")); b.LogoURL == nil || *b.LogoURL != *ws.LogoURL {
-		t.Fatalf("branding logo = %+v", b)
-	}
-	rec = e.do(http.MethodGet, *ws.LogoURL, "")
-	wantStatus(t, rec, http.StatusOK, "")
-	h := rec.Header()
-	if h.Get("Content-Type") != "image/png" || h.Get("X-Content-Type-Options") != "nosniff" ||
-		h.Get("Cache-Control") != "public, max-age=31536000, immutable" {
-		t.Fatalf("logo headers = %v", h)
-	}
-	img, err := png.Decode(bytes.NewReader(rec.Body.Bytes()))
-	if err != nil || img.Bounds() != image.Rect(0, 0, 256, 256) {
-		t.Fatalf("logo = %v, %v", img.Bounds(), err)
-	}
-	if rec := e.do(http.MethodGet, "/api/v1/branding/logo?v=old", ""); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "public, no-cache" {
-		t.Fatalf("stale version: %d %v", rec.Code, rec.Header())
-	}
-
-	// Delete: admins only, 204 even when there is none.
-	if rec := e.as("alice", http.MethodDelete, "/api/v1/admin/workspace/logo", ""); rec.Code != http.StatusForbidden {
-		t.Fatalf("alice delete: %d", rec.Code)
-	}
-	wantStatus(t, e.as("admin", http.MethodDelete, "/api/v1/admin/workspace/logo", ""), http.StatusNoContent, "")
-	wantStatus(t, e.as("admin", http.MethodDelete, "/api/v1/admin/workspace/logo", ""), http.StatusNoContent, "")
-	wantStatus(t, e.do(http.MethodGet, *ws.LogoURL, ""), http.StatusNotFound, CodeNotFound)
-	// Writes still need a session and the CSRF header.
-	if rec := e.do(http.MethodPatch, "/api/v1/admin/workspace", `{"name":"x"}`); rec.Code == http.StatusOK {
-		t.Fatalf("anonymous patch: %d", rec.Code)
-	}
-
-	var got []string
-	for _, a := range e.auditEntries(t, "workspace") {
-		s := a.Category + "/" + a.Action
-		if a.Action == "workspace_update" {
-			s += fmt.Sprintf(":%v=%v>%v", a.Meta["key"], a.Meta["old"], a.Meta["new"])
-		}
-		got = append(got, s)
-	}
-	wantAudit := "settings/workspace_update:name=bedocu>Acme,settings/workspace_update:description=" + workspace.DefaultDescription + ">Our docs," +
-		"settings/workspace_update:color_theme=neutral>ocean,settings/workspace_update:accent_color=>#112233," +
-		"settings/workspace_update:accent_text_color=>#ffffff,settings/workspace_update:toc_position=right>left," +
-		"settings/workspace_update:start_view=home>recent,settings/workspace_update:description=Our docs>Our docs!," +
-		"settings/workspace_logo_update,settings/workspace_logo_delete"
-	if strings.Join(got, ",") != wantAudit {
-		t.Fatalf("audit =\n%s\nwant\n%s", strings.Join(got, ","), wantAudit)
-	}
 }
 
 func TestRecentDocuments(t *testing.T) {
-	e := newWorkspaceEnv(t)
+	e := newBrandingEnv(t)
 	a := e.createProject(t, "alice", "Alpha")
 	b := e.createProject(t, "bob", "Bravo")
 	a1 := e.createDocument(t, "alice", a.ID, "A one", "x")
@@ -267,7 +174,7 @@ func TestRecentDocuments(t *testing.T) {
 }
 
 func TestPersonalBranding(t *testing.T) {
-	e, dir := newWorkspaceEnvDir(t)
+	e, dir := newBrandingEnvDir(t)
 	getPrefs := func(user string) prefs.Preferences {
 		t.Helper()
 		rec := e.as(user, http.MethodGet, "/api/v1/me/preferences", "")
@@ -293,21 +200,13 @@ func TestPersonalBranding(t *testing.T) {
 		return e.as(user, http.MethodPost, "/api/v1/me/logo", body, withHeader("Content-Type", ct))
 	}
 
-	// Config default, then the workspace's branding.
+	// Defaults: the built-in name, description and logo.
 	rec := e.as("alice", http.MethodGet, "/api/v1/me/preferences", "")
 	if !strings.Contains(rec.Body.String(), `"brand_name":"bedocu","brand_description":"`+prefs.DefaultBrandDescription+`","brand_logo_url":null`) {
 		t.Fatalf("default prefs = %s", rec.Body)
 	}
-	wantStatus(t, e.as("admin", http.MethodPatch, "/api/v1/admin/workspace", `{"name":"Acme","description":"Docs"}`), http.StatusOK, "")
-	body, ct := multipartBody(t, "file", "logo.png", testPNG(t, 8))
-	rec = e.as("admin", http.MethodPost, "/api/v1/admin/workspace/logo", body, withHeader("Content-Type", ct))
-	wantStatus(t, rec, http.StatusOK, "")
-	wsLogo := *decodeBody[WorkspaceResponse](t, rec).LogoURL
-	if p := getPrefs("alice"); p.BrandName != "Acme" || p.BrandDescription != prefs.DefaultBrandDescription || p.BrandLogoURL == nil || *p.BrandLogoURL != wsLogo {
-		t.Fatalf("workspace branding = %+v", p)
-	}
 
-	// The user's own values win; "" goes back to the workspace.
+	// The user's own values win; "" goes back to the defaults.
 	for _, body := range []string{
 		`{"brand_name":"` + strings.Repeat("x", 65) + `"}`,
 		`{"brand_name":"a\nb"}`,
@@ -319,10 +218,10 @@ func TestPersonalBranding(t *testing.T) {
 	if p := patch("alice", `{"brand_name":"  Mine  ","brandDescription":"Hello"}`); p.BrandName != "Mine" || p.BrandDescription != "Hello" {
 		t.Fatalf("own branding = %+v", p)
 	}
-	if p := getPrefs("bob"); p.BrandName != "Acme" {
+	if p := getPrefs("bob"); p.BrandName != prefs.DefaultBrandName {
 		t.Fatalf("bob sees alice's branding: %+v", p)
 	}
-	if p := patch("alice", `{"brand_name":"","brand_description":"   "}`); p.BrandName != "Acme" || p.BrandDescription != prefs.DefaultBrandDescription {
+	if p := patch("alice", `{"brand_name":"","brand_description":"   "}`); p.BrandName != prefs.DefaultBrandName || p.BrandDescription != prefs.DefaultBrandDescription {
 		t.Fatalf("reset = %+v", p)
 	}
 	patch("alice", `{"brand_name":"Mine"}`)
@@ -338,8 +237,8 @@ func TestPersonalBranding(t *testing.T) {
 		t.Fatalf("after upload = %+v", p)
 	}
 	first := *p.BrandLogoURL
-	if files() != 2 {
-		t.Fatalf("files = %d, want 2", files())
+	if files() != 1 {
+		t.Fatalf("files = %d, want 1", files())
 	}
 	rec = e.as("alice", http.MethodGet, first, "")
 	wantStatus(t, rec, http.StatusOK, "")
@@ -358,7 +257,7 @@ func TestPersonalBranding(t *testing.T) {
 	if rec := e.do(http.MethodGet, first, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", rec.Code)
 	}
-	if p := getPrefs("bob"); p.BrandLogoURL == nil || *p.BrandLogoURL != wsLogo {
+	if p := getPrefs("bob"); p.BrandLogoURL != nil {
 		t.Fatalf("bob logo = %+v", p.BrandLogoURL)
 	}
 	rec = upload("alice", testPNG(t, 16))
@@ -366,27 +265,27 @@ func TestPersonalBranding(t *testing.T) {
 	if p := decodePrefs(t, rec.Body.Bytes()); p.BrandLogoURL == nil || *p.BrandLogoURL == first {
 		t.Fatalf("replace = %+v", p.BrandLogoURL)
 	}
-	if files() != 2 {
-		t.Fatalf("after replace files = %d, want 2", files())
+	if files() != 1 {
+		t.Fatalf("after replace files = %d, want 1", files())
 	}
 	wantStatus(t, e.as("alice", http.MethodDelete, "/api/v1/me/logo", ""), http.StatusNoContent, "")
 	wantStatus(t, e.as("alice", http.MethodDelete, "/api/v1/me/logo", ""), http.StatusNoContent, "")
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/me/logo", ""), http.StatusNotFound, CodeNotFound)
-	if p := getPrefs("alice"); p.BrandLogoURL == nil || *p.BrandLogoURL != wsLogo || p.BrandName != "Mine" {
+	if p := getPrefs("alice"); p.BrandLogoURL != nil || p.BrandName != "Mine" {
 		t.Fatalf("after delete = %+v", p)
 	}
-	if files() != 1 {
-		t.Fatalf("after delete files = %d, want 1", files())
+	if files() != 0 {
+		t.Fatalf("after delete files = %d, want 0", files())
 	}
 
 	// Deleting the account removes the file.
 	wantStatus(t, upload("bob", testPNG(t, 8)), http.StatusOK, "")
-	if files() != 2 {
+	if files() != 1 {
 		t.Fatalf("bob upload files = %d", files())
 	}
 	wantStatus(t, e.as("admin", http.MethodDelete, fmt.Sprintf("/api/v1/admin/users/%d", e.ids["bob"]), ""), http.StatusOK, "")
-	if files() != 1 {
-		t.Fatalf("after account delete files = %d, want 1", files())
+	if files() != 0 {
+		t.Fatalf("after account delete files = %d, want 0", files())
 	}
 
 	var got []string
@@ -400,9 +299,9 @@ func TestPersonalBranding(t *testing.T) {
 		}
 		got = append(got, s)
 	}
-	wantAudit := "settings/brand_update:brand_name=Acme>Mine,settings/brand_update:brand_description=" + prefs.DefaultBrandDescription + ">Hello," +
-		"settings/brand_update:brand_name=Mine>Acme,settings/brand_update:brand_description=Hello>" + prefs.DefaultBrandDescription + "," +
-		"settings/brand_update:brand_name=Acme>Mine,settings/brand_logo_update,settings/brand_logo_update," +
+	wantAudit := "settings/brand_update:brand_name=bedocu>Mine,settings/brand_update:brand_description=" + prefs.DefaultBrandDescription + ">Hello," +
+		"settings/brand_update:brand_name=Mine>bedocu,settings/brand_update:brand_description=Hello>" + prefs.DefaultBrandDescription + "," +
+		"settings/brand_update:brand_name=bedocu>Mine,settings/brand_logo_update,settings/brand_logo_update," +
 		"settings/brand_logo_delete,settings/brand_logo_update"
 	if strings.Join(got, ",") != wantAudit {
 		t.Fatalf("audit =\n%s\nwant\n%s", strings.Join(got, ","), wantAudit)

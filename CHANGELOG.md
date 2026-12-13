@@ -5,6 +5,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v4.1.0]
+
+### Added
+
+- `GET /api/v1/branding` answers the app `version` (`dev` for unstamped
+  builds), shown on the login page.
+
+### Changed
+
+- **Redesigned login page:** a split layout with the workspace logo, name and
+  description in a large brand panel (soft glow and dot grid in the accent
+  colour), a form with field icons, a show/hide password toggle, a loading
+  state on **Sign in**, and the app version as a badge. On small screens the
+  brand sits above the form.
+- The login page always shows the built-in logo, the name "bedocu" and the
+  fixed app description ("BeDocu is a self-hosted web app for writing project
+  documentation in Markdown"). Your own logo, name and description are still
+  set inside the app (Settings → Preferences) and shown only to you.
+
+### Fixed
+
+- Logging out no longer resets this browser's colour theme and accent colours
+  to the defaults: the login page keeps showing your own palette, and the
+  login and public share pages no longer overwrite it.
+
+### Removed
+
+- **Workspace settings** (added in v4.0.0, API only, no screen): the
+  workspace name, description, logo and the workspace defaults for colour
+  theme, accent colours, table of contents position and start view. Defaults
+  now come only from the server config (`BEDOCU_DEFAULT_*`), and each user's
+  own preferences override them as before. The `workspace_settings` table is
+  dropped and an uploaded workspace logo file is deleted at startup.
+
+### Breaking changes
+
+- Removed `PATCH /api/v1/admin/workspace`, `POST`/`DELETE
+  /api/v1/admin/workspace/logo` and `GET /api/v1/branding/logo`.
+  `GET /api/v1/config` no longer has `workspace`; `GET /api/v1/branding`
+  answers `{name, color_theme, accent_color, accent_text_color, version}`
+  (no `description`, no `logo_url`). Settings changed through the removed API
+  are lost on upgrade.
+
 ## [v4.0.0]
 
 ### Added
@@ -632,6 +675,7 @@ First version (roadmap phases 0–6).
 - Roles and admin panel: users, custom roles bound to categories with read/write
   access.
 
+[v4.1.0]: https://github.com/vukilis/bedocu/compare/v4.0.0...v4.1.0
 [v4.0.0]: https://github.com/vukilis/bedocu/compare/v3.1.0...v4.0.0
 [v3.1.0]: https://github.com/vukilis/bedocu/compare/v3.0.0...v3.1.0
 [v3.0.0]: https://github.com/vukilis/bedocu/compare/v2.6.0...v3.0.0

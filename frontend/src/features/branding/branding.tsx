@@ -1,62 +1,36 @@
-// Workspace branding in the UI (v4.0.0): name, description and logo from
-// GET /branding (works without a session), falling back to what this browser
-// cached last so the first render doesn't flash the defaults. Used by cold
-// routes (login, public share page): keep the imports light.
+// Branding in the UI: the user's own logo and name (personal branding,
+// v4.0.0) inside the app, the built-in logo and name on the logged-out pages
+// (login, public share page). Used by cold routes: keep the imports light.
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
-import { documentTitle, readCachedAppearance } from "@/features/theme/appearance";
-import { useBranding } from "@/lib/api/workspace";
+import { DEFAULT_BRAND_NAME, documentTitle } from "@/features/theme/appearance";
 import { cn } from "@/lib/utils";
 
-export interface WorkspaceBranding {
+export interface Brand {
   name: string;
   description: string;
   /** null = the built-in logo. */
   logoUrl: string | null;
 }
 
-export function useWorkspaceBranding(): WorkspaceBranding {
-  const data = useBranding().data;
-  const [cached] = useState(readCachedAppearance);
-  if (data) {
-    return {
-      name: data.name.trim() || cached.name,
-      description: data.description,
-      logoUrl: data.logo_url,
-    };
-  }
-  // A personal logo (cached while logged in) is not served without a session.
-  const logoUrl = cached.logoUrl?.startsWith("/api/v1/me/") ? null : cached.logoUrl;
-  return { name: cached.name, description: "", logoUrl };
-}
-
-/** The workspace logo (uploaded image) or the built-in bedocu mark. */
-export function WorkspaceLogo({
-  className,
-  logoUrl,
-}: {
-  className?: string;
-  /** Pass when the caller already has it; else read from the branding. */
-  logoUrl?: string | null;
-}) {
-  const fromBranding = useWorkspaceBranding().logoUrl;
-  const url = logoUrl === undefined ? fromBranding : logoUrl;
+/** An uploaded logo, or the built-in bedocu mark (null, or the image failed to load). */
+export function BrandLogo({ className, logoUrl }: { className?: string; logoUrl: string | null }) {
   const [failed, setFailed] = useState<string | null>(null);
-  if (!url || failed === url) return <Logo className={className} />;
+  if (!logoUrl || failed === logoUrl) return <Logo className={className} />;
   return (
     <img
-      src={url}
+      src={logoUrl}
       alt=""
       aria-hidden="true"
       className={cn("size-6 shrink-0 rounded-md object-contain", className)}
-      onError={() => setFailed(url)}
+      onError={() => setFailed(logoUrl)}
     />
   );
 }
 
-/** Sets the browser tab title to "<page> · <workspace>" (or the workspace name). */
+/** Logged-out pages: sets the tab title to "<page> · bedocu" (or "bedocu"). */
 export function useDocumentTitle(page?: string) {
-  useTabTitle(useWorkspaceBranding().name, page);
+  useTabTitle(DEFAULT_BRAND_NAME, page);
 }
 
 /** Sets the browser tab title to "<page> · <name>" (or the name). */

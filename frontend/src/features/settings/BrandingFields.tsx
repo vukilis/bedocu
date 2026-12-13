@@ -9,12 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { DEFAULT_WORKSPACE_NAME } from "@/features/theme/appearance";
+import { DEFAULT_BRAND_NAME } from "@/features/theme/appearance";
+import { LOGO_ACCEPT } from "@/lib/api/branding";
 import { useClientConfig } from "@/lib/api/config";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useDeleteMyLogo, useUpdatePreferences, useUploadMyLogo } from "@/lib/api/preferences";
 import type { Preferences, PreferencesPatch } from "@/lib/api/types";
-import { LOGO_ACCEPT } from "@/lib/api/workspace";
 
 // Keep in sync with the Go limits (internal/prefs).
 const MAX_NAME = 64;
@@ -22,7 +22,7 @@ const MAX_DESCRIPTION = 280;
 
 const runes = (s: string) => [...s].length;
 
-/** True when the effective logo is the user's own (not the workspace's). */
+/** True when the effective logo is the user's own (not the built-in one). */
 export const isOwnLogo = (url: string | null) => !!url && url.startsWith("/api/v1/me/logo");
 
 export function BrandingFields({ prefs }: { prefs: Preferences }) {
@@ -33,7 +33,7 @@ export function BrandingFields({ prefs }: { prefs: Preferences }) {
       <IdentityForm
         key={`${prefs.brand_name}\n${prefs.brand_description}`}
         prefs={prefs}
-        defaultName={config?.workspace.name || DEFAULT_WORKSPACE_NAME}
+        defaultName={DEFAULT_BRAND_NAME}
       />
     </>
   );
@@ -78,8 +78,7 @@ function IdentityForm({ prefs, defaultName }: { prefs: Preferences; defaultName:
           aria-describedby={`${id}-name-hint`}
         />
         <p id={`${id}-name-hint`} className="text-muted-foreground text-xs">
-          Shown in your sidebar and browser tab. Leave it empty for the workspace name. {nameLen}/
-          {MAX_NAME}
+          Shown in your sidebar and browser tab. Leave it empty for "bedocu". {nameLen}/{MAX_NAME}
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
@@ -93,7 +92,7 @@ function IdentityForm({ prefs, defaultName }: { prefs: Preferences; defaultName:
           aria-describedby={`${id}-desc-hint`}
         />
         <p id={`${id}-desc-hint`} className="text-muted-foreground text-xs">
-          Shown under the welcome line on Home. Leave it empty for the workspace description.{" "}
+          Shown under the welcome line on Home. Leave it empty for the default description.{" "}
           {descLen}/{MAX_DESCRIPTION}
         </p>
       </div>
@@ -163,7 +162,6 @@ function LogoField({ url, maxKB }: { url: string | null; maxKB: number | undefin
           <span className="font-medium text-sm">Logo</span>
           <p className="text-muted-foreground text-xs">
             PNG, JPEG, WebP or GIF{maxKB ? `, up to ${maxKB} KB` : ""}. Also your favicon.
-            {url && !own && " Now the workspace logo."}
           </p>
         </div>
       </div>

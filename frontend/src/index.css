@@ -119,7 +119,7 @@
  * data-palette="neutral"). Each palette sets a hue (--p-h), a light-mode and a
  * dark-mode primary and a tint chroma (--p-t); the rules below derive the
  * shadcn variables from them, with a subtle tint of the surfaces. Primaries
- * keep >= 4.5:1 against their foreground. Accent colours (user or workspace)
+ * keep >= 4.5:1 against their foreground. Accent colours (user or config default)
  * are inline styles on <html> and win over these (features/theme/appearance.ts).
  * Keep the list in sync with features/theme/palettes.ts and config.ColorThemes.
  */
