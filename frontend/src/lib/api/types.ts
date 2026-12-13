@@ -108,6 +108,11 @@ export interface Preferences {
   silent_notifications: boolean;
   /** Where a note's table of contents sits (read view); "off" hides it. */
   toc_position: TocPosition;
+  /**
+   * Keyboard shortcut overrides: action id → combo ("" = disabled), see
+   * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.
+   */
+  shortcuts: Record<string, string>;
 }
 
 /** PATCH /api/v1/me/preferences body (Go: prefs.Patch). Absent fields are kept. */
@@ -614,6 +619,24 @@ export interface AdminCreateUserRequest {
 }
 
 /** DELETE /api/v1/admin/users/{id} response. */
+/** Instance-wide counts for the admin dashboard (Go: httpapi.AdminStatsResponse). */
+export interface AdminStats {
+  users: number;
+  users_disabled: number;
+  roles: number;
+  projects: number;
+  collections: number;
+  /** Implicit folders holding active notes (parents of nested ones included). */
+  folders: number;
+  /** Active (not archived) documents. */
+  documents: number;
+  /** Live public links. */
+  shares: number;
+  attachments: number;
+  /** Archived documents. */
+  archived: number;
+}
+
 export interface AdminDeleteUserResult {
   projects_transferred: number;
   /** 0 when nothing was transferred. */

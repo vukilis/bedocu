@@ -50,4 +50,14 @@ describe("checkBudget", () => {
     const r = await checkBudget(dir, 1024);
     expect(r.errors).toHaveLength(2);
   });
+
+  it("fails when the entry imports a shared chunk group", async () => {
+    const dir = await dist({
+      "index.html": `<script type="module" src="/assets/index-a.js"></script>`,
+      "assets/index-a.js": `import{a as b}from"./icons-c.js";`,
+      "assets/icons-c.js": `import{r}from"./index-a.js";`,
+    });
+    const r = await checkBudget(dir);
+    expect(r.errors).toEqual([expect.stringContaining("icons-c.js")]);
+  });
 });

@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/table";
 import { ProjectFilter } from "@/features/projects/ProjectFilter";
 import { formatBytes } from "@/features/settings/log-labels";
-import { PageTitle } from "@/features/topnav/slot";
 import { useAttachments, useDeleteAttachment } from "@/lib/api/attachments";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
@@ -50,8 +49,7 @@ export function AttachmentsPage() {
 
   return (
     <>
-      <PageTitle>Attachments</PageTitle>
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <p className="max-w-prose text-muted-foreground text-sm">
             Files attached to notes in the projects you can read. To add one, open a note in the

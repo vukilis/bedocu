@@ -5,6 +5,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v2.6.0]
+
+### Added
+
+- **Admin → Dashboard**, the first and default admin section: tiles with the
+  number of users (and how many are disabled), roles, projects, collections,
+  folders, documents, live public links, attachments and archived documents,
+  each linking to where it is managed. Backed by the admin-only
+  `GET /api/v1/admin/stats`.
+- **Settings → Shortcuts**: every keyboard shortcut (search, sidebar toggle,
+  Edit in the read view, rename in the sidebar, Save and the editor's
+  formatting keys) with its default; click one and press new keys to change it,
+  Backspace turns it off, and each can be reset (or all at once). Clashes within
+  one area and plain keys where you type are refused. The choice is the
+  `shortcuts` preference (migration `00022`), so it follows the user to every
+  device; the editor toolbar, search field and Edit button show the user's keys.
+
+### Changed
+
+- On **/settings** and **/admin** the sidebar lists the page's sections instead
+  of the project tree, with **Back to notes** and, for admins, a Settings ↔
+  Admin jump. Settings groups them as **Settings** (Profile, Preferences,
+  Shortcuts, Sessions, Logs, Account) and **Content** (Projects, Collections, Templates,
+  Archive, Attachments), with About on its own. The in-page tab strips are gone
+  at every width; each section is a `?tab=` of its page.
+- **Archive**, **Attachments** and **About** are now Settings sections
+  (`/settings?tab=archive|attachments|about`); `/archive`, `/attachments` and
+  `/about` redirect there, and the three entries left the avatar menu.
+- The production build fails when the lazy `icons` or `ui` chunk ends up in the
+  initial JS (it would make the page blank), next to the 150 KB budget check.
+
 ## [v2.5.0]
 
 ### Changed

@@ -228,6 +228,7 @@ type UserPreference struct {
 	ViewerInsights      *bool   `json:"viewer_insights"`
 	SilentNotifications *bool   `json:"silent_notifications"`
 	TocPosition         *string `json:"toc_position"`
+	Shortcuts           *string `json:"shortcuts"`
 }
 
 type UserRole struct {

@@ -25,7 +25,6 @@ import {
 } from "@/components/ui/table";
 import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
 import { ProjectFilter } from "@/features/projects/ProjectFilter";
-import { PageTitle } from "@/features/topnav/slot";
 import { useArchive, usePurgeDocument, useRestoreDocument } from "@/lib/api/archive";
 import { useClientConfig } from "@/lib/api/config";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -62,8 +61,7 @@ export function ArchivePage() {
 
   return (
     <>
-      <PageTitle>Archive</PageTitle>
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <p className="max-w-prose text-muted-foreground text-sm">
             Archived documents are hidden from the sidebar and search. Restore one to put it back

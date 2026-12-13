@@ -17,6 +17,8 @@ import { useProjects } from "@/lib/api/projects";
 import { useMarkNotificationsRead, useUnreadNotifications } from "@/lib/api/refs";
 import type { Document } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
+import { ariaCombo, formatCombo } from "@/lib/shortcuts";
+import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
 import { BacklinksButton } from "./Backlinks";
 import { DocTypeBadge } from "./DocTypeBadge";
 import { ArchiveButton, IconButton } from "./DocumentActions";
@@ -44,20 +46,17 @@ function isTyping(e: KeyboardEvent) {
   );
 }
 
-/** Opens the editor on "E" (no modifiers, not while typing or with a dialog open). */
-function useEditShortcut(enabled: boolean, onEdit: () => void) {
-  useEffect(() => {
-    if (!enabled) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key !== "e" && e.key !== "E") return;
+/** Opens the editor on the edit shortcut ("E"; not while typing or with a dialog open). */
+function useEditShortcut(combo: string, enabled: boolean, onEdit: () => void) {
+  useShortcut(
+    combo,
+    (e) => {
       if (isTyping(e) || document.querySelector("[role=dialog], [role=alertdialog]")) return;
       e.preventDefault();
       onEdit();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [enabled, onEdit]);
+    },
+    { enabled },
+  );
 }
 
 function ContentSkeleton() {
@@ -105,7 +104,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   // Other readers right now (shown to writers only; the server decides).
   const online = usePresence(doc.id, insights);
 
-  useEditShortcut(canWrite, onEdit);
+  const editKey = useShortcuts().edit;
+  useEditShortcut(editKey, canWrite, onEdit);
   // Who is editing the note (writers only: it tells them Edit would be read-only).
   const lock = useDocumentLock(doc.id, canWrite).data;
   const me = useMe().data;
@@ -161,7 +161,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 {...documentLink(doc, project.slug, true)}
                 replace
                 className={buttonVariants({ size: "sm" })}
-                title="Edit (E)"
+                title={editKey ? `Edit (${formatCombo(editKey)})` : "Edit"}
+                aria-keyshortcuts={ariaCombo(editKey)}
                 onPointerEnter={preloadEditor}
                 onFocus={preloadEditor}
               >

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { ChevronDownIcon, FolderPlusIcon, LayoutTemplateIcon, PlusIcon } from "lucide-react";
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +17,8 @@ import { NewFromTemplateDialog } from "@/features/templates/lazy";
 import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
 import { useExpandedProjects } from "./expanded";
 import { ProjectTree } from "./ProjectTree";
+import { SectionNav } from "./SectionNav";
+import { sectionAreaOf } from "./sections";
 import { SIDEBAR_ID, useSidebar } from "./sidebar-context";
 import { TemplatesSection } from "./TemplatesSection";
 import { TypeFilterMenu, useTypeFilter } from "./type-filter";
@@ -74,6 +76,35 @@ export function AppSidebar() {
 }
 
 function SidebarBody() {
+  const area = useRouterState({ select: (s) => sectionAreaOf(s.location.pathname) });
+  if (area) {
+    return (
+      <>
+        <SidebarHeader />
+        <SectionNav area={area} />
+      </>
+    );
+  }
+  return <NotesSidebarBody />;
+}
+
+function SidebarHeader({ children }: { children?: ReactNode }) {
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
+      <Link
+        to="/"
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+      >
+        <Logo />
+        <span className="truncate">BeDocu</span>
+      </Link>
+      {children}
+    </div>
+  );
+}
+
+/** The project tree, templates and the New Note button. */
+function NotesSidebarBody() {
   const [createOpen, setCreateOpen] = useState(false);
   const [fromTemplate, setFromTemplate] = useState(false);
   const { expanded, toggle, expand, prune } = useExpandedProjects();
@@ -82,14 +113,7 @@ function SidebarBody() {
 
   return (
     <>
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
-        <Link
-          to="/"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-        >
-          <Logo />
-          <span className="truncate">BeDocu</span>
-        </Link>
+      <SidebarHeader>
         <TypeFilterMenu value={typeFilter} onChange={setTypeFilter} />
         <Button
           variant="ghost"
@@ -100,7 +124,7 @@ function SidebarBody() {
         >
           <FolderPlusIcon />
         </Button>
-      </div>
+      </SidebarHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <nav aria-label="Projects">

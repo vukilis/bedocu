@@ -1,0 +1,68 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/vukilis/bedocu/internal/db/gen"
+)
+
+func TestCountFolders(t *testing.T) {
+	c1, c2 := int64(1), int64(2)
+	for _, tc := range []struct {
+		name string
+		rows []gen.AdminStatsFoldersRow
+		want int64
+	}{
+		{"none", nil, 0},
+		{"one", []gen.AdminStatsFoldersRow{{CollectionID: &c1, Folder: "a"}}, 1},
+		{"nested adds parents", []gen.AdminStatsFoldersRow{{CollectionID: &c1, Folder: "a/b/c"}}, 3},
+		{"shared parent once", []gen.AdminStatsFoldersRow{
+			{CollectionID: &c1, Folder: "a/b"}, {CollectionID: &c1, Folder: "a/c"}, {CollectionID: &c1, Folder: "a"},
+		}, 3},
+		{"per collection", []gen.AdminStatsFoldersRow{
+			{CollectionID: &c1, Folder: "a"}, {CollectionID: &c2, Folder: "a"},
+		}, 2},
+		{"no collection ignored", []gen.AdminStatsFoldersRow{{Folder: "a"}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := countFolders(tc.rows); got != tc.want {
+				t.Fatalf("countFolders = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAdminStats(t *testing.T) {
+	e := newAdminEnv(t)
+	wantStatus(t, e.as("admin", http.MethodPost, "/api/v1/admin/users",
+		`{"username":"alice","password":"`+testPassword+`"}`), http.StatusCreated, "")
+	wantStatus(t, e.as("admin", http.MethodPost, "/api/v1/admin/roles", `{"name":"Team"}`), http.StatusCreated, "")
+
+	rec := e.as("admin", http.MethodPost, "/api/v1/projects", `{"name":"Docs"}`)
+	wantStatus(t, rec, http.StatusCreated, "")
+	p := decodeBody[ProjectResponse](t, rec)
+	rec = e.as("admin", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/collections", p.ID), `{"name":"Guides"}`)
+	wantStatus(t, rec, http.StatusCreated, "")
+	c := decodeBody[CollectionResponse](t, rec)
+
+	var ids []int64
+	for i, folder := range []string{"", "api/v2", "api"} {
+		body := fmt.Sprintf(`{"project_id":%d,"collection_id":%d,"folder":%q,"title":"N%d","content":"x"}`, p.ID, c.ID, folder, i)
+		rec = e.as("admin", http.MethodPost, "/api/v1/documents", body)
+		wantStatus(t, rec, http.StatusCreated, "")
+		ids = append(ids, decodeBody[DocumentResponse](t, rec).ID)
+	}
+	wantStatus(t, e.as("admin", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d", ids[0]), ""), http.StatusNoContent, "")
+
+	rec = e.as("admin", http.MethodGet, "/api/v1/admin/stats", "")
+	wantStatus(t, rec, http.StatusOK, "")
+	got := decodeBody[AdminStatsResponse](t, rec)
+	want := AdminStatsResponse{
+		Users: 2, Roles: 3, Projects: 1, Collections: 1, Folders: 2, Documents: 2, Archived: 1,
+	}
+	if got != want {
+		t.Fatalf("stats = %+v, want %+v", got, want)
+	}
+}

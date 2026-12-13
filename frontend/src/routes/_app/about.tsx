@@ -1,6 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { AboutPage } from "@/features/about/AboutPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// Moved into Settings (v2.6.0); the old path keeps working for bookmarks.
 export const Route = createFileRoute("/_app/about")({
-  component: AboutPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings", search: { tab: "about" }, replace: true });
+  },
 });

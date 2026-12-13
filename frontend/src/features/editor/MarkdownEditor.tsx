@@ -2,6 +2,8 @@
 // Monaco ends up in its own chunk.
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { parseCombo, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
+import { useShortcuts } from "@/lib/use-shortcuts";
 import { emojiQueryAt, emojiSuggestions } from "./emoji";
 import { applyFormat, type FormatAction } from "./format";
 import { appendBlock, isInlineUpload } from "./links";
@@ -54,21 +56,33 @@ export interface EmojiItem {
 
 const { KeyMod, KeyCode } = monaco;
 
-const SHORTCUTS: [FormatAction, string, number][] = [
-  ["bold", "Bold", KeyMod.CtrlCmd | KeyCode.KeyB],
-  ["italic", "Italic", KeyMod.CtrlCmd | KeyCode.KeyI],
-  ["strike", "Strikethrough", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyX],
-  ["code", "Inline code", KeyMod.CtrlCmd | KeyCode.KeyE],
-  ["link", "Link", KeyMod.CtrlCmd | KeyCode.KeyK],
-  ["codeblock", "Code block", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyC],
-  ["h1", "Heading 1", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.Digit1],
-  ["h2", "Heading 2", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.Digit2],
-  ["h3", "Heading 3", KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.Digit3],
-  ["numbered", "Numbered list", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Digit7],
-  ["bullet", "Bullet list", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Digit8],
-  ["task", "Task list", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Digit9],
-  ["quote", "Quote", KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Period],
-];
+/** Formatting actions with a keyboard shortcut (ids as in lib/shortcuts.ts). */
+const FORMAT_SHORTCUTS = [
+  "bold",
+  "italic",
+  "strike",
+  "code",
+  "link",
+  "codeblock",
+  "h1",
+  "h2",
+  "h3",
+  "numbered",
+  "bullet",
+  "task",
+  "quote",
+] as const satisfies readonly (FormatAction & ShortcutId)[];
+
+/** A combo as a Monaco keybinding; none for "" (disabled) or a bad combo. */
+function keybindings(combo: string): number[] {
+  const p = parseCombo(combo);
+  if (!p) return [];
+  const code: number | undefined = KeyCode[p.code as keyof typeof KeyCode];
+  if (code === undefined) return [];
+  return [
+    (p.mod ? KeyMod.CtrlCmd : 0) | (p.alt ? KeyMod.Alt : 0) | (p.shift ? KeyMod.Shift : 0) | code,
+  ];
+}
 
 /** Applies a formatting action as one undoable edit (only the changed span is replaced). */
 function format(ed: CodeEditor, action: FormatAction) {
@@ -298,6 +312,34 @@ export default function MarkdownEditor({
   const syncing = useRef(false);
   cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions, emojis };
   const completion = useRef<monaco.IDisposable[]>([]);
+  const [editor, setEditor] = useState<CodeEditor | null>(null);
+  const keys = useShortcuts();
+
+  // The user's shortcuts, re-registered when they change. Save is handled
+  // here too (and preventDefault-ed by Monaco), so the page-level save
+  // listener skips it and saves only once.
+  useEffect(() => {
+    if (!editor) return;
+    const actions = FORMAT_SHORTCUTS.map((id) =>
+      editor.addAction({
+        id: `bedocu.${id}`,
+        label: SHORTCUTS.find((s) => s.id === id)?.label ?? id,
+        keybindings: keybindings(keys[id]),
+        run: () => format(editor, id),
+      }),
+    );
+    actions.push(
+      editor.addAction({
+        id: "bedocu.save",
+        label: "Save",
+        keybindings: keybindings(keys.save),
+        run: () => cb.current.onSave?.(),
+      }),
+    );
+    return () => {
+      for (const a of actions) a.dispose();
+    };
+  }, [editor, keys]);
 
   useImperativeHandle(handleRef, () => ({
     format: (action) => {
@@ -362,22 +404,7 @@ export default function MarkdownEditor({
         }
       }),
     ];
-    for (const [action, label, key] of SHORTCUTS) {
-      ed.addAction({
-        id: `bedocu.${action}`,
-        label,
-        keybindings: [key],
-        run: () => format(ed, action),
-      });
-    }
-    // Handled here (and preventDefault-ed by Monaco), so the page-level
-    // Ctrl/Cmd+S listener skips it and saves only once.
-    ed.addAction({
-      id: "bedocu.save",
-      label: "Save",
-      keybindings: [KeyMod.CtrlCmd | KeyCode.KeyS],
-      run: () => cb.current.onSave?.(),
-    });
+    setEditor(ed);
     ed.onDidScrollChange((e) => {
       const sync = cb.current.onScrollSync;
       const model = ed.getModel();

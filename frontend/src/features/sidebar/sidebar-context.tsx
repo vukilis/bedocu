@@ -9,6 +9,7 @@ import {
 } from "react";
 import { loadJSON, saveJSON } from "@/lib/storage";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
+import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
 
 const COLLAPSED_KEY = "sidebar-collapsed";
 
@@ -31,13 +32,6 @@ interface SidebarContextValue {
 
 const SidebarContext = createContext<SidebarContextValue | null>(null);
 
-/** True for Ctrl+B (Cmd+B on macOS) without other modifiers. */
-export function isToggleShortcut(
-  e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
-): boolean {
-  return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b";
-}
-
 export function SidebarProvider({ children }: { children: ReactNode }) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [collapsed, setCollapsed] = useState(() => loadJSON(COLLAPSED_KEY) === true);
@@ -56,17 +50,12 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     else setMobileOpen((o) => !o);
   }, [isDesktop]);
 
-  // Ctrl/Cmd+B. Handlers that claim the shortcut first (e.g. the editor's
-  // "bold") call preventDefault, so we leave those alone.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || !isToggleShortcut(e)) return;
-      e.preventDefault();
-      toggle();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggle]);
+  // Ctrl/Cmd+B by default. Handlers that claim the shortcut first (e.g. the
+  // editor's "bold") call preventDefault, so useShortcut leaves those alone.
+  useShortcut(useShortcuts().toggle_sidebar, (e) => {
+    e.preventDefault();
+    toggle();
+  });
 
   const value = useMemo(
     () => ({

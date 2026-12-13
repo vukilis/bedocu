@@ -6,8 +6,10 @@ package prefs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +37,10 @@ type Preferences struct {
 	SilentNotifications bool `json:"silent_notifications"`
 	// TocPosition: where the table of contents shows (right|left|off).
 	TocPosition string `json:"toc_position"`
+	// Shortcuts are the user's keyboard shortcut overrides (action id →
+	// combo, "" = disabled); never nil. The client merges them over its
+	// built-in defaults.
+	Shortcuts map[string]string `json:"shortcuts"`
 }
 
 // Service reads and writes user preferences.
@@ -57,6 +63,7 @@ func (s *Service) Defaults() Preferences {
 		FirstDayOfWeek: d.FirstDayOfWeek, Autosave: d.Autosave,
 		NoteTextSize: d.NoteTextSize, SyntaxTheme: d.SyntaxTheme, ViewerInsights: d.ViewerInsights,
 		SilentNotifications: d.SilentNotifications, TocPosition: d.TocPosition,
+		Shortcuts: map[string]string{},
 	}
 }
 
@@ -91,13 +98,15 @@ type Patch struct {
 	ViewerInsights      *bool   `json:"viewer_insights"`
 	SilentNotifications *bool   `json:"silent_notifications"`
 	TocPosition         *string `json:"toc_position"`
+	// Shortcuts, when set, replaces the whole override map ({} clears it).
+	Shortcuts *map[string]string `json:"shortcuts"`
 }
 
 // Empty reports whether the patch changes nothing.
 func (p Patch) Empty() bool {
 	return p.Theme == nil && p.DateFormat == nil && p.TimeFormat == nil && p.FirstDayOfWeek == nil &&
 		p.Autosave == nil && p.NoteTextSize == nil && p.SyntaxTheme == nil && p.ViewerInsights == nil &&
-		p.SilentNotifications == nil && p.TocPosition == nil
+		p.SilentNotifications == nil && p.TocPosition == nil && p.Shortcuts == nil
 }
 
 // InvalidError names the preference that has a bad value.
@@ -138,6 +147,9 @@ func (p Patch) Validate() error {
 	if err := oneOf("toc_position", p.TocPosition, config.TocPositions); err != nil {
 		return err
 	}
+	if err := validateShortcuts(p.Shortcuts); err != nil {
+		return err
+	}
 	if n := p.NoteTextSize; n != nil && (*n < config.MinNoteTextPx || *n > config.MaxNoteTextPx) {
 		return &InvalidError{Field: "note_text_size", Msg: fmt.Sprintf("must be between %d and %d", config.MinNoteTextPx, config.MaxNoteTextPx)}
 	}
@@ -160,11 +172,24 @@ func (s *Service) Update(ctx context.Context, userID int64, p Patch) (Preference
 		n := int64(*p.NoteTextSize)
 		size = &n
 	}
+	var shortcuts *string
+	if p.Shortcuts != nil {
+		m := *p.Shortcuts
+		if m == nil {
+			m = map[string]string{}
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			return Preferences{}, nil, fmt.Errorf("prefs: encode shortcuts: %w", err)
+		}
+		js := string(b)
+		shortcuts = &js
+	}
 	err = s.db.Write.UpdateUserPreferences(ctx, gen.UpdateUserPreferencesParams{
 		UserID: userID, Theme: p.Theme, DateFormat: p.DateFormat, TimeFormat: p.TimeFormat,
 		FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: size, SyntaxTheme: p.SyntaxTheme,
 		ViewerInsights: p.ViewerInsights, SilentNotifications: p.SilentNotifications, TocPosition: p.TocPosition,
-		Now: s.now().UnixMilli(),
+		Shortcuts: shortcuts, Now: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return Preferences{}, nil, fmt.Errorf("prefs: update user %d: %w", userID, err)
@@ -193,6 +218,7 @@ func changed(a, b Preferences) []string {
 	add("viewer_insights", a.ViewerInsights != b.ViewerInsights)
 	add("silent_notifications", a.SilentNotifications != b.SilentNotifications)
 	add("toc_position", a.TocPosition != b.TocPosition)
+	add("shortcuts", !maps.Equal(a.Shortcuts, b.Shortcuts))
 	return out
 }
 
@@ -227,6 +253,14 @@ func merge(p Preferences, row gen.UserPreference) Preferences {
 	}
 	if row.TocPosition != nil {
 		p.TocPosition = *row.TocPosition
+	}
+	p.Shortcuts = map[string]string{}
+	if row.Shortcuts != nil {
+		var m map[string]string
+		// A corrupt value is ignored rather than failing Get.
+		if json.Unmarshal([]byte(*row.Shortcuts), &m) == nil && m != nil {
+			p.Shortcuts = m
+		}
 	}
 	return p
 }

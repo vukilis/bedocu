@@ -87,6 +87,7 @@ func TestAdminAPIRequiresAdmin(t *testing.T) {
 		{http.MethodPut, "/api/v1/admin/projects/1/owner", `{"owner_id":2}`},
 		{http.MethodDelete, "/api/v1/admin/users/1", ""},
 		{http.MethodGet, "/api/v1/admin/users/1/sessions", ""},
+		{http.MethodGet, "/api/v1/admin/stats", ""},
 	} {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			wantStatus(t, e.as("alice", rt.method, rt.path, rt.body), http.StatusForbidden, CodeForbidden)

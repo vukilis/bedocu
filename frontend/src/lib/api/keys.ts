@@ -40,6 +40,8 @@ export const queryKeys = {
   adminRoles: ["admin", "roles"] as const,
   /** GET /admin/projects. */
   adminProjects: ["admin", "projects"] as const,
+  /** GET /admin/stats. */
+  adminStats: ["admin", "stats"] as const,
   /** Prefix of every archive list. */
   archiveAll: ["archive"] as const,
   /** GET /archive?project_id= (all loaded pages; 0 = every project). */

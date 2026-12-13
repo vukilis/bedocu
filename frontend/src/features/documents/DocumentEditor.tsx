@@ -72,6 +72,7 @@ import { useProjects, writableProjects } from "@/lib/api/projects";
 import type { DocType, Document, Project } from "@/lib/api/types";
 import { documentPath, locationDir } from "@/lib/doc-path";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
+import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
 import { cn } from "@/lib/utils";
 import { ConflictDialog } from "./ConflictDialog";
 import { DocTypeSelect } from "./DocTypeSelect";
@@ -174,24 +175,19 @@ function useEditorPrefs() {
 }
 
 /**
- * Calls the latest onSave on Ctrl/Cmd+S anywhere on the page. Monaco handles
+ * Calls the latest onSave on the save shortcut (Ctrl/Cmd+S) anywhere on the page. Monaco handles
  * the shortcut itself while focused (and marks the event handled), so this
  * skips already-handled events to save only once.
  */
 function useSaveShortcut(onSave: () => void) {
-  const ref = useRef(onSave);
-  ref.current = onSave;
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.defaultPrevented) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        ref.current();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useShortcut(
+    useShortcuts().save,
+    (e) => {
+      e.preventDefault();
+      onSave();
+    },
+    { repeat: true },
+  );
 }
 
 /** Asks before leaving the page (reload, close tab) with unsaved changes. */

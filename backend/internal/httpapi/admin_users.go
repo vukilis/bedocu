@@ -88,6 +88,8 @@ func registerAdminRoutes(api *http.ServeMux, d Deps) {
 
 	h("GET /api/v1/admin/projects", handleAdminListProjects(d))
 	h("PUT /api/v1/admin/projects/{id}/owner", handleAdminTransferProject(d))
+
+	h("GET /api/v1/admin/stats", handleAdminStats(d))
 }
 
 // writeAdminError maps users / rbac / notes errors to API errors.

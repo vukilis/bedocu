@@ -13,6 +13,14 @@ export const INITIAL_JS_BUDGET = 150 * 1024;
 /** Monaco's chunk name prefix (manualChunks/rolldown naming of the lazy chunk). */
 const MONACO_CHUNK = /^monaco-[\w-]+\.js$/;
 
+/**
+ * The lazy routes' shared groups (chunks.ts). They import React and friends
+ * from the entry, so the entry importing them back is a cycle: the group
+ * runs first and finds React undefined (blank page). It happens when entry
+ * code imports an icon or primitive through its barrel.
+ */
+const GROUP_CHUNK = /^(?:icons|ui)-[\w-]+\.js$/;
+
 const ENTRY_SCRIPT = /<script\b[^>]*\btype="module"[^>]*\bsrc="\/([^"]+\.js)"/g;
 const MODULE_PRELOAD = /<link\b[^>]*\brel="modulepreload"[^>]*\bhref="\/([^"]+\.js)"/g;
 // Static ESM imports in minified output: `import{a as b}from"./x.js"` and
@@ -70,6 +78,10 @@ export async function checkBudget(
   for (const c of chunks) {
     const name = c.file.slice(c.file.lastIndexOf("/") + 1);
     if (MONACO_CHUNK.test(name)) errors.push(`Monaco chunk ${c.file} is part of the initial JS`);
+    if (GROUP_CHUNK.test(name))
+      errors.push(
+        `Chunk group ${c.file} is part of the initial JS: import icons and primitives by subpath in entry code`,
+      );
   }
   return { chunks, total, errors };
 }

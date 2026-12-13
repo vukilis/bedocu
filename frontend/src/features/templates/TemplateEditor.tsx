@@ -57,6 +57,7 @@ import { useCreateTemplate, useDeleteTemplate, useUpdateTemplate } from "@/lib/a
 import type { DocType, Template } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
+import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
 import { cn } from "@/lib/utils";
 import { PLACEHOLDERS } from "./placeholders";
 
@@ -210,20 +211,15 @@ export function TemplateEditor({
     );
   }
 
-  // Ctrl/Cmd+S outside Monaco (Monaco handles it itself while focused).
-  const saveRef = useRef(save);
-  saveRef.current = save;
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.defaultPrevented) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        saveRef.current();
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // The save shortcut outside Monaco (Monaco handles it itself while focused).
+  useShortcut(
+    useShortcuts().save,
+    (e) => {
+      e.preventDefault();
+      save();
+    },
+    { repeat: true },
+  );
 
   useEffect(() => {
     if (!dirty) return;

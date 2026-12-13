@@ -18,6 +18,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v2.3.0 / v2.3.1**: table of contents, templates, custom emojis, mermaid diagrams, link hover preview.
 - **v2.4.0**: collection permission overrides, project/collection side panel (icon, colour, permissions), Settings → Projects / Collections / Templates managers.
 - **v2.5.0**: permissions follow-ups: Templatize checks write at the note's collection, stale `?project=` dropped in Settings → Collections, attachments stay project-level (decided).
+- **v2.6.0**: sidebar section navigation on /settings and /admin (Archive, Attachments, About became Settings sections), Admin → Dashboard counts, customizable keyboard shortcuts.
 
 ## v3.0.0 — Track 1: Databases and upgrade
 

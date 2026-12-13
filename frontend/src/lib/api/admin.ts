@@ -4,6 +4,7 @@ import { queryKeys } from "./keys";
 import type {
   AdminCreateUserRequest,
   AdminDeleteUserResult,
+  AdminStats,
   AdminUser,
   Page,
   Project,
@@ -54,6 +55,15 @@ export const adminProjectsQueryOptions = queryOptions({
 
 export function useAdminProjects() {
   return useQuery(adminProjectsQueryOptions);
+}
+
+export const adminStatsQueryOptions = queryOptions({
+  queryKey: queryKeys.adminStats,
+  queryFn: ({ signal }) => api.get<AdminStats>("admin/stats", { signal }),
+});
+
+export function useAdminStats() {
+  return useQuery(adminStatsQueryOptions);
 }
 
 export function useAdminUserSessions(userId: number, opts?: { enabled?: boolean }) {

@@ -43,6 +43,8 @@ import {
   useRenameProject,
 } from "@/lib/api/projects";
 import type { DocType, DocumentSummary, Project, UserRef } from "@/lib/api/types";
+import { formatCombo, matchesCombo } from "@/lib/shortcuts";
+import { useShortcuts } from "@/lib/use-shortcuts";
 import { cn } from "@/lib/utils";
 import { CollectionActionsMenu, FolderActionsMenu } from "./CollectionActionsMenu";
 import {
@@ -157,6 +159,7 @@ const dropOverClass = "rounded-md bg-sidebar-accent/60 ring-2 ring-sidebar-ring/
  * row) starts it; a click anywhere else on the row toggles it as before.
  */
 function useRowRename(enabled: boolean) {
+  const renameKey = useShortcuts().rename;
   const [editing, setEditing] = useState(false);
   const rowRef = useRef<HTMLButtonElement>(null);
   const start = () => setEditing(true);
@@ -169,13 +172,13 @@ function useRowRename(enabled: boolean) {
       setEditing(false);
       if (byKeyboard) requestAnimationFrame(() => rowRef.current?.focus());
     },
-    /** The row button's props: its toggle plus F2. */
+    /** The row button's props: its toggle plus the rename shortcut (F2). */
     rowProps: (onClick: () => void) => ({
       ref: rowRef,
       onClick,
       onKeyDown: enabled
         ? (e: KeyboardEvent) => {
-            if (e.key === "F2") {
+            if (matchesCombo(e, renameKey)) {
               e.preventDefault();
               start();
             }
@@ -189,7 +192,7 @@ function useRowRename(enabled: boolean) {
             e.stopPropagation();
             start();
           },
-          title: "Click to rename (F2)",
+          title: renameKey ? `Click to rename (${formatCombo(renameKey)})` : "Click to rename",
           className: "cursor-text",
         }
       : {},

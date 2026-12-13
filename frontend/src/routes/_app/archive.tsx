@@ -1,6 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ArchivePage } from "@/features/archive/ArchivePage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// Moved into Settings (v2.6.0); the old path keeps working for bookmarks.
 export const Route = createFileRoute("/_app/archive")({
-  component: ArchivePage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings", search: { tab: "archive" }, replace: true });
+  },
 });

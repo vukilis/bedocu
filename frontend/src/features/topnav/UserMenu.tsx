@@ -1,13 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  ArchiveIcon,
-  ChevronDownIcon,
-  InfoIcon,
-  LogOutIcon,
-  PaperclipIcon,
-  SettingsIcon,
-  ShieldIcon,
-} from "lucide-react";
+import { ChevronDownIcon, LogOutIcon, SettingsIcon, ShieldIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,7 +29,7 @@ const themeOptions = [
 
 const onThemeError = () => toast.error("Could not save the theme.");
 
-/** Avatar + username + chevron; opens Settings, Archive, Attachments, About, theme, Logout. */
+/** Avatar + username + chevron; opens Settings, Admin (admins), theme, Logout. Archive, Attachments and About live in the Settings sidebar. */
 export function UserMenu({ user }: { user: User }) {
   const navigate = useNavigate();
   const logout = useLogout();
@@ -83,21 +75,6 @@ export function UserMenu({ user }: { user: User }) {
               </Link>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem asChild>
-            <Link to="/archive">
-              <ArchiveIcon /> Archive
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to="/attachments">
-              <PaperclipIcon /> Attachments
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to="/about">
-              <InfoIcon /> About
-            </Link>
-          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">

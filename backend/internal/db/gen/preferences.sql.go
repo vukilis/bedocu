@@ -11,7 +11,7 @@ import (
 
 const getUserPreferences = `-- name: GetUserPreferences :one
 
-SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position FROM user_preferences WHERE user_id = ?
+SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts FROM user_preferences WHERE user_id = ?
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
@@ -32,16 +32,19 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 		&i.ViewerInsights,
 		&i.SilentNotifications,
 		&i.TocPosition,
+		&i.Shortcuts,
 	)
 	return i, err
 }
 
 const updateUserPreferences = `-- name: UpdateUserPreferences :exec
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
-                              note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, updated_at)
+                              note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, shortcuts,
+                              updated_at)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?6, ?7, ?8,
-        ?9, ?10, ?11, ?12)
+        ?9, ?10, ?11, ?12,
+        ?13)
 ON CONFLICT (user_id) DO UPDATE SET
     theme             = COALESCE(excluded.theme, user_preferences.theme),
     date_format       = COALESCE(excluded.date_format, user_preferences.date_format),
@@ -53,6 +56,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     viewer_insights   = COALESCE(excluded.viewer_insights, user_preferences.viewer_insights),
     silent_notifications = COALESCE(excluded.silent_notifications, user_preferences.silent_notifications),
     toc_position      = COALESCE(excluded.toc_position, user_preferences.toc_position),
+    shortcuts         = COALESCE(excluded.shortcuts, user_preferences.shortcuts),
     updated_at        = excluded.updated_at
 `
 
@@ -68,6 +72,7 @@ type UpdateUserPreferencesParams struct {
 	ViewerInsights      *bool   `json:"viewer_insights"`
 	SilentNotifications *bool   `json:"silent_notifications"`
 	TocPosition         *string `json:"toc_position"`
+	Shortcuts           *string `json:"shortcuts"`
 	Now                 int64   `json:"now"`
 }
 
@@ -85,6 +90,7 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		arg.ViewerInsights,
 		arg.SilentNotifications,
 		arg.TocPosition,
+		arg.Shortcuts,
 		arg.Now,
 	)
 	return err

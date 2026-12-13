@@ -1,19 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SettingsPage } from "@/features/settings/SettingsPage";
+import { SETTINGS_SECTIONS, type SettingsTab } from "@/features/sidebar/sections";
 
-// Kept here (not imported from features/settings) so validateSearch doesn't
-// pull the settings chunk into the main bundle; the component is code-split.
-const tabs = [
-  "profile",
-  "preferences",
-  "projects",
-  "collections",
-  "templates",
-  "sessions",
-  "logs",
-  "account",
-] as const;
-export type SettingsTab = (typeof tabs)[number];
+// The tab list comes from the sidebar's sections (already in the main
+// bundle), not from features/settings, so validateSearch doesn't pull the
+// settings chunk in; the component is code-split.
+const tabs: readonly string[] = SETTINGS_SECTIONS.map((s) => s.value);
 
 interface SettingsSearch {
   tab?: SettingsTab;
@@ -24,7 +16,7 @@ interface SettingsSearch {
 export const Route = createFileRoute("/_app/settings")({
   validateSearch: (search: Record<string, unknown>): SettingsSearch => {
     const t = search.tab;
-    if (!tabs.includes(t as SettingsTab) || t === "profile") return {};
+    if (!tabs.includes(t as string) || t === "profile") return {};
     const tab = t as SettingsTab;
     const project = Number(search.project);
     return tab === "collections" && Number.isInteger(project) && project > 0
@@ -40,7 +32,6 @@ function SettingsRoute() {
   return (
     <SettingsPage
       tab={tab}
-      onTabChange={(t) => navigate({ search: t === "profile" ? {} : { tab: t }, replace: true })}
       project={project}
       onProjectChange={(id) =>
         navigate({ search: { tab: "collections", project: id }, replace: true })

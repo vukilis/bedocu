@@ -20,39 +20,42 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { formatCombo, type ShortcutId, type ShortcutMap } from "@/lib/shortcuts";
+import { useShortcuts } from "@/lib/use-shortcuts";
 import type { FormatAction } from "./format";
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-const mod = isMac ? "⌘" : "Ctrl+";
-const alt = isMac ? "⌥" : "Alt+";
-const shift = isMac ? "⇧" : "Shift+";
-
-const GROUPS: [FormatAction, string, LucideIcon, string?][][] = [
+/** Buttons per group: action, label, icon; the shortcut comes from the user's map. */
+const GROUPS: [FormatAction, string, LucideIcon][][] = [
   [
-    ["bold", "Bold", BoldIcon, `${mod}B`],
-    ["italic", "Italic", ItalicIcon, `${mod}I`],
-    ["strike", "Strikethrough", StrikethroughIcon, `${mod}${shift}X`],
+    ["bold", "Bold", BoldIcon],
+    ["italic", "Italic", ItalicIcon],
+    ["strike", "Strikethrough", StrikethroughIcon],
   ],
   [
-    ["h1", "Heading 1", Heading1Icon, `${mod}${alt}1`],
-    ["h2", "Heading 2", Heading2Icon, `${mod}${alt}2`],
-    ["h3", "Heading 3", Heading3Icon, `${mod}${alt}3`],
+    ["h1", "Heading 1", Heading1Icon],
+    ["h2", "Heading 2", Heading2Icon],
+    ["h3", "Heading 3", Heading3Icon],
   ],
   [
-    ["link", "Link", LinkIcon, `${mod}K`],
+    ["link", "Link", LinkIcon],
     ["image", "Image", ImageIcon],
-    ["code", "Inline code", CodeIcon, `${mod}E`],
-    ["codeblock", "Code block", SquareCodeIcon, `${mod}${alt}C`],
-    ["quote", "Quote", TextQuoteIcon, `${mod}${shift}.`],
+    ["code", "Inline code", CodeIcon],
+    ["codeblock", "Code block", SquareCodeIcon],
+    ["quote", "Quote", TextQuoteIcon],
   ],
   [
-    ["bullet", "Bullet list", ListIcon, `${mod}${shift}8`],
-    ["numbered", "Numbered list", ListOrderedIcon, `${mod}${shift}7`],
-    ["task", "Task list", ListTodoIcon, `${mod}${shift}9`],
+    ["bullet", "Bullet list", ListIcon],
+    ["numbered", "Numbered list", ListOrderedIcon],
+    ["task", "Task list", ListTodoIcon],
     ["table", "Table", TableIcon],
     ["hr", "Horizontal rule", MinusIcon],
   ],
 ];
+
+/** The formatted shortcut of a toolbar action, "" when it has none. */
+function shortcutOf(keys: ShortcutMap, action: FormatAction): string {
+  return action in keys ? formatCombo(keys[action as ShortcutId]) : "";
+}
 
 /**
  * Markdown formatting buttons, plus an attach button when `onAttach` is set
@@ -72,6 +75,7 @@ export function Toolbar({
   disabled?: boolean;
   end?: ReactNode;
 }) {
+  const keys = useShortcuts();
   return (
     <div
       role="toolbar"
@@ -81,23 +85,26 @@ export function Toolbar({
       {GROUPS.map((group, gi) => (
         <div key={group[0]?.[0]} className="flex items-center gap-0.5">
           {gi > 0 && <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />}
-          {group.map(([action, label, Icon, keys]) => (
-            <Button
-              key={action}
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-8 shrink-0"
-              disabled={disabled}
-              title={keys ? `${label} (${keys})` : label}
-              aria-label={label}
-              // Keep the editor's selection: don't move focus to the button.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => onAction(action)}
-            >
-              <Icon />
-            </Button>
-          ))}
+          {group.map(([action, label, Icon]) => {
+            const shortcut = shortcutOf(keys, action);
+            return (
+              <Button
+                key={action}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0"
+                disabled={disabled}
+                title={shortcut ? `${label} (${shortcut})` : label}
+                aria-label={label}
+                // Keep the editor's selection: don't move focus to the button.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onAction(action)}
+              >
+                <Icon />
+              </Button>
+            );
+          })}
         </div>
       ))}
       {onAttach && (
