@@ -23,7 +23,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v3.1.0**: MariaDB benchmarks on durable storage, one `GetDocument` less per save.
 - **v4.0.0**: workspace settings (API, admin-only), personal branding (logo, name, description), colour themes and accent colours with a contrast check, start view, recent changes, notification settings, About sponsor links.
 - **v4.1.0**: redesigned login page (brand panel with the built-in logo, name and the fixed app description, password toggle), app version on the login page (`version` in `GET /api/v1/branding`), login keeps your own colour theme after logout; workspace settings removed (breaking, API only).
-- **v5.0.0**: sign-in methods from env (email code, magic link, passkeys, self sign-up), SSO providers from the GUI and `.env` (GitHub, GitLab, Google, OIDC, custom; encrypted secrets), Settings → Security (verified email, linked accounts), Admin → Authentication, last login in Admin → Users.
+- **v5.0.0**: sign-in methods from env (email code, magic link, passkeys, self sign-up), SSO providers from the GUI and `.env` (GitHub, GitLab, Google, OIDC, custom; encrypted secrets), Settings → Security (verified email, linked accounts), Admin → Authentication, last login in Admin → Users, PostgreSQL/MariaDB files in `data/` (compose).
 
 ## v5.1.0 — Track 2 continued: groups, ACL & blacklists
 

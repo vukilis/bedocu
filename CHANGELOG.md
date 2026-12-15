@@ -60,6 +60,9 @@ version may contain breaking changes).
   before it can be used to sign in.
 - Admin → Users shows **Last login** (when the user last signed in, kept after
   they log out) instead of Last active.
+- With PostgreSQL or MariaDB from `compose.yml`, the database files now live in
+  `data/` too (`data/postgres` or `data/mariadb`, next to `bedocu.db`), so every
+  database is in one folder.
 
 ### Breaking changes
 
@@ -119,6 +122,11 @@ version may contain breaking changes).
   `auth_provider_update`, `auth_provider_delete`.
 - New backend dependencies: `github.com/go-webauthn/webauthn`,
   `golang.org/x/oauth2`.
+- Compose: the `db` services mount `./data/postgres` / `./data/mariadb`
+  instead of `./db`. Upgrading with a `db` service: `docker compose down`,
+  `sudo mv db data/postgres` (or `data/mariadb`), take the new `compose.yml`
+  volume line, `docker compose up -d`. Backups exclude those directories and
+  dump the database instead (DOCUMENTATION.md).
 
 ## [v4.1.0]
 

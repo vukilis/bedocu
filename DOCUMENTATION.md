@@ -98,6 +98,12 @@ mkdir -p notes data
 sudo chown -R 65532:65532 notes data
 ```
 
+Every database lives in `data/`: the default SQLite as `data/bedocu.db`,
+PostgreSQL or MariaDB (one of the commented-out `db` services in `compose.yml`,
+see [Database](#postgresql-or-mariadb)) in `data/postgres` or `data/mariadb`.
+Those two need no `mkdir` or `chown`: the PostgreSQL and MariaDB images create
+the directory and set its owner themselves on the first start.
+
 ### 4. Start
 
 ```sh
@@ -138,8 +144,8 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 | Host path | Container path | Contents |
 | --- | --- | --- |
 | `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `<project>/_templates/`, `_templates/` (workspace templates), `.archive/` |
-| `./data` | `/app/data` | `bedocu.db` (SQLite; absent with PostgreSQL/MariaDB), `avatars/`, `emojis/` |
-| `./db` (optional) | the `db` service | PostgreSQL or MariaDB data files, see [Database](#database) |
+| `./data` | `/app/data` | `bedocu.db` (SQLite; absent with PostgreSQL/MariaDB), `avatars/`, `emojis/`, `branding/` |
+| `./data/postgres` or `./data/mariadb` (optional) | the `db` service | PostgreSQL or MariaDB data files, see [Database](#database) |
 
 ## Behind a reverse proxy (HTTPS)
 
@@ -408,7 +414,8 @@ limits live in memory, so don't run replicas against a shared server.
    `BEDOCU_DB_URL` (`postgres://user:pass@host:5432/bedocu?sslmode=require`,
    `mariadb://user:pass@host:3306/bedocu`), which overrides the parts.
    `BEDOCU_DB_SSLMODE` is `disable`, `require` or `verify-full`.
-3. `mkdir -p db && docker compose up -d`.
+3. `docker compose up -d`. The database server keeps its files in `data/postgres`
+   or `data/mariadb`.
 
 On start bedocu waits up to 60 s (`BEDOCU_DB_CONNECT_TIMEOUT`) for the database,
 logging each attempt, then creates its tables. `bedocu healthcheck` and `/healthz`
@@ -472,14 +479,16 @@ docker compose start
 To restore, put `notes/` and `data/` back (owned by the container's `UID`/`GID`) and
 start the container.
 
-With PostgreSQL or MariaDB, `data/` holds only files (avatars, emojis); dump the
-database next to it while bedocu is stopped, so notes and rows match:
+With PostgreSQL or MariaDB, back up a dump instead of the server's raw files in
+`data/postgres` / `data/mariadb` (they belong to the database server and are not
+a consistent copy while it runs). Dump the database while bedocu is stopped, so
+notes and rows match:
 
 ```sh
 docker compose stop bedocu
 docker compose exec db pg_dump -U bedocu -Fc bedocu > bedocu.pgdump
 # MariaDB: docker compose exec db sh -c 'mariadb-dump -u"$MARIADB_USER" -p"$MARIADB_PASSWORD" --single-transaction "$MARIADB_DATABASE"' > bedocu.sql
-tar czf bedocu-backup-$(date +%F).tar.gz notes data bedocu.pgdump
+tar czf bedocu-backup-$(date +%F).tar.gz --exclude=data/postgres --exclude=data/mariadb notes data bedocu.pgdump
 docker compose start bedocu
 ```
 

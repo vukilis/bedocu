@@ -53,7 +53,9 @@ services:
   # Optional database server. bedocu uses SQLite (data/bedocu.db) unless
   # BEDOCU_DB_DRIVER is set in .env. To use PostgreSQL or MariaDB instead,
   # uncomment ONE of the two db services, the depends_on block above and the
-  # Database section of .env, then `mkdir -p db && docker compose up -d`.
+  # Database section of .env, then `docker compose up -d`. Its files go to
+  # data/postgres or data/mariadb, next to bedocu.db, so every database lives
+  # in data/; the image creates the directory and sets its owner itself.
   # To move an existing SQLite instance over, see "Switch the database" in
   # DOCUMENTATION.md (bedocu migrate-db). Run one bedocu container per database.
   #
@@ -67,7 +69,7 @@ services:
   #     POSTGRES_USER: ${BEDOCU_DB_USER:-bedocu}
   #     POSTGRES_PASSWORD: ${BEDOCU_DB_PASSWORD:?set BEDOCU_DB_PASSWORD in .env}
   #   volumes:
-  #     - ./db:/var/lib/postgresql
+  #     - ./data/postgres:/var/lib/postgresql
   #   healthcheck:
   #     test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
   #     interval: 10s
@@ -88,7 +90,7 @@ services:
   #     MARIADB_PASSWORD: ${BEDOCU_DB_PASSWORD:?set BEDOCU_DB_PASSWORD in .env}
   #     MARIADB_RANDOM_ROOT_PASSWORD: "1"
   #   volumes:
-  #     - ./db:/var/lib/mysql
+  #     - ./data/mariadb:/var/lib/mysql
   #   healthcheck:
   #     test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
   #     interval: 10s
