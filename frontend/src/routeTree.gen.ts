@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as SignupRouteImport } from './routes/signup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAboutRouteImport } from './routes/_app/about'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
@@ -18,6 +19,8 @@ import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppAttachmentsRouteImport } from './routes/_app/attachments'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as LoginDoneRouteImport } from './routes/login_.done'
+import { Route as LoginMagicRouteImport } from './routes/login_.magic'
 import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as AppDDocIdRouteImport } from './routes/_app/d/$docId'
 import { Route as AppDocsSplatRouteImport } from './routes/_app/docs/$'
@@ -31,6 +34,11 @@ const AppRoute = AppRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -68,6 +76,16 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
+const LoginDoneRoute = LoginDoneRouteImport.update({
+  id: '/login_/done',
+  path: '/login/done',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginMagicRoute = LoginMagicRouteImport.update({
+  id: '/login_/magic',
+  path: '/login/magic',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
@@ -97,12 +115,15 @@ const AppTemplatesNewRoute = AppTemplatesNewRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
+  '/signup': typeof SignupRoute
   '/about': typeof AppAboutRoute
   '/admin': typeof AppAdminRoute
   '/archive': typeof AppArchiveRoute
   '/attachments': typeof AppAttachmentsRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/login/done': typeof LoginDoneRoute
+  '/login/magic': typeof LoginMagicRoute
   '/s/$token': typeof STokenRoute
   '/d/$docId': typeof AppDDocIdRoute
   '/docs/$': typeof AppDocsSplatRoute
@@ -111,12 +132,15 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
+  '/signup': typeof SignupRoute
   '/about': typeof AppAboutRoute
   '/admin': typeof AppAdminRoute
   '/archive': typeof AppArchiveRoute
   '/attachments': typeof AppAttachmentsRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/login/done': typeof LoginDoneRoute
+  '/login/magic': typeof LoginMagicRoute
   '/s/$token': typeof STokenRoute
   '/': typeof AppIndexRoute
   '/d/$docId': typeof AppDDocIdRoute
@@ -128,12 +152,15 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
+  '/signup': typeof SignupRoute
   '/_app/about': typeof AppAboutRoute
   '/_app/admin': typeof AppAdminRoute
   '/_app/archive': typeof AppArchiveRoute
   '/_app/attachments': typeof AppAttachmentsRoute
   '/_app/new': typeof AppNewRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/login_/done': typeof LoginDoneRoute
+  '/login_/magic': typeof LoginMagicRoute
   '/s/$token': typeof STokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/d/$docId': typeof AppDDocIdRoute
@@ -146,12 +173,15 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
+    | '/signup'
     | '/about'
     | '/admin'
     | '/archive'
     | '/attachments'
     | '/new'
     | '/settings'
+    | '/login/done'
+    | '/login/magic'
     | '/s/$token'
     | '/d/$docId'
     | '/docs/$'
@@ -160,12 +190,15 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
+    | '/signup'
     | '/about'
     | '/admin'
     | '/archive'
     | '/attachments'
     | '/new'
     | '/settings'
+    | '/login/done'
+    | '/login/magic'
     | '/s/$token'
     | '/'
     | '/d/$docId'
@@ -176,12 +209,15 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/login'
+    | '/signup'
     | '/_app/about'
     | '/_app/admin'
     | '/_app/archive'
     | '/_app/attachments'
     | '/_app/new'
     | '/_app/settings'
+    | '/login_/done'
+    | '/login_/magic'
     | '/s/$token'
     | '/_app/'
     | '/_app/d/$docId'
@@ -193,6 +229,9 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  SignupRoute: typeof SignupRoute
+  LoginDoneRoute: typeof LoginDoneRoute
+  LoginMagicRoute: typeof LoginMagicRoute
   STokenRoute: typeof STokenRoute
 }
 
@@ -210,6 +249,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -260,6 +306,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/login_/done': {
+      id: '/login_/done'
+      path: '/login/done'
+      fullPath: '/login/done'
+      preLoaderRoute: typeof LoginDoneRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login_/magic': {
+      id: '/login_/magic'
+      path: '/login/magic'
+      fullPath: '/login/magic'
+      preLoaderRoute: typeof LoginMagicRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/s/$token': {
       id: '/s/$token'
@@ -332,6 +392,9 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  SignupRoute: SignupRoute,
+  LoginDoneRoute: LoginDoneRoute,
+  LoginMagicRoute: LoginMagicRoute,
   STokenRoute: STokenRoute,
 }
 export const routeTree = rootRouteImport

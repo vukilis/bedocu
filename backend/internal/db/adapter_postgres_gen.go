@@ -15,6 +15,14 @@ func newPostgresQuerier(dbtx gen.DBTX) postgresQuerier { return postgresQuerier{
 
 var _ gen.Querier = postgresQuerier{}
 
+func (a postgresQuerier) AddAuthTokenAttempt(ctx context.Context, id int64) error {
+	return a.q.AddAuthTokenAttempt(ctx, id)
+}
+
+func (a postgresQuerier) AddEmailSignupAttempt(ctx context.Context, id int64) error {
+	return a.q.AddEmailSignupAttempt(ctx, id)
+}
+
 func (a postgresQuerier) AddUserRole(ctx context.Context, arg gen.AddUserRoleParams) error {
 	return a.q.AddUserRole(ctx, postgres.AddUserRoleParams(arg))
 }
@@ -60,8 +68,28 @@ func (a postgresQuerier) CountActiveAdminsExcept(ctx context.Context, excludeID 
 	return a.q.CountActiveAdminsExcept(ctx, excludeID)
 }
 
+func (a postgresQuerier) CountActiveAdminsWithIdentity(ctx context.Context, provider string) (int64, error) {
+	return a.q.CountActiveAdminsWithIdentity(ctx, provider)
+}
+
+func (a postgresQuerier) CountActiveAdminsWithPasskey(ctx context.Context) (int64, error) {
+	return a.q.CountActiveAdminsWithPasskey(ctx)
+}
+
+func (a postgresQuerier) CountActiveAdminsWithVerifiedEmail(ctx context.Context) (int64, error) {
+	return a.q.CountActiveAdminsWithVerifiedEmail(ctx)
+}
+
+func (a postgresQuerier) CountAuthTokensSince(ctx context.Context, arg gen.CountAuthTokensSinceParams) (int64, error) {
+	return a.q.CountAuthTokensSince(ctx, postgres.CountAuthTokensSinceParams(arg))
+}
+
 func (a postgresQuerier) CountCollectionDocuments(ctx context.Context, collectionID *int64) (int64, error) {
 	return a.q.CountCollectionDocuments(ctx, collectionID)
+}
+
+func (a postgresQuerier) CountEmailSignupsSince(ctx context.Context, arg gen.CountEmailSignupsSinceParams) (int64, error) {
+	return a.q.CountEmailSignupsSince(ctx, postgres.CountEmailSignupsSinceParams(arg))
 }
 
 func (a postgresQuerier) CountFolderDocuments(ctx context.Context, arg gen.CountFolderDocumentsParams) (int64, error) {
@@ -81,6 +109,10 @@ func (a postgresQuerier) CountUnreadNotifications(ctx context.Context, arg gen.C
 	return gen.CountUnreadNotificationsRow(r), err
 }
 
+func (a postgresQuerier) CountUserPasskeys(ctx context.Context, userID int64) (int64, error) {
+	return a.q.CountUserPasskeys(ctx, userID)
+}
+
 func (a postgresQuerier) CountUsers(ctx context.Context) (int64, error) {
 	return a.q.CountUsers(ctx)
 }
@@ -88,6 +120,15 @@ func (a postgresQuerier) CountUsers(ctx context.Context) (int64, error) {
 func (a postgresQuerier) CreateAttachment(ctx context.Context, arg gen.CreateAttachmentParams) (gen.Attachment, error) {
 	r, err := a.q.CreateAttachment(ctx, postgres.CreateAttachmentParams(arg))
 	return gen.Attachment(r), err
+}
+
+func (a postgresQuerier) CreateAuthProvider(ctx context.Context, arg gen.CreateAuthProviderParams) (gen.AuthProvider, error) {
+	r, err := a.q.CreateAuthProvider(ctx, postgres.CreateAuthProviderParams(arg))
+	return gen.AuthProvider(r), err
+}
+
+func (a postgresQuerier) CreateAuthToken(ctx context.Context, arg gen.CreateAuthTokenParams) error {
+	return a.q.CreateAuthToken(ctx, postgres.CreateAuthTokenParams(arg))
 }
 
 func (a postgresQuerier) CreateChangeNotifications(ctx context.Context, arg gen.CreateChangeNotificationsParams) error {
@@ -117,8 +158,16 @@ func (a postgresQuerier) CreateDocumentVersion(ctx context.Context, arg gen.Crea
 	return a.q.CreateDocumentVersion(ctx, postgres.CreateDocumentVersionParams(arg))
 }
 
+func (a postgresQuerier) CreateEmailSignup(ctx context.Context, arg gen.CreateEmailSignupParams) error {
+	return a.q.CreateEmailSignup(ctx, postgres.CreateEmailSignupParams(arg))
+}
+
 func (a postgresQuerier) CreateMentionNotification(ctx context.Context, arg gen.CreateMentionNotificationParams) (int64, error) {
 	return a.q.CreateMentionNotification(ctx, postgres.CreateMentionNotificationParams(arg))
+}
+
+func (a postgresQuerier) CreatePasskey(ctx context.Context, arg gen.CreatePasskeyParams) error {
+	return a.q.CreatePasskey(ctx, postgres.CreatePasskeyParams(arg))
 }
 
 func (a postgresQuerier) CreateProject(ctx context.Context, arg gen.CreateProjectParams) (gen.Project, error) {
@@ -144,6 +193,10 @@ func (a postgresQuerier) CreateUser(ctx context.Context, arg gen.CreateUserParam
 	return gen.User(r), err
 }
 
+func (a postgresQuerier) CreateUserIdentity(ctx context.Context, arg gen.CreateUserIdentityParams) error {
+	return a.q.CreateUserIdentity(ctx, postgres.CreateUserIdentityParams(arg))
+}
+
 func (a postgresQuerier) CurrentDocumentPath(ctx context.Context, path string) (string, error) {
 	return a.q.CurrentDocumentPath(ctx, path)
 }
@@ -158,6 +211,10 @@ func (a postgresQuerier) DeleteAttachment(ctx context.Context, id int64) (int64,
 
 func (a postgresQuerier) DeleteAuditLogsBefore(ctx context.Context, arg gen.DeleteAuditLogsBeforeParams) (int64, error) {
 	return a.q.DeleteAuditLogsBefore(ctx, postgres.DeleteAuditLogsBeforeParams(arg))
+}
+
+func (a postgresQuerier) DeleteAuthProvider(ctx context.Context, id int64) (int64, error) {
+	return a.q.DeleteAuthProvider(ctx, id)
 }
 
 func (a postgresQuerier) DeleteCollection(ctx context.Context, id int64) error {
@@ -184,6 +241,14 @@ func (a postgresQuerier) DeleteDocumentMention(ctx context.Context, arg gen.Dele
 	return a.q.DeleteDocumentMention(ctx, postgres.DeleteDocumentMentionParams(arg))
 }
 
+func (a postgresQuerier) DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error) {
+	return a.q.DeleteExpiredAuthTokens(ctx, before)
+}
+
+func (a postgresQuerier) DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error) {
+	return a.q.DeleteExpiredEmailSignups(ctx, before)
+}
+
 func (a postgresQuerier) DeleteExpiredSessions(ctx context.Context, arg gen.DeleteExpiredSessionsParams) (int64, error) {
 	return a.q.DeleteExpiredSessions(ctx, postgres.DeleteExpiredSessionsParams(arg))
 }
@@ -198,6 +263,10 @@ func (a postgresQuerier) DeleteNotification(ctx context.Context, arg gen.DeleteN
 
 func (a postgresQuerier) DeleteOldNotifications(ctx context.Context, cutoff int64) (int64, error) {
 	return a.q.DeleteOldNotifications(ctx, cutoff)
+}
+
+func (a postgresQuerier) DeletePasskey(ctx context.Context, arg gen.DeletePasskeyParams) (int64, error) {
+	return a.q.DeletePasskey(ctx, postgres.DeletePasskeyParams(arg))
 }
 
 func (a postgresQuerier) DeletePendingRef(ctx context.Context, documentID int64) error {
@@ -240,6 +309,14 @@ func (a postgresQuerier) DeleteUser(ctx context.Context, id int64) (int64, error
 	return a.q.DeleteUser(ctx, id)
 }
 
+func (a postgresQuerier) DeleteUserIdentitiesByProvider(ctx context.Context, provider string) (int64, error) {
+	return a.q.DeleteUserIdentitiesByProvider(ctx, provider)
+}
+
+func (a postgresQuerier) DeleteUserIdentity(ctx context.Context, arg gen.DeleteUserIdentityParams) (int64, error) {
+	return a.q.DeleteUserIdentity(ctx, postgres.DeleteUserIdentityParams(arg))
+}
+
 func (a postgresQuerier) DeleteUserRoles(ctx context.Context, userID int64) error {
 	return a.q.DeleteUserRoles(ctx, userID)
 }
@@ -271,6 +348,10 @@ func (a postgresQuerier) DocumentSlugTaken(ctx context.Context, arg gen.Document
 func (a postgresQuerier) DocumentViewTotals(ctx context.Context, arg gen.DocumentViewTotalsParams) (gen.DocumentViewTotalsRow, error) {
 	r, err := a.q.DocumentViewTotals(ctx, postgres.DocumentViewTotalsParams(arg))
 	return gen.DocumentViewTotalsRow(r), err
+}
+
+func (a postgresQuerier) EmailTakenByOther(ctx context.Context, arg gen.EmailTakenByOtherParams) (bool, error) {
+	return a.q.EmailTakenByOther(ctx, postgres.EmailTakenByOtherParams(arg))
 }
 
 func (a postgresQuerier) EnableUser(ctx context.Context, arg gen.EnableUserParams) error {
@@ -314,6 +395,16 @@ func (a postgresQuerier) GetAttachment(ctx context.Context, id int64) (gen.Attac
 func (a postgresQuerier) GetAttachmentByName(ctx context.Context, arg gen.GetAttachmentByNameParams) (gen.Attachment, error) {
 	r, err := a.q.GetAttachmentByName(ctx, postgres.GetAttachmentByNameParams(arg))
 	return gen.Attachment(r), err
+}
+
+func (a postgresQuerier) GetAuthProvider(ctx context.Context, id int64) (gen.AuthProvider, error) {
+	r, err := a.q.GetAuthProvider(ctx, id)
+	return gen.AuthProvider(r), err
+}
+
+func (a postgresQuerier) GetAuthTokenByHash(ctx context.Context, arg gen.GetAuthTokenByHashParams) (gen.AuthToken, error) {
+	r, err := a.q.GetAuthTokenByHash(ctx, postgres.GetAuthTokenByHashParams(arg))
+	return gen.AuthToken(r), err
 }
 
 func (a postgresQuerier) GetCollection(ctx context.Context, id int64) (gen.Collection, error) {
@@ -361,9 +452,29 @@ func (a postgresQuerier) GetDocumentVersion(ctx context.Context, arg gen.GetDocu
 	return gen.GetDocumentVersionRow(r), err
 }
 
+func (a postgresQuerier) GetLiveAuthToken(ctx context.Context, arg gen.GetLiveAuthTokenParams) (gen.AuthToken, error) {
+	r, err := a.q.GetLiveAuthToken(ctx, postgres.GetLiveAuthTokenParams(arg))
+	return gen.AuthToken(r), err
+}
+
+func (a postgresQuerier) GetLiveEmailSignup(ctx context.Context, arg gen.GetLiveEmailSignupParams) (gen.EmailSignup, error) {
+	r, err := a.q.GetLiveEmailSignup(ctx, postgres.GetLiveEmailSignupParams(arg))
+	return gen.EmailSignup(r), err
+}
+
 func (a postgresQuerier) GetLiveShareByToken(ctx context.Context, arg gen.GetLiveShareByTokenParams) (gen.GetLiveShareByTokenRow, error) {
 	r, err := a.q.GetLiveShareByToken(ctx, postgres.GetLiveShareByTokenParams(arg))
 	return gen.GetLiveShareByTokenRow(r), err
+}
+
+func (a postgresQuerier) GetPasskey(ctx context.Context, arg gen.GetPasskeyParams) (gen.Passkey, error) {
+	r, err := a.q.GetPasskey(ctx, postgres.GetPasskeyParams(arg))
+	return gen.Passkey(r), err
+}
+
+func (a postgresQuerier) GetPasskeyByCredentialID(ctx context.Context, credentialID []uint8) (gen.Passkey, error) {
+	r, err := a.q.GetPasskeyByCredentialID(ctx, credentialID)
+	return gen.Passkey(r), err
 }
 
 func (a postgresQuerier) GetProject(ctx context.Context, id int64) (gen.Project, error) {
@@ -404,6 +515,16 @@ func (a postgresQuerier) GetUserByID(ctx context.Context, id int64) (gen.User, e
 func (a postgresQuerier) GetUserByUsername(ctx context.Context, username string) (gen.User, error) {
 	r, err := a.q.GetUserByUsername(ctx, username)
 	return gen.User(r), err
+}
+
+func (a postgresQuerier) GetUserByVerifiedEmail(ctx context.Context, email string) (gen.User, error) {
+	r, err := a.q.GetUserByVerifiedEmail(ctx, email)
+	return gen.User(r), err
+}
+
+func (a postgresQuerier) GetUserIdentityBySubject(ctx context.Context, arg gen.GetUserIdentityBySubjectParams) (gen.UserIdentity, error) {
+	r, err := a.q.GetUserIdentityBySubject(ctx, postgres.GetUserIdentityBySubjectParams(arg))
+	return gen.UserIdentity(r), err
 }
 
 func (a postgresQuerier) GetUserPreferences(ctx context.Context, userID int64) (gen.UserPreference, error) {
@@ -479,6 +600,18 @@ func (a postgresQuerier) ListAuditLogs(ctx context.Context, arg gen.ListAuditLog
 		out = make([]gen.ListAuditLogsRow, len(r))
 		for i := range r {
 			out[i] = gen.ListAuditLogsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListAuthProviders(ctx context.Context) ([]gen.AuthProvider, error) {
+	r, err := a.q.ListAuthProviders(ctx)
+	var out []gen.AuthProvider
+	if r != nil {
+		out = make([]gen.AuthProvider, len(r))
+		for i := range r {
+			out[i] = gen.AuthProvider(r[i])
 		}
 	}
 	return out, err
@@ -660,6 +793,18 @@ func (a postgresQuerier) ListOwnedProjects(ctx context.Context, ownerID int64) (
 	return out, err
 }
 
+func (a postgresQuerier) ListPasskeys(ctx context.Context, userID int64) ([]gen.Passkey, error) {
+	r, err := a.q.ListPasskeys(ctx, userID)
+	var out []gen.Passkey
+	if r != nil {
+		out = make([]gen.Passkey, len(r))
+		for i := range r {
+			out[i] = gen.Passkey(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListPendingRefs(ctx context.Context, lim int64) ([]gen.ListPendingRefsRow, error) {
 	r, err := a.q.ListPendingRefs(ctx, lim)
 	var out []gen.ListPendingRefsRow
@@ -828,6 +973,18 @@ func (a postgresQuerier) ListUserBrandLogos(ctx context.Context) ([]*string, err
 	return a.q.ListUserBrandLogos(ctx)
 }
 
+func (a postgresQuerier) ListUserIdentities(ctx context.Context, userID int64) ([]gen.UserIdentity, error) {
+	r, err := a.q.ListUserIdentities(ctx, userID)
+	var out []gen.UserIdentity
+	if r != nil {
+		out = make([]gen.UserIdentity, len(r))
+		for i := range r {
+			out[i] = gen.UserIdentity(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.q.ListUserRoleIDs(ctx, userID)
 }
@@ -874,6 +1031,10 @@ func (a postgresQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVi
 
 func (a postgresQuerier) MarkDocumentNotificationsRead(ctx context.Context, arg gen.MarkDocumentNotificationsReadParams) error {
 	return a.q.MarkDocumentNotificationsRead(ctx, postgres.MarkDocumentNotificationsReadParams(arg))
+}
+
+func (a postgresQuerier) MarkEmailVerified(ctx context.Context, arg gen.MarkEmailVerifiedParams) (int64, error) {
+	return a.q.MarkEmailVerified(ctx, postgres.MarkEmailVerifiedParams(arg))
 }
 
 func (a postgresQuerier) MarkNotificationsRead(ctx context.Context, arg gen.MarkNotificationsReadParams) (int64, error) {
@@ -937,6 +1098,10 @@ func (a postgresQuerier) RenameFolder(ctx context.Context, arg gen.RenameFolderP
 	return a.q.RenameFolder(ctx, postgres.RenameFolderParams(arg))
 }
 
+func (a postgresQuerier) RenamePasskey(ctx context.Context, arg gen.RenamePasskeyParams) (int64, error) {
+	return a.q.RenamePasskey(ctx, postgres.RenamePasskeyParams(arg))
+}
+
 func (a postgresQuerier) RenameProject(ctx context.Context, arg gen.RenameProjectParams) error {
 	return a.q.RenameProject(ctx, postgres.RenameProjectParams(arg))
 }
@@ -994,8 +1159,16 @@ func (a postgresQuerier) RevokeAllDocumentShares(ctx context.Context, arg gen.Re
 	return a.q.RevokeAllDocumentShares(ctx, postgres.RevokeAllDocumentSharesParams(arg))
 }
 
+func (a postgresQuerier) RevokeAuthTokens(ctx context.Context, arg gen.RevokeAuthTokensParams) error {
+	return a.q.RevokeAuthTokens(ctx, postgres.RevokeAuthTokensParams(arg))
+}
+
 func (a postgresQuerier) RevokeDocumentShare(ctx context.Context, arg gen.RevokeDocumentShareParams) (int64, error) {
 	return a.q.RevokeDocumentShare(ctx, postgres.RevokeDocumentShareParams(arg))
+}
+
+func (a postgresQuerier) RevokeEmailSignups(ctx context.Context, arg gen.RevokeEmailSignupsParams) error {
+	return a.q.RevokeEmailSignups(ctx, postgres.RevokeEmailSignupsParams(arg))
 }
 
 func (a postgresQuerier) RoleNameTaken(ctx context.Context, arg gen.RoleNameTakenParams) (bool, error) {
@@ -1038,6 +1211,14 @@ func (a postgresQuerier) SetUserAvatar(ctx context.Context, arg gen.SetUserAvata
 	return a.q.SetUserAvatar(ctx, postgres.SetUserAvatarParams(arg))
 }
 
+func (a postgresQuerier) SetUserDisplayName(ctx context.Context, arg gen.SetUserDisplayNameParams) error {
+	return a.q.SetUserDisplayName(ctx, postgres.SetUserDisplayNameParams(arg))
+}
+
+func (a postgresQuerier) SetUserEmail(ctx context.Context, arg gen.SetUserEmailParams) error {
+	return a.q.SetUserEmail(ctx, postgres.SetUserEmailParams(arg))
+}
+
 func (a postgresQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, postgres.SetUserPasswordParams(arg))
 }
@@ -1058,12 +1239,24 @@ func (a postgresQuerier) TemplateSlugTaken(ctx context.Context, arg gen.Template
 	return a.q.TemplateSlugTaken(ctx, postgres.TemplateSlugTakenParams(arg))
 }
 
+func (a postgresQuerier) TouchPasskey(ctx context.Context, arg gen.TouchPasskeyParams) error {
+	return a.q.TouchPasskey(ctx, postgres.TouchPasskeyParams(arg))
+}
+
 func (a postgresQuerier) TouchSession(ctx context.Context, arg gen.TouchSessionParams) error {
 	return a.q.TouchSession(ctx, postgres.TouchSessionParams(arg))
 }
 
+func (a postgresQuerier) TouchUserIdentity(ctx context.Context, arg gen.TouchUserIdentityParams) error {
+	return a.q.TouchUserIdentity(ctx, postgres.TouchUserIdentityParams(arg))
+}
+
 func (a postgresQuerier) UnsubscribeDocument(ctx context.Context, arg gen.UnsubscribeDocumentParams) error {
 	return a.q.UnsubscribeDocument(ctx, postgres.UnsubscribeDocumentParams(arg))
+}
+
+func (a postgresQuerier) UpdateAuthProvider(ctx context.Context, arg gen.UpdateAuthProviderParams) (int64, error) {
+	return a.q.UpdateAuthProvider(ctx, postgres.UpdateAuthProviderParams(arg))
 }
 
 func (a postgresQuerier) UpdateDocument(ctx context.Context, arg gen.UpdateDocumentParams) (int64, error) {
@@ -1092,6 +1285,14 @@ func (a postgresQuerier) UpsertCollectionPermission(ctx context.Context, arg gen
 
 func (a postgresQuerier) UpsertProjectPermission(ctx context.Context, arg gen.UpsertProjectPermissionParams) error {
 	return a.q.UpsertProjectPermission(ctx, postgres.UpsertProjectPermissionParams(arg))
+}
+
+func (a postgresQuerier) UseAuthToken(ctx context.Context, arg gen.UseAuthTokenParams) (int64, error) {
+	return a.q.UseAuthToken(ctx, postgres.UseAuthTokenParams(arg))
+}
+
+func (a postgresQuerier) UseEmailSignup(ctx context.Context, arg gen.UseEmailSignupParams) (int64, error) {
+	return a.q.UseEmailSignup(ctx, postgres.UseEmailSignupParams(arg))
 }
 
 func (a postgresQuerier) UsernameTaken(ctx context.Context, username string) (bool, error) {

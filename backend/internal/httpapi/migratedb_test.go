@@ -29,6 +29,7 @@ import (
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
+	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/users"
 )
 
@@ -87,6 +88,10 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 	defaults.ViewerInsights = true
 
 	ps := prefs.NewService(d, defaults)
+	ssoSvc, err := ssoproviders.New(ssoproviders.Config{DB: d, SecretKey: ssoTestKey, BaseURL: cfg.Server.BaseURL, Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := NewRouter(Deps{
 		Logger: logger, DB: d, Config: &cfg, Auth: svc, Notes: ns, RBAC: rbac.New(d), Attachments: atts,
 		Prefs: ps,
@@ -99,6 +104,7 @@ func newFullEnv(t *testing.T, dir string, d *db.DB, seed bool) *fullEnv {
 		Notify:   notify.NewService(d, logger),
 		Emojis:   em,
 		Branding: br,
+		SSO:      ssoSvc,
 	})
 	e := &fullEnv{
 		notesEnv: &notesEnv{
@@ -161,8 +167,9 @@ type migrateFixture struct {
 // table: users, roles and bindings (with a collection override), a project
 // with a collection and a folder, notes with versions and an old path, an
 // attachment, a share link, mentions, follows, views, notifications,
-// templates, a custom emoji, preferences with shortcuts, an archived note
-// and the audit log.
+// templates, a custom emoji, preferences with shortcuts, an archived note,
+// auth tokens, a linked identity, an email sign-up code, a passkey, an SSO
+// provider and the audit log.
 func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	t.Helper()
 	var f migrateFixture
@@ -221,6 +228,32 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 		`{"theme":"dark","viewer_insights":true,"shortcuts":{"bold":"Mod+Alt+1","h1":""},"color_theme":"forest","accent_color":"#112233","notify_change":"off","brand_name":"Alice docs"}`), http.StatusOK, "")
 	body, ct = multipartBody(t, "file", "logo.png", png)
 	wantStatus(t, e.as("alice", http.MethodPost, "/api/v1/me/logo", body, withHeader("Content-Type", ct)), http.StatusOK, "")
+
+	// A pending magic link (auth_tokens, with a browser hash).
+	if _, err := e.svc.IssueLink(context.Background(), e.ids["alice"], "alice@example.com", auth.BrowserHash("browser"), 15*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// A linked Google identity and a pending email sign-up code.
+	if err := e.svc.LinkIdentity(context.Background(), e.ids["alice"], "google", "google-sub-1", "alice@gmail.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.IssueSignupCode(context.Background(), "newcomer@example.com", 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// A passkey (bytes, booleans, a NULL last use).
+	if err := e.db.Write.CreatePasskey(context.Background(), gen.CreatePasskeyParams{
+		UserID: e.ids["alice"], Name: "Laptop", CredentialID: []byte{1, 2, 3, 0xff}, PublicKey: []byte{0xa5, 0x01, 0x02},
+		AttestationType: "none", Aaguid: make([]byte, 16), SignCount: 3, Transports: "internal,hybrid",
+		BackupEligible: true, BackupState: false, Now: 1_700_000_000_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A GUI SSO provider (sealed secret, booleans).
+	wantStatus(t, e.as("admin", http.MethodPost, "/api/v1/admin/auth/providers", `{"name":"GitHub","template":"github",
+		"client_id":"gh","client_secret":"s3cret","auth_url":"https://github.com/login/oauth/authorize",
+		"token_url":"https://github.com/login/oauth/access_token","userinfo_url":"https://api.github.com/user",
+		"scopes":"read:user user:email","field_subject":"id","field_username":"login","field_email":"email",
+		"field_display_name":"name","trust_email":false,"enabled":true}`), http.StatusCreated, "")
 
 	if err := e.audit.Flush(context.Background()); err != nil {
 		t.Fatal(err)

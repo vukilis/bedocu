@@ -11,6 +11,7 @@ export interface Section<T extends string = string> {
 /** Settings tabs, in order; the first one is the default (no `?tab=`). */
 export const SETTINGS_SECTIONS = [
   { value: "profile", label: "Profile" },
+  { value: "security", label: "Security" },
   { value: "preferences", label: "Preferences" },
   { value: "shortcuts", label: "Shortcuts" },
   { value: "projects", label: "Projects" },
@@ -32,6 +33,7 @@ export const ADMIN_SECTIONS = [
   { value: "projects", label: "Projects" },
   { value: "shares", label: "Public links" },
   { value: "emojis", label: "Emojis" },
+  { value: "authentication", label: "Authentication" },
 ] as const satisfies readonly Section[];
 
 export type SettingsTab = (typeof SETTINGS_SECTIONS)[number]["value"];
@@ -45,7 +47,7 @@ export type AdminTab = (typeof ADMIN_SECTIONS)[number]["value"];
 export const SETTINGS_NAV: readonly { label: string; tabs: readonly SettingsTab[] }[] = [
   {
     label: "Settings",
-    tabs: ["profile", "preferences", "shortcuts", "sessions", "logs", "account"],
+    tabs: ["profile", "security", "preferences", "shortcuts", "sessions", "logs", "account"],
   },
   { label: "Content", tabs: ["projects", "collections", "templates", "archive", "attachments"] },
 ];

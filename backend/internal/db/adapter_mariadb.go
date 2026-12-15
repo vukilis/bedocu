@@ -97,3 +97,12 @@ func (a mariadbQuerier) ExpireDueShares(ctx context.Context, now int64) ([]gen.E
 	}
 	return out, nil
 }
+
+func (a mariadbQuerier) CreateAuthProvider(ctx context.Context, arg gen.CreateAuthProviderParams) (gen.AuthProvider, error) {
+	id, err := a.q.CreateAuthProviderExec(ctx, mariadb.CreateAuthProviderExecParams(arg))
+	if err != nil {
+		return gen.AuthProvider{}, err
+	}
+	r, err := a.q.GetAuthProvider(ctx, id)
+	return gen.AuthProvider(r), err
+}

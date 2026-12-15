@@ -18,8 +18,32 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "A folder must be inside a collection. Choose a collection first.";
     case "version_conflict":
       return "Someone else saved this document in the meantime.";
+    case "email_taken":
+      return "Another account already uses this email.";
+    case "invalid_code":
+      return "The code is wrong or has expired.";
+    case "mail_unavailable":
+      return "This server can't send mail. Ask an administrator to set up SMTP.";
+    case "email_missing":
+      return "Add an email to your profile first.";
+    case "email_verified":
+      return "Your email is already verified.";
     case "username_taken":
       return "This username is already taken.";
+    case "signup_disabled":
+      return "Sign-up is not enabled on this server.";
+    case "last_sign_in_method":
+      return "This is your only way to sign in. Set a password, add a passkey or link another account first.";
+    case "invalid_passkey":
+      return "The passkey could not be verified, or the request expired. Please try again.";
+    case "passkey_taken":
+      return "This passkey is already registered.";
+    case "provider_name_taken":
+      return "Another provider already has this name.";
+    case "secret_key_missing":
+      return "BEDOCU_SECRET_KEY is not set, so provider secrets can't be stored.";
+    case "invalid_provider":
+      return error.message || fallback;
     case "role_name_taken":
       return "A role with this name already exists.";
     case "builtin_role":

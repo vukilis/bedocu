@@ -24,11 +24,8 @@ type ipBucket struct {
 	reset time.Time
 }
 
-func newIPLimiter(perWindow int, window time.Duration, now func() time.Time) *ipLimiter {
-	if now == nil {
-		now = time.Now
-	}
-	return &ipLimiter{max: perWindow, window: window, maxKeys: 50_000, now: now, buckets: map[string]*ipBucket{}}
+func newIPLimiter(perWindow int, window time.Duration) *ipLimiter {
+	return &ipLimiter{max: perWindow, window: window, maxKeys: 50_000, now: time.Now, buckets: map[string]*ipBucket{}}
 }
 
 // allow records a request from ip; false (with the time until the window

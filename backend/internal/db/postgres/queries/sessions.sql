@@ -1,9 +1,9 @@
 -- Server-side sessions. Only the SHA-256 hash of the cookie token is stored.
 
 -- name: CreateSession :one
-INSERT INTO sessions (token_hash, user_id, user_agent, os, browser, ip, location, created_at, last_seen_at, expires_at)
+INSERT INTO sessions (token_hash, user_id, user_agent, os, browser, ip, location, method, created_at, last_seen_at, expires_at)
 VALUES (sqlc.arg(token_hash), sqlc.arg(user_id), sqlc.arg(user_agent), sqlc.arg(os), sqlc.arg(browser),
-        sqlc.arg(ip), sqlc.arg(location), sqlc.arg(now), sqlc.arg(now), sqlc.arg(expires_at))
+        sqlc.arg(ip), sqlc.arg(location), sqlc.arg(method), sqlc.arg(now), sqlc.arg(now), sqlc.arg(expires_at))
 RETURNING id;
 
 -- name: EvictOldSessions :execrows
@@ -21,7 +21,8 @@ WHERE sessions.user_id = sqlc.arg(user_id)
 -- One round trip per authenticated request: session, user and role names
 -- (joined with the unit separator char(31)).
 SELECT s.id AS session_id, s.user_id, s.created_at, s.last_seen_at, s.expires_at,
-       u.username, u.email, u.display_name, u.avatar_path, u.disabled_at,
+       u.username, u.email, u.email_verified_at, u.display_name, u.avatar_path, u.disabled_at,
+       EXISTS (SELECT 1 FROM users p WHERE p.id = u.id AND p.password_hash <> '') AS has_password,
        CAST(COALESCE((SELECT string_agg(r.name, chr(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = s.user_id), '') AS TEXT) AS role_names
@@ -44,7 +45,7 @@ DELETE FROM sessions WHERE expires_at <= sqlc.arg(now) OR last_seen_at <= sqlc.a
 
 -- name: ListUserSessions :many
 -- Live sessions of one user, most recently active first (admin panel, settings).
-SELECT id, user_id, user_agent, os, browser, ip, location, created_at, last_seen_at, expires_at
+SELECT id, user_id, user_agent, os, browser, ip, location, method, created_at, last_seen_at, expires_at
 FROM sessions
 WHERE user_id = sqlc.arg(user_id) AND expires_at > sqlc.arg(now)
 ORDER BY last_seen_at DESC, id DESC;

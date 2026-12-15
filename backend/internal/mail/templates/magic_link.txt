@@ -1,0 +1,7 @@
+{{define "subject"}}Sign in to {{.AppName}}{{end}}Open this link to sign in to {{.AppName}}:
+
+{{.URL}}
+
+It expires in {{.TTLMinutes}} minutes and works once.
+
+If you did not request this, you can ignore this email.

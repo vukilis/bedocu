@@ -15,6 +15,14 @@ func newMariadbQuerier(dbtx gen.DBTX) mariadbQuerier { return mariadbQuerier{q: 
 
 var _ gen.Querier = mariadbQuerier{}
 
+func (a mariadbQuerier) AddAuthTokenAttempt(ctx context.Context, id int64) error {
+	return a.q.AddAuthTokenAttempt(ctx, id)
+}
+
+func (a mariadbQuerier) AddEmailSignupAttempt(ctx context.Context, id int64) error {
+	return a.q.AddEmailSignupAttempt(ctx, id)
+}
+
 func (a mariadbQuerier) AddUserRole(ctx context.Context, arg gen.AddUserRoleParams) error {
 	return a.q.AddUserRole(ctx, mariadb.AddUserRoleParams(arg))
 }
@@ -60,8 +68,28 @@ func (a mariadbQuerier) CountActiveAdminsExcept(ctx context.Context, excludeID i
 	return a.q.CountActiveAdminsExcept(ctx, excludeID)
 }
 
+func (a mariadbQuerier) CountActiveAdminsWithIdentity(ctx context.Context, provider string) (int64, error) {
+	return a.q.CountActiveAdminsWithIdentity(ctx, provider)
+}
+
+func (a mariadbQuerier) CountActiveAdminsWithPasskey(ctx context.Context) (int64, error) {
+	return a.q.CountActiveAdminsWithPasskey(ctx)
+}
+
+func (a mariadbQuerier) CountActiveAdminsWithVerifiedEmail(ctx context.Context) (int64, error) {
+	return a.q.CountActiveAdminsWithVerifiedEmail(ctx)
+}
+
+func (a mariadbQuerier) CountAuthTokensSince(ctx context.Context, arg gen.CountAuthTokensSinceParams) (int64, error) {
+	return a.q.CountAuthTokensSince(ctx, mariadb.CountAuthTokensSinceParams(arg))
+}
+
 func (a mariadbQuerier) CountCollectionDocuments(ctx context.Context, collectionID *int64) (int64, error) {
 	return a.q.CountCollectionDocuments(ctx, collectionID)
+}
+
+func (a mariadbQuerier) CountEmailSignupsSince(ctx context.Context, arg gen.CountEmailSignupsSinceParams) (int64, error) {
+	return a.q.CountEmailSignupsSince(ctx, mariadb.CountEmailSignupsSinceParams(arg))
 }
 
 func (a mariadbQuerier) CountFolderDocuments(ctx context.Context, arg gen.CountFolderDocumentsParams) (int64, error) {
@@ -81,8 +109,16 @@ func (a mariadbQuerier) CountUnreadNotifications(ctx context.Context, arg gen.Co
 	return gen.CountUnreadNotificationsRow(r), err
 }
 
+func (a mariadbQuerier) CountUserPasskeys(ctx context.Context, userID int64) (int64, error) {
+	return a.q.CountUserPasskeys(ctx, userID)
+}
+
 func (a mariadbQuerier) CountUsers(ctx context.Context) (int64, error) {
 	return a.q.CountUsers(ctx)
+}
+
+func (a mariadbQuerier) CreateAuthToken(ctx context.Context, arg gen.CreateAuthTokenParams) error {
+	return a.q.CreateAuthToken(ctx, mariadb.CreateAuthTokenParams(arg))
 }
 
 func (a mariadbQuerier) CreateChangeNotifications(ctx context.Context, arg gen.CreateChangeNotificationsParams) error {
@@ -97,8 +133,16 @@ func (a mariadbQuerier) CreateDocumentVersion(ctx context.Context, arg gen.Creat
 	return a.q.CreateDocumentVersion(ctx, mariadb.CreateDocumentVersionParams(arg))
 }
 
+func (a mariadbQuerier) CreateEmailSignup(ctx context.Context, arg gen.CreateEmailSignupParams) error {
+	return a.q.CreateEmailSignup(ctx, mariadb.CreateEmailSignupParams(arg))
+}
+
 func (a mariadbQuerier) CreateMentionNotification(ctx context.Context, arg gen.CreateMentionNotificationParams) (int64, error) {
 	return a.q.CreateMentionNotification(ctx, mariadb.CreateMentionNotificationParams(arg))
+}
+
+func (a mariadbQuerier) CreatePasskey(ctx context.Context, arg gen.CreatePasskeyParams) error {
+	return a.q.CreatePasskey(ctx, mariadb.CreatePasskeyParams(arg))
 }
 
 func (a mariadbQuerier) CreateSession(ctx context.Context, arg gen.CreateSessionParams) (int64, error) {
@@ -107,6 +151,10 @@ func (a mariadbQuerier) CreateSession(ctx context.Context, arg gen.CreateSession
 
 func (a mariadbQuerier) CreateTemplate(ctx context.Context, arg gen.CreateTemplateParams) (int64, error) {
 	return a.q.CreateTemplate(ctx, mariadb.CreateTemplateParams(arg))
+}
+
+func (a mariadbQuerier) CreateUserIdentity(ctx context.Context, arg gen.CreateUserIdentityParams) error {
+	return a.q.CreateUserIdentity(ctx, mariadb.CreateUserIdentityParams(arg))
 }
 
 func (a mariadbQuerier) CurrentDocumentPath(ctx context.Context, path string) (string, error) {
@@ -123,6 +171,10 @@ func (a mariadbQuerier) DeleteAttachment(ctx context.Context, id int64) (int64, 
 
 func (a mariadbQuerier) DeleteAuditLogsBefore(ctx context.Context, arg gen.DeleteAuditLogsBeforeParams) (int64, error) {
 	return a.q.DeleteAuditLogsBefore(ctx, mariadb.DeleteAuditLogsBeforeParams(arg))
+}
+
+func (a mariadbQuerier) DeleteAuthProvider(ctx context.Context, id int64) (int64, error) {
+	return a.q.DeleteAuthProvider(ctx, id)
 }
 
 func (a mariadbQuerier) DeleteCollection(ctx context.Context, id int64) error {
@@ -149,6 +201,14 @@ func (a mariadbQuerier) DeleteDocumentMention(ctx context.Context, arg gen.Delet
 	return a.q.DeleteDocumentMention(ctx, mariadb.DeleteDocumentMentionParams(arg))
 }
 
+func (a mariadbQuerier) DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error) {
+	return a.q.DeleteExpiredAuthTokens(ctx, before)
+}
+
+func (a mariadbQuerier) DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error) {
+	return a.q.DeleteExpiredEmailSignups(ctx, before)
+}
+
 func (a mariadbQuerier) DeleteExpiredSessions(ctx context.Context, arg gen.DeleteExpiredSessionsParams) (int64, error) {
 	return a.q.DeleteExpiredSessions(ctx, mariadb.DeleteExpiredSessionsParams(arg))
 }
@@ -163,6 +223,10 @@ func (a mariadbQuerier) DeleteNotification(ctx context.Context, arg gen.DeleteNo
 
 func (a mariadbQuerier) DeleteOldNotifications(ctx context.Context, cutoff int64) (int64, error) {
 	return a.q.DeleteOldNotifications(ctx, cutoff)
+}
+
+func (a mariadbQuerier) DeletePasskey(ctx context.Context, arg gen.DeletePasskeyParams) (int64, error) {
+	return a.q.DeletePasskey(ctx, mariadb.DeletePasskeyParams(arg))
 }
 
 func (a mariadbQuerier) DeletePendingRef(ctx context.Context, documentID int64) error {
@@ -205,6 +269,14 @@ func (a mariadbQuerier) DeleteUser(ctx context.Context, id int64) (int64, error)
 	return a.q.DeleteUser(ctx, id)
 }
 
+func (a mariadbQuerier) DeleteUserIdentitiesByProvider(ctx context.Context, provider string) (int64, error) {
+	return a.q.DeleteUserIdentitiesByProvider(ctx, provider)
+}
+
+func (a mariadbQuerier) DeleteUserIdentity(ctx context.Context, arg gen.DeleteUserIdentityParams) (int64, error) {
+	return a.q.DeleteUserIdentity(ctx, mariadb.DeleteUserIdentityParams(arg))
+}
+
 func (a mariadbQuerier) DeleteUserRoles(ctx context.Context, userID int64) error {
 	return a.q.DeleteUserRoles(ctx, userID)
 }
@@ -238,6 +310,10 @@ func (a mariadbQuerier) DocumentViewTotals(ctx context.Context, arg gen.Document
 	return gen.DocumentViewTotalsRow(r), err
 }
 
+func (a mariadbQuerier) EmailTakenByOther(ctx context.Context, arg gen.EmailTakenByOtherParams) (bool, error) {
+	return a.q.EmailTakenByOther(ctx, mariadb.EmailTakenByOtherParams(arg))
+}
+
 func (a mariadbQuerier) EnableUser(ctx context.Context, arg gen.EnableUserParams) error {
 	return a.q.EnableUser(ctx, mariadb.EnableUserParams(arg))
 }
@@ -267,6 +343,16 @@ func (a mariadbQuerier) GetAttachment(ctx context.Context, id int64) (gen.Attach
 func (a mariadbQuerier) GetAttachmentByName(ctx context.Context, arg gen.GetAttachmentByNameParams) (gen.Attachment, error) {
 	r, err := a.q.GetAttachmentByName(ctx, mariadb.GetAttachmentByNameParams(arg))
 	return gen.Attachment(r), err
+}
+
+func (a mariadbQuerier) GetAuthProvider(ctx context.Context, id int64) (gen.AuthProvider, error) {
+	r, err := a.q.GetAuthProvider(ctx, id)
+	return gen.AuthProvider(r), err
+}
+
+func (a mariadbQuerier) GetAuthTokenByHash(ctx context.Context, arg gen.GetAuthTokenByHashParams) (gen.AuthToken, error) {
+	r, err := a.q.GetAuthTokenByHash(ctx, mariadb.GetAuthTokenByHashParams(arg))
+	return gen.AuthToken(r), err
 }
 
 func (a mariadbQuerier) GetCollection(ctx context.Context, id int64) (gen.Collection, error) {
@@ -314,9 +400,29 @@ func (a mariadbQuerier) GetDocumentVersion(ctx context.Context, arg gen.GetDocum
 	return gen.GetDocumentVersionRow(r), err
 }
 
+func (a mariadbQuerier) GetLiveAuthToken(ctx context.Context, arg gen.GetLiveAuthTokenParams) (gen.AuthToken, error) {
+	r, err := a.q.GetLiveAuthToken(ctx, mariadb.GetLiveAuthTokenParams(arg))
+	return gen.AuthToken(r), err
+}
+
+func (a mariadbQuerier) GetLiveEmailSignup(ctx context.Context, arg gen.GetLiveEmailSignupParams) (gen.EmailSignup, error) {
+	r, err := a.q.GetLiveEmailSignup(ctx, mariadb.GetLiveEmailSignupParams(arg))
+	return gen.EmailSignup(r), err
+}
+
 func (a mariadbQuerier) GetLiveShareByToken(ctx context.Context, arg gen.GetLiveShareByTokenParams) (gen.GetLiveShareByTokenRow, error) {
 	r, err := a.q.GetLiveShareByToken(ctx, mariadb.GetLiveShareByTokenParams(arg))
 	return gen.GetLiveShareByTokenRow(r), err
+}
+
+func (a mariadbQuerier) GetPasskey(ctx context.Context, arg gen.GetPasskeyParams) (gen.Passkey, error) {
+	r, err := a.q.GetPasskey(ctx, mariadb.GetPasskeyParams(arg))
+	return gen.Passkey(r), err
+}
+
+func (a mariadbQuerier) GetPasskeyByCredentialID(ctx context.Context, credentialID []uint8) (gen.Passkey, error) {
+	r, err := a.q.GetPasskeyByCredentialID(ctx, credentialID)
+	return gen.Passkey(r), err
 }
 
 func (a mariadbQuerier) GetProject(ctx context.Context, id int64) (gen.Project, error) {
@@ -357,6 +463,16 @@ func (a mariadbQuerier) GetUserByID(ctx context.Context, id int64) (gen.User, er
 func (a mariadbQuerier) GetUserByUsername(ctx context.Context, username string) (gen.User, error) {
 	r, err := a.q.GetUserByUsername(ctx, username)
 	return gen.User(r), err
+}
+
+func (a mariadbQuerier) GetUserByVerifiedEmail(ctx context.Context, email string) (gen.User, error) {
+	r, err := a.q.GetUserByVerifiedEmail(ctx, email)
+	return gen.User(r), err
+}
+
+func (a mariadbQuerier) GetUserIdentityBySubject(ctx context.Context, arg gen.GetUserIdentityBySubjectParams) (gen.UserIdentity, error) {
+	r, err := a.q.GetUserIdentityBySubject(ctx, mariadb.GetUserIdentityBySubjectParams(arg))
+	return gen.UserIdentity(r), err
 }
 
 func (a mariadbQuerier) GetUserPreferences(ctx context.Context, userID int64) (gen.UserPreference, error) {
@@ -432,6 +548,18 @@ func (a mariadbQuerier) ListAuditLogs(ctx context.Context, arg gen.ListAuditLogs
 		out = make([]gen.ListAuditLogsRow, len(r))
 		for i := range r {
 			out[i] = gen.ListAuditLogsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListAuthProviders(ctx context.Context) ([]gen.AuthProvider, error) {
+	r, err := a.q.ListAuthProviders(ctx)
+	var out []gen.AuthProvider
+	if r != nil {
+		out = make([]gen.AuthProvider, len(r))
+		for i := range r {
+			out[i] = gen.AuthProvider(r[i])
 		}
 	}
 	return out, err
@@ -613,6 +741,18 @@ func (a mariadbQuerier) ListOwnedProjects(ctx context.Context, ownerID int64) ([
 	return out, err
 }
 
+func (a mariadbQuerier) ListPasskeys(ctx context.Context, userID int64) ([]gen.Passkey, error) {
+	r, err := a.q.ListPasskeys(ctx, userID)
+	var out []gen.Passkey
+	if r != nil {
+		out = make([]gen.Passkey, len(r))
+		for i := range r {
+			out[i] = gen.Passkey(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListPendingRefs(ctx context.Context, lim int64) ([]gen.ListPendingRefsRow, error) {
 	r, err := a.q.ListPendingRefs(ctx, lim)
 	var out []gen.ListPendingRefsRow
@@ -781,6 +921,18 @@ func (a mariadbQuerier) ListUserBrandLogos(ctx context.Context) ([]*string, erro
 	return a.q.ListUserBrandLogos(ctx)
 }
 
+func (a mariadbQuerier) ListUserIdentities(ctx context.Context, userID int64) ([]gen.UserIdentity, error) {
+	r, err := a.q.ListUserIdentities(ctx, userID)
+	var out []gen.UserIdentity
+	if r != nil {
+		out = make([]gen.UserIdentity, len(r))
+		for i := range r {
+			out[i] = gen.UserIdentity(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error) {
 	return a.q.ListUserRoleIDs(ctx, userID)
 }
@@ -827,6 +979,10 @@ func (a mariadbQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVis
 
 func (a mariadbQuerier) MarkDocumentNotificationsRead(ctx context.Context, arg gen.MarkDocumentNotificationsReadParams) error {
 	return a.q.MarkDocumentNotificationsRead(ctx, mariadb.MarkDocumentNotificationsReadParams(arg))
+}
+
+func (a mariadbQuerier) MarkEmailVerified(ctx context.Context, arg gen.MarkEmailVerifiedParams) (int64, error) {
+	return a.q.MarkEmailVerified(ctx, mariadb.MarkEmailVerifiedParams(arg))
 }
 
 func (a mariadbQuerier) MarkNotificationsRead(ctx context.Context, arg gen.MarkNotificationsReadParams) (int64, error) {
@@ -890,6 +1046,10 @@ func (a mariadbQuerier) RenameFolder(ctx context.Context, arg gen.RenameFolderPa
 	return a.q.RenameFolder(ctx, mariadb.RenameFolderParams(arg))
 }
 
+func (a mariadbQuerier) RenamePasskey(ctx context.Context, arg gen.RenamePasskeyParams) (int64, error) {
+	return a.q.RenamePasskey(ctx, mariadb.RenamePasskeyParams(arg))
+}
+
 func (a mariadbQuerier) RenameProject(ctx context.Context, arg gen.RenameProjectParams) error {
 	return a.q.RenameProject(ctx, mariadb.RenameProjectParams(arg))
 }
@@ -947,8 +1107,16 @@ func (a mariadbQuerier) RevokeAllDocumentShares(ctx context.Context, arg gen.Rev
 	return a.q.RevokeAllDocumentShares(ctx, mariadb.RevokeAllDocumentSharesParams(arg))
 }
 
+func (a mariadbQuerier) RevokeAuthTokens(ctx context.Context, arg gen.RevokeAuthTokensParams) error {
+	return a.q.RevokeAuthTokens(ctx, mariadb.RevokeAuthTokensParams(arg))
+}
+
 func (a mariadbQuerier) RevokeDocumentShare(ctx context.Context, arg gen.RevokeDocumentShareParams) (int64, error) {
 	return a.q.RevokeDocumentShare(ctx, mariadb.RevokeDocumentShareParams(arg))
+}
+
+func (a mariadbQuerier) RevokeEmailSignups(ctx context.Context, arg gen.RevokeEmailSignupsParams) error {
+	return a.q.RevokeEmailSignups(ctx, mariadb.RevokeEmailSignupsParams(arg))
 }
 
 func (a mariadbQuerier) RoleNameTaken(ctx context.Context, arg gen.RoleNameTakenParams) (bool, error) {
@@ -991,6 +1159,14 @@ func (a mariadbQuerier) SetUserAvatar(ctx context.Context, arg gen.SetUserAvatar
 	return a.q.SetUserAvatar(ctx, mariadb.SetUserAvatarParams(arg))
 }
 
+func (a mariadbQuerier) SetUserDisplayName(ctx context.Context, arg gen.SetUserDisplayNameParams) error {
+	return a.q.SetUserDisplayName(ctx, mariadb.SetUserDisplayNameParams(arg))
+}
+
+func (a mariadbQuerier) SetUserEmail(ctx context.Context, arg gen.SetUserEmailParams) error {
+	return a.q.SetUserEmail(ctx, mariadb.SetUserEmailParams(arg))
+}
+
 func (a mariadbQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, mariadb.SetUserPasswordParams(arg))
 }
@@ -1011,12 +1187,24 @@ func (a mariadbQuerier) TemplateSlugTaken(ctx context.Context, arg gen.TemplateS
 	return a.q.TemplateSlugTaken(ctx, mariadb.TemplateSlugTakenParams(arg))
 }
 
+func (a mariadbQuerier) TouchPasskey(ctx context.Context, arg gen.TouchPasskeyParams) error {
+	return a.q.TouchPasskey(ctx, mariadb.TouchPasskeyParams(arg))
+}
+
 func (a mariadbQuerier) TouchSession(ctx context.Context, arg gen.TouchSessionParams) error {
 	return a.q.TouchSession(ctx, mariadb.TouchSessionParams(arg))
 }
 
+func (a mariadbQuerier) TouchUserIdentity(ctx context.Context, arg gen.TouchUserIdentityParams) error {
+	return a.q.TouchUserIdentity(ctx, mariadb.TouchUserIdentityParams(arg))
+}
+
 func (a mariadbQuerier) UnsubscribeDocument(ctx context.Context, arg gen.UnsubscribeDocumentParams) error {
 	return a.q.UnsubscribeDocument(ctx, mariadb.UnsubscribeDocumentParams(arg))
+}
+
+func (a mariadbQuerier) UpdateAuthProvider(ctx context.Context, arg gen.UpdateAuthProviderParams) (int64, error) {
+	return a.q.UpdateAuthProvider(ctx, mariadb.UpdateAuthProviderParams(arg))
 }
 
 func (a mariadbQuerier) UpdateDocument(ctx context.Context, arg gen.UpdateDocumentParams) (int64, error) {
@@ -1045,6 +1233,14 @@ func (a mariadbQuerier) UpsertCollectionPermission(ctx context.Context, arg gen.
 
 func (a mariadbQuerier) UpsertProjectPermission(ctx context.Context, arg gen.UpsertProjectPermissionParams) error {
 	return a.q.UpsertProjectPermission(ctx, mariadb.UpsertProjectPermissionParams(arg))
+}
+
+func (a mariadbQuerier) UseAuthToken(ctx context.Context, arg gen.UseAuthTokenParams) (int64, error) {
+	return a.q.UseAuthToken(ctx, mariadb.UseAuthTokenParams(arg))
+}
+
+func (a mariadbQuerier) UseEmailSignup(ctx context.Context, arg gen.UseEmailSignupParams) (int64, error) {
+	return a.q.UseEmailSignup(ctx, mariadb.UseEmailSignupParams(arg))
 }
 
 func (a mariadbQuerier) UsernameTaken(ctx context.Context, username string) (bool, error) {

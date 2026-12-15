@@ -19,6 +19,19 @@ const (
 
 	CodeInvalidCredentials = "invalid_credentials" //nolint:gosec // error code, not a credential
 	CodeAccountDisabled    = "account_disabled"    // login: correct password, disabled account
+	CodeMethodDisabled     = "method_disabled"     // 403: sign-in method not in BEDOCU_AUTH_METHODS
+	CodeSignupDisabled     = "signup_disabled"     // 403: BEDOCU_AUTH_SIGNUP is off
+	CodeInvalidCode        = "invalid_code"        // 401/400: email code or magic link wrong, expired or used
+	CodeMailUnavailable    = "mail_unavailable"    // 503: no SMTP and no dev mode
+	CodeEmailMissing       = "email_missing"       // 400: the account has no email
+	CodeEmailVerified      = "email_verified"      // 409: the email is already verified
+	CodeLastSignInMethod   = "last_sign_in_method" // 409: unlinking the account's only way in
+	CodeInvalidPasskey     = "invalid_passkey"     // 400/401: passkey ceremony expired or the credential failed verification
+	CodePasskeyTaken       = "passkey_taken"       // 409: the credential is registered already
+	CodeInvalidProvider    = "invalid_provider"    // 400: SSO provider field invalid (message names it)
+	CodeProviderNameTaken  = "provider_name_taken" // 409: another SSO provider has this name
+	CodeSecretKeyMissing   = "secret_key_missing"  // 409: storing an SSO secret without BEDOCU_SECRET_KEY
+	CodeDiscoveryFailed    = "discovery_failed"    // 502: OpenID discovery of an SSO issuer failed
 
 	CodePreconditionRequired = "precondition_required" // 428: document save without If-Match
 	CodeProjectNameTaken     = "project_name_taken"    // 409: owner already has a project with this name
@@ -34,6 +47,7 @@ const (
 	CodeUnsupportedType = "unsupported_type" // 415: upload type not in uploads.allowed_types
 
 	CodeUsernameTaken = "username_taken"  // 409: admin create user
+	CodeEmailTaken    = "email_taken"     // 409: another account has this email
 	CodeRoleNameTaken = "role_name_taken" // 409: role create/rename
 	CodeBuiltinRole   = "builtin_role"    // 400: rename/delete/bind a built-in role
 	CodeLastAdmin     = "last_admin"      // 409: would leave no active admin

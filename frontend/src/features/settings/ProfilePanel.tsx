@@ -13,27 +13,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UserAvatar } from "@/features/topnav/UserAvatar";
-import {
-  useChangePassword,
-  useRemoveAvatar,
-  useUpdateProfile,
-  useUploadAvatar,
-} from "@/lib/api/account";
+import { useRemoveAvatar, useUpdateProfile, useUploadAvatar } from "@/lib/api/account";
 import { useMe } from "@/lib/api/auth";
 import { useClientConfig } from "@/lib/api/config";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { User } from "@/lib/api/types";
+import { FormError } from "./FormError";
 
 const AVATAR_TYPES = "image/png,image/jpeg,image/gif,image/webp";
-
-export function FormError({ error, fallback }: { error: unknown; fallback: string }) {
-  if (!error) return null;
-  return (
-    <p className="text-destructive text-sm" role="alert">
-      {apiErrorMessage(error, fallback)}
-    </p>
-  );
-}
 
 export function ProfilePanel() {
   const user = useMe().data;
@@ -42,8 +29,7 @@ export function ProfilePanel() {
     <div className="flex flex-col gap-6">
       <AvatarCard user={user} />
       {/* Remount after a save so the form shows the stored (trimmed) values. */}
-      <ProfileCard key={`${user.username}\n${user.display_name}\n${user.email}`} user={user} />
-      <PasswordCard />
+      <ProfileCard key={`${user.username}\n${user.display_name}`} user={user} />
     </div>
   );
 }
@@ -122,16 +108,12 @@ function ProfileCard({ user }: { user: User }) {
   const update = useUpdateProfile();
   const [username, setUsername] = useState(user.username);
   const [displayName, setDisplayName] = useState(user.display_name);
-  const [email, setEmail] = useState(user.email);
-  const changed =
-    username.trim() !== user.username ||
-    displayName.trim() !== user.display_name ||
-    email.trim() !== user.email;
+  const changed = username.trim() !== user.username || displayName.trim() !== user.display_name;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     update.mutate(
-      { username: username.trim(), display_name: displayName.trim(), email: email.trim() },
+      { username: username.trim(), display_name: displayName.trim() },
       { onSuccess: () => toast.success("Profile saved") },
     );
   };
@@ -173,18 +155,6 @@ function ProfileCard({ user }: { user: User }) {
               onChange={(e) => setDisplayName(e.target.value)}
             />
           </div>
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor={`${id}-email`}>Email</Label>
-            <Input
-              id={`${id}-email`}
-              type="email"
-              value={email}
-              autoComplete="email"
-              maxLength={254}
-              placeholder="Optional"
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
           <div className="sm:col-span-2">
             <FormError error={update.error} fallback="Could not save the profile." />
           </div>
@@ -197,7 +167,6 @@ function ProfileCard({ user }: { user: User }) {
               onClick={() => {
                 setUsername(user.username);
                 setDisplayName(user.display_name);
-                setEmail(user.email);
                 update.reset();
               }}
             >
@@ -206,106 +175,6 @@ function ProfileCard({ user }: { user: User }) {
           )}
           <Button type="submit" disabled={!changed || update.isPending}>
             {update.isPending ? "Saving…" : "Save profile"}
-          </Button>
-        </CardFooter>
-      </form>
-    </Card>
-  );
-}
-
-function PasswordCard() {
-  const id = useId();
-  const minLength = useClientConfig().data?.password_min_length ?? 8;
-  const username = useMe().data?.username ?? "";
-  const change = useChangePassword();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if ([...next].length < minLength) {
-      setLocalError(`The new password must be at least ${minLength} characters.`);
-      return;
-    }
-    if (next !== confirm) {
-      setLocalError("The new passwords don't match.");
-      return;
-    }
-    setLocalError(null);
-    change.mutate(
-      { current_password: current, new_password: next },
-      {
-        onSuccess: () => {
-          setCurrent("");
-          setNext("");
-          setConfirm("");
-          toast.success("Password changed. Your other sessions were signed out.");
-        },
-      },
-    );
-  };
-
-  return (
-    <Card>
-      <form onSubmit={submit} className="flex flex-col gap-6">
-        <CardHeader>
-          <CardTitle>Password</CardTitle>
-          <CardDescription>
-            Changing your password signs out every other session. This one stays signed in.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          {/* Lets password managers attach the new password to the right account. */}
-          <input type="text" autoComplete="username" value={username} readOnly hidden />
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor={`${id}-current`}>Current password</Label>
-            <Input
-              id={`${id}-current`}
-              type="password"
-              value={current}
-              autoComplete="current-password"
-              required
-              onChange={(e) => setCurrent(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-new`}>New password</Label>
-            <Input
-              id={`${id}-new`}
-              type="password"
-              value={next}
-              autoComplete="new-password"
-              required
-              onChange={(e) => setNext(e.target.value)}
-            />
-            <p className="text-muted-foreground text-xs">At least {minLength} characters.</p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-confirm`}>Confirm new password</Label>
-            <Input
-              id={`${id}-confirm`}
-              type="password"
-              value={confirm}
-              autoComplete="new-password"
-              required
-              onChange={(e) => setConfirm(e.target.value)}
-            />
-          </div>
-          <div className="sm:col-span-2">
-            {localError ? (
-              <p className="text-destructive text-sm" role="alert">
-                {localError}
-              </p>
-            ) : (
-              <FormError error={change.error} fallback="Could not change the password." />
-            )}
-          </div>
-        </CardContent>
-        <CardFooter className="justify-end">
-          <Button type="submit" disabled={change.isPending || !current || !next || !confirm}>
-            {change.isPending ? "Changing…" : "Change password"}
           </Button>
         </CardFooter>
       </form>

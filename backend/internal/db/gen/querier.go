@@ -9,6 +9,8 @@ import (
 )
 
 type Querier interface {
+	AddAuthTokenAttempt(ctx context.Context, id int64) error
+	AddEmailSignupAttempt(ctx context.Context, id int64) error
 	AddUserRole(ctx context.Context, arg AddUserRoleParams) error
 	// Instance-wide counts for the admin dashboard (GET /api/v1/admin/stats).
 	// Folders are implicit, so they are counted in Go from AdminStatsFolders.
@@ -27,9 +29,18 @@ type Querier interface {
 	CopyAttachmentToProject(ctx context.Context, arg CopyAttachmentToProjectParams) error
 	// Active (not disabled) admins other than exclude_id: the last-admin guard.
 	CountActiveAdminsExcept(ctx context.Context, excludeID int64) (int64, error)
+	// Active admins with a linked identity of a provider (lockout notice).
+	CountActiveAdminsWithIdentity(ctx context.Context, provider string) (int64, error)
+	// Active admins with a passkey (lockout notice).
+	CountActiveAdminsWithPasskey(ctx context.Context) (int64, error)
+	// Active admins who can use an email sign-in method (lockout notice).
+	CountActiveAdminsWithVerifiedEmail(ctx context.Context) (int64, error)
+	// How many codes or links of a purpose a user was sent since a time (send limit).
+	CountAuthTokensSince(ctx context.Context, arg CountAuthTokensSinceParams) (int64, error)
 	// Documents in a collection, archived ones included (a collection can only
 	// be deleted when this is 0).
 	CountCollectionDocuments(ctx context.Context, collectionID *int64) (int64, error)
+	CountEmailSignupsSince(ctx context.Context, arg CountEmailSignupsSinceParams) (int64, error)
 	// Active documents of a collection in folder (non-empty) or any folder below it.
 	CountFolderDocuments(ctx context.Context, arg CountFolderDocumentsParams) (int64, error)
 	// Everything that blocks deleting a project: documents (incl. archived) and attachments.
@@ -38,11 +49,16 @@ type Querier interface {
 	// Unread ones, and unseen ones (arrived since the panel was last opened,
 	// read or not: opening the note does not clear the bell's badge).
 	CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (CountUnreadNotificationsRow, error)
+	CountUserPasskeys(ctx context.Context, userID int64) (int64, error)
 	// User queries used by auth (login, bootstrap, reset-admin, /me).
 	// User management (Phase 6) adds its own queries here.
 	CountUsers(ctx context.Context) (int64, error)
 	// Attachments: files under notes/<project-slug>/_attachments/<stored_name>.
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
+	CreateAuthProvider(ctx context.Context, arg CreateAuthProviderParams) (AuthProvider, error)
+	// One-time email codes, magic links and email verification codes
+	// (v5.0.0, migration email_auth). Only hashes are stored.
+	CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams) error
 	// Notifies the subscribers of document_id (except the actor) who are active
 	// and can read the note that actor_id changed it. A subscriber keeps one
 	// unread change notification per note: the new row replaces the old one
@@ -61,6 +77,7 @@ type Querier interface {
 	// project_id and dir: where the content was written (its attachment links
 	// are relative to it); dir is relative to the project ([<collection>/][<folder>]).
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) error
+	CreateEmailSignup(ctx context.Context, arg CreateEmailSignupParams) error
 	// In-app notifications (migration 00011). A notification is shown only while
 	// its note is active and the user can still read it (at its location, permissions.sql).
 	// Notifies user_id that actor_id mentioned them in document_id, if the user
@@ -69,6 +86,8 @@ type Querier interface {
 	// notify_mention preference is 'off' are skipped (NULL: notify_default_on,
 	// 1 = in_app).
 	CreateMentionNotification(ctx context.Context, arg CreateMentionNotificationParams) (int64, error)
+	// Passkeys (WebAuthn, v5.0.0, migration passkeys).
+	CreatePasskey(ctx context.Context, arg CreatePasskeyParams) error
 	// Projects. Access checks live in permissions.sql / internal/rbac.
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (Role, error)
@@ -76,6 +95,9 @@ type Querier interface {
 	CreateSession(ctx context.Context, arg CreateSessionParams) (int64, error)
 	CreateTemplate(ctx context.Context, arg CreateTemplateParams) (int64, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	// Linked sign-in identities (v5.0.0, migration identities) and email
+	// sign-up codes. email_signups.email is stored lowercased.
+	CreateUserIdentity(ctx context.Context, arg CreateUserIdentityParams) error
 	// Where the note a link path names lives now: the active note at path, else
 	// the last one that left it (document_paths), like ResolveDocumentPath.
 	CurrentDocumentPath(ctx context.Context, path string) (string, error)
@@ -86,6 +108,7 @@ type Querier interface {
 	// Retention: deletes at most lim entries older than before (called in a loop
 	// so the write lock is held only briefly).
 	DeleteAuditLogsBefore(ctx context.Context, arg DeleteAuditLogsBeforeParams) (int64, error)
+	DeleteAuthProvider(ctx context.Context, id int64) (int64, error)
 	DeleteCollection(ctx context.Context, id int64) error
 	DeleteCollectionPermission(ctx context.Context, arg DeleteCollectionPermissionParams) (int64, error)
 	// Every override of a collection (it moved to another project).
@@ -98,12 +121,15 @@ type Querier interface {
 	// permissions.sql, written for an arbitrary user (role 1 = built-in admin).
 	DeleteDocumentLinks(ctx context.Context, sourceID int64) error
 	DeleteDocumentMention(ctx context.Context, arg DeleteDocumentMentionParams) error
+	DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error)
+	DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error)
 	// Absolute TTL passed, or idle for longer than the idle timeout.
 	DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) (int64, error)
 	DeleteLinksInRange(ctx context.Context, arg DeleteLinksInRangeParams) error
 	// The user dismissed one notification from the panel.
 	DeleteNotification(ctx context.Context, arg DeleteNotificationParams) (int64, error)
 	DeleteOldNotifications(ctx context.Context, cutoff int64) (int64, error)
+	DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error)
 	DeletePendingRef(ctx context.Context, documentID int64) error
 	DeleteProject(ctx context.Context, id int64) error
 	DeleteProjectPermission(ctx context.Context, arg DeleteProjectPermissionParams) (int64, error)
@@ -121,6 +147,9 @@ type Querier interface {
 	// action); documents, versions, attachments and logs keep their rows with
 	// the user reference set to NULL ("deleted user").
 	DeleteUser(ctx context.Context, id int64) (int64, error)
+	// A deleted provider takes its linked identities along (same transaction).
+	DeleteUserIdentitiesByProvider(ctx context.Context, provider string) (int64, error)
+	DeleteUserIdentity(ctx context.Context, arg DeleteUserIdentityParams) (int64, error)
 	DeleteUserRoles(ctx context.Context, userID int64) error
 	DeleteUserSession(ctx context.Context, arg DeleteUserSessionParams) (int64, error)
 	DeleteUserSessions(ctx context.Context, userID int64) (int64, error)
@@ -132,6 +161,10 @@ type Querier interface {
 	DocumentSlugTaken(ctx context.Context, arg DocumentSlugTakenParams) (bool, error)
 	// Totals over the viewers who share their views.
 	DocumentViewTotals(ctx context.Context, arg DocumentViewTotalsParams) (DocumentViewTotalsRow, error)
+	// ---------------------------------------------------------------- v5.0.0:
+	// unique, verified emails.
+	// Emails are unique case-insensitively (id 0 = check against everyone).
+	EmailTakenByOther(ctx context.Context, arg EmailTakenByOtherParams) (bool, error)
 	EnableUser(ctx context.Context, arg EnableUserParams) error
 	// Keep only the newest max_sessions sessions of a user.
 	EvictOldSessions(ctx context.Context, arg EvictOldSessionsParams) (int64, error)
@@ -147,6 +180,9 @@ type Querier interface {
 	GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocumentBySlugParams) (GetActiveDocumentBySlugRow, error)
 	GetAttachment(ctx context.Context, id int64) (Attachment, error)
 	GetAttachmentByName(ctx context.Context, arg GetAttachmentByNameParams) (Attachment, error)
+	GetAuthProvider(ctx context.Context, id int64) (AuthProvider, error)
+	// An unused, unexpired token by its hash (magic links).
+	GetAuthTokenByHash(ctx context.Context, arg GetAuthTokenByHashParams) (AuthToken, error)
 	// Collections: rows inside a project (migration 00016). A collection is the
 	// directory notes/<project>/<collection>/; folders live inside it.
 	// Access control is the project's (internal/rbac).
@@ -166,8 +202,13 @@ type Querier interface {
 	// project_id/dir are NULL for versions written before migration 00009; dir is
 	// relative to the project ([<collection>/][<folder>]).
 	GetDocumentVersion(ctx context.Context, arg GetDocumentVersionParams) (GetDocumentVersionRow, error)
+	// The user's newest unused, unexpired token of a purpose (codes).
+	GetLiveAuthToken(ctx context.Context, arg GetLiveAuthTokenParams) (AuthToken, error)
+	GetLiveEmailSignup(ctx context.Context, arg GetLiveEmailSignupParams) (EmailSignup, error)
 	// The public endpoint: a live link and its active document.
 	GetLiveShareByToken(ctx context.Context, arg GetLiveShareByTokenParams) (GetLiveShareByTokenRow, error)
+	GetPasskey(ctx context.Context, arg GetPasskeyParams) (Passkey, error)
+	GetPasskeyByCredentialID(ctx context.Context, credentialID []byte) (Passkey, error)
 	GetProject(ctx context.Context, id int64) (Project, error)
 	GetProjectPermission(ctx context.Context, arg GetProjectPermissionParams) (ProjectPermission, error)
 	// ---------------------------------------------------------------- Phase 6:
@@ -189,6 +230,8 @@ type Querier interface {
 	GetUserByID(ctx context.Context, id int64) (User, error)
 	// username is COLLATE NOCASE, so the lookup is case-insensitive.
 	GetUserByUsername(ctx context.Context, username string) (User, error)
+	GetUserByVerifiedEmail(ctx context.Context, email string) (User, error)
+	GetUserIdentityBySubject(ctx context.Context, arg GetUserIdentityBySubjectParams) (UserIdentity, error)
 	// User preferences. One row per user; NULL columns mean "use the server
 	// default" (config.Defaults).
 	GetUserPreferences(ctx context.Context, userID int64) (UserPreference, error)
@@ -221,6 +264,10 @@ type Querier interface {
 	// Entries strictly before (before_at, before_id) and at or after from_at;
 	// level / category '' = any.
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error)
+	// SSO providers added in the GUI (v5.0.0, migration auth_providers).
+	// client_secret is sealed (internal/secretbox); never select it into an API
+	// answer.
+	ListAuthProviders(ctx context.Context) ([]AuthProvider, error)
 	// Active notes that link to document_id, that the user can read (at their location).
 	ListBacklinks(ctx context.Context, arg ListBacklinksParams) ([]ListBacklinksRow, error)
 	// Active documents of a project whose file is present and that user_id can
@@ -263,6 +310,7 @@ type Querier interface {
 	// Project ownership (Phase 6): admin transfer and the transfer of a deleted
 	// user's projects to the first admin.
 	ListOwnedProjects(ctx context.Context, ownerID int64) ([]Project, error)
+	ListPasskeys(ctx context.Context, userID int64) ([]Passkey, error)
 	// Notes whose links and mentions are not indexed yet (see migration 00011).
 	ListPendingRefs(ctx context.Context, lim int64) ([]ListPendingRefsRow, error)
 	// Stored names of a project's attachments, for the backup zip.
@@ -308,6 +356,7 @@ type Querier interface {
 	// Every stored personal logo file name (unused files in <data>/branding are
 	// removed at startup).
 	ListUserBrandLogos(ctx context.Context) ([]*string, error)
+	ListUserIdentities(ctx context.Context, userID int64) ([]UserIdentity, error)
 	ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error)
 	ListUserRoleNames(ctx context.Context, userID int64) ([]string, error)
 	// Live sessions of one user, most recently active first (admin panel, settings).
@@ -325,6 +374,8 @@ type Querier interface {
 	ListVisibleProjects(ctx context.Context, arg ListVisibleProjectsParams) ([]ListVisibleProjectsRow, error)
 	// Opening the note marks its notifications read.
 	MarkDocumentNotificationsRead(ctx context.Context, arg MarkDocumentNotificationsReadParams) error
+	// Only while the address is still the one the code was sent to.
+	MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) (int64, error)
 	// Marks one notification (id) or all of them (id = 0) read. Seen is separate:
 	// only opening the panel clears the bell's badge.
 	MarkNotificationsRead(ctx context.Context, arg MarkNotificationsReadParams) (int64, error)
@@ -403,6 +454,7 @@ type Querier interface {
 	// version, so an open editor's stale save conflicts instead of moving the
 	// note back. Archived documents keep their folder for restore.
 	RenameFolder(ctx context.Context, arg RenameFolderParams) (int64, error)
+	RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (int64, error)
 	RenameProject(ctx context.Context, arg RenameProjectParams) error
 	// After a collection directory rename: rewrite the paths of its notes under
 	// old_prefix ("<project>/<collection>/" or ".archive/<project>/<collection>/").
@@ -440,7 +492,11 @@ type Querier interface {
 	RetargetLinks(ctx context.Context, arg RetargetLinksParams) error
 	// Archive: every link of the document stops working.
 	RevokeAllDocumentShares(ctx context.Context, arg RevokeAllDocumentSharesParams) (int64, error)
+	// A new code or link replaces the user's earlier unused ones of that purpose.
+	RevokeAuthTokens(ctx context.Context, arg RevokeAuthTokensParams) error
 	RevokeDocumentShare(ctx context.Context, arg RevokeDocumentShareParams) (int64, error)
+	// A new sign-up code replaces the address's earlier unused ones.
+	RevokeEmailSignups(ctx context.Context, arg RevokeEmailSignupsParams) error
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.
 	RoleNameTaken(ctx context.Context, arg RoleNameTakenParams) (bool, error)
 	SetCollectionAppearance(ctx context.Context, arg SetCollectionAppearanceParams) error
@@ -463,6 +519,9 @@ type Querier interface {
 	SetProjectOwner(ctx context.Context, arg SetProjectOwnerParams) error
 	// avatar_path is relative to paths.data ('' = generated initials avatar).
 	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error
+	SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) error
+	// Admin edit: sets the address and its verification (NULL = unverified).
+	SetUserEmail(ctx context.Context, arg SetUserEmailParams) error
 	// A real password change (reset-admin, settings): bumps password_changed_at.
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	// The user's personal logo (file name in <data>/branding; NULL = none).
@@ -473,8 +532,13 @@ type Querier interface {
 	TemplateNameTaken(ctx context.Context, arg TemplateNameTakenParams) (bool, error)
 	// In the scope of project_id (0 = workspace).
 	TemplateSlugTaken(ctx context.Context, arg TemplateSlugTakenParams) (bool, error)
+	// A sign-in with the passkey: new signature counter and backup state.
+	TouchPasskey(ctx context.Context, arg TouchPasskeyParams) error
 	TouchSession(ctx context.Context, arg TouchSessionParams) error
+	// A sign-in through the identity: refresh the reported address.
+	TouchUserIdentity(ctx context.Context, arg TouchUserIdentityParams) error
 	UnsubscribeDocument(ctx context.Context, arg UnsubscribeDocumentParams) error
+	UpdateAuthProvider(ctx context.Context, arg UpdateAuthProviderParams) (int64, error)
 	// Optimistic concurrency: only applies when the row is still at expected_version.
 	UpdateDocument(ctx context.Context, arg UpdateDocumentParams) (int64, error)
 	UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, error)
@@ -484,11 +548,16 @@ type Querier interface {
 	UpdateUserPreferences(ctx context.Context, arg UpdateUserPreferencesParams) error
 	// ---------------------------------------------------------------- Phase 7:
 	// self-service profile (Settings).
+	// A changed address (case-insensitively) is no longer verified. MariaDB
+	// evaluates SET left to right, so email_verified_at comes before email.
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
 	// The row itself is view; can_read = can_write = 0 is a view-only override.
 	UpsertCollectionPermission(ctx context.Context, arg UpsertCollectionPermissionParams) error
 	// The row itself grants view; can_read = can_write = 0 is view-only.
 	UpsertProjectPermission(ctx context.Context, arg UpsertProjectPermissionParams) error
+	// Marks a token used; 0 rows = someone else used it first.
+	UseAuthToken(ctx context.Context, arg UseAuthTokenParams) (int64, error)
+	UseEmailSignup(ctx context.Context, arg UseEmailSignupParams) (int64, error)
 	UsernameTaken(ctx context.Context, username string) (bool, error)
 	UsernameTakenByOther(ctx context.Context, arg UsernameTakenByOtherParams) (bool, error)
 }

@@ -5,6 +5,7 @@ import {
   GlobeIcon,
   InfoIcon,
   KeyboardIcon,
+  KeyRoundIcon,
   LayersIcon,
   LayoutDashboardIcon,
   LayoutTemplateIcon,
@@ -12,6 +13,7 @@ import {
   type LucideIcon,
   MonitorSmartphoneIcon,
   PaperclipIcon,
+  ShieldCheckIcon,
   ShieldIcon,
   SlidersHorizontalIcon,
   SmileIcon,
@@ -24,6 +26,7 @@ import type { AdminTab, SettingsTab } from "./sections";
 /** Icons of the Settings sections (sidebar and in-page tab strip). */
 export const SETTINGS_ICONS: Record<SettingsTab, LucideIcon> = {
   profile: UserIcon,
+  security: ShieldCheckIcon,
   preferences: SlidersHorizontalIcon,
   shortcuts: KeyboardIcon,
   projects: BriefcaseIcon,
@@ -45,4 +48,5 @@ export const ADMIN_ICONS: Record<AdminTab, LucideIcon> = {
   projects: FolderIcon,
   shares: GlobeIcon,
   emojis: SmileIcon,
+  authentication: KeyRoundIcon,
 };

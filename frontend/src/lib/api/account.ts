@@ -5,14 +5,18 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { type CreationOptionsJSON, createPasskey } from "@/lib/webauthn";
 import { api } from "./client";
 import { queryKeys } from "./keys";
 import type {
+  Identity,
   ImportConflict,
   ImportResult,
   LogEntry,
   LogFilter,
   Page,
+  Passkey,
+  PasskeyOptionsResponse,
   PasswordChangeRequest,
   ProfilePatch,
   Session,
@@ -75,17 +79,103 @@ export function useRemoveAvatar() {
   return useMeMutation(() => api.delete<User>("me/avatar"));
 }
 
-/** Changes the password; every other session of the user is signed out. */
+/** Mails a code to the user's own email (503 mail_unavailable, 409 email_verified). */
+export function useSendEmailVerification() {
+  return useMutation({ mutationFn: () => api.post<void>("me/email/verify") });
+}
+
+/** Confirms the mailed code; answers the user with email_verified true. */
+export function useConfirmEmailVerification() {
+  return useMeMutation((code: string) => api.post<User>("me/email/verify/confirm", { code }));
+}
+
+/**
+ * Changes the password; every other session of the user is signed out.
+ * Without a password yet (User.has_password false) current_password is "".
+ */
 export function useChangePassword() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: PasswordChangeRequest) => api.put<void>("me/password", body),
     onSettled: () =>
       Promise.all([
+        // has_password turns true after the first one.
+        qc.invalidateQueries({ queryKey: queryKeys.me }),
         qc.invalidateQueries({ queryKey: queryKeys.mySessions }),
         qc.invalidateQueries({ queryKey: queryKeys.logsAll }),
       ]),
   });
+}
+
+/** Accounts linked for sign-in (Google, SSO providers). */
+export function useMyIdentities() {
+  return useQuery({
+    queryKey: queryKeys.myIdentities,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ items: Identity[] }>("me/identities", { signal })).items,
+  });
+}
+
+/** Unlinks an identity (409 last_sign_in_method when it is the only way in). */
+export function useUnlinkIdentity() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete<void>(`me/identities/${id}`),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.myIdentities }),
+        qc.invalidateQueries({ queryKey: queryKeys.logsAll }),
+      ]),
+  });
+}
+
+/** The signed-in user's passkeys. */
+export function useMyPasskeys(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.myPasskeys,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ items: Passkey[] }>("me/passkeys", { signal })).items,
+    enabled,
+  });
+}
+
+function usePasskeyMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.myPasskeys }),
+        qc.invalidateQueries({ queryKey: queryKeys.logsAll }),
+      ]),
+  });
+}
+
+/**
+ * Adds a passkey: asks the server for creation options, lets the browser
+ * create the credential, then registers it under `name`. Rejects with
+ * PasskeyCancelled when the user closes the browser's dialog.
+ */
+export function useAddPasskey() {
+  return usePasskeyMutation(async (name: string) => {
+    const { options } = await api.post<PasskeyOptionsResponse<CreationOptionsJSON>>(
+      "me/passkeys/register/start",
+    );
+    const credential = await createPasskey(options);
+    return api.post<Passkey>("me/passkeys/register/finish", { name, credential });
+  });
+}
+
+/** Renames a passkey (400 invalid_name). */
+export function useRenamePasskey() {
+  return usePasskeyMutation(({ id, name }: { id: number; name: string }) =>
+    api.patch<Passkey>(`me/passkeys/${id}`, { name }),
+  );
+}
+
+/** Deletes a passkey (409 last_sign_in_method when it is the only way in). */
+export function useDeletePasskey() {
+  return usePasskeyMutation((id: number) => api.delete<void>(`me/passkeys/${id}`));
 }
 
 /** Deletes the account. The caller clears the cache and goes to /login. */

@@ -15,6 +15,7 @@ import { useAdminUserSessions, useRevokeUserSession, useRevokeUserSessions } fro
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import type { AdminUser } from "@/lib/api/types";
+import { authMethodLabel } from "@/lib/auth-methods";
 import { formatDateTime } from "@/lib/datetime";
 
 /** Live sessions of one user, with revoke / revoke all. */
@@ -67,8 +68,8 @@ export function SessionsDialog({
                     {s.ip || "unknown IP"} · {s.location || "Unknown location"}
                   </span>
                   <span className="text-muted-foreground text-xs">
-                    Signed in {formatDateTime(s.created_at, prefs)} · last active{" "}
-                    {formatDateTime(s.last_seen_at, prefs)}
+                    Signed in with {authMethodLabel(s.method)} {formatDateTime(s.created_at, prefs)}{" "}
+                    · last active {formatDateTime(s.last_seen_at, prefs)}
                   </span>
                 </div>
                 {!s.current && (

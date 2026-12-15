@@ -41,6 +41,8 @@ var (
 	ErrNotFound = errors.New("user not found")
 	// ErrUsernameTaken: the username is in use (case-insensitive).
 	ErrUsernameTaken = errors.New("username taken")
+	// ErrEmailTaken: another user has this email (case-insensitive).
+	ErrEmailTaken = errors.New("email taken")
 	// ErrLastAdmin: the operation would leave no active admin.
 	ErrLastAdmin = errors.New("last admin")
 	// ErrSelf: admins can't disable or delete their own account from the admin panel.
@@ -68,16 +70,17 @@ type RoleRef struct {
 
 // User is a user as the admin panel sees it.
 type User struct {
-	ID           int64
-	Username     string
-	Email        string
-	DisplayName  string
-	Roles        []RoleRef // sorted by name
-	DisabledAt   *int64
-	CreatedAt    int64
-	LastSeenAt   int64 // 0 = no live session
-	SessionCount int64
-	ProjectCount int64 // owned projects
+	ID              int64
+	Username        string
+	Email           string
+	EmailVerifiedAt *int64 // nil = not verified
+	DisplayName     string
+	Roles           []RoleRef // sorted by name
+	DisabledAt      *int64
+	CreatedAt       int64
+	LastSeenAt      int64 // 0 = no live session
+	SessionCount    int64
+	ProjectCount    int64 // owned projects
 }
 
 // IsAdmin reports whether the user has the built-in admin role.
@@ -138,7 +141,7 @@ func (s *Service) PasswordMinLength() int { return s.minPw }
 
 func toUser(r gen.ListUsersAdminRow) User {
 	u := User{
-		ID: r.ID, Username: r.Username, Email: r.Email, DisplayName: r.DisplayName,
+		ID: r.ID, Username: r.Username, Email: r.Email, EmailVerifiedAt: r.EmailVerifiedAt, DisplayName: r.DisplayName,
 		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt,
 		SessionCount: r.SessionCount, ProjectCount: r.ProjectCount, Roles: []RoleRef{},
 	}
@@ -210,6 +213,20 @@ type CreateInput struct {
 	DisplayName string // "" = username
 	Password    string // temporary password, told to the user out of band
 	RoleIDs     []int64
+	// NoPassword creates the account without a password (Password is
+	// ignored): it signs in by email code or a linked identity until the
+	// user sets one.
+	NoPassword bool
+	// Identity, when set, is linked to the new account in the same
+	// transaction.
+	Identity *IdentityInput
+}
+
+// IdentityInput is an external account to link to a new user.
+type IdentityInput struct {
+	Provider string
+	Subject  string
+	Email    string
 }
 
 // ValidateUsername checks a username: MinUsernameLen..MaxUsernameLen
@@ -252,7 +269,8 @@ func (s *Service) validatePassword(pw string) error {
 }
 
 // Create creates a user with a temporary password. Without any role the
-// built-in user role is assigned. Errors: *InvalidError, ErrUsernameTaken,
+// built-in user role is assigned. An email an admin sets counts as verified
+// (decided 2026-12-13). Errors: *InvalidError, ErrUsernameTaken, ErrEmailTaken,
 // ErrUnknownRole.
 func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
 	in.Username = strings.TrimSpace(in.Username)
@@ -271,19 +289,22 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
 	if in.DisplayName == "" {
 		in.DisplayName = in.Username
 	}
-	if err := s.validatePassword(in.Password); err != nil {
-		return User{}, err
-	}
 	roleIDs := uniqueIDs(in.RoleIDs)
 	if len(roleIDs) == 0 {
 		roleIDs = []int64{rbac.UserRoleID}
 	}
-	hash, err := s.hasher.Hash(in.Password) // slow: before taking the write lock
-	if err != nil {
-		return User{}, fmt.Errorf("users: create: %w", err)
+	hash := "" // no password: password sign-in always fails
+	if !in.NoPassword {
+		if err := s.validatePassword(in.Password); err != nil {
+			return User{}, err
+		}
+		var err error
+		if hash, err = s.hasher.Hash(in.Password); err != nil { // slow: before taking the write lock
+			return User{}, fmt.Errorf("users: create: %w", err)
+		}
 	}
 	var id int64
-	err = s.db.WithTx(ctx, func(q gen.Querier) error {
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
 		taken, err := q.UsernameTaken(ctx, in.Username)
 		if err != nil {
 			return fmt.Errorf("check username: %w", err)
@@ -291,20 +312,119 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
 		if taken {
 			return ErrUsernameTaken
 		}
+		if err := checkEmailFree(ctx, q, in.Email, 0); err != nil {
+			return err
+		}
+		now := s.now().UnixMilli()
 		u, err := q.CreateUser(ctx, gen.CreateUserParams{
 			Username: in.Username, Email: in.Email, DisplayName: in.DisplayName,
-			PasswordHash: hash, Now: s.now().UnixMilli(),
+			PasswordHash: hash, Now: now,
 		})
 		if err != nil {
 			return fmt.Errorf("create user: %w", err)
 		}
 		id = u.ID
+		if in.Email != "" {
+			if err := q.SetUserEmail(ctx, gen.SetUserEmailParams{Email: in.Email, VerifiedAt: &now, Now: now, ID: id}); err != nil {
+				return fmt.Errorf("verify email: %w", err)
+			}
+		}
+		if in.Identity != nil {
+			err := q.CreateUserIdentity(ctx, gen.CreateUserIdentityParams{
+				UserID: id, Provider: in.Identity.Provider, Subject: in.Identity.Subject, Email: in.Identity.Email, Now: now,
+			})
+			if db.IsUniqueViolation(err) {
+				return auth.ErrIdentityTaken
+			}
+			if err != nil {
+				return fmt.Errorf("link identity: %w", err)
+			}
+		}
 		return assignRoles(ctx, q, u.ID, roleIDs)
 	})
 	if err != nil {
 		return User{}, fmt.Errorf("users: create: %w", err)
 	}
 	return s.Get(ctx, id)
+}
+
+// checkEmailFree returns ErrEmailTaken when another user than id (0 = any)
+// has the address.
+func checkEmailFree(ctx context.Context, q gen.Querier, email string, id int64) error {
+	if email == "" {
+		return nil
+	}
+	taken, err := q.EmailTakenByOther(ctx, gen.EmailTakenByOtherParams{Email: email, ID: id})
+	if err != nil {
+		return fmt.Errorf("check email: %w", err)
+	}
+	if taken {
+		return ErrEmailTaken
+	}
+	return nil
+}
+
+// AdminUpdateInput is what an admin may change on another user's account;
+// nil = keep.
+type AdminUpdateInput struct {
+	Email       *string
+	DisplayName *string // "" = the username
+}
+
+// AdminUpdate sets a user's email and/or display name. An email set by an
+// admin counts as verified; "" removes it. Returns the changed field names.
+// Errors: *InvalidError, ErrEmailTaken, ErrNotFound.
+func (s *Service) AdminUpdate(ctx context.Context, id int64, in AdminUpdateInput) (User, []string, error) {
+	var changed []string
+	err := s.db.WithTx(ctx, func(q gen.Querier) error {
+		u, err := requireUser(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		now := s.now().UnixMilli()
+		if in.Email != nil {
+			email := strings.TrimSpace(*in.Email)
+			if err := validateEmail(email); err != nil {
+				return err
+			}
+			if email != u.Email || (email != "" && u.EmailVerifiedAt == nil) {
+				if err := checkEmailFree(ctx, q, email, id); err != nil {
+					return err
+				}
+				var verified *int64
+				if email != "" {
+					verified = &now
+				}
+				if err := q.SetUserEmail(ctx, gen.SetUserEmailParams{Email: email, VerifiedAt: verified, Now: now, ID: id}); err != nil {
+					return fmt.Errorf("set email: %w", err)
+				}
+				if email != u.Email {
+					changed = append(changed, "email")
+				}
+			}
+		}
+		if in.DisplayName != nil {
+			display := strings.TrimSpace(*in.DisplayName)
+			if err := validateDisplayName(display); err != nil {
+				return err
+			}
+			if display == "" {
+				display = u.Username
+			}
+			if display != u.DisplayName {
+				if err := q.SetUserDisplayName(ctx, gen.SetUserDisplayNameParams{DisplayName: display, Now: now, ID: id}); err != nil {
+					return fmt.Errorf("set display name: %w", err)
+				}
+				changed = append(changed, "display_name")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return User{}, nil, fmt.Errorf("users: admin update: %w", err)
+	}
+	u, err := s.Get(ctx, id)
+	return u, changed, err
 }
 
 func uniqueIDs(ids []int64) []int64 {

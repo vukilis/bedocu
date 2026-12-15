@@ -60,3 +60,7 @@ sql:
             go_type:
               type: string
               pointer: true
+          - db_type: varbinary
+            nullable: true
+            go_type:
+              type: "[]byte"

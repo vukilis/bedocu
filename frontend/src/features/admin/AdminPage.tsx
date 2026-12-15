@@ -8,11 +8,14 @@ import { RolesPanel } from "./RolesPanel";
 import { SharesPanel } from "./SharesPanel";
 import { UsersPanel } from "./UsersPanel";
 
+const AuthenticationPanel = lazy(() =>
+  import("./AuthenticationPanel").then((m) => ({ default: m.AuthenticationPanel })),
+);
 const EmojisPanel = lazy(() => import("./EmojisPanel").then((m) => ({ default: m.EmojisPanel })));
 
 /**
  * Admin panel: dashboard (counts), users, roles (with project bindings), all projects, public
- * links and custom emojis. The sidebar lists the sections (SectionNav); the
+ * links, custom emojis and the sign-in methods (read-only). The sidebar lists the sections (SectionNav); the
  * page shows only the current one.
  */
 export function AdminPage({ tab }: { tab: AdminTab }) {
@@ -43,6 +46,12 @@ function AdminPanel({ tab }: { tab: AdminTab }) {
       return (
         <Suspense fallback={<Skeleton className="h-24" />}>
           <EmojisPanel />
+        </Suspense>
+      );
+    case "authentication":
+      return (
+        <Suspense fallback={<Skeleton className="h-24" />}>
+          <AuthenticationPanel />
         </Suspense>
       );
   }

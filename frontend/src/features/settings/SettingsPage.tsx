@@ -8,6 +8,7 @@ import { LogsPanel } from "./LogsPanel";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { ProfilePanel } from "./ProfilePanel";
 import { ProjectsManagerPanel } from "./ProjectsManagerPanel";
+import { SecurityPanel } from "./SecurityPanel";
 import { SessionsPanel } from "./SessionsPanel";
 import { ShortcutsPanel } from "./ShortcutsPanel";
 import { TemplatesManagerPanel } from "./TemplatesManagerPanel";
@@ -33,7 +34,7 @@ const WIDTH: Partial<Record<Tab, string>> = {
 };
 
 /**
- * Settings: profile, preferences, keyboard shortcuts, managers for projects, collections and
+ * Settings: profile, security (sign-in methods, email, password), preferences, keyboard shortcuts, managers for projects, collections and
  * templates, sessions, activity log, account management, archive,
  * attachments and about. `project` is the
  * Collections tab's project (from the URL). The sidebar lists the sections
@@ -84,6 +85,8 @@ function SettingsPanel({
   switch (tab) {
     case "profile":
       return <ProfilePanel />;
+    case "security":
+      return <SecurityPanel />;
     case "preferences":
       return <PreferencesPanel />;
     case "shortcuts":

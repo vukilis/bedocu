@@ -11,9 +11,9 @@ import (
 
 const createSession = `-- name: CreateSession :one
 
-INSERT INTO sessions (token_hash, user_id, user_agent, os, browser, ip, location, created_at, last_seen_at, expires_at)
+INSERT INTO sessions (token_hash, user_id, user_agent, os, browser, ip, location, method, created_at, last_seen_at, expires_at)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $8, $9)
+        $6, $7, $8, $9, $9, $10)
 RETURNING id
 `
 
@@ -25,6 +25,7 @@ type CreateSessionParams struct {
 	Browser   string `json:"browser"`
 	Ip        string `json:"ip"`
 	Location  string `json:"location"`
+	Method    string `json:"method"`
 	Now       int64  `json:"now"`
 	ExpiresAt int64  `json:"expires_at"`
 }
@@ -39,6 +40,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (i
 		arg.Browser,
 		arg.Ip,
 		arg.Location,
+		arg.Method,
 		arg.Now,
 		arg.ExpiresAt,
 	)
@@ -148,7 +150,8 @@ func (q *Queries) EvictOldSessions(ctx context.Context, arg EvictOldSessionsPara
 
 const getSessionWithUser = `-- name: GetSessionWithUser :one
 SELECT s.id AS session_id, s.user_id, s.created_at, s.last_seen_at, s.expires_at,
-       u.username, u.email, u.display_name, u.avatar_path, u.disabled_at,
+       u.username, u.email, u.email_verified_at, u.display_name, u.avatar_path, u.disabled_at,
+       EXISTS (SELECT 1 FROM users p WHERE p.id = u.id AND p.password_hash <> '') AS has_password,
        CAST(COALESCE((SELECT string_agg(r.name, chr(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = s.user_id), '') AS TEXT) AS role_names
@@ -158,17 +161,19 @@ WHERE s.token_hash = $1
 `
 
 type GetSessionWithUserRow struct {
-	SessionID   int64  `json:"session_id"`
-	UserID      int64  `json:"user_id"`
-	CreatedAt   int64  `json:"created_at"`
-	LastSeenAt  int64  `json:"last_seen_at"`
-	ExpiresAt   int64  `json:"expires_at"`
-	Username    string `json:"username"`
-	Email       string `json:"email"`
-	DisplayName string `json:"display_name"`
-	AvatarPath  string `json:"avatar_path"`
-	DisabledAt  *int64 `json:"disabled_at"`
-	RoleNames   string `json:"role_names"`
+	SessionID       int64  `json:"session_id"`
+	UserID          int64  `json:"user_id"`
+	CreatedAt       int64  `json:"created_at"`
+	LastSeenAt      int64  `json:"last_seen_at"`
+	ExpiresAt       int64  `json:"expires_at"`
+	Username        string `json:"username"`
+	Email           string `json:"email"`
+	EmailVerifiedAt *int64 `json:"email_verified_at"`
+	DisplayName     string `json:"display_name"`
+	AvatarPath      string `json:"avatar_path"`
+	DisabledAt      *int64 `json:"disabled_at"`
+	HasPassword     bool   `json:"has_password"`
+	RoleNames       string `json:"role_names"`
 }
 
 // One round trip per authenticated request: session, user and role names
@@ -184,16 +189,18 @@ func (q *Queries) GetSessionWithUser(ctx context.Context, tokenHash []byte) (Get
 		&i.ExpiresAt,
 		&i.Username,
 		&i.Email,
+		&i.EmailVerifiedAt,
 		&i.DisplayName,
 		&i.AvatarPath,
 		&i.DisabledAt,
+		&i.HasPassword,
 		&i.RoleNames,
 	)
 	return i, err
 }
 
 const listUserSessions = `-- name: ListUserSessions :many
-SELECT id, user_id, user_agent, os, browser, ip, location, created_at, last_seen_at, expires_at
+SELECT id, user_id, user_agent, os, browser, ip, location, method, created_at, last_seen_at, expires_at
 FROM sessions
 WHERE user_id = $1 AND expires_at > $2
 ORDER BY last_seen_at DESC, id DESC
@@ -212,6 +219,7 @@ type ListUserSessionsRow struct {
 	Browser    string `json:"browser"`
 	Ip         string `json:"ip"`
 	Location   string `json:"location"`
+	Method     string `json:"method"`
 	CreatedAt  int64  `json:"created_at"`
 	LastSeenAt int64  `json:"last_seen_at"`
 	ExpiresAt  int64  `json:"expires_at"`
@@ -235,6 +243,7 @@ func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsPara
 			&i.Browser,
 			&i.Ip,
 			&i.Location,
+			&i.Method,
 			&i.CreatedAt,
 			&i.LastSeenAt,
 			&i.ExpiresAt,

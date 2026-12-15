@@ -70,8 +70,10 @@ type Config struct {
 	Defaults Defaults `yaml:"defaults"`
 	Database Database `yaml:"database"`
 
-	// Auth holds session and security settings (env only).
+	// Auth holds session, security and sign-in settings (env only).
 	Auth Auth `yaml:"-"`
+	// Mail is the outgoing SMTP server (env only).
+	Mail Mail `yaml:"-"`
 	// Admin holds the bootstrap admin credentials (env only). They are used
 	// only when the users table is empty.
 	Admin Admin `yaml:"-"`
@@ -224,6 +226,28 @@ type Auth struct {
 	LoginMaxAttempts   int           // BEDOCU_LOGIN_MAX_ATTEMPTS per LoginWindow
 	LoginWindow        time.Duration // fixed 15m window for LoginMaxAttempts
 	GeoIPDB            string        // BEDOCU_GEOIP_DB: optional .mmdb path
+
+	// Methods are the enabled sign-in methods in login page order
+	// (BEDOCU_AUTH_METHODS); empty = none.
+	Methods      []string
+	CodeTTL      time.Duration // BEDOCU_AUTH_CODE_TTL: email one-time code lifetime
+	MagicLinkTTL time.Duration // BEDOCU_AUTH_MAGIC_LINK_TTL
+	// Signup lets visitors create their own account (role user)
+	// (BEDOCU_AUTH_SIGNUP): the /signup form (password method), an email
+	// code to an unused address (email_code) or Google; needs one of them.
+	Signup bool
+	// AutoCreate lets an external sign-in (Google, GUI SSO providers) create a
+	// user that doesn't exist yet (BEDOCU_AUTH_AUTO_CREATE).
+	AutoCreate bool
+	// AllowedDomains limits AutoCreate to these email domains
+	// (BEDOCU_AUTH_ALLOWED_DOMAINS, lowercase); empty = any.
+	AllowedDomains []string
+	WebAuthnRPName string // BEDOCU_WEBAUTHN_RP_NAME
+	Google         OAuthApp
+	// SecretKey encrypts the client secrets of SSO providers added in the
+	// GUI (BEDOCU_SECRET_KEY / _FILE, at least 32 characters); "" = those
+	// providers are off.
+	SecretKey string
 }
 
 // Admin holds the bootstrap admin (env only).
@@ -293,7 +317,12 @@ func Default() Config {
 			PasswordMinLength:  12,
 			LoginMaxAttempts:   5,
 			LoginWindow:        15 * time.Minute,
+			Methods:            []string{MethodPassword},
+			CodeTTL:            10 * time.Minute,
+			MagicLinkTTL:       15 * time.Minute,
+			WebAuthnRPName:     "bedocu",
 		},
+		Mail: Mail{Port: 587, TLS: "starttls"},
 	}
 }
 

@@ -15,6 +15,7 @@ import { useMySessions, useRevokeMySession, useRevokeOtherSessions } from "@/lib
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import type { Session } from "@/lib/api/types";
+import { authMethodLabel } from "@/lib/auth-methods";
 import { formatDateTime, formatRelative } from "@/lib/datetime";
 
 const MOBILE_OS = /android|ios|iphone|ipad/i;
@@ -110,7 +111,7 @@ function SessionRow({
           {s.ip || "Unknown IP"} · {s.location || "Unknown location"}
         </span>
         <span className="text-muted-foreground text-xs" title={title}>
-          Signed in {formatRelative(s.created_at)} · last active{" "}
+          Signed in with {authMethodLabel(s.method)} {formatRelative(s.created_at)} · last active{" "}
           {s.current ? "now" : formatRelative(s.last_seen_at)}
         </span>
       </div>

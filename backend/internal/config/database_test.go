@@ -133,7 +133,7 @@ func TestLoadDatabaseErrors(t *testing.T) {
 		{"bad timeout", map[string]string{"BEDOCU_DB_DRIVER": "postgres", "BEDOCU_DB_HOST": "h", "BEDOCU_DB_USER": "u", "BEDOCU_DB_CONNECT_TIMEOUT": "0s"},
 			[]string{"BEDOCU_DB_CONNECT_TIMEOUT must be greater than 0"}},
 		{"empty name", map[string]string{"BEDOCU_DB_URL": "postgres://u@h/", "BEDOCU_DB_NAME": ""}, nil}, // name keeps its default
-		{"missing password file", map[string]string{"BEDOCU_DB_PASSWORD_FILE": "/nonexistent/pw"}, []string{"BEDOCU_DB_PASSWORD_FILE: read password file"}},
+		{"missing password file", map[string]string{"BEDOCU_DB_PASSWORD_FILE": "/nonexistent/pw"}, []string{"BEDOCU_DB_PASSWORD_FILE: read secret file"}},
 		{"bad url", map[string]string{"BEDOCU_DB_URL": "redis://h"}, []string{"BEDOCU_DB_URL: unsupported scheme"}},
 		{"password is env only", map[string]string{"BEDOCU_CONFIG": yamlPw}, []string{"password"}},
 	}

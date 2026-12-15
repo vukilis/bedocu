@@ -1,0 +1,190 @@
+package sso
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// OAuth2Provider is a plain OAuth 2.0 provider (SSO providers added in the
+// GUI): authorization code with PKCE (S256) and state; the identity comes
+// from the userinfo endpoint, fetched with the access token (no ID token).
+
+// GitHubEmailsURL lists a GitHub user's addresses (template github).
+const GitHubEmailsURL = "https://api.github.com/user/emails"
+
+// maxUserinfoBytes bounds a userinfo (or emails) answer.
+const maxUserinfoBytes = 1 << 20
+
+// Fields maps userinfo JSON keys (top level) to the claims bedocu uses.
+type Fields struct {
+	Subject       string // required
+	Username      string
+	Email         string
+	DisplayName   string
+	EmailVerified string // "" = TrustEmail decides
+}
+
+// OAuth2Config describes one OAuth 2.0 provider.
+type OAuth2Config struct {
+	Name         string // for logs
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+	AuthURL      string
+	TokenURL     string
+	UserinfoURL  string
+	Scopes       []string
+	Fields       Fields
+	// TrustEmail: the provider's email counts as verified when
+	// Fields.EmailVerified is empty.
+	TrustEmail bool
+	// GitHubEmails reads the primary verified address from
+	// GitHubEmailsURL (template github).
+	GitHubEmails bool
+	// GitHubEmailsURL overrides GitHubEmailsURL (tests); "" = the default.
+	GitHubEmailsURL string
+	// HTTPClient talks to the provider; nil = a client with a 15 s timeout.
+	HTTPClient *http.Client
+}
+
+// OAuth2Provider signs users in through one OAuth 2.0 provider.
+type OAuth2Provider struct {
+	cfg   OAuth2Config
+	oauth *oauth2.Config
+}
+
+// NewOAuth2 returns a provider; nothing is fetched.
+func NewOAuth2(cfg OAuth2Config) *OAuth2Provider {
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = &http.Client{Timeout: 15 * time.Second}
+	}
+	if cfg.GitHubEmailsURL == "" {
+		cfg.GitHubEmailsURL = GitHubEmailsURL
+	}
+	return &OAuth2Provider{cfg: cfg, oauth: &oauth2.Config{
+		ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: cfg.RedirectURL,
+		Endpoint: oauth2.Endpoint{AuthURL: cfg.AuthURL, TokenURL: cfg.TokenURL},
+		Scopes:   cfg.Scopes,
+	}}
+}
+
+// AuthURL is the provider's authorization URL (PKCE S256 and state).
+func (p *OAuth2Provider) AuthURL(state, verifier string) string {
+	return p.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
+}
+
+// Exchange trades an authorization code for an access token and reads the
+// user from the userinfo endpoint (and, for GitHub, the emails endpoint).
+func (p *OAuth2Provider) Exchange(ctx context.Context, code, verifier string) (Claims, error) {
+	tok, err := p.oauth.Exchange(context.WithValue(ctx, oauth2.HTTPClient, p.cfg.HTTPClient), code, oauth2.VerifierOption(verifier))
+	if err != nil {
+		return Claims{}, fmt.Errorf("exchange code: %w", err)
+	}
+	if tok.AccessToken == "" {
+		return Claims{}, errors.New("no access token in the token response")
+	}
+	var info map[string]any
+	if err := p.getJSON(ctx, p.cfg.UserinfoURL, tok.AccessToken, &info); err != nil {
+		return Claims{}, fmt.Errorf("userinfo: %w", err)
+	}
+	f := p.cfg.Fields
+	c := Claims{
+		Subject:  scalar(info[f.Subject]),
+		Username: scalar(info[f.Username]),
+		Email:    strings.TrimSpace(scalar(info[f.Email])),
+		Name:     strings.TrimSpace(scalar(info[f.DisplayName])),
+	}
+	if c.Subject == "" {
+		return Claims{}, fmt.Errorf("userinfo has no %q", f.Subject)
+	}
+	if f.EmailVerified != "" {
+		c.EmailVerified = truthy(info[f.EmailVerified])
+	} else {
+		c.EmailVerified = p.cfg.TrustEmail
+	}
+	if p.cfg.GitHubEmails {
+		c.Email, c.EmailVerified = p.githubEmail(ctx, tok.AccessToken, c.Email)
+	}
+	if c.Email == "" {
+		c.EmailVerified = false
+	}
+	if c.Name == "" {
+		c.Name = c.Username
+	}
+	return c, nil
+}
+
+// githubEmail is the primary verified address from GitHub's emails
+// endpoint; when there is none (or the call fails, e.g. without the
+// user:email scope) the userinfo address, unverified.
+func (p *OAuth2Provider) githubEmail(ctx context.Context, token, fallback string) (string, bool) {
+	var list []struct {
+		Email    string `json:"email"`
+		Primary  bool   `json:"primary"`
+		Verified bool   `json:"verified"`
+	}
+	if err := p.getJSON(ctx, p.cfg.GitHubEmailsURL, token, &list); err == nil {
+		for _, e := range list {
+			if e.Primary && e.Verified && e.Email != "" {
+				return e.Email, true
+			}
+		}
+	}
+	return fallback, false
+}
+
+// getJSON GETs url with the bearer token and decodes the JSON answer
+// (numbers kept as json.Number).
+func (p *OAuth2Provider) getJSON(ctx context.Context, url, token string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	res, err := p.cfg.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxUserinfoBytes))
+		return fmt.Errorf("status %d", res.StatusCode)
+	}
+	dec := json.NewDecoder(io.LimitReader(res.Body, maxUserinfoBytes))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	return nil
+}
+
+// scalar turns a JSON string or number into a string ("" otherwise).
+func scalar(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	}
+	return ""
+}
+
+// truthy reads an email_verified value: true or "true".
+func truthy(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		return strings.EqualFold(x, "true")
+	}
+	return false
+}

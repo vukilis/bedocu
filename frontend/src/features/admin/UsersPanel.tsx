@@ -1,4 +1,5 @@
 import {
+  BadgeCheckIcon,
   BanIcon,
   CheckCircleIcon,
   KeyRoundIcon,
@@ -7,6 +8,7 @@ import {
   PlusIcon,
   ShieldIcon,
   Trash2Icon,
+  UserPenIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -45,9 +47,14 @@ import { usePreferences } from "@/lib/api/preferences";
 import type { AdminUser } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { SessionsDialog } from "./SessionsDialog";
-import { CreateUserDialog, EditRolesDialog, ResetPasswordDialog } from "./UserDialogs";
+import {
+  CreateUserDialog,
+  EditRolesDialog,
+  EditUserDialog,
+  ResetPasswordDialog,
+} from "./UserDialogs";
 
-type DialogKind = "roles" | "password" | "sessions" | "disable" | "delete";
+type DialogKind = "edit" | "roles" | "password" | "sessions" | "disable" | "delete";
 
 export function UsersPanel() {
   const users = useAdminUsers();
@@ -116,10 +123,21 @@ export function UsersPanel() {
                           </Badge>
                         )}
                       </span>
-                      <span className="max-w-40 truncate text-muted-foreground text-xs sm:max-w-56">
-                        {[u.display_name !== u.username && u.display_name, u.email]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span className="flex max-w-40 items-center gap-1 text-muted-foreground text-xs sm:max-w-56">
+                        <span className="truncate">
+                          {[u.display_name !== u.username && u.display_name, u.email]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                        {u.email && u.email_verified && (
+                          <BadgeCheckIcon
+                            role="img"
+                            aria-label="Verified email"
+                            className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
+                          >
+                            <title>Verified email</title>
+                          </BadgeCheckIcon>
+                        )}
                       </span>
                     </div>
                   </TableCell>
@@ -162,6 +180,11 @@ export function UsersPanel() {
       <CreateUserDialog open={creating} onOpenChange={setCreating} />
       {target && (
         <>
+          <EditUserDialog
+            user={target}
+            open={dialog.kind === "edit"}
+            onOpenChange={(o) => !o && close()}
+          />
           <EditRolesDialog
             user={target}
             open={dialog.kind === "roles"}
@@ -212,6 +235,9 @@ function UserActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem onSelect={() => onOpen("edit")}>
+          <UserPenIcon /> Edit profile
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onOpen("roles")}>
           <ShieldIcon /> Edit roles
         </DropdownMenuItem>

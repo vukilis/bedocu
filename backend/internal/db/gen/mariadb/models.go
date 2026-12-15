@@ -29,6 +29,42 @@ type AuditLog struct {
 	MetaJson   string `json:"meta_json"`
 }
 
+type AuthProvider struct {
+	ID                 int64  `json:"id"`
+	Name               string `json:"name"`
+	Template           string `json:"template"`
+	ClientID           string `json:"client_id"`
+	ClientSecret       string `json:"client_secret"`
+	AuthUrl            string `json:"auth_url"`
+	TokenUrl           string `json:"token_url"`
+	UserinfoUrl        string `json:"userinfo_url"`
+	Scopes             string `json:"scopes"`
+	FieldSubject       string `json:"field_subject"`
+	FieldUsername      string `json:"field_username"`
+	FieldEmail         string `json:"field_email"`
+	FieldDisplayName   string `json:"field_display_name"`
+	FieldEmailVerified string `json:"field_email_verified"`
+	TrustEmail         bool   `json:"trust_email"`
+	Enabled            bool   `json:"enabled"`
+	Position           int64  `json:"position"`
+	CreatedBy          *int64 `json:"created_by"`
+	CreatedAt          int64  `json:"created_at"`
+	UpdatedAt          int64  `json:"updated_at"`
+}
+
+type AuthToken struct {
+	ID          int64  `json:"id"`
+	UserID      int64  `json:"user_id"`
+	Purpose     string `json:"purpose"`
+	TokenHash   []byte `json:"token_hash"`
+	Email       string `json:"email"`
+	BrowserHash []byte `json:"browser_hash"`
+	Attempts    int64  `json:"attempts"`
+	CreatedAt   int64  `json:"created_at"`
+	ExpiresAt   int64  `json:"expires_at"`
+	UsedAt      *int64 `json:"used_at"`
+}
+
 type Collection struct {
 	ID        int64  `json:"id"`
 	ProjectID int64  `json:"project_id"`
@@ -140,6 +176,16 @@ type DocumentsFt struct {
 	Content string `json:"content"`
 }
 
+type EmailSignup struct {
+	ID        int64  `json:"id"`
+	Email     string `json:"email"`
+	TokenHash []byte `json:"token_hash"`
+	Attempts  int64  `json:"attempts"`
+	CreatedAt int64  `json:"created_at"`
+	ExpiresAt int64  `json:"expires_at"`
+	UsedAt    *int64 `json:"used_at"`
+}
+
 type Notification struct {
 	ID         int64  `json:"id"`
 	UserID     int64  `json:"user_id"`
@@ -149,6 +195,22 @@ type Notification struct {
 	CreatedAt  int64  `json:"created_at"`
 	ReadAt     *int64 `json:"read_at"`
 	SeenAt     *int64 `json:"seen_at"`
+}
+
+type Passkey struct {
+	ID              int64  `json:"id"`
+	UserID          int64  `json:"user_id"`
+	Name            string `json:"name"`
+	CredentialID    []byte `json:"credential_id"`
+	PublicKey       []byte `json:"public_key"`
+	AttestationType string `json:"attestation_type"`
+	Aaguid          []byte `json:"aaguid"`
+	SignCount       int64  `json:"sign_count"`
+	Transports      string `json:"transports"`
+	BackupEligible  bool   `json:"backup_eligible"`
+	BackupState     bool   `json:"backup_state"`
+	CreatedAt       int64  `json:"created_at"`
+	LastUsedAt      *int64 `json:"last_used_at"`
 }
 
 type Project struct {
@@ -189,6 +251,7 @@ type Session struct {
 	CreatedAt  int64  `json:"created_at"`
 	LastSeenAt int64  `json:"last_seen_at"`
 	ExpiresAt  int64  `json:"expires_at"`
+	Method     string `json:"method"`
 }
 
 type Template struct {
@@ -214,6 +277,17 @@ type User struct {
 	CreatedAt         int64  `json:"created_at"`
 	UpdatedAt         int64  `json:"updated_at"`
 	PasswordChangedAt int64  `json:"password_changed_at"`
+	EmailVerifiedAt   *int64 `json:"email_verified_at"`
+}
+
+type UserIdentity struct {
+	ID         int64  `json:"id"`
+	UserID     int64  `json:"user_id"`
+	Provider   string `json:"provider"`
+	Subject    string `json:"subject"`
+	Email      string `json:"email"`
+	CreatedAt  int64  `json:"created_at"`
+	LastUsedAt int64  `json:"last_used_at"`
 }
 
 type UserPreference struct {

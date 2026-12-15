@@ -2,12 +2,18 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { api } from "./client";
 import { queryKeys } from "./keys";
 import type {
+  AdminAuthResponse,
   AdminCreateUserRequest,
   AdminDeleteUserResult,
+  AdminSSOProvider,
+  AdminSSOProviderInput,
+  AdminSSOProvidersResponse,
   AdminStats,
+  AdminUpdateUserRequest,
   AdminUser,
   Page,
   Project,
+  ProviderDiscovery,
   Role,
   Session,
 } from "./types";
@@ -66,6 +72,72 @@ export function useAdminStats() {
   return useQuery(adminStatsQueryOptions);
 }
 
+/**
+ * Admin → Authentication. The server checks SMTP (up to 10 s), so this is
+ * fetched once per visit and refreshed only by hand ("Check again").
+ */
+export const adminAuthQueryOptions = queryOptions({
+  queryKey: queryKeys.adminAuth,
+  queryFn: ({ signal }) => api.get<AdminAuthResponse>("admin/auth", { signal }),
+  staleTime: Number.POSITIVE_INFINITY,
+  refetchOnWindowFocus: false,
+});
+
+export function useAdminAuth() {
+  return useQuery(adminAuthQueryOptions);
+}
+
+/** Admin → Authentication → SSO providers. */
+export function useAdminSSOProviders() {
+  return useQuery({
+    queryKey: queryKeys.adminSSOProviders,
+    queryFn: ({ signal }) => api.get<AdminSSOProvidersResponse>("admin/auth/providers", { signal }),
+  });
+}
+
+/**
+ * Provider mutations refresh only the provider list and the login methods,
+ * not every admin query (Admin → Authentication's SMTP check is slow).
+ */
+function useSSOProviderMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.adminSSOProviders }),
+        qc.invalidateQueries({ queryKey: queryKeys.authMethods }),
+      ]),
+  });
+}
+
+export function useCreateSSOProvider() {
+  return useSSOProviderMutation((body: AdminSSOProviderInput) =>
+    api.post<AdminSSOProvider>("admin/auth/providers", body),
+  );
+}
+
+/** Partial update; an absent or "" client_secret keeps the stored one. */
+export function useUpdateSSOProvider() {
+  return useSSOProviderMutation(
+    ({ id, ...body }: Partial<AdminSSOProviderInput> & { id: number }) =>
+      api.patch<AdminSSOProvider>(`admin/auth/providers/${id}`, body),
+  );
+}
+
+/** Deletes the provider and unlinks every account linked through it. */
+export function useDeleteSSOProvider() {
+  return useSSOProviderMutation((id: number) => api.delete<void>(`admin/auth/providers/${id}`));
+}
+
+/** OpenID Connect discovery of an issuer (oidc template); stores nothing. */
+export function useDiscoverSSOProvider() {
+  return useMutation({
+    mutationFn: (issuer: string) =>
+      api.post<ProviderDiscovery>("admin/auth/providers/discover", { issuer }),
+  });
+}
+
 export function useAdminUserSessions(userId: number, opts?: { enabled?: boolean }) {
   return useQuery({
     queryKey: queryKeys.adminUserSessions(userId),
@@ -98,6 +170,13 @@ function useAdminMutation<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
 export function useCreateUser() {
   return useAdminMutation((body: AdminCreateUserRequest) =>
     api.post<AdminUser>("admin/users", body),
+  );
+}
+
+/** Changes a user's email (counts as verified; "" removes it) and display name. */
+export function useUpdateUser() {
+  return useAdminMutation(({ id, ...body }: AdminUpdateUserRequest & { id: number }) =>
+    api.patch<AdminUser>(`admin/users/${id}`, body),
   );
 }
 

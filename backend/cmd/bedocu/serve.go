@@ -22,10 +22,14 @@ import (
 	"github.com/vukilis/bedocu/internal/httpapi"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
+	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notify"
+	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
+	"github.com/vukilis/bedocu/internal/sso"
+	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/web"
 )
 
@@ -85,13 +89,18 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	// The audit writer drains its buffer into the DB on shutdown, after the
 	// HTTP server has stopped and before the DB is closed.
 	auditLog := audit.New(database, audit.Options{Logger: logger})
-	hooks := []shutdownHook{{name: "audit log", fn: auditLog.Close}}
+	// Mail goes out from its own worker; on shutdown it sends what is queued.
+	mailer := mail.New(cfg.Mail, logger)
+	go mailer.Run(context.WithoutCancel(ctx))
+	hooks := []shutdownHook{{name: "audit log", fn: auditLog.Close}, {name: "mail", fn: mailer.Close}}
+	logger.Info("sign-in methods", "methods", cfg.Auth.Methods, "mail", mailMode(cfg.Mail))
 	// Startup failures return before the hooks run; Close is idempotent, so
 	// this only does work on those paths (defers run before the DB close).
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 		_ = auditLog.Close(cctx)
+		_ = mailer.Close(cctx)
 	}()
 
 	authSvc, closeGeo, err := newAuthService(cfg, database, logger)
@@ -157,6 +166,13 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return fmt.Errorf("load frontend: %w", err)
 	}
 
+	ssoSvc, err := ssoproviders.New(ssoproviders.Config{
+		DB: database, SecretKey: cfg.Auth.SecretKey, BaseURL: cfg.Server.BaseURL, Logger: logger,
+	})
+	if err != nil {
+		return fmt.Errorf("sso providers: %w", err)
+	}
+
 	router := httpapi.NewRouter(httpapi.Deps{
 		Logger: logger,
 		SPA:    spa,
@@ -177,6 +193,10 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Notify:      notifySvc,
 		Emojis:      emojisSvc,
 		Branding:    brandingSvc,
+		Mail:        mailer,
+		Google:      newGoogleProvider(cfg, logger),
+		SSO:         ssoSvc,
+		Passkeys:    newPasskeys(cfg, database, logger),
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
@@ -188,6 +208,45 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	}
 	serveErr := serveUntilDone(ctx, srv, ln, logger)
 	return errors.Join(serveErr, runShutdownHooks(ctx, hooks, logger))
+}
+
+// newGoogleProvider is the Google sign-in provider when the google method is
+// on (nil otherwise). Discovery happens on first use, never here.
+func newGoogleProvider(cfg *config.Config, logger *slog.Logger) *sso.Provider {
+	if !cfg.Auth.MethodEnabled(config.MethodGoogle) {
+		return nil
+	}
+	return sso.New(sso.Config{
+		Name: config.MethodGoogle, Issuer: sso.GoogleIssuer,
+		ClientID: cfg.Auth.Google.ClientID, ClientSecret: cfg.Auth.Google.ClientSecret,
+		RedirectURL: cfg.Server.BaseURL + "/api/v1/auth/google/callback", Logger: logger,
+	})
+}
+
+// newPasskeys is the passkey service (nil when the base URL can't serve as
+// a WebAuthn RP ID). It exists while the method is off too, so users can
+// still list, rename and delete their passkeys; sign-in and registration
+// check the method.
+func newPasskeys(cfg *config.Config, database *db.DB, logger *slog.Logger) *passkeys.Service {
+	svc, err := passkeys.New(passkeys.Config{DB: database, BaseURL: cfg.Server.BaseURL, RPName: cfg.Auth.WebAuthnRPName})
+	if err != nil {
+		if cfg.Auth.MethodEnabled(config.MethodPasskey) {
+			logger.Error("passkey sign-in unavailable", "err", err)
+		}
+		return nil
+	}
+	return svc
+}
+
+// mailMode names how mail goes out, for the startup log.
+func mailMode(m config.Mail) string {
+	switch {
+	case m.Dev:
+		return "dev (logged)"
+	case m.Host != "":
+		return "smtp " + m.Host
+	}
+	return "off"
 }
 
 // runShutdownHooks runs every hook (even if one fails) within shutdownTimeout.

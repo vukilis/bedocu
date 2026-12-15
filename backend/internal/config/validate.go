@@ -130,6 +130,8 @@ func (c *Config) validate() []string {
 		}
 	}
 
+	p = append(p, c.validateAuth()...)
+
 	// Admin bootstrap (only checked when set).
 	if c.Admin.Password != "" {
 		if n := utf8.RuneCountInString(c.Admin.Password); n < c.Auth.PasswordMinLength {

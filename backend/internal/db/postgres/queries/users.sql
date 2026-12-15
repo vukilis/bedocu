@@ -37,7 +37,7 @@ UPDATE users SET disabled_at = NULL, updated_at = sqlc.arg(now) WHERE id = sqlc.
 -- Users for the admin panel, keyset-paginated by id (after_id = 0: first
 -- page). only_id (0 = all) restricts it to one user. roles is
 -- "<id>\x1e<name>" pairs joined with \x1f.
-SELECT u.id, u.username, u.email, u.display_name, u.disabled_at, u.created_at,
+SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disabled_at, u.created_at,
        CAST(COALESCE((SELECT string_agg(r.id::text || chr(30) || r.name, chr(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = u.id), '') AS TEXT) AS roles,
@@ -89,7 +89,10 @@ DELETE FROM users WHERE id = $1;
 
 -- name: UpdateUserProfile :exec
 UPDATE users
-SET username = sqlc.arg(username), email = sqlc.arg(email), display_name = sqlc.arg(display_name),
+-- A changed address (case-insensitively) is no longer verified. MariaDB
+-- evaluates SET left to right, so email_verified_at comes before email.
+SET email_verified_at = CASE WHEN lower(email) = lower(sqlc.arg(email)) THEN email_verified_at ELSE NULL END,
+    username = sqlc.arg(username), email = sqlc.arg(email), display_name = sqlc.arg(display_name),
     updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
@@ -99,3 +102,34 @@ SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(sqlc.arg(userna
 -- name: SetUserAvatar :exec
 -- avatar_path is relative to paths.data ('' = generated initials avatar).
 UPDATE users SET avatar_path = sqlc.arg(avatar_path), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id);
+
+-- ---------------------------------------------------------------- v5.0.0:
+-- unique, verified emails.
+
+-- name: EmailTakenByOther :one
+-- Emails are unique case-insensitively (id 0 = check against everyone).
+SELECT EXISTS (SELECT 1 FROM users WHERE email <> '' AND lower(email) = lower(sqlc.arg(email)) AND id <> sqlc.arg(id)) AS taken;
+
+-- name: SetUserEmail :exec
+-- Admin edit: sets the address and its verification (NULL = unverified).
+UPDATE users
+SET email = sqlc.arg(email), email_verified_at = sqlc.narg(verified_at), updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id);
+
+-- name: SetUserDisplayName :exec
+UPDATE users SET display_name = sqlc.arg(display_name), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id);
+
+-- name: MarkEmailVerified :execrows
+-- Only while the address is still the one the code was sent to.
+UPDATE users SET email_verified_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND lower(email) = lower(sqlc.arg(email));
+
+-- name: GetUserByVerifiedEmail :one
+SELECT * FROM users
+WHERE email <> '' AND lower(email) = lower(sqlc.arg(email)) AND email_verified_at IS NOT NULL;
+
+-- name: CountActiveAdminsWithVerifiedEmail :one
+-- Active admins who can use an email sign-in method (lockout notice).
+SELECT COUNT(*) FROM users u
+JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = 1
+WHERE u.disabled_at IS NULL AND u.email <> '' AND u.email_verified_at IS NOT NULL;

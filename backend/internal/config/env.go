@@ -79,6 +79,36 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_NOTIFY_MENTION", func(c *Config, v string) error { c.Defaults.NotifyMention = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_NOTIFY_CHANGE", func(c *Config, v string) error { c.Defaults.NotifyChange = strings.ToLower(v); return nil }},
 
+	// Sign-in methods and providers (decided 2026-12-13: env only).
+	{"BEDOCU_AUTH_METHODS", func(c *Config, v string) error {
+		m, err := parseMethods(v)
+		if err == nil {
+			c.Auth.Methods = m
+		}
+		return err
+	}},
+	{"BEDOCU_AUTH_CODE_TTL", durationVar(func(c *Config) *time.Duration { return &c.Auth.CodeTTL })},
+	{"BEDOCU_AUTH_MAGIC_LINK_TTL", durationVar(func(c *Config) *time.Duration { return &c.Auth.MagicLinkTTL })},
+	{"BEDOCU_AUTH_SIGNUP", boolVar(func(c *Config) *bool { return &c.Auth.Signup })},
+	{"BEDOCU_AUTH_AUTO_CREATE", boolVar(func(c *Config) *bool { return &c.Auth.AutoCreate })},
+	{"BEDOCU_AUTH_ALLOWED_DOMAINS", func(c *Config, v string) error { c.Auth.AllowedDomains = lowerList(v); return nil }},
+	{"BEDOCU_WEBAUTHN_RP_NAME", func(c *Config, v string) error { c.Auth.WebAuthnRPName = v; return nil }},
+	{"BEDOCU_GOOGLE_CLIENT_ID", func(c *Config, v string) error { c.Auth.Google.ClientID = v; return nil }},
+	{"BEDOCU_GOOGLE_CLIENT_SECRET", func(c *Config, v string) error { c.Auth.Google.ClientSecret = v; return nil }},
+	{"BEDOCU_GOOGLE_CLIENT_SECRET_FILE", fileVar(func(c *Config) *string { return &c.Auth.Google.ClientSecret })},
+	{"BEDOCU_SECRET_KEY", func(c *Config, v string) error { c.Auth.SecretKey = v; return nil }},
+	{"BEDOCU_SECRET_KEY_FILE", fileVar(func(c *Config) *string { return &c.Auth.SecretKey })},
+
+	// Mail.
+	{"BEDOCU_SMTP_HOST", func(c *Config, v string) error { c.Mail.Host = v; return nil }},
+	{"BEDOCU_SMTP_PORT", intVar(func(c *Config) *int { return &c.Mail.Port })},
+	{"BEDOCU_SMTP_USER", func(c *Config, v string) error { c.Mail.User = v; return nil }},
+	{"BEDOCU_SMTP_PASSWORD", func(c *Config, v string) error { c.Mail.Password = v; return nil }},
+	{"BEDOCU_SMTP_PASSWORD_FILE", fileVar(func(c *Config) *string { return &c.Mail.Password })},
+	{"BEDOCU_SMTP_FROM", func(c *Config, v string) error { c.Mail.From = v; return nil }},
+	{"BEDOCU_SMTP_TLS", func(c *Config, v string) error { c.Mail.TLS = strings.ToLower(v); return nil }},
+	{"BEDOCU_MAIL_DEV", boolVar(func(c *Config) *bool { return &c.Mail.Dev })},
+
 	// Database. BEDOCU_DB_URL comes last: it overrides the parts it carries.
 	{"BEDOCU_DB_DRIVER", func(c *Config, v string) error { c.Database.Driver = strings.ToLower(v); return nil }},
 	{"BEDOCU_DB_HOST", func(c *Config, v string) error { c.Database.Host = v; return nil }},
@@ -86,14 +116,7 @@ var envVars = []envVar{
 	{"BEDOCU_DB_NAME", func(c *Config, v string) error { c.Database.Name = v; return nil }},
 	{"BEDOCU_DB_USER", func(c *Config, v string) error { c.Database.User = v; return nil }},
 	{"BEDOCU_DB_PASSWORD", func(c *Config, v string) error { c.Database.Password = v; return nil }},
-	{"BEDOCU_DB_PASSWORD_FILE", func(c *Config, v string) error {
-		b, err := os.ReadFile(v) //nolint:gosec // path comes from the operator
-		if err != nil {
-			return fmt.Errorf("read password file: %w", err)
-		}
-		c.Database.Password = strings.TrimRight(string(b), "\r\n")
-		return nil
-	}},
+	{"BEDOCU_DB_PASSWORD_FILE", fileVar(func(c *Config) *string { return &c.Database.Password })},
 	{"BEDOCU_DB_SSLMODE", func(c *Config, v string) error { c.Database.SSLMode = strings.ToLower(v); return nil }},
 	{"BEDOCU_DB_CONNECT_TIMEOUT", durationVar(func(c *Config) *time.Duration { return &c.Database.ConnectTimeout })},
 	{"BEDOCU_DB_URL", func(c *Config, v string) error { return c.Database.applyURL(v) }},
@@ -101,7 +124,11 @@ var envVars = []envVar{
 
 // rawEnv are variables whose value is used as is, not trimmed (passwords
 // may start or end with spaces).
-var rawEnv = map[string]bool{"BEDOCU_ADMIN_PASSWORD": true, "BEDOCU_DB_PASSWORD": true}
+var rawEnv = map[string]bool{
+	"BEDOCU_ADMIN_PASSWORD": true, "BEDOCU_DB_PASSWORD": true, "BEDOCU_SMTP_PASSWORD": true,
+	"BEDOCU_GOOGLE_CLIENT_SECRET": true,
+	"BEDOCU_SECRET_KEY":           true,
+}
 
 // applyEnv overlays BEDOCU_* variables. An unset or empty variable leaves the
 // lower layer untouched (compose's env_file passes `X=` as an empty string).
@@ -130,6 +157,19 @@ func intVar(field func(*Config) *int) func(*Config, string) error {
 			return fmt.Errorf("invalid integer %q", v)
 		}
 		*field(c) = n
+		return nil
+	}
+}
+
+// fileVar reads a secret from a file (Docker secrets); a trailing newline
+// is dropped.
+func fileVar(field func(*Config) *string) func(*Config, string) error {
+	return func(c *Config, v string) error {
+		b, err := os.ReadFile(v) //nolint:gosec // path comes from the operator
+		if err != nil {
+			return fmt.Errorf("read secret file: %w", err)
+		}
+		*field(c) = strings.TrimRight(string(b), "\r\n")
 		return nil
 	}
 }

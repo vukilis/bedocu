@@ -1,0 +1,7 @@
+{{define "subject"}}Verify your email for {{.AppName}}{{end}}Your {{.AppName}} email verification code is:
+
+    {{.Code}}
+
+It expires in {{.TTLMinutes}} minutes.
+
+If you did not request this, you can ignore this email.

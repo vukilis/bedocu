@@ -11,7 +11,7 @@
 //     src/lib and src/components with their helpers (cn(), ...). Shared by
 //     the lazy app routes, so one request each instead of dozens.
 //   - nothing (automatic chunking): everything else, and whatever the light
-//     routes (login, public share page) import, so a cold visit there does
+//     routes (login, magic link, sign-in done, sign-up, public share page) import, so a cold visit there does
 //     not download the shared groups (~50 KB the app shell needs).
 //
 // Reachability is read from the static module graph and stops at re-export
@@ -56,7 +56,7 @@ const BARRELS = [
 
 /** Routes a visitor may open cold, before the app shell (split modules carry a ?query). */
 const LIGHT_ROUTES = new RegExp(
-  `${SEP}src${SEP}routes${SEP}(?:login|s${SEP}\\$token)\\.tsx(?:\\?|$)`,
+  `${SEP}src${SEP}routes${SEP}(?:login|login_\\.magic|login_\\.done|signup|s${SEP}\\$token)\\.tsx(?:\\?|$)`,
 );
 
 type Root = (id: string, info: ModuleGraphInfo) => boolean;

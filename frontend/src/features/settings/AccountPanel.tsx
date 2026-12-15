@@ -27,7 +27,7 @@ import { useMe } from "@/lib/api/auth";
 import { useClientConfig } from "@/lib/api/config";
 import { queryKeys } from "@/lib/api/keys";
 import type { ImportConflict, ImportResult } from "@/lib/api/types";
-import { FormError } from "./ProfilePanel";
+import { FormError } from "./FormError";
 
 export function AccountPanel() {
   const [deleting, setDeleting] = useState(false);
@@ -106,11 +106,17 @@ function DeleteAccountForm({ onCancel }: { onCancel: () => void }) {
   const del = useDeleteAccount();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const username = useMe().data?.username ?? "";
+  const me = useMe().data;
+  const username = me?.username ?? "";
+  // An account without a password (email code / Google sign-up) confirms by
+  // typing its username; the server then needs no password.
+  const hasPassword = me?.has_password ?? true;
+  const confirmed = hasPassword ? password !== "" : password === username;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    del.mutate(password, {
+    if (!confirmed) return;
+    del.mutate(hasPassword ? password : "", {
       onSuccess: () => {
         qc.clear();
         qc.setQueryData(queryKeys.me, null);
@@ -124,15 +130,18 @@ function DeleteAccountForm({ onCancel }: { onCancel: () => void }) {
     <form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle>Delete your account?</DialogTitle>
-        <DialogDescription>This can't be undone. Enter your password to confirm.</DialogDescription>
+        <DialogDescription>
+          This can't be undone.{" "}
+          {hasPassword ? "Enter your password to confirm." : "Type your username to confirm."}
+        </DialogDescription>
       </DialogHeader>
       <input type="text" autoComplete="username" value={username} readOnly hidden />
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`${id}-password`}>Password</Label>
+        <Label htmlFor={`${id}-password`}>{hasPassword ? "Password" : "Username"}</Label>
         <Input
           id={`${id}-password`}
-          type="password"
-          autoComplete="current-password"
+          type={hasPassword ? "password" : "text"}
+          autoComplete={hasPassword ? "current-password" : "off"}
           value={password}
           required
           autoFocus
@@ -144,7 +153,7 @@ function DeleteAccountForm({ onCancel }: { onCancel: () => void }) {
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="destructive" disabled={!password || del.isPending}>
+        <Button type="submit" variant="destructive" disabled={!confirmed || del.isPending}>
           {del.isPending ? "Deleting…" : "Delete my account"}
         </Button>
       </DialogFooter>

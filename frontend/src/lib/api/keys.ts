@@ -22,6 +22,10 @@ export const queryKeys = {
   /** GET /documents/{id}/versions/{vid}. */
   version: (docId: number, versionId: number) =>
     ["documents", docId, "versions", versionId] as const,
+  /** GET /me/identities (linked Google and SSO accounts). */
+  myIdentities: ["myIdentities"] as const,
+  /** GET /me/passkeys. */
+  myPasskeys: ["myPasskeys"] as const,
   /** GET /me/sessions. */
   mySessions: ["mySessions"] as const,
   /** Prefix of every log list (own and admin). */
@@ -42,6 +46,10 @@ export const queryKeys = {
   adminProjects: ["admin", "projects"] as const,
   /** GET /admin/stats. */
   adminStats: ["admin", "stats"] as const,
+  /** GET /admin/auth (sign-in methods and mail, read-only). */
+  adminAuth: ["admin", "auth"] as const,
+  /** GET /admin/auth/providers (SSO providers from the GUI). */
+  adminSSOProviders: ["admin", "sso-providers"] as const,
   /** Prefix of every archive list. */
   archiveAll: ["archive"] as const,
   /** GET /archive?project_id= (all loaded pages; 0 = every project). */
@@ -91,6 +99,8 @@ export const queryKeys = {
   template: (id: number) => ["templates", id] as const,
   /** GET /emojis (custom emojis). */
   emojis: ["emojis"] as const,
+  /** GET /auth/methods (no session). */
+  authMethods: ["authMethods"] as const,
   /** GET /branding (no session). */
   branding: ["branding"] as const,
   /** GET /documents/recent?project_id= (0 = every project). */

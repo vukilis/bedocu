@@ -1,0 +1,7 @@
+{{define "subject"}}Your {{.AppName}} sign-in code{{end}}Your {{.AppName}} sign-in code is:
+
+    {{.Code}}
+
+It expires in {{.TTLMinutes}} minutes.
+
+If you did not request this, you can ignore this email.

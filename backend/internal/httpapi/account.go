@@ -53,6 +53,7 @@ func registerAccountRoutes(api *http.ServeMux, d Deps) {
 func selfResponse(cur *auth.User, u gen.User) UserResponse {
 	next := *cur
 	next.Username, next.Email, next.DisplayName, next.AvatarPath = u.Username, u.Email, u.DisplayName, u.AvatarPath
+	next.HasPassword = u.PasswordHash != ""
 	return userResponse(&next)
 }
 
@@ -111,8 +112,20 @@ func handleUpdateProfile(d Deps) http.HandlerFunc {
 	}
 }
 
+// hasPassword reads whether the user has a password now (the session's
+// copy may be older). ok=false means a response was written.
+func hasPassword(w http.ResponseWriter, r *http.Request, d Deps, id int64) (has, ok bool) {
+	u, err := d.Users.Profile(r.Context(), id)
+	if err != nil {
+		writeAdminError(w, r, d, "load profile", err)
+		return false, false
+	}
+	return u.PasswordHash != "", true
+}
+
 // PUT /api/v1/me/password {"current_password","new_password"}: revokes every
-// other session of the user.
+// other session of the user. An account without a password sets its first
+// one without current_password.
 func handleChangePassword(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cur := auth.UserFromContext(r.Context())
@@ -120,14 +133,18 @@ func handleChangePassword(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
-		if !checkPassword(w, r, d, req.CurrentPassword, "password_change") {
+		has, ok := hasPassword(w, r, d, cur.ID)
+		if !ok || (has && !checkPassword(w, r, d, req.CurrentPassword, "password_change")) {
 			return
 		}
 		if err := d.Users.ResetPassword(r.Context(), cur.ID, req.NewPassword, cur.SessionID); err != nil {
 			writeAdminError(w, r, d, "change password", err)
 			return
 		}
-		record(d, r, audit.Entry{Category: audit.CatSettings, Action: "password_change", TargetType: "user", TargetID: audit.ID(cur.ID)})
+		record(d, r, audit.Entry{
+			Category: audit.CatSettings, Action: "password_change", TargetType: "user", TargetID: audit.ID(cur.ID),
+			Meta: map[string]any{"first": !has},
+		})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -141,7 +158,10 @@ func handleDeleteAccount(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
-		if !checkPassword(w, r, d, req.Password, "account_delete") {
+		// An account without a password confirms with its session alone
+		// (whoever holds it could set a password first anyway).
+		has, ok := hasPassword(w, r, d, cur.ID)
+		if !ok || (has && !checkPassword(w, r, d, req.Password, "account_delete")) {
 			return
 		}
 		res, err := d.Users.DeleteSelf(r.Context(), cur.ID)
@@ -274,6 +294,7 @@ type SessionResponse struct {
 	IP         string `json:"ip"`
 	Location   string `json:"location"`
 	UserAgent  string `json:"user_agent"`
+	Method     string `json:"method"` // sign-in method: password|email_code|magic_link|passkey|google|sso
 	CreatedAt  int64  `json:"created_at"`
 	LastSeenAt int64  `json:"last_seen_at"`
 	ExpiresAt  int64  `json:"expires_at"`
@@ -285,7 +306,7 @@ func sessionResponses(list []users.Session, current int64) []SessionResponse {
 	for i, s := range list {
 		items[i] = SessionResponse{
 			ID: s.ID, OS: s.Os, Browser: s.Browser, IP: s.Ip, Location: s.Location, UserAgent: s.UserAgent,
-			CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt, ExpiresAt: s.ExpiresAt, Current: s.ID == current,
+			Method: s.Method, CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt, ExpiresAt: s.ExpiresAt, Current: s.ID == current,
 		}
 	}
 	return items

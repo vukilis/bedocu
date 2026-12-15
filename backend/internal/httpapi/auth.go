@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -12,14 +13,22 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/config"
 )
 
 // UserResponse is the public view of a user (GET /api/v1/me, login).
 // Keep in sync with User in frontend/src/lib/api/types.ts.
 type UserResponse struct {
-	ID          int64    `json:"id"`
-	Username    string   `json:"username"`
-	Email       string   `json:"email"`
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Email    string `json:"email"`
+	// EmailVerified: the email was proven (set by an admin or confirmed
+	// with a code); only a verified email signs in by code or link.
+	EmailVerified bool `json:"email_verified"`
+	// HasPassword: the account has a password. Accounts created by email
+	// code or Google start without one; setting the first one needs no
+	// current password.
+	HasPassword bool     `json:"has_password"`
 	DisplayName string   `json:"display_name"`
 	Roles       []string `json:"roles"`
 	IsAdmin     bool     `json:"is_admin"`
@@ -34,8 +43,9 @@ func userResponse(u *auth.User) UserResponse {
 		roles = []string{}
 	}
 	return UserResponse{
-		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
-		Roles: roles, IsAdmin: u.IsAdmin(), AvatarURL: avatarURL(u.ID, u.AvatarPath),
+		ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerified, HasPassword: u.HasPassword,
+		DisplayName: u.DisplayName,
+		Roles:       roles, IsAdmin: u.IsAdmin(), AvatarURL: avatarURL(u.ID, u.AvatarPath),
 	}
 }
 
@@ -69,6 +79,13 @@ func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
 	root.Handle("POST /api/v1/auth/login", csrf(a.LoadSession(handleLogin(d))))
 	root.Handle("POST /api/v1/auth/logout", csrf(a.LoadSession(handleLogout(d))))
 	root.Handle("GET /api/v1/auth/session", a.LoadSession(http.HandlerFunc(handleSession)))
+	registerAuthMethodRoutes(root, d)
+	registerEmailAuthRoutes(root, api, d)
+	registerSignupRoutes(root, d)
+	registerGoogleRoutes(root, d)
+	registerSSORoutes(root, d)
+	registerIdentityRoutes(api, d)
+	registerPasskeyRoutes(root, api, d)
 	api.HandleFunc("GET /api/v1/me", handleMe)
 }
 
@@ -104,6 +121,10 @@ func handleLogin(d Deps) http.HandlerFunc {
 	a := d.Auth
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if !methodAvailable(d, config.MethodPassword) {
+			WriteError(w, http.StatusForbidden, CodeMethodDisabled, "password sign-in is turned off")
+			return
+		}
 		var req LoginRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body")
@@ -123,7 +144,7 @@ func handleLogin(d Deps) http.HandlerFunc {
 			// Attributed to the account if it exists, so its owner sees the attempts.
 			e := audit.Entry{
 				UserID: audit.Anonymous, Level: audit.Warn, Category: audit.CatAuth, Action: action,
-				Meta: map[string]any{"username": req.Username, "reason": reason},
+				Meta: map[string]any{"username": req.Username, "reason": reason, "method": config.MethodPassword},
 			}
 			if id, ok := a.UserIDByName(r.Context(), req.Username); ok {
 				e.UserID = id
@@ -151,20 +172,49 @@ func handleLogin(d Deps) http.HandlerFunc {
 			return
 		}
 
-		// Drop the session the browser came in with (no session fixation, no orphans).
-		if old := auth.UserFromContext(r.Context()); old != nil {
-			if err := a.Logout(r.Context(), old.SessionID); err != nil {
-				d.Logger.WarnContext(r.Context(), "drop previous session", "err", err)
-			}
-		}
-		auth.SetSessionCookie(w, res.Token, res.IssuedAt, res.ExpiresAt, a.Options().CookieSecure)
-		record(d, r, audit.Entry{
-			UserID: res.User.ID, Category: audit.CatAuth, Action: "login",
-			TargetType: "session", TargetID: audit.ID(res.User.SessionID),
-			Meta: map[string]any{"user_agent": r.UserAgent()},
-		})
-		WriteJSON(w, http.StatusOK, userResponse(res.User))
+		finishSignIn(w, r, d, res, config.MethodPassword, nil)
 	}
+}
+
+// finishSignIn completes a successful sign-in of any method: drops the
+// session the browser came in with (no session fixation, no orphans), sets
+// the cookie, logs auth/login with the method and answers the user (wrapped
+// by answer when the route has its own response shape).
+func finishSignIn(w http.ResponseWriter, r *http.Request, d Deps, res *auth.LoginResult, method string, answer func(UserResponse) any) {
+	setSignedIn(w, r, d, res, method)
+	w.Header().Set("Cache-Control", "no-store")
+	u := userResponse(res.User)
+	if answer != nil {
+		WriteJSON(w, http.StatusOK, answer(u))
+		return
+	}
+	WriteJSON(w, http.StatusOK, u)
+}
+
+// setSignedIn drops the session the browser came in with (no session
+// fixation, no orphans), sets the new session cookie and logs auth/login
+// with the method.
+func setSignedIn(w http.ResponseWriter, r *http.Request, d Deps, res *auth.LoginResult, method string) {
+	setSignedInMeta(w, r, d, res, method, nil)
+}
+
+// setSignedInMeta is setSignedIn with extra audit meta (e.g. the SSO
+// provider).
+func setSignedInMeta(w http.ResponseWriter, r *http.Request, d Deps, res *auth.LoginResult, method string, extra map[string]any) {
+	a := d.Auth
+	if old := auth.UserFromContext(r.Context()); old != nil {
+		if err := a.Logout(r.Context(), old.SessionID); err != nil {
+			d.Logger.WarnContext(r.Context(), "drop previous session", "err", err)
+		}
+	}
+	auth.SetSessionCookie(w, res.Token, res.IssuedAt, res.ExpiresAt, a.Options().CookieSecure)
+	meta := map[string]any{"user_agent": r.UserAgent(), "method": method}
+	maps.Copy(meta, extra)
+	record(d, r, audit.Entry{
+		UserID: res.User.ID, Category: audit.CatAuth, Action: "login",
+		TargetType: "session", TargetID: audit.ID(res.User.SessionID),
+		Meta: meta,
+	})
 }
 
 // handleLogout deletes the current session (if any) and clears the cookie.

@@ -28,6 +28,14 @@ sql:
             go_type: bool
           - column: collection_permissions.can_write
             go_type: bool
+          - column: auth_providers.trust_email
+            go_type: bool
+          - column: auth_providers.enabled
+            go_type: bool
+          - column: passkeys.backup_eligible
+            go_type: bool
+          - column: passkeys.backup_state
+            go_type: bool
           - column: user_preferences.autosave
             go_type:
               type: bool

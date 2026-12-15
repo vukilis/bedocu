@@ -259,7 +259,7 @@ func registerPublicRoutes(mux *http.ServeMux, d Deps, spa http.Handler) {
 	if d.Config.Sharing.PublicRateLimitPerMin > 0 {
 		perMin = d.Config.Sharing.PublicRateLimitPerMin
 	}
-	lim := newIPLimiter(perMin, time.Minute, nil)
+	lim := newIPLimiter(perMin, time.Minute)
 	public := http.NewServeMux()
 	public.HandleFunc("GET /api/v1/public/shares/{token}", handlePublicShare(d))
 	public.HandleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", handlePublicAttachment(d))

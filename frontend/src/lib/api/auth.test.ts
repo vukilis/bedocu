@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchMe, safeRedirect } from "./auth";
+import {
+  fetchMe,
+  googleStartUrl,
+  magicLinkToken,
+  normalizeCode,
+  parseAuthMessage,
+  safeRedirect,
+  ssoProviderId,
+  ssoStartUrl,
+} from "./auth";
 import type { User } from "./types";
 
 afterEach(() => {
@@ -19,10 +28,12 @@ describe("fetchMe", () => {
       id: 1,
       username: "admin",
       email: "",
+      email_verified: false,
       display_name: "admin",
       roles: ["admin"],
       is_admin: true,
       avatar_url: null,
+      has_password: true,
     };
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { user }));
     vi.stubGlobal("fetch", fetchMock);
@@ -71,7 +82,87 @@ describe("safeRedirect", () => {
     ["https://evil.example", "/"],
     ["javascript:alert(1)", "/"],
     ["/login?redirect=/x", "/"],
+    ["/signup?redirect=/x", "/"],
   ])("%s -> %s", (input, want) => {
     expect(safeRedirect(input)).toBe(want);
+  });
+});
+
+describe("normalizeCode", () => {
+  it.each([
+    ["123456", "123456"],
+    ["123 456", "123456"],
+    ["Code: 123-456\n", "123456"],
+    ["12345678", "123456"],
+    ["abc", ""],
+  ])("%j → %j", (input, want) => {
+    expect(normalizeCode(input)).toBe(want);
+  });
+});
+
+describe("magicLinkToken", () => {
+  it.each([
+    ["#abcDEF_123-x", "abcDEF_123-x"],
+    ["abc", "abc"],
+    ["", ""],
+    ["#", ""],
+    ["#a b", ""],
+    ["#a&b=c", ""],
+  ])("%j → %j", (hash, want) => {
+    expect(magicLinkToken(hash)).toBe(want);
+  });
+});
+
+describe("googleStartUrl", () => {
+  it("builds the start URL", () => {
+    expect(googleStartUrl()).toBe("/api/v1/auth/google/start");
+    expect(
+      googleStartUrl({ loginHint: "a+b@gmail.com", redirect: "/docs/x?edit=true", popup: true }),
+    ).toBe(
+      "/api/v1/auth/google/start?login_hint=a%2Bb%40gmail.com&redirect=%2Fdocs%2Fx%3Fedit%3Dtrue&popup=1",
+    );
+    expect(googleStartUrl({ link: true })).toBe("/api/v1/auth/google/start?link=1");
+  });
+});
+
+describe("ssoStartUrl", () => {
+  it("builds the start URL", () => {
+    expect(ssoStartUrl(3)).toBe("/api/v1/auth/sso/3/start");
+    expect(ssoStartUrl(12, { redirect: "/", popup: true })).toBe(
+      "/api/v1/auth/sso/12/start?redirect=%2F&popup=1",
+    );
+    expect(ssoStartUrl(1, { link: true, redirect: "/settings?tab=security" })).toBe(
+      "/api/v1/auth/sso/1/start?redirect=%2Fsettings%3Ftab%3Dsecurity&link=1",
+    );
+  });
+});
+
+describe("ssoProviderId", () => {
+  it.each([
+    ["sso:1", 1],
+    ["sso:42", 42],
+    ["sso:0", null],
+    ["sso:", null],
+    ["sso:1x", null],
+    ["google", null],
+  ])("%s → %s", (id, want) => {
+    expect(ssoProviderId(id)).toBe(want);
+  });
+});
+
+describe("parseAuthMessage", () => {
+  it.each([
+    [{ status: "ok" }, { status: "ok" }],
+    [{ status: "ok", error: "" }, { status: "ok" }],
+    [
+      { status: "error", error: "no_account" },
+      { status: "error", error: "no_account" },
+    ],
+    [{ status: "error" }, { status: "error" }],
+    [{ status: "maybe" }, null],
+    ["ok", null],
+    [null, null],
+  ])("%j", (data, want) => {
+    expect(parseAuthMessage(data)).toEqual(want);
   });
 });

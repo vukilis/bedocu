@@ -13,6 +13,7 @@ export type ErrorCode =
   | "internal"
   | "invalid_credentials"
   | "account_disabled"
+  | "method_disabled"
   | "precondition_required"
   | "project_name_taken"
   | "project_not_empty"
@@ -34,10 +35,23 @@ export type ErrorCode =
   | "document_locked"
   | "template_name_taken"
   | "invalid_name"
+  | "invalid_passkey"
+  | "passkey_taken"
   | "emoji_name_taken"
   | "invalid_icon"
   | "invalid_color"
-  | "role_not_bound";
+  | "role_not_bound"
+  | "invalid_code"
+  | "mail_unavailable"
+  | "email_missing"
+  | "email_verified"
+  | "email_taken"
+  | "signup_disabled"
+  | "last_sign_in_method"
+  | "invalid_provider"
+  | "provider_name_taken"
+  | "secret_key_missing"
+  | "discovery_failed";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -60,11 +74,15 @@ export interface User {
   id: number;
   username: string;
   email: string;
+  /** The email was proven (set by an admin or confirmed with a code). */
+  email_verified: boolean;
   display_name: string;
   roles: string[];
   is_admin: boolean;
   /** Uploaded avatar (versioned URL, cacheable); null = generated initials avatar. */
   avatar_url: string | null;
+  /** The account has a password (false for accounts made by email code or Google sign-up). */
+  has_password: boolean;
 }
 
 /** GET /api/v1/auth/session (Go: httpapi.AuthSessionResponse): the session probe. */
@@ -83,6 +101,7 @@ export interface ProfilePatch {
 
 /** PUT /api/v1/me/password body (Go: httpapi.PasswordChangeRequest). */
 export interface PasswordChangeRequest {
+  /** "" when the account has no password yet (User.has_password false). */
   current_password: string;
   new_password: string;
 }
@@ -154,6 +173,108 @@ export interface Branding {
   accent_text_color: string;
   /** App version ("dev" for unstamped builds), shown on the login page. */
   version: string;
+}
+
+/** A sign-in method id (BEDOCU_AUTH_METHODS). */
+export type AuthMethodId =
+  | "password"
+  | "email_code"
+  | "magic_link"
+  | "passkey"
+  | "google"
+  | SSOMethodId;
+
+/** A GUI-configured OAuth provider's method id: `sso:<provider id>`. */
+export type SSOMethodId = `sso:${number}`;
+
+/** Templates an SSO provider is created from (Go validates the same list). */
+export type SSOTemplate = "github" | "gitlab" | "google" | "oidc" | "custom";
+
+/** One sign-in method the login page offers. Mirrors AuthMethod in Go. */
+export interface AuthMethod {
+  id: AuthMethodId;
+  /** Button label (sso:*: the provider's name). */
+  label: string;
+  /** sso:* only: the template the provider was made from (its icon). */
+  template?: SSOTemplate;
+}
+
+/** GET /api/v1/auth/methods (no session). Empty = no method configured. */
+export interface AuthMethods {
+  methods: AuthMethod[];
+  /** Methods exist, but no active admin can use any of them. */
+  admin_locked_out: boolean;
+  /** The login page offers "Create an account" (BEDOCU_AUTH_SIGNUP). */
+  signup: boolean;
+}
+
+/** POST /api/v1/auth/email/start answer: what "Continue with email" does next. */
+export interface EmailStartResponse {
+  /** google: open the Google sign-in; code: mail a code; none: no method takes this address. */
+  next: "google" | "code" | "none";
+}
+
+/** Error codes /login/done carries after a Google sign-in (query `error`). */
+export type ExternalSignInError =
+  | "google_unavailable"
+  | "state_mismatch"
+  | "email_unverified"
+  | "no_account"
+  | "domain_not_allowed"
+  | "account_disabled"
+  | "identity_taken"
+  | "cancelled"
+  | "not_signed_in";
+
+/** Providers of a linked identity (user_identities.provider). */
+export type IdentityProvider = "google" | SSOMethodId;
+
+/** GET /api/v1/me/identities item (Go: httpapi.Identity). */
+export interface Identity {
+  id: number;
+  provider: IdentityProvider;
+  /** Display name of the provider (sso:*: the provider's name). */
+  label: string;
+  /** sso:*: the provider's template; "" for built-in providers. */
+  template: string;
+  email: string;
+  created_at: number;
+  /** null until it is used to sign in. */
+  last_used_at: number | null;
+}
+
+/** A passkey of the signed-in user (GET /api/v1/me/passkeys item, Go: httpapi.Passkey). */
+export interface Passkey {
+  id: number;
+  name: string;
+  created_at: number;
+  /** null until it is used to sign in. */
+  last_used_at: number | null;
+  /** Synced by the authenticator (iCloud Keychain, Google Password Manager, …). */
+  backed_up: boolean;
+}
+
+/**
+ * POST /me/passkeys/register/start and /auth/passkey/start: the WebAuthn
+ * options in JSON form (base64url binaries), possibly wrapped as {publicKey}.
+ */
+export interface PasskeyOptionsResponse<T> {
+  options: T | { publicKey: T };
+}
+
+/** POST /api/v1/auth/signup body (Go: httpapi.SignupRequest). */
+export interface SignupRequest {
+  username: string;
+  password: string;
+  display_name?: string;
+}
+
+/** POST /api/v1/auth/magic-link/verify answer (Go: httpapi.MagicLinkVerifyResponse). */
+export interface MagicLinkVerifyResponse {
+  /** null while confirm_required. */
+  user: User | null;
+  /** The link was opened in another browser than the one that asked for it. */
+  confirm_required: boolean;
 }
 
 /** GET /api/v1/documents/recent row: a search hit without snippet. */
@@ -583,6 +704,8 @@ export interface Session {
   /** "" = unknown (no GeoIP). */
   location: string;
   user_agent: string;
+  /** How the session signed in. */
+  method: AuthMethodId;
   created_at: number;
   last_seen_at: number;
   expires_at: number;
@@ -649,6 +772,7 @@ export interface AdminUser {
   id: number;
   username: string;
   email: string;
+  email_verified: boolean;
   display_name: string;
   roles: RoleRef[];
   is_admin: boolean;
@@ -673,6 +797,13 @@ export interface AdminCreateUserRequest {
   role_ids: number[];
 }
 
+/** PATCH /api/v1/admin/users/{id} body (Go: httpapi.AdminUpdateUserRequest). Absent = keep. */
+export interface AdminUpdateUserRequest {
+  /** Counts as verified; "" removes it. */
+  email?: string;
+  display_name?: string;
+}
+
 /** DELETE /api/v1/admin/users/{id} response. */
 /** Instance-wide counts for the admin dashboard (Go: httpapi.AdminStatsResponse). */
 export interface AdminStats {
@@ -690,6 +821,119 @@ export interface AdminStats {
   attachments: number;
   /** Archived documents. */
   archived: number;
+}
+
+/** One env variable behind a sign-in method or mail (Go: httpapi.AuthSetting). */
+export interface AdminAuthSetting {
+  env: string;
+  /** "" = not set; secrets are masked ("••••") when set. */
+  value: string;
+  /** Value hidden: show only set / not set. */
+  secret: boolean;
+}
+
+export type AdminAuthMethodStatus = "ok" | "off" | "not_implemented" | "error";
+
+/** One sign-in method's state (Go: httpapi.AdminAuthMethod). */
+export interface AdminAuthMethod {
+  id: string;
+  label: string;
+  /** Listed in BEDOCU_AUTH_METHODS. */
+  enabled: boolean;
+  /** Offered on the login page. */
+  available: boolean;
+  status: AdminAuthMethodStatus;
+  error?: string;
+  /** Redirect URL to register at the provider (google). */
+  redirect_url?: string;
+  settings: AdminAuthSetting[];
+}
+
+/** The mail transport's state (Go: httpapi.AdminAuthMail). */
+export interface AdminAuthMail {
+  mode: "off" | "smtp" | "dev";
+  status: "ok" | "off" | "error";
+  error?: string;
+  settings: AdminAuthSetting[];
+}
+
+/** GET /api/v1/admin/auth (Go: httpapi.AdminAuthResponse). */
+export interface AdminAuthResponse {
+  methods: AdminAuthMethod[];
+  mail: AdminAuthMail;
+  /** Auto-create and allowed domains apply to Google and SSO providers. */
+  auto_create: boolean;
+  allowed_domains: string[];
+  /** Self sign-up from the login page (BEDOCU_AUTH_SIGNUP). */
+  signup: boolean;
+  code_ttl_seconds: number;
+  link_ttl_seconds: number;
+}
+
+export type AdminSSOProviderStatus = "ok" | "off" | "error";
+
+/** One GUI-configured OAuth provider (Go: httpapi.AdminSSOProvider). */
+export interface AdminSSOProvider {
+  id: number;
+  name: string;
+  template: SSOTemplate;
+  client_id: string;
+  /** A client secret is stored (it is never returned). */
+  has_secret: boolean;
+  auth_url: string;
+  token_url: string;
+  userinfo_url: string;
+  /** Space-separated. */
+  scopes: string;
+  field_subject: string;
+  field_username: string;
+  field_email: string;
+  field_display_name: string;
+  /** "" = use trust_email. */
+  field_email_verified: string;
+  trust_email: boolean;
+  enabled: boolean;
+  position: number;
+  /** Register this at the provider. */
+  redirect_url: string;
+  status: AdminSSOProviderStatus;
+  error?: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** GET /api/v1/admin/auth/providers. */
+export interface AdminSSOProvidersResponse {
+  items: AdminSSOProvider[];
+  /** BEDOCU_SECRET_KEY is set: secrets can be stored. */
+  secret_key_configured: boolean;
+}
+
+/** POST /api/v1/admin/auth/providers body; PATCH takes any subset. */
+export interface AdminSSOProviderInput {
+  name: string;
+  template: SSOTemplate;
+  client_id: string;
+  /** On PATCH, "" or absent keeps the stored secret. */
+  client_secret?: string;
+  auth_url: string;
+  token_url: string;
+  userinfo_url: string;
+  scopes: string;
+  field_subject: string;
+  field_username: string;
+  field_email: string;
+  field_display_name: string;
+  field_email_verified: string;
+  trust_email: boolean;
+  enabled: boolean;
+}
+
+/** POST /api/v1/admin/auth/providers/discover answer (Go: httpapi.DiscoverResponse). */
+export interface ProviderDiscovery {
+  auth_url: string;
+  token_url: string;
+  userinfo_url: string;
 }
 
 export interface AdminDeleteUserResult {

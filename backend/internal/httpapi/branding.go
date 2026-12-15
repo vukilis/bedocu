@@ -34,7 +34,7 @@ const brandingPerMin = 300
 // registerBrandingRoutes registers the unauthenticated branding route on
 // the root mux (like the session probe).
 func registerBrandingRoutes(mux *http.ServeMux, d Deps) {
-	lim := newIPLimiter(brandingPerMin, time.Minute, nil)
+	lim := newIPLimiter(brandingPerMin, time.Minute)
 	mux.Handle("GET /api/v1/branding", rateLimited(d, lim, handleBranding(d)))
 }
 

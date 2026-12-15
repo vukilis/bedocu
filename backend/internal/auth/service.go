@@ -44,9 +44,14 @@ func (e *RateLimitedError) Error() string {
 
 // User is the authenticated user attached to a request context.
 type User struct {
-	ID          int64
-	Username    string
-	Email       string
+	ID       int64
+	Username string
+	Email    string
+	// EmailVerified: the address was proven (admin-set or a code).
+	EmailVerified bool
+	// HasPassword: the account has a password (accounts created by email
+	// code or an external provider start without one).
+	HasPassword bool
 	DisplayName string
 	// AvatarPath is the uploaded avatar relative to paths.data; "" = none.
 	AvatarPath string
@@ -161,6 +166,10 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, er
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
+	if u.PasswordHash == "" { // no password set: never matches
+		s.hasher.VerifyDummy(req.Password)
+		return nil, ErrInvalidCredentials
+	}
 	ok, err := s.hasher.Verify(req.Password, u.PasswordHash)
 	if err != nil {
 		return nil, fmt.Errorf("verify password for user %d: %w", u.ID, err)
@@ -181,7 +190,43 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, er
 		}
 	}
 
-	token, expires, sessionID, err := s.createSession(ctx, u.ID, req.IP, req.UserAgent)
+	return s.startSession(ctx, u, MethodPassword, req.IP, req.UserAgent)
+}
+
+// Sign-in methods stored on sessions (sessions.method); the same names as
+// config.AuthMethods.
+const (
+	MethodPassword  = "password"
+	MethodEmailCode = "email_code"
+	MethodMagicLink = "magic_link"
+	MethodPasskey   = "passkey"
+	MethodGoogle    = "google"
+	// MethodSSO is a GUI SSO provider (auth_providers); the provider is in
+	// the auth/login audit meta.
+	MethodSSO = "sso"
+)
+
+// SignIn creates a session for a user whose identity another method has
+// already proven (email code, magic link, passkey, external provider).
+// Errors: ErrUserDisabled, ErrInvalidCredentials (no such user) or an
+// internal error.
+func (s *Service) SignIn(ctx context.Context, userID int64, method string, ip netip.Addr, userAgent string) (*LoginResult, error) {
+	u, err := s.db.Read.GetUserByID(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrInvalidCredentials
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get user: %w", err)
+	}
+	if u.DisabledAt != nil {
+		return nil, ErrUserDisabled
+	}
+	return s.startSession(ctx, u, method, ip, userAgent)
+}
+
+// startSession creates the session of a verified, active user.
+func (s *Service) startSession(ctx context.Context, u gen.User, method string, ip netip.Addr, userAgent string) (*LoginResult, error) {
+	token, expires, sessionID, err := s.createSession(ctx, u.ID, method, ip, userAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -191,8 +236,8 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, er
 	}
 	return &LoginResult{
 		User: &User{
-			ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
-			AvatarPath: u.AvatarPath, Roles: roles, SessionID: sessionID,
+			ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerifiedAt != nil, HasPassword: u.PasswordHash != "",
+			DisplayName: u.DisplayName, AvatarPath: u.AvatarPath, Roles: roles, SessionID: sessionID,
 		},
 		Token:     token,
 		IssuedAt:  expires.Add(-s.opts.SessionTTL),
@@ -202,7 +247,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, er
 
 // createSession inserts a session and evicts the user's oldest sessions
 // beyond MaxSessionsPerUser, in one write transaction.
-func (s *Service) createSession(ctx context.Context, userID int64, ip netip.Addr, userAgent string) (string, time.Time, int64, error) {
+func (s *Service) createSession(ctx context.Context, userID int64, method string, ip netip.Addr, userAgent string) (string, time.Time, int64, error) {
 	token, hash, err := NewToken()
 	if err != nil {
 		return "", time.Time{}, 0, err
@@ -223,7 +268,7 @@ func (s *Service) createSession(ctx context.Context, userID int64, ip netip.Addr
 		var err error
 		id, err = q.CreateSession(ctx, gen.CreateSessionParams{
 			TokenHash: hash, UserID: userID, UserAgent: userAgent, Os: ua.OS, Browser: ua.Browser,
-			Ip: ipStr, Location: location, Now: now.UnixMilli(), ExpiresAt: expires.UnixMilli(),
+			Ip: ipStr, Location: location, Method: method, Now: now.UnixMilli(), ExpiresAt: expires.UnixMilli(),
 		})
 		if err != nil {
 			return fmt.Errorf("create session: %w", err)
@@ -281,8 +326,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*User, error)
 		roles = []string{}
 	}
 	return &User{
-		ID: row.UserID, Username: row.Username, Email: row.Email, DisplayName: row.DisplayName,
-		AvatarPath: row.AvatarPath, Roles: roles, SessionID: row.SessionID,
+		ID: row.UserID, Username: row.Username, Email: row.Email, EmailVerified: row.EmailVerifiedAt != nil, HasPassword: row.HasPassword,
+		DisplayName: row.DisplayName,
+		AvatarPath:  row.AvatarPath, Roles: roles, SessionID: row.SessionID,
 	}, nil
 }
 
@@ -314,7 +360,7 @@ func (s *Service) CheckPassword(ctx context.Context, userID int64, ip netip.Addr
 	if ok, retry := s.limiter.Reserve(ipKey, u.Username); !ok {
 		return &RateLimitedError{RetryAfter: retry}
 	}
-	if password == "" || len(password) > MaxPasswordBytes {
+	if password == "" || len(password) > MaxPasswordBytes || u.PasswordHash == "" {
 		return ErrInvalidCredentials
 	}
 	ok, err := s.hasher.Verify(password, u.PasswordHash)
@@ -365,6 +411,9 @@ func (s *Service) RunMaintenance(ctx context.Context, interval time.Duration) {
 			}
 		} else if n > 0 {
 			s.logger.InfoContext(ctx, "expired sessions removed", "count", n)
+		}
+		if _, err := s.PurgeAuthTokens(ctx); err != nil && ctx.Err() == nil {
+			s.logger.ErrorContext(ctx, "auth token cleanup", "err", err)
 		}
 		select {
 		case <-ctx.Done():

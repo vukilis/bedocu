@@ -48,7 +48,8 @@ func (s *Service) Profile(ctx context.Context, id int64) (gen.User, error) {
 
 // UpdateProfile changes the user's username, email and/or display name. An
 // empty display name falls back to the username. Errors: *InvalidError,
-// ErrUsernameTaken, ErrNotFound.
+// ErrUsernameTaken, ErrEmailTaken, ErrNotFound. A changed address (other
+// than in letter case) is no longer verified.
 func (s *Service) UpdateProfile(ctx context.Context, id int64, in ProfileInput) (ProfileChange, error) {
 	var res ProfileChange
 	err := s.db.WithTx(ctx, func(q gen.Querier) error {
@@ -92,6 +93,11 @@ func (s *Service) UpdateProfile(ctx context.Context, id int64, in ProfileInput) 
 			res.Fields = append(res.Fields, "username")
 		}
 		if email != u.Email {
+			if !strings.EqualFold(email, u.Email) {
+				if err := checkEmailFree(ctx, q, email, id); err != nil {
+					return err
+				}
+			}
 			res.Fields = append(res.Fields, "email")
 		}
 		if display != u.DisplayName {

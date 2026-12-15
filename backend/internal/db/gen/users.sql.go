@@ -23,6 +23,20 @@ func (q *Queries) CountActiveAdminsExcept(ctx context.Context, excludeID int64) 
 	return count, err
 }
 
+const countActiveAdminsWithVerifiedEmail = `-- name: CountActiveAdminsWithVerifiedEmail :one
+SELECT COUNT(*) FROM users u
+JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = 1
+WHERE u.disabled_at IS NULL AND u.email <> '' AND u.email_verified_at IS NOT NULL
+`
+
+// Active admins who can use an email sign-in method (lockout notice).
+func (q *Queries) CountActiveAdminsWithVerifiedEmail(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveAdminsWithVerifiedEmail)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countUsers = `-- name: CountUsers :one
 
 SELECT COUNT(*) FROM users
@@ -41,7 +55,7 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, email, display_name, password_hash, created_at, updated_at, password_changed_at)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?5, ?5)
-RETURNING id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at
+RETURNING id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at
 `
 
 type CreateUserParams struct {
@@ -72,6 +86,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
+		&i.EmailVerifiedAt,
 	)
 	return i, err
 }
@@ -109,6 +124,26 @@ func (q *Queries) DisableUser(ctx context.Context, arg DisableUserParams) (int64
 	return result.RowsAffected()
 }
 
+const emailTakenByOther = `-- name: EmailTakenByOther :one
+
+SELECT EXISTS (SELECT 1 FROM users WHERE email <> '' AND lower(email) = lower(?1) AND id <> ?2) AS taken
+`
+
+type EmailTakenByOtherParams struct {
+	Email string `json:"email"`
+	ID    int64  `json:"id"`
+}
+
+// ---------------------------------------------------------------- v5.0.0:
+// unique, verified emails.
+// Emails are unique case-insensitively (id 0 = check against everyone).
+func (q *Queries) EmailTakenByOther(ctx context.Context, arg EmailTakenByOtherParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, emailTakenByOther, arg.Email, arg.ID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const enableUser = `-- name: EnableUser :exec
 UPDATE users SET disabled_at = NULL, updated_at = ?1 WHERE id = ?2 AND disabled_at IS NOT NULL
 `
@@ -140,7 +175,7 @@ func (q *Queries) FirstAdminIDExcept(ctx context.Context, excludeID int64) (int6
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at FROM users WHERE id = ?
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -157,12 +192,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
+		&i.EmailVerifiedAt,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at FROM users WHERE username = ?
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at FROM users WHERE username = ?
 `
 
 // username is COLLATE NOCASE, so the lookup is case-insensitive.
@@ -180,6 +216,31 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
+		&i.EmailVerifiedAt,
+	)
+	return i, err
+}
+
+const getUserByVerifiedEmail = `-- name: GetUserByVerifiedEmail :one
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at FROM users
+WHERE email <> '' AND lower(email) = lower(?1) AND email_verified_at IS NOT NULL
+`
+
+func (q *Queries) GetUserByVerifiedEmail(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRowContext(ctx, getUserByVerifiedEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.AvatarPath,
+		&i.DisabledAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PasswordChangedAt,
+		&i.EmailVerifiedAt,
 	)
 	return i, err
 }
@@ -201,7 +262,7 @@ func (q *Queries) IsActiveAdmin(ctx context.Context, id int64) (bool, error) {
 
 const listUsersAdmin = `-- name: ListUsersAdmin :many
 
-SELECT u.id, u.username, u.email, u.display_name, u.disabled_at, u.created_at,
+SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disabled_at, u.created_at,
        CAST(COALESCE((SELECT group_concat(r.id || char(30) || r.name, char(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = u.id), '') AS TEXT) AS roles,
@@ -222,16 +283,17 @@ type ListUsersAdminParams struct {
 }
 
 type ListUsersAdminRow struct {
-	ID           int64  `json:"id"`
-	Username     string `json:"username"`
-	Email        string `json:"email"`
-	DisplayName  string `json:"display_name"`
-	DisabledAt   *int64 `json:"disabled_at"`
-	CreatedAt    int64  `json:"created_at"`
-	Roles        string `json:"roles"`
-	LastSeenAt   int64  `json:"last_seen_at"`
-	SessionCount int64  `json:"session_count"`
-	ProjectCount int64  `json:"project_count"`
+	ID              int64  `json:"id"`
+	Username        string `json:"username"`
+	Email           string `json:"email"`
+	EmailVerifiedAt *int64 `json:"email_verified_at"`
+	DisplayName     string `json:"display_name"`
+	DisabledAt      *int64 `json:"disabled_at"`
+	CreatedAt       int64  `json:"created_at"`
+	Roles           string `json:"roles"`
+	LastSeenAt      int64  `json:"last_seen_at"`
+	SessionCount    int64  `json:"session_count"`
+	ProjectCount    int64  `json:"project_count"`
 }
 
 // ---------------------------------------------------------------- Phase 6:
@@ -252,6 +314,7 @@ func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) 
 			&i.ID,
 			&i.Username,
 			&i.Email,
+			&i.EmailVerifiedAt,
 			&i.DisplayName,
 			&i.DisabledAt,
 			&i.CreatedAt,
@@ -271,6 +334,26 @@ func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const markEmailVerified = `-- name: MarkEmailVerified :execrows
+UPDATE users SET email_verified_at = ?1
+WHERE id = ?2 AND lower(email) = lower(?3)
+`
+
+type MarkEmailVerifiedParams struct {
+	Now   *int64 `json:"now"`
+	ID    int64  `json:"id"`
+	Email string `json:"email"`
+}
+
+// Only while the address is still the one the code was sent to.
+func (q *Queries) MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markEmailVerified, arg.Now, arg.ID, arg.Email)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const rehashUserPassword = `-- name: RehashUserPassword :exec
@@ -304,6 +387,45 @@ func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) er
 	return err
 }
 
+const setUserDisplayName = `-- name: SetUserDisplayName :exec
+UPDATE users SET display_name = ?1, updated_at = ?2 WHERE id = ?3
+`
+
+type SetUserDisplayNameParams struct {
+	DisplayName string `json:"display_name"`
+	Now         int64  `json:"now"`
+	ID          int64  `json:"id"`
+}
+
+func (q *Queries) SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) error {
+	_, err := q.db.ExecContext(ctx, setUserDisplayName, arg.DisplayName, arg.Now, arg.ID)
+	return err
+}
+
+const setUserEmail = `-- name: SetUserEmail :exec
+UPDATE users
+SET email = ?1, email_verified_at = ?2, updated_at = ?3
+WHERE id = ?4
+`
+
+type SetUserEmailParams struct {
+	Email      string `json:"email"`
+	VerifiedAt *int64 `json:"verified_at"`
+	Now        int64  `json:"now"`
+	ID         int64  `json:"id"`
+}
+
+// Admin edit: sets the address and its verification (NULL = unverified).
+func (q *Queries) SetUserEmail(ctx context.Context, arg SetUserEmailParams) error {
+	_, err := q.db.ExecContext(ctx, setUserEmail,
+		arg.Email,
+		arg.VerifiedAt,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
 const setUserPassword = `-- name: SetUserPassword :exec
 UPDATE users
 SET password_hash = ?1, password_changed_at = ?2, updated_at = ?2
@@ -325,14 +447,15 @@ func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams
 const updateUserProfile = `-- name: UpdateUserProfile :exec
 
 UPDATE users
-SET username = ?1, email = ?2, display_name = ?3,
+SET email_verified_at = CASE WHEN lower(email) = lower(?1) THEN email_verified_at ELSE NULL END,
+    username = ?2, email = ?1, display_name = ?3,
     updated_at = ?4
 WHERE id = ?5
 `
 
 type UpdateUserProfileParams struct {
-	Username    string `json:"username"`
 	Email       string `json:"email"`
+	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 	Now         int64  `json:"now"`
 	ID          int64  `json:"id"`
@@ -340,10 +463,12 @@ type UpdateUserProfileParams struct {
 
 // ---------------------------------------------------------------- Phase 7:
 // self-service profile (Settings).
+// A changed address (case-insensitively) is no longer verified. MariaDB
+// evaluates SET left to right, so email_verified_at comes before email.
 func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error {
 	_, err := q.db.ExecContext(ctx, updateUserProfile,
-		arg.Username,
 		arg.Email,
+		arg.Username,
 		arg.DisplayName,
 		arg.Now,
 		arg.ID,

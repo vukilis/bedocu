@@ -25,18 +25,26 @@ type RoleRefResponse struct {
 // AdminUserResponse is one user in the admin panel.
 // Keep in sync with AdminUser in frontend/src/lib/api/types.ts.
 type AdminUserResponse struct {
-	ID           int64             `json:"id"`
-	Username     string            `json:"username"`
-	Email        string            `json:"email"`
-	DisplayName  string            `json:"display_name"`
-	Roles        []RoleRefResponse `json:"roles"`
-	IsAdmin      bool              `json:"is_admin"`
-	Disabled     bool              `json:"disabled"`
-	DisabledAt   *int64            `json:"disabled_at"`
-	CreatedAt    int64             `json:"created_at"`
-	LastSeenAt   *int64            `json:"last_seen_at"` // null = no live session
-	SessionCount int64             `json:"session_count"`
-	ProjectCount int64             `json:"project_count"`
+	ID            int64             `json:"id"`
+	Username      string            `json:"username"`
+	Email         string            `json:"email"`
+	EmailVerified bool              `json:"email_verified"`
+	DisplayName   string            `json:"display_name"`
+	Roles         []RoleRefResponse `json:"roles"`
+	IsAdmin       bool              `json:"is_admin"`
+	Disabled      bool              `json:"disabled"`
+	DisabledAt    *int64            `json:"disabled_at"`
+	CreatedAt     int64             `json:"created_at"`
+	LastSeenAt    *int64            `json:"last_seen_at"` // null = no live session
+	SessionCount  int64             `json:"session_count"`
+	ProjectCount  int64             `json:"project_count"`
+}
+
+// AdminUpdateUserRequest is the body of PATCH /admin/users/{id}; absent =
+// keep. An email set here counts as verified; "" removes it.
+type AdminUpdateUserRequest struct {
+	Email       *string `json:"email"`
+	DisplayName *string `json:"display_name"`
 }
 
 // AdminCreateUserRequest is the body of POST /admin/users.
@@ -58,7 +66,7 @@ func adminUserResponse(u users.User) AdminUserResponse {
 		lastSeen = &u.LastSeenAt
 	}
 	return AdminUserResponse{
-		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName, Roles: roles,
+		ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerifiedAt != nil, DisplayName: u.DisplayName, Roles: roles,
 		IsAdmin: u.IsAdmin(), Disabled: u.DisabledAt != nil, DisabledAt: u.DisabledAt, CreatedAt: u.CreatedAt,
 		LastSeenAt: lastSeen, SessionCount: u.SessionCount, ProjectCount: u.ProjectCount,
 	}
@@ -70,6 +78,7 @@ func registerAdminRoutes(api *http.ServeMux, d Deps) {
 	h("GET /api/v1/admin/users", handleAdminListUsers(d))
 	h("POST /api/v1/admin/users", handleAdminCreateUser(d))
 	h("GET /api/v1/admin/users/{id}", handleAdminGetUser(d))
+	h("PATCH /api/v1/admin/users/{id}", handleAdminUpdateUser(d))
 	h("PUT /api/v1/admin/users/{id}/roles", handleAdminSetUserRoles(d))
 	h("POST /api/v1/admin/users/{id}/disable", handleAdminSetDisabled(d, true))
 	h("POST /api/v1/admin/users/{id}/enable", handleAdminSetDisabled(d, false))
@@ -103,6 +112,8 @@ func writeAdminError(w http.ResponseWriter, r *http.Request, d Deps, what string
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 	case errors.Is(err, users.ErrUsernameTaken):
 		WriteError(w, http.StatusConflict, CodeUsernameTaken, "this username is already taken")
+	case errors.Is(err, users.ErrEmailTaken):
+		WriteError(w, http.StatusConflict, CodeEmailTaken, "another account already uses this email")
 	case errors.Is(err, users.ErrLastAdmin):
 		WriteError(w, http.StatusConflict, CodeLastAdmin, "at least one active admin must remain: make another user admin first")
 	case errors.Is(err, users.ErrSelf):
@@ -193,6 +204,43 @@ func handleAdminCreateUser(d Deps) http.HandlerFunc {
 		}
 		logAdmin(d, r, "user_create", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
 		writeAdminUser(w, http.StatusCreated, u)
+	}
+}
+
+// PATCH /api/v1/admin/users/{id} {"email", "display_name"}
+func handleAdminUpdateUser(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var req AdminUpdateUserRequest
+		if !decodeJSON(w, r, 8<<10, &req) {
+			return
+		}
+		before, err := d.Users.Get(r.Context(), id)
+		if err != nil {
+			writeAdminError(w, r, d, "update user", err)
+			return
+		}
+		u, changed, err := d.Users.AdminUpdate(r.Context(), id, users.AdminUpdateInput{Email: req.Email, DisplayName: req.DisplayName})
+		if err != nil {
+			writeAdminError(w, r, d, "update user", err)
+			return
+		}
+		if len(changed) > 0 {
+			meta := map[string]any{"username": u.Username, "changed": changed}
+			for _, f := range changed {
+				switch f {
+				case "email":
+					meta["old_email"], meta["new_email"] = before.Email, u.Email
+				case "display_name":
+					meta["old_display_name"], meta["new_display_name"] = before.DisplayName, u.DisplayName
+				}
+			}
+			logAdmin(d, r, "user_update", "user", u.ID, meta)
+		}
+		writeAdminUser(w, http.StatusOK, u)
 	}
 }
 

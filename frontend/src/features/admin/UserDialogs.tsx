@@ -18,7 +18,9 @@ import {
   useCreateUser,
   useResetUserPassword,
   useSetUserRoles,
+  useUpdateUser,
 } from "@/lib/api/admin";
+import { isApiError } from "@/lib/api/client";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { AdminUser } from "@/lib/api/types";
 import { generatePassword } from "./password";
@@ -261,6 +263,97 @@ function EditRolesForm({ user, onDone }: { user: AdminUser; onDone: () => void }
       <DialogFooter>
         <Button type="submit" disabled={setRoles.isPending}>
           {setRoles.isPending ? "Saving…" : "Save"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+export function EditUserDialog({ user, open, onOpenChange }: DialogProps & { user: AdminUser }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {open && <EditUserForm user={user} onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditUserForm({ user, onDone }: { user: AdminUser; onDone: () => void }) {
+  const id = useId();
+  const [email, setEmail] = useState(user.email);
+  const [displayName, setDisplayName] = useState(user.display_name);
+  const update = useUpdateUser();
+  // An admin-set email counts as verified, so saving an unverified address
+  // unchanged verifies it (e.g. addresses kept from before v5.0.0).
+  const emailChanged = email.trim() !== user.email || (email.trim() !== "" && !user.email_verified);
+  const nameChanged = displayName.trim() !== user.display_name;
+  const emailTaken = isApiError(update.error) && update.error.code === "email_taken";
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        update.mutate(
+          {
+            id: user.id,
+            // Only what changed (or an unverified email, to verify it).
+            ...(emailChanged && { email: email.trim() }),
+            ...(nameChanged && { display_name: displayName.trim() }),
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Updated ${user.username}`);
+              onDone();
+            },
+          },
+        );
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Edit {user.username}</DialogTitle>
+        <DialogDescription>
+          An email you set here counts as verified, so it can sign in with a code or link. Leave it
+          empty to remove it.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-e`}>Email</Label>
+        <Input
+          id={`${id}-e`}
+          type="email"
+          value={email}
+          maxLength={254}
+          autoFocus
+          autoComplete="off"
+          aria-invalid={emailTaken || undefined}
+          aria-describedby={emailTaken ? `${id}-e-err` : undefined}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (emailTaken) update.reset();
+          }}
+        />
+        {emailTaken && (
+          <p id={`${id}-e-err`} className="text-destructive text-sm" role="alert">
+            Another account already uses this email.
+          </p>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-d`}>Display name</Label>
+        <Input
+          id={`${id}-d`}
+          value={displayName}
+          maxLength={100}
+          placeholder={user.username}
+          onChange={(e) => setDisplayName(e.target.value)}
+        />
+      </div>
+      {!emailTaken && <FormError error={update.error} fallback="Could not update the user." />}
+      <DialogFooter>
+        <Button type="submit" disabled={(!emailChanged && !nameChanged) || update.isPending}>
+          {update.isPending ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>
     </form>

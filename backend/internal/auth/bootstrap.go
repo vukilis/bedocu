@@ -62,6 +62,12 @@ func Bootstrap(ctx context.Context, d *db.DB, h *Hasher, creds AdminCredentials,
 		if err != nil {
 			return fmt.Errorf("create admin: %w", err)
 		}
+		if u.Email != "" { // set by the operator: counts as verified
+			now := u.CreatedAt
+			if err := q.SetUserEmail(ctx, gen.SetUserEmailParams{Email: u.Email, VerifiedAt: &now, Now: now, ID: u.ID}); err != nil {
+				return fmt.Errorf("verify admin email: %w", err)
+			}
+		}
 		if err := grantRole(ctx, q, u.ID, RoleAdmin); err != nil {
 			return err
 		}

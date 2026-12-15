@@ -36,6 +36,12 @@ services:
     volumes:
       - ./notes:/app/notes
       - ./data:/app/data
+    # Secrets from files instead of .env (Docker secrets): uncomment, create
+    # the files and point the matching *_FILE variable in .env at
+    # /run/secrets/<name>, e.g. BEDOCU_SECRET_KEY_FILE=/run/secrets/bedocu_secret_key.
+    # secrets:
+    #   - bedocu_secret_key
+    #   - smtp_password
     healthcheck:
       test: ["CMD", "/app/bedocu", "healthcheck"]
       interval: 30s
@@ -90,3 +96,10 @@ services:
   #     start_period: 20s
   #     retries: 5
   #   restart: unless-stopped
+
+# Files behind the commented-out `secrets:` of the bedocu service.
+# secrets:
+#   bedocu_secret_key:
+#     file: ./secrets/bedocu_secret_key
+#   smtp_password:
+#     file: ./secrets/smtp_password
