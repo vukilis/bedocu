@@ -26,7 +26,7 @@ type UserResponse struct {
 	// with a code); only a verified email signs in by code or link.
 	EmailVerified bool `json:"email_verified"`
 	// HasPassword: the account has a password. Accounts created by email
-	// code or Google start without one; setting the first one needs no
+	// code or an SSO provider start without one; setting the first one needs no
 	// current password.
 	HasPassword bool     `json:"has_password"`
 	DisplayName string   `json:"display_name"`
@@ -82,7 +82,6 @@ func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
 	registerAuthMethodRoutes(root, d)
 	registerEmailAuthRoutes(root, api, d)
 	registerSignupRoutes(root, d)
-	registerGoogleRoutes(root, d)
 	registerSSORoutes(root, d)
 	registerIdentityRoutes(api, d)
 	registerPasskeyRoutes(root, api, d)

@@ -108,7 +108,7 @@
               root = ./backend;
               fileset = lib.fileset.difference ./backend (lib.fileset.maybeMissing ./backend/internal/web/dist);
             };
-            vendorHash = "sha256-wkfgnShN2WLK0B2F8Y8v0nedSiQC6VQdyxsUQk97whE=";
+            vendorHash = "sha256-Lwbu+yMc4MQfm6ml+u2q4HGdKrePo0asVutkVSmrTms=";
             subPackages = [ "cmd/bedocu" ];
             env.CGO_ENABLED = 0;
             ldflags = [

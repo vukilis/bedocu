@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/auth";
 import { useBranding } from "@/lib/api/branding";
 
-// Where a Google or SSO sign-in (or link) ends: the backend redirects here with
+// Where an SSO sign-in (or link) ends: the backend redirects here with
 // ?status=ok|error&error=<code>&popup=1&redirect=<path>. In the popup the page
 // tells the login page over BroadcastChannel (COOP severs window.opener) and
 // tries to close itself; in a full-page flow it goes on to the target.

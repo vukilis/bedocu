@@ -3,11 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/vukilis/bedocu/internal/config"
@@ -150,95 +147,5 @@ func TestSetFirstPassword(t *testing.T) {
 	// From now on the current password is required.
 	if rec := e.do(http.MethodPut, "/api/v1/me/password", `{"new_password":"another-password-2"}`, cookie); rec.Code != http.StatusBadRequest {
 		t.Errorf("change without current = %d, want 400", rec.Code)
-	}
-}
-
-// fakeMX answers MX lookups from a map and counts them.
-type fakeMX struct {
-	mu    sync.Mutex
-	hosts map[string][]string
-	calls map[string]int
-}
-
-func (f *fakeMX) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls[name]++
-	hosts, ok := f.hosts[name]
-	if !ok {
-		return nil, errors.New("no such host")
-	}
-	out := make([]*net.MX, len(hosts))
-	for i, h := range hosts {
-		out[i] = &net.MX{Host: h, Pref: uint16(i)}
-	}
-	return out, nil
-}
-
-func TestIsGoogleMX(t *testing.T) {
-	for host, want := range map[string]bool{
-		"aspmx.l.google.com.":        true,
-		"ALT1.ASPMX.L.GOOGLE.COM.":   true,
-		"gmail-smtp-in.l.google.com": true,
-		"mx.googlemail.com.":         true,
-		"google.com.evil.example.":   false,
-		"notgoogle.com.":             false,
-		"mx.example.com.":            false,
-	} {
-		if got := isGoogleMX(host); got != want {
-			t.Errorf("isGoogleMX(%q) = %v, want %v", host, got, want)
-		}
-	}
-}
-
-func TestEmailStart(t *testing.T) {
-	op := newFakeOIDC(t)
-	mx := &fakeMX{calls: map[string]int{}, hosts: map[string][]string{
-		"corp.example":  {"aspmx.l.google.com.", "alt1.aspmx.l.google.com."},
-		"other.example": {"mx.other.example."},
-	}}
-	newEnv := func(t *testing.T, methods ...string) *mailEnv {
-		return newMailEnvWith(t, func(c *config.Config, d *Deps) {
-			c.Auth.Methods = methods
-			d.Google = op.provider(t)
-			d.MX = mx
-		})
-	}
-	start := func(t *testing.T, e *mailEnv, email string) (int, string) {
-		t.Helper()
-		rec := e.do(http.MethodPost, "/api/v1/auth/email/start", `{"email":"`+email+`"}`)
-		var res EmailStartResponse
-		_ = json.Unmarshal(rec.Body.Bytes(), &res)
-		return rec.Code, res.Next
-	}
-
-	all := newEnv(t, config.MethodPassword, config.MethodEmailCode, config.MethodGoogle)
-	for _, tc := range []struct {
-		email, want string
-		code        int
-	}{
-		{"someone@gmail.com", "google", http.StatusOK},
-		{"someone@GoogleMail.com", "google", http.StatusOK},
-		{"boss@corp.example", "google", http.StatusOK},
-		{"x@other.example", "code", http.StatusOK},
-		{"x@failing.example", "code", http.StatusOK},
-		{"no-at-sign", "", http.StatusBadRequest},
-	} {
-		code, next := start(t, all, tc.email)
-		if code != tc.code || next != tc.want {
-			t.Errorf("%s: = %d %q, want %d %q", tc.email, code, next, tc.code, tc.want)
-		}
-	}
-	// Cached per domain.
-	start(t, all, "other@corp.example")
-	if n := mx.calls["corp.example"]; n != 1 {
-		t.Errorf("corp.example looked up %d times, want 1", n)
-	}
-
-	if _, next := start(t, newEnv(t, config.MethodPassword, config.MethodEmailCode), "a@gmail.com"); next != "code" {
-		t.Errorf("without google: %q, want code", next)
-	}
-	if _, next := start(t, newEnv(t, config.MethodPassword), "a@gmail.com"); next != "none" {
-		t.Errorf("password only: %q, want none", next)
 	}
 }

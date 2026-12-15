@@ -55,7 +55,7 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, email, display_name, password_hash, created_at, updated_at, password_changed_at)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?5, ?5)
-RETURNING id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at
+RETURNING id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at
 `
 
 type CreateUserParams struct {
@@ -87,6 +87,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
+		&i.LastLoginAt,
 	)
 	return i, err
 }
@@ -175,7 +176,7 @@ func (q *Queries) FirstAdminIDExcept(ctx context.Context, excludeID int64) (int6
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at FROM users WHERE id = ?
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -193,12 +194,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
+		&i.LastLoginAt,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at FROM users WHERE username = ?
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at FROM users WHERE username = ?
 `
 
 // username is COLLATE NOCASE, so the lookup is case-insensitive.
@@ -217,12 +219,13 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
+		&i.LastLoginAt,
 	)
 	return i, err
 }
 
 const getUserByVerifiedEmail = `-- name: GetUserByVerifiedEmail :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at FROM users
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at FROM users
 WHERE email <> '' AND lower(email) = lower(?1) AND email_verified_at IS NOT NULL
 `
 
@@ -241,6 +244,7 @@ func (q *Queries) GetUserByVerifiedEmail(ctx context.Context, email string) (Use
 		&i.UpdatedAt,
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
+		&i.LastLoginAt,
 	)
 	return i, err
 }
@@ -266,7 +270,7 @@ SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disable
        CAST(COALESCE((SELECT group_concat(r.id || char(30) || r.name, char(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = u.id), '') AS TEXT) AS roles,
-       CAST(COALESCE((SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id), 0) AS INTEGER) AS last_seen_at,
+       CAST(COALESCE(u.last_login_at, 0) AS INTEGER) AS last_login_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count,
        (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count
 FROM users u
@@ -291,7 +295,7 @@ type ListUsersAdminRow struct {
 	DisabledAt      *int64 `json:"disabled_at"`
 	CreatedAt       int64  `json:"created_at"`
 	Roles           string `json:"roles"`
-	LastSeenAt      int64  `json:"last_seen_at"`
+	LastLoginAt     int64  `json:"last_login_at"`
 	SessionCount    int64  `json:"session_count"`
 	ProjectCount    int64  `json:"project_count"`
 }
@@ -319,7 +323,7 @@ func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) 
 			&i.DisabledAt,
 			&i.CreatedAt,
 			&i.Roles,
-			&i.LastSeenAt,
+			&i.LastLoginAt,
 			&i.SessionCount,
 			&i.ProjectCount,
 		); err != nil {
@@ -423,6 +427,21 @@ func (q *Queries) SetUserEmail(ctx context.Context, arg SetUserEmailParams) erro
 		arg.Now,
 		arg.ID,
 	)
+	return err
+}
+
+const setUserLastLogin = `-- name: SetUserLastLogin :exec
+UPDATE users SET last_login_at = ?1 WHERE id = ?2
+`
+
+type SetUserLastLoginParams struct {
+	Now *int64 `json:"now"`
+	ID  int64  `json:"id"`
+}
+
+// Last sign-in time, set with every new session (kept after logout).
+func (q *Queries) SetUserLastLogin(ctx context.Context, arg SetUserLastLoginParams) error {
+	_, err := q.db.ExecContext(ctx, setUserLastLogin, arg.Now, arg.ID)
 	return err
 }
 

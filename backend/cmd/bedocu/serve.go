@@ -28,7 +28,6 @@ import (
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
-	"github.com/vukilis/bedocu/internal/sso"
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/web"
 )
@@ -168,10 +167,17 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 
 	ssoSvc, err := ssoproviders.New(ssoproviders.Config{
 		DB: database, SecretKey: cfg.Auth.SecretKey, BaseURL: cfg.Server.BaseURL, Logger: logger,
+		Env: cfg.Auth.SSO,
 	})
 	if err != nil {
 		return fmt.Errorf("sso providers: %w", err)
 	}
+	// Env SSO providers (BEDOCU_SSO_PROVIDERS) into auth_providers; a name
+	// clash stops startup. Failed OpenID discoveries retry in the background.
+	if err := ssoSvc.Sync(ctx); err != nil {
+		return fmt.Errorf("sso providers: %w", err)
+	}
+	bg.Go(func() { ssoSvc.RunDiscovery(bgCtx, ssoproviders.DiscoveryRetryInterval) })
 
 	router := httpapi.NewRouter(httpapi.Deps{
 		Logger: logger,
@@ -194,7 +200,6 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Emojis:      emojisSvc,
 		Branding:    brandingSvc,
 		Mail:        mailer,
-		Google:      newGoogleProvider(cfg, logger),
 		SSO:         ssoSvc,
 		Passkeys:    newPasskeys(cfg, database, logger),
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
@@ -208,19 +213,6 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	}
 	serveErr := serveUntilDone(ctx, srv, ln, logger)
 	return errors.Join(serveErr, runShutdownHooks(ctx, hooks, logger))
-}
-
-// newGoogleProvider is the Google sign-in provider when the google method is
-// on (nil otherwise). Discovery happens on first use, never here.
-func newGoogleProvider(cfg *config.Config, logger *slog.Logger) *sso.Provider {
-	if !cfg.Auth.MethodEnabled(config.MethodGoogle) {
-		return nil
-	}
-	return sso.New(sso.Config{
-		Name: config.MethodGoogle, Issuer: sso.GoogleIssuer,
-		ClientID: cfg.Auth.Google.ClientID, ClientSecret: cfg.Auth.Google.ClientSecret,
-		RedirectURL: cfg.Server.BaseURL + "/api/v1/auth/google/callback", Logger: logger,
-	})
 }
 
 // newPasskeys is the passkey service (nil when the base URL can't serve as

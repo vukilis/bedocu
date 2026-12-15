@@ -3,17 +3,17 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/sso"
 	"github.com/vukilis/bedocu/internal/ssoproviders"
+	"github.com/vukilis/bedocu/internal/ssotemplates"
 )
 
 // SSO providers added in the GUI (decided 2026-12-13, v5.0.0, Memos-style):
-// OAuth 2.0 authorization code with PKCE and state, like Google, but the
-// identity comes from the userinfo endpoint. Admins manage the providers in
+// OAuth 2.0 authorization code with PKCE and state; the identity comes from
+// the userinfo endpoint. Admins manage the providers in
 // Admin → Authentication (/api/v1/admin/auth/providers).
 
 const (
@@ -28,7 +28,7 @@ func registerSSORoutes(root *http.ServeMux, d Deps) {
 	if d.SSO == nil {
 		return
 	}
-	lim := newIPLimiter(googleStartsPerIP, time.Minute)
+	lim := newIPLimiter(extStartsPerIP, time.Minute)
 	root.Handle("GET /api/v1/auth/sso/{id}/start", rateLimited(d, lim, d.Auth.LoadSession(handleSSOStart(d))))
 	root.Handle("GET /api/v1/auth/sso/{id}/callback", rateLimited(d, lim, d.Auth.LoadSession(handleSSOCallback(d))))
 }
@@ -41,27 +41,31 @@ func ssoExt(p ssoproviders.Provider) extProvider {
 	}
 }
 
-func ssoPathID(r *http.Request) int64 {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+// ssoPathID is the provider of /api/v1/auth/sso/{id}/...: a numeric id or
+// the key of an env provider (0 = none).
+func ssoPathID(r *http.Request, d Deps) int64 {
+	id, ok := d.SSO.Resolve(r.Context(), r.PathValue("id"))
+	if !ok {
 		return 0
 	}
 	return id
 }
 
-// GET /api/v1/auth/sso/{id}/start?redirect=&popup=1[&link=1]
+// GET /api/v1/auth/sso/{id}/start?redirect=&popup=1[&link=1][&login_hint=]
+// (login_hint and prompt=select_account only for template google)
 func handleSSOStart(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		popup, redirect := q.Get("popup") == "1", safeRedirect(q.Get("redirect"))
-		_, prov, ok := d.SSO.Usable(r.Context(), ssoPathID(r))
+		id := ssoPathID(r, d)
+		_, prov, ok := d.SSO.Usable(r.Context(), id)
 		if !ok {
 			loginDone(w, r, ssoUnavailable, popup, redirect)
 			return
 		}
 		flow := extFlow{
-			Popup: popup, Redirect: redirect, Verifier: sso.NewVerifier(), Provider: ssoPathID(r),
-			Expires: d.Auth.Now().Add(googleStateTTL).UnixMilli(),
+			Popup: popup, Redirect: redirect, Verifier: sso.NewVerifier(), Provider: id,
+			Expires: d.Auth.Now().Add(extStateTTL).UnixMilli(),
 		}
 		if q.Get("link") == "1" {
 			u := auth.UserFromContext(r.Context())
@@ -76,14 +80,14 @@ func handleSSOStart(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "sso state", err)
 			return
 		}
-		startRedirect(w, r, d, ssoStateCookie, ssoCookiePath, flow, prov.AuthURL(flow.State, flow.Verifier))
+		startRedirect(w, r, d, ssoStateCookie, ssoCookiePath, flow, prov.AuthURL(flow.State, flow.Verifier, q.Get("login_hint")))
 	}
 }
 
 // GET /api/v1/auth/sso/{id}/callback?state=&code=
 func handleSSOCallback(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id := ssoPathID(r)
+		id := ssoPathID(r, d)
 		flow, ok := readFlow(r, d, ssoStateCookie)
 		setFlowCookie(w, d, ssoStateCookie, ssoCookiePath, "", -1) // single use
 		p, prov, usable := d.SSO.Usable(r.Context(), id)
@@ -134,16 +138,60 @@ type AdminAuthProvider struct {
 	Enabled            bool   `json:"enabled"`
 	Position           int64  `json:"position"`
 	RedirectURL        string `json:"redirect_url"`
-	Status             string `json:"status"` // ok | off | error
-	Error              string `json:"error,omitempty"`
-	CreatedAt          int64  `json:"created_at"`
-	UpdatedAt          int64  `json:"updated_at"`
+	Source             string `json:"source"`  // gui | env
+	EnvKey             string `json:"env_key"` // BEDOCU_SSO_PROVIDERS key ("" for gui)
+	// Managed: an env provider still listed in BEDOCU_SSO_PROVIDERS
+	// (read-only except enabled: other PATCH fields and DELETE answer
+	// 409 provider_managed_by_env).
+	Managed   bool   `json:"managed"`
+	Status    string `json:"status"` // ok | off | error
+	Error     string `json:"error,omitempty"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
 // AdminAuthProvidersResponse is GET /api/v1/admin/auth/providers.
 type AdminAuthProvidersResponse struct {
 	Items               []AdminAuthProvider `json:"items"`
 	SecretKeyConfigured bool                `json:"secret_key_configured"`
+	Templates           []SSOTemplate       `json:"templates"`
+}
+
+// SSOTemplate is a provider template (internal/ssotemplates) the GUI form
+// prefills from. Keep in sync with frontend/src/lib/api/types.ts.
+type SSOTemplate struct {
+	ID     string            `json:"id"`
+	Label  string            `json:"label"`
+	Hint   string            `json:"hint"`
+	Values SSOTemplateValues `json:"values"`
+}
+
+// SSOTemplateValues are a template's endpoints, scopes and field mapping.
+type SSOTemplateValues struct {
+	AuthURL            string `json:"auth_url"`
+	TokenURL           string `json:"token_url"`
+	UserinfoURL        string `json:"userinfo_url"`
+	Scopes             string `json:"scopes"`
+	FieldSubject       string `json:"field_subject"`
+	FieldUsername      string `json:"field_username"`
+	FieldEmail         string `json:"field_email"`
+	FieldDisplayName   string `json:"field_display_name"`
+	FieldEmailVerified string `json:"field_email_verified"`
+	TrustEmail         bool   `json:"trust_email"`
+}
+
+func ssoTemplates() []SSOTemplate {
+	all := ssotemplates.All()
+	out := make([]SSOTemplate, len(all))
+	for i, t := range all {
+		v := t.Values
+		out[i] = SSOTemplate{ID: t.ID, Label: t.Label, Hint: t.Hint, Values: SSOTemplateValues{
+			AuthURL: v.AuthURL, TokenURL: v.TokenURL, UserinfoURL: v.UserinfoURL, Scopes: v.Scopes,
+			FieldSubject: v.FieldSubject, FieldUsername: v.FieldUsername, FieldEmail: v.FieldEmail,
+			FieldDisplayName: v.FieldDisplayName, FieldEmailVerified: v.FieldEmailVerified, TrustEmail: v.TrustEmail,
+		}}
+	}
+	return out
 }
 
 // providerRequest is the POST/PATCH body; absent = keep (create: default),
@@ -184,7 +232,8 @@ func adminProvider(p ssoproviders.Provider) AdminAuthProvider {
 		FieldSubject: p.FieldSubject, FieldUsername: p.FieldUsername, FieldEmail: p.FieldEmail,
 		FieldDisplayName: p.FieldDisplayName, FieldEmailVerified: p.FieldEmailVerified,
 		TrustEmail: p.TrustEmail, Enabled: p.Enabled, Position: p.Position,
-		RedirectURL: p.RedirectURL, Status: p.Status, Error: p.Error,
+		RedirectURL: p.RedirectURL, Source: p.Source(), EnvKey: p.EnvKey, Managed: p.Managed,
+		Status: p.Status, Error: p.Error,
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
@@ -212,6 +261,8 @@ func writeProviderError(w http.ResponseWriter, r *http.Request, d Deps, err erro
 		WriteError(w, http.StatusConflict, CodeProviderNameTaken, "another provider has this name")
 	case errors.Is(err, ssoproviders.ErrDiscovery):
 		WriteError(w, http.StatusBadGateway, CodeDiscoveryFailed, err.Error())
+	case errors.Is(err, ssoproviders.ErrManagedByEnv):
+		WriteError(w, http.StatusConflict, CodeProviderManagedByEnv, "this provider is declared in BEDOCU_SSO_PROVIDERS; only enabled can change here, the rest in .env")
 	case errors.Is(err, ssoproviders.ErrSecretKeyMissing):
 		WriteError(w, http.StatusConflict, CodeSecretKeyMissing, "set BEDOCU_SECRET_KEY to store client secrets")
 	default:
@@ -227,7 +278,7 @@ func handleListProviders(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "list sso providers", err)
 			return
 		}
-		res := AdminAuthProvidersResponse{Items: make([]AdminAuthProvider, len(list)), SecretKeyConfigured: d.SSO.KeyConfigured()}
+		res := AdminAuthProvidersResponse{Items: make([]AdminAuthProvider, len(list)), SecretKeyConfigured: d.SSO.KeyConfigured(), Templates: ssoTemplates()}
 		for i, p := range list {
 			res.Items[i] = adminProvider(p)
 		}

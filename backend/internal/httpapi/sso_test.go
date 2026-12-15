@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -132,7 +133,13 @@ type ssoEnv struct {
 // newSSOEnv: password + GUI providers; key "" = no BEDOCU_SECRET_KEY.
 func newSSOEnv(t *testing.T, key string, edit func(*config.Config)) *ssoEnv {
 	t.Helper()
-	op := newFakeOAuth2(t)
+	return newSSOEnvWithOP(t, newFakeOAuth2(t), key, edit)
+}
+
+// newSSOEnvWithOP is newSSOEnv with a given fake provider (env providers
+// pointing at it are configured in edit).
+func newSSOEnvWithOP(t *testing.T, op *fakeOAuth2, key string, edit func(*config.Config)) *ssoEnv {
+	t.Helper()
 	env := &ssoEnv{op: op}
 	e := newMailEnvWith(t, func(c *config.Config, d *Deps) {
 		c.Auth.Methods = []string{config.MethodPassword}
@@ -141,9 +148,12 @@ func newSSOEnv(t *testing.T, key string, edit func(*config.Config)) *ssoEnv {
 		}
 		svc, err := ssoproviders.New(ssoproviders.Config{
 			DB: d.DB, SecretKey: key, BaseURL: "https://docs.example.com", Logger: slog.New(slog.DiscardHandler),
-			HTTPClient: op.srv.Client(), GitHubEmailsURL: op.srv.URL + "/emails",
+			HTTPClient: op.srv.Client(), GitHubEmailsURL: op.srv.URL + "/emails", Env: c.Auth.SSO,
 		})
 		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Sync(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		d.SSO = svc
@@ -186,9 +196,16 @@ func (s *ssoEnv) create(t *testing.T, body string) AdminAuthProvider {
 }
 
 // flow runs /start, the provider and /callback of provider id.
-func (s *ssoEnv) flow(t *testing.T, id int64, query string, u oauthUser, opts ...reqOpt) googleResult {
+func (s *ssoEnv) flow(t *testing.T, id int64, query string, u oauthUser, opts ...reqOpt) flowResult {
 	t.Helper()
-	rec := s.do(http.MethodGet, fmt.Sprintf("/api/v1/auth/sso/%d/start?%s", id, query), "", opts...)
+	return s.flowRef(t, strconv.FormatInt(id, 10), query, u, opts...)
+}
+
+// flowRef is flow with the provider named in the path as given (a numeric
+// id or an env key).
+func (s *ssoEnv) flowRef(t *testing.T, ref, query string, u oauthUser, opts ...reqOpt) flowResult {
+	t.Helper()
+	rec := s.do(http.MethodGet, fmt.Sprintf("/api/v1/auth/sso/%s/start?%s", ref, query), "", opts...)
 	if rec.Code != http.StatusFound {
 		return doneResult(t, rec)
 	}
@@ -202,9 +219,29 @@ func (s *ssoEnv) flow(t *testing.T, id int64, query string, u oauthUser, opts ..
 		t.Fatalf("state cookie = %+v", fc)
 	}
 	state, code := s.op.issue(t, rec.Header().Get("Location"), u)
-	cb := s.do(http.MethodGet, fmt.Sprintf("/api/v1/auth/sso/%d/callback?state=%s&code=%s", id, url.QueryEscape(state), code), "",
+	cb := s.do(http.MethodGet, fmt.Sprintf("/api/v1/auth/sso/%s/callback?state=%s&code=%s", ref, url.QueryEscape(state), code), "",
 		append(opts, func(r *http.Request) { r.AddCookie(&http.Cookie{Name: fc.Name, Value: fc.Value}) })...)
 	return doneResult(t, cb)
+}
+
+// flowResult is where an external sign-in flow ended.
+type flowResult struct {
+	status, err, popup, redirect string
+	session                      string
+}
+
+// doneResult reads the /login/done redirect of an answer.
+func doneResult(t *testing.T, rec *httptest.ResponseRecorder) flowResult {
+	t.Helper()
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("answer = %d %s", rec.Code, rec.Body)
+	}
+	loc, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil || loc.Path != "/login/done" {
+		t.Fatalf("redirect to %q", rec.Header().Get("Location"))
+	}
+	q := loc.Query()
+	return flowResult{status: q.Get("status"), err: q.Get("error"), popup: q.Get("popup"), redirect: q.Get("redirect"), session: newSession(rec)}
 }
 
 func (s *ssoEnv) identityUser(t *testing.T, id int64, sub string) (int64, bool) {
@@ -488,7 +525,7 @@ func TestSSOSignIn(t *testing.T) {
 		{"sign-up off", nil, oauthUser{info: map[string]any{"id": 9, "email": "nobody@example.org"}}, ssoNoAccount},
 		{"unverified email", func(c *config.Config) { c.Auth.Signup = true }, oauthUser{info: map[string]any{"id": 9, "email": "x@example.org", "email_verified": false}}, ssoEmailUnverified},
 		{"domain not allowed", func(c *config.Config) {
-			c.Auth.AutoCreate = true
+			c.Auth.Signup = true
 			c.Auth.AllowedDomains = []string{"corp.example"}
 		}, oauthUser{info: map[string]any{"id": 9, "email": "x@example.org"}}, ssoDomainNotAllowed},
 	} {
@@ -583,9 +620,9 @@ func TestSSOMethodsAndUnlink(t *testing.T) {
 		c.Auth.Signup = true
 		cfg = c
 	})
-	// Only Google (not configured) after the admin signed in: the GUI
-	// provider is the only usable method.
-	cfg.Auth.Methods = []string{config.MethodGoogle}
+	// No env method after the admin signed in: the GUI provider is the
+	// only usable method.
+	cfg.Auth.Methods = []string{}
 	methods := func() AuthMethodsResponse {
 		var res AuthMethodsResponse
 		_ = json.Unmarshal(s.do(http.MethodGet, "/api/v1/auth/methods", "").Body.Bytes(), &res)
@@ -637,5 +674,109 @@ func TestSSOMethodsAndUnlink(t *testing.T) {
 	}
 	if m := methods(); len(m.Methods) != 0 {
 		t.Errorf("methods after delete = %+v", m)
+	}
+}
+
+func TestSSOStartGoogleParams(t *testing.T) {
+	s := newSSOEnv(t, ssoTestKey, nil)
+	g := s.create(t, s.providerBody("Google", "google", nil))
+	gh := s.create(t, s.providerBody("GitHub", "github", nil))
+	authURL := func(t *testing.T, id int64, query string) url.Values {
+		t.Helper()
+		rec := s.do(http.MethodGet, fmt.Sprintf("/api/v1/auth/sso/%d/start?%s", id, query), "")
+		if rec.Code != http.StatusFound {
+			t.Fatalf("start = %d %s", rec.Code, rec.Body)
+		}
+		loc, err := url.Parse(rec.Header().Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loc.Query()
+	}
+	q := authURL(t, g.ID, "popup=1&login_hint=%20jane.doe%40gmail.com%20")
+	if q.Get("login_hint") != "jane.doe@gmail.com" || q.Get("prompt") != "select_account" {
+		t.Errorf("google auth URL = %v", q)
+	}
+	q = authURL(t, g.ID, "")
+	if q.Has("login_hint") || q.Get("prompt") != "select_account" {
+		t.Errorf("google without hint = %v", q)
+	}
+	q = authURL(t, g.ID, "login_hint="+strings.Repeat("a", 330)+"%40gmail.com")
+	if q.Has("login_hint") {
+		t.Errorf("over-long hint kept: %v", q)
+	}
+	q = authURL(t, gh.ID, "login_hint=jane%40example.com")
+	if q.Has("login_hint") || q.Has("prompt") {
+		t.Errorf("github auth URL = %v", q)
+	}
+}
+
+func TestSSOUnsafeRedirect(t *testing.T) {
+	s := newSSOEnv(t, ssoTestKey, nil)
+	p := s.create(t, s.providerBody("GitHub", "github", nil))
+	// Unknown provider: answered at once, with the unsafe redirect dropped.
+	res := doneResult(t, s.do(http.MethodGet, "/api/v1/auth/sso/999/start?redirect=%2F%2Fevil.example%2F&popup=1", ""))
+	if res.err != ssoUnavailable || res.redirect != "" || res.popup != "1" {
+		t.Errorf("unknown provider = %+v", res)
+	}
+	// A forged callback without the flow cookie.
+	res = doneResult(t, s.do(http.MethodGet, fmt.Sprintf("/api/v1/auth/sso/%d/callback?state=x&code=y", p.ID), ""))
+	if res.err != ssoStateMismatch {
+		t.Errorf("callback without cookie = %+v", res)
+	}
+}
+
+// Identities of the removed built-in google method (decided 2026-12-15) are
+// listed and can be unlinked, but are no way in.
+func TestLegacyGoogleIdentity(t *testing.T) {
+	var cfg *config.Config
+	s := newSSOEnv(t, ssoTestKey, func(c *config.Config) {
+		c.Auth.Signup = true
+		cfg = c
+	})
+	p := s.create(t, s.providerBody("GitHub", "github", nil))
+	u := githubUser(7, "solo", "")
+	u.emails = []map[string]any{{"email": "solo@example.org", "primary": true, "verified": true}}
+	res := s.flow(t, p.ID, "", u)
+	if res.status != "ok" {
+		t.Fatalf("sign-up = %+v", res)
+	}
+	sess := withCookie(res.session)
+	me := s.me(t, res.session)
+	if err := s.svc.LinkIdentity(context.Background(), me.ID, "google", "g-solo", "solo@gmail.com"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Auth.Methods = []string{} // no password: the GUI provider is the only way in
+	var ids IdentitiesResponse
+	if rec := s.do(http.MethodGet, "/api/v1/me/identities", "", sess); json.Unmarshal(rec.Body.Bytes(), &ids) != nil || len(ids.Items) != 2 {
+		t.Fatalf("identities = %d %s", rec.Code, rec.Body)
+	}
+	var ssoID, googleID int64
+	for _, it := range ids.Items {
+		switch it.Provider {
+		case "google":
+			googleID = it.ID
+		case ssoproviders.Key(p.ID):
+			ssoID = it.ID
+		}
+	}
+	if ssoID == 0 || googleID == 0 {
+		t.Fatalf("identities = %+v", ids)
+	}
+	// The google identity doesn't count, so the SSO one is the only way in.
+	if rec := s.do(http.MethodDelete, fmt.Sprintf("/api/v1/me/identities/%d", ssoID), "", sess); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), CodeLastSignInMethod) {
+		t.Errorf("unlink the only working identity = %d %s", rec.Code, rec.Body)
+	}
+	del := fmt.Sprintf("/api/v1/me/identities/%d", googleID)
+	if rec := s.do(http.MethodDelete, del, "", sess); rec.Code != http.StatusNoContent {
+		t.Errorf("unlink google = %d %s", rec.Code, rec.Body)
+	}
+	if rec := s.do(http.MethodDelete, del, "", sess); rec.Code != http.StatusNotFound {
+		t.Errorf("unlink again = %d", rec.Code)
+	}
+	// Another user's identity is not found.
+	if rec := s.do(http.MethodDelete, fmt.Sprintf("/api/v1/me/identities/%d", ssoID), "", s.admin); rec.Code != http.StatusNotFound {
+		t.Errorf("unlink another user's = %d", rec.Code)
 	}
 }

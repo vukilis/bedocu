@@ -1,7 +1,7 @@
-// "Continue with email" on the login page (decided 2026-12-13): one field,
-// then the server picks Google, a 6-digit code (which may also create the
-// account when sign-up is open) or nothing; a magic link stays a secondary
-// action.
+// "Continue with email" on the login page (decided 2026-12-13, revised
+// 2026-12-15): one field, then a 6-digit code (which may also create the
+// account when sign-up is open); a magic link stays a secondary action. SSO
+// providers (Google included) have their own buttons.
 // Cold route: icons and primitives by subpath only (see login-layout.tsx).
 import ArrowLeftIcon from "lucide-react/icons/arrow-left";
 import ArrowRightIcon from "lucide-react/icons/arrow-right";
@@ -15,13 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   normalizeCode,
-  useEmailStart,
   useRequestEmailCode,
   useRequestMagicLink,
   useVerifyEmailCode,
 } from "@/lib/api/auth";
 import { FormAlert } from "./login-layout";
-import { EMAIL_NOT_USABLE, signInErrorMessage } from "./sign-in-errors";
+import { signInErrorMessage } from "./sign-in-errors";
 
 type Step = { kind: "email" } | { kind: "code"; email: string } | { kind: "link"; email: string };
 
@@ -31,7 +30,6 @@ const inputIcon =
 export function EmailSignIn({
   code,
   link,
-  google,
   primary,
   onSignedIn,
 }: {
@@ -39,29 +37,20 @@ export function EmailSignIn({
   code: boolean;
   /** magic_link is enabled. */
   link: boolean;
-  /** google is enabled: "Continue" may hand the address to the Google sign-in. */
-  google: ((loginHint: string) => void) | null;
   /** No password form above: the buttons are the main action and the field takes focus. */
   primary: boolean;
   onSignedIn: () => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "email" });
   const [email, setEmail] = useState("");
-  const [notUsable, setNotUsable] = useState(false);
-  const emailStart = useEmailStart();
   const requestCode = useRequestEmailCode();
   const requestLink = useRequestMagicLink();
-  const requestError = emailStart.error ?? requestCode.error ?? requestLink.error;
-  const pending = emailStart.isPending || requestCode.isPending || requestLink.isPending;
-  // "Continue" asks the server which way this address goes; with only magic
-  // links there is nothing to ask, the link is the one action.
-  const canContinue = code || google !== null;
+  const requestError = requestCode.error ?? requestLink.error;
+  const pending = requestCode.isPending || requestLink.isPending;
 
   const reset = () => {
-    emailStart.reset();
     requestCode.reset();
     requestLink.reset();
-    setNotUsable(false);
   };
 
   function send(kind: "code" | "link", address: string) {
@@ -71,25 +60,13 @@ export function EmailSignIn({
     else requestLink.mutate(address, { onSuccess });
   }
 
-  function proceed(address: string) {
-    reset();
-    emailStart.mutate(address, {
-      onSuccess: ({ next }) => {
-        if (next === "google" && google) google(address);
-        else if (next === "code" && code) send("code", address);
-        else setNotUsable(true);
-      },
-    });
-  }
-
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     // The clicked button says what to do; Enter in the field takes the first.
     const submitter = (e.nativeEvent as SubmitEvent).submitter;
     const action = submitter instanceof HTMLButtonElement ? submitter.value : "";
     const address = email.trim();
-    if (action === "link" || !canContinue) send("link", address);
-    else proceed(address);
+    send(action === "link" || !code ? "link" : "code", address);
   }
 
   const back = () => {
@@ -138,18 +115,14 @@ export function EmailSignIn({
             required
             autoFocus={primary}
             value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              setNotUsable(false);
-            }}
+            onChange={(e) => setEmail(e.target.value)}
             className="h-11 pl-9"
           />
         </div>
       </div>
-      {notUsable && <FormAlert>{EMAIL_NOT_USABLE}</FormAlert>}
       {requestError && <FormAlert>{signInErrorMessage(requestError, "request")}</FormAlert>}
       <div className="flex flex-col gap-2">
-        {canContinue && (
+        {code && (
           <Button
             type="submit"
             value="continue"
@@ -158,7 +131,7 @@ export function EmailSignIn({
             className="h-11 w-full"
             disabled={pending}
           >
-            {emailStart.isPending || requestCode.isPending ? (
+            {requestCode.isPending ? (
               <Loader2Icon className="size-4 animate-spin" />
             ) : (
               <MailIcon className="size-4" />
@@ -170,9 +143,9 @@ export function EmailSignIn({
           <Button
             type="submit"
             value="link"
-            size={canContinue ? "sm" : "lg"}
-            variant={canContinue ? "link" : variant}
-            className={canContinue ? "self-center" : "h-11 w-full"}
+            size={code ? "sm" : "lg"}
+            variant={code ? "link" : variant}
+            className={code ? "self-center" : "h-11 w-full"}
             disabled={pending}
           >
             {requestLink.isPending ? (
@@ -180,7 +153,7 @@ export function EmailSignIn({
             ) : (
               <LinkIcon className="size-4" />
             )}
-            {canContinue ? "Email me a link instead" : "Email me a sign-in link"}
+            {code ? "Email me a link instead" : "Email me a sign-in link"}
           </Button>
         )}
       </div>

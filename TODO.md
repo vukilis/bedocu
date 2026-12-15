@@ -23,31 +23,25 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v3.1.0**: MariaDB benchmarks on durable storage, one `GetDocument` less per save.
 - **v4.0.0**: workspace settings (API, admin-only), personal branding (logo, name, description), colour themes and accent colours with a contrast check, start view, recent changes, notification settings, About sponsor links.
 - **v4.1.0**: redesigned login page (brand panel with the built-in logo, name and the fixed app description, password toggle), app version on the login page (`version` in `GET /api/v1/branding`), login keeps your own colour theme after logout; workspace settings removed (breaking, API only).
+- **v5.0.0**: sign-in methods from env (email code, magic link, passkeys, self sign-up), SSO providers from the GUI and `.env` (GitHub, GitLab, Google, OIDC, custom; encrypted secrets), Settings → Security (verified email, linked accounts), Admin → Authentication, last login in Admin → Users.
 
-## v5.0.0 — Track 2: Authentication & access control
+## v5.1.0 — Track 2 continued: groups, ACL & blacklists
 
-- [ ] Decide: email transport for codes and magic links — recommend SMTP from env; without SMTP those methods stay disabled
-- [ ] Decide: unique, verified `users.email` (optional today) and what happens to users without one
-- [ ] Decide: libraries — `go-webauthn` for passkeys, `coreos/go-oidc` + `x/oauth2` for OIDC (new deps, justify in the commit)
-- [ ] Decide: groups next to custom roles — recommend groups hold people, ACL entries point at users or groups, roles stay permission presets
-- [ ] Settings → Authentication (admin): a switch per sign-in method plus provider config
-- [ ] Store provider settings in SQLite, secrets encrypted with a key from env; env can pin/override them
-- [ ] Login page shows only enabled methods; password login can be disabled only while another method works for at least one admin
-- [ ] `internal/mail`: SMTP from env, plain-text + HTML templates, async send queue, dev mode that logs mails
-- [ ] Email one-time code: 6 digits, short TTL, single use, stored hashed, shares the login rate limiter
-- [ ] Magic link: single-use token, same TTL/rate rules, bound to the requesting browser or a confirm step
-- [ ] Passkeys (WebAuthn): Settings → Security lists them (add, rename, delete); passkey login on the login page
-- [ ] OIDC provider: issuer URL, client ID/secret, scopes, claim → username/email mapping, optional user auto-create and group mapping
-- [ ] Google and GitHub OAuth presets on top of the OIDC/OAuth code
-- [ ] Account linking: link/unlink external identities; never auto-link by an unverified email
-- [ ] Audit every sign-in (`auth/login` with `method` in meta) and every provider change
-- [ ] Migration `groups`, `group_members`; Admin → Groups: create, rename, delete, add/remove members
-- [ ] ACL entries per user and per group on a project or collection (view/read/write + manage), following the v2.4.0 inheritance rules
-- [ ] `rbac` resolves user + group + role entries in one SQL fragment; extend the permission test matrix
-- [ ] Side panel Permissions tab edits user and group entries
-- [ ] Sign-up blacklist: blocked email domains/addresses and IPs for every self-sign-up path (OIDC auto-create, invites)
-- [ ] Content blacklist: blocked words/patterns in documents and comments; action reject or flag for an admin
-- [ ] Admin → Blacklist page; audit-log blocked attempts
+Follow-up to v5.0.0 (decided 2026-12-15); see AGENTS.md → v5.0.0 decisions (Groups).
+
+**Groups & ACL**
+
+- [ ] Migration `groups`, `group_members` (per engine); Admin → Groups: create, rename, delete, add/remove members; audit area `admin`
+- [ ] ACL entries per user and per group on a project or collection (view/read/write + manage), following the v2.4.0 inheritance rules (a collection entry counts only while the same subject has a project entry)
+- [ ] `rbac` resolves user + group + role entries in the one `lvl` / `any_lvl` SQL fragment (all three engines, `searchSQL` too); extend the permission test matrix
+- [ ] Side panel Permissions tab edits user and group entries next to role bindings
+- [ ] SSO group mapping: a provider's `groups` field → bedocu groups, optional admin group
+
+**Blacklists**
+
+- [ ] Sign-up blacklist (Admin → Blacklist): blocked email domains/addresses, usernames and IPs for every self-sign-up path (`/signup`, email-code sign-up, first SSO sign-in)
+- [ ] Content blacklist: blocked words/patterns (plain or regex, checked in Go) in document titles and content; action reject (`422 content_blocked`) or flag (notification to admins, list in Admin → Blacklist)
+- [ ] Audit-log blocked attempts (`admin` area for list changes, `auth`/`document` for blocks)
 
 ## v6.0.0 — Track 5: Live collaboration
 
@@ -91,6 +85,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 ### Release & deploy checks
 
 - [ ] `docker compose build` with BuildKit/buildx (cache mounts); so far checked only with the classic builder
+- [ ] `nix build` fails in the frontend derivation (ENOENT scandir 'dist' in the bedocu:dist plugin); `vendorHash` was computed with `go mod vendor` + `nix hash path`, verify with a full build
 - [ ] First release run of `.github/workflows/docker.yml`: add `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets, push a `v*` tag, make the GHCR package public, `docker pull` from both registries on amd64 and arm64
 - [ ] `docker compose` with the `data/` bind mount: `data/avatars/` is created at startup (checked only with the binary)
 - [ ] Test `MaxMindGeo` against a real GeoLite2-City `.mmdb`
@@ -98,9 +93,14 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 ### Owed browser checks
 
 - [ ] Login flow: login → redirect back, logout, expired session → `/login?redirect=…`, error messages
+- [ ] v5 auth: email code + magic link (other-browser confirm), `/signup`, Continue with email + Google popup/redirect, Settings → Security (methods, email verify, password, linked accounts), Admin → Users edit, Admin → Authentication (passkeys, conditional UI and OIDC Discover were checked 2026-12-14 in headless Chromium)
 - [ ] Sidebar: "shared" icon on role-granted projects and the empty state of a new user
 - [ ] Editor attachments: image at caret, PDF appended at end, mixed selection, failed (too large) upload leaves no stray line
 - [ ] Collection rename/delete from the row menu, breadcrumb popovers, editor header (LocationPicker) on md screens
+
+### Authentication
+
+- [ ] GitHub SSO template: restrict sign-in to allowed organizations (`read:org`)
 
 ### Performance
 
@@ -129,7 +129,6 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 
 ### Users, attachments, archive, sharing
 
-- [ ] Admin: edit a user's email and display name
 - [ ] Show other users' avatars (version history, editor footer) once a "can see this user" rule exists, e.g. shared projects
 - [ ] Attachments page: list documents linking a file (`_attachments/<stored_name>`) and warn before deleting a linked one
 - [ ] Archive: "Empty archive" / bulk permanent delete per project

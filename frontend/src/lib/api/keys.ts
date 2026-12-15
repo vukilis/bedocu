@@ -22,7 +22,7 @@ export const queryKeys = {
   /** GET /documents/{id}/versions/{vid}. */
   version: (docId: number, versionId: number) =>
     ["documents", docId, "versions", versionId] as const,
-  /** GET /me/identities (linked Google and SSO accounts). */
+  /** GET /me/identities (linked SSO accounts). */
   myIdentities: ["myIdentities"] as const,
   /** GET /me/passkeys. */
   myPasskeys: ["myPasskeys"] as const,

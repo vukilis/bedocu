@@ -78,7 +78,7 @@ type User struct {
 	Roles           []RoleRef // sorted by name
 	DisabledAt      *int64
 	CreatedAt       int64
-	LastSeenAt      int64 // 0 = no live session
+	LastLoginAt     int64 // 0 = never signed in
 	SessionCount    int64
 	ProjectCount    int64 // owned projects
 }
@@ -142,7 +142,7 @@ func (s *Service) PasswordMinLength() int { return s.minPw }
 func toUser(r gen.ListUsersAdminRow) User {
 	u := User{
 		ID: r.ID, Username: r.Username, Email: r.Email, EmailVerifiedAt: r.EmailVerifiedAt, DisplayName: r.DisplayName,
-		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt,
+		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastLoginAt: r.LastLoginAt,
 		SessionCount: r.SessionCount, ProjectCount: r.ProjectCount, Roles: []RoleRef{},
 	}
 	if r.Roles != "" {

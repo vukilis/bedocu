@@ -27,6 +27,10 @@ WHERE id = sqlc.arg(id);
 -- Transparent upgrade of the hash parameters on login; not a password change.
 UPDATE users SET password_hash = sqlc.arg(password_hash) WHERE id = sqlc.arg(id);
 
+-- name: SetUserLastLogin :exec
+-- Last sign-in time, set with every new session (kept after logout).
+UPDATE users SET last_login_at = sqlc.arg(now) WHERE id = sqlc.arg(id);
+
 -- name: EnableUser :exec
 UPDATE users SET disabled_at = NULL, updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id) AND disabled_at IS NOT NULL;
 
@@ -41,7 +45,7 @@ SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disable
        CAST(COALESCE((SELECT string_agg(r.id::text || chr(30) || r.name, chr(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                       WHERE ur.user_id = u.id), '') AS TEXT) AS roles,
-       CAST(COALESCE((SELECT MAX(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id), 0) AS BIGINT) AS last_seen_at,
+       CAST(COALESCE(u.last_login_at, 0) AS BIGINT) AS last_login_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count,
        (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count
 FROM users u

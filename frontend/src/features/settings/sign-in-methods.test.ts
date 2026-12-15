@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  GOOGLE_LINK_URL,
   identityLabel,
   linkableProviders,
   methodState,
@@ -45,18 +44,6 @@ describe("methodState", () => {
     expect(methodState("magic_link", verified).state).toBe("Ready · links go to a@example.com");
   });
 
-  it("google is linked or offers a link", () => {
-    expect(methodState("google", verified, [{ provider: "google", email: "a@gmail.com" }])).toEqual(
-      { label: "Google", state: "Linked · a@gmail.com", tone: "ready" },
-    );
-    expect(methodState("google", verified, [{ provider: "sso:3", email: "x" }])).toEqual({
-      label: "Google",
-      state: "Not linked",
-      tone: "action",
-      action: { label: "Link Google", href: GOOGLE_LINK_URL },
-    });
-  });
-
   it("sso providers are linked or offer a link", () => {
     expect(
       methodState("sso:4", verified, [{ provider: "sso:4", email: "a@x.io" }], "Acme"),
@@ -85,18 +72,10 @@ describe("methodState", () => {
     expect(methodState("passkey", none).action).toBeUndefined();
   });
 
-  it.each(["unknown", "sso:x"])("%s is not available yet", (id) => {
+  it.each(["unknown", "sso:x", "google"])("%s is not available yet", (id) => {
     const s = methodState(id, verified);
     expect(s.tone).toBe("unavailable");
     expect(s.action).toBeUndefined();
-  });
-});
-
-describe("GOOGLE_LINK_URL", () => {
-  it("links and comes back to the Security tab", () => {
-    expect(GOOGLE_LINK_URL).toBe(
-      "/api/v1/auth/google/start?redirect=%2Fsettings%3Ftab%3Dsecurity&link=1",
-    );
   });
 });
 
@@ -120,20 +99,20 @@ describe("ssoLinkUrl", () => {
 describe("linkableProviders", () => {
   const methods = [
     { id: "password", label: "Password" },
-    { id: "google", label: "Google" },
+    { id: "sso:3", label: "Google", template: "google" },
     { id: "sso:1", label: "GitLab", template: "gitlab" },
     { id: "sso:2", label: "Acme" },
   ];
 
   it("lists the external methods not linked yet", () => {
     expect(linkableProviders(methods, [{ provider: "sso:1", email: "" }])).toEqual([
-      { id: "google", label: "Google", template: "google", href: GOOGLE_LINK_URL },
+      { id: "sso:3", label: "Google", template: "google", href: ssoLinkUrl(3) },
       { id: "sso:2", label: "Acme", template: "custom", href: ssoLinkUrl(2) },
     ]);
   });
 
   it("is empty when everything is linked", () => {
-    const all = ["google", "sso:1", "sso:2"].map((provider) => ({ provider, email: "" }));
+    const all = ["sso:3", "sso:1", "sso:2"].map((provider) => ({ provider, email: "" }));
     expect(linkableProviders(methods, all)).toEqual([]);
   });
 });

@@ -13,36 +13,37 @@ const createAuthProvider = `-- name: CreateAuthProvider :one
 INSERT INTO auth_providers (
     name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes,
     field_subject, field_username, field_email, field_display_name, field_email_verified,
-    trust_email, enabled, position, created_by, created_at, updated_at
+    trust_email, enabled, position, created_by, env_key, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8,
     ?9, ?10, ?11,
     ?12, ?13,
-    ?14, ?15, ?16, ?17, ?18, ?18
+    ?14, ?15, ?16, ?17, ?18, ?19, ?19
 )
-RETURNING id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at
+RETURNING id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key
 `
 
 type CreateAuthProviderParams struct {
-	Name               string `json:"name"`
-	Template           string `json:"template"`
-	ClientID           string `json:"client_id"`
-	ClientSecret       string `json:"client_secret"`
-	AuthUrl            string `json:"auth_url"`
-	TokenUrl           string `json:"token_url"`
-	UserinfoUrl        string `json:"userinfo_url"`
-	Scopes             string `json:"scopes"`
-	FieldSubject       string `json:"field_subject"`
-	FieldUsername      string `json:"field_username"`
-	FieldEmail         string `json:"field_email"`
-	FieldDisplayName   string `json:"field_display_name"`
-	FieldEmailVerified string `json:"field_email_verified"`
-	TrustEmail         bool   `json:"trust_email"`
-	Enabled            bool   `json:"enabled"`
-	Position           int64  `json:"position"`
-	CreatedBy          *int64 `json:"created_by"`
-	Now                int64  `json:"now"`
+	Name               string  `json:"name"`
+	Template           string  `json:"template"`
+	ClientID           string  `json:"client_id"`
+	ClientSecret       string  `json:"client_secret"`
+	AuthUrl            string  `json:"auth_url"`
+	TokenUrl           string  `json:"token_url"`
+	UserinfoUrl        string  `json:"userinfo_url"`
+	Scopes             string  `json:"scopes"`
+	FieldSubject       string  `json:"field_subject"`
+	FieldUsername      string  `json:"field_username"`
+	FieldEmail         string  `json:"field_email"`
+	FieldDisplayName   string  `json:"field_display_name"`
+	FieldEmailVerified string  `json:"field_email_verified"`
+	TrustEmail         bool    `json:"trust_email"`
+	Enabled            bool    `json:"enabled"`
+	Position           int64   `json:"position"`
+	CreatedBy          *int64  `json:"created_by"`
+	EnvKey             *string `json:"env_key"`
+	Now                int64   `json:"now"`
 }
 
 func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProviderParams) (AuthProvider, error) {
@@ -64,6 +65,7 @@ func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProvider
 		arg.Enabled,
 		arg.Position,
 		arg.CreatedBy,
+		arg.EnvKey,
 		arg.Now,
 	)
 	var i AuthProvider
@@ -88,6 +90,7 @@ func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProvider
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EnvKey,
 	)
 	return i, err
 }
@@ -118,7 +121,7 @@ func (q *Queries) DeleteUserIdentitiesByProvider(ctx context.Context, provider s
 }
 
 const getAuthProvider = `-- name: GetAuthProvider :one
-SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at FROM auth_providers WHERE id = ?1
+SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key FROM auth_providers WHERE id = ?1
 `
 
 func (q *Queries) GetAuthProvider(ctx context.Context, id int64) (AuthProvider, error) {
@@ -145,13 +148,14 @@ func (q *Queries) GetAuthProvider(ctx context.Context, id int64) (AuthProvider, 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EnvKey,
 	)
 	return i, err
 }
 
 const listAuthProviders = `-- name: ListAuthProviders :many
 
-SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at FROM auth_providers ORDER BY position, id
+SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key FROM auth_providers ORDER BY position, id
 `
 
 // SSO providers added in the GUI (v5.0.0, migration auth_providers).
@@ -187,6 +191,7 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]AuthProvider, error)
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EnvKey,
 		); err != nil {
 			return nil, err
 		}

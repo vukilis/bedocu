@@ -35,10 +35,12 @@ func foldName(s string) string {
 // are spelled in another case: bedocuMaxUploadMb, BedocuMaxUploadMB or
 // bedocu-max-upload-mb all stand for BEDOCU_MAX_UPLOAD_MB. The exact name
 // wins over another spelling; among other spellings, the first in environ.
-// Unknown names are ignored.
+// Unknown names are ignored, except BEDOCU_SSO_<K>_* (per-provider
+// variables), which are passed through under their exact name.
 func EnvLookup(environ []string) LookupFunc {
 	known := make(map[string]string, len(envVars)+1) // folded → canonical
 	known[foldName(envConfigPath)] = envConfigPath
+	known[foldName(EnvSSOProviders)] = EnvSSOProviders
 	for _, ev := range envVars {
 		known[foldName(ev.name)] = ev.name
 	}
@@ -51,6 +53,10 @@ func EnvLookup(environ []string) LookupFunc {
 		}
 		canon, ok := known[foldName(k)]
 		if !ok {
+			// BEDOCU_SSO_<K>_* names are dynamic: exact spelling only.
+			if strings.HasPrefix(k, envSSOPrefix) {
+				vals[k], exact[k] = v, true
+			}
 			continue
 		}
 		if k == canon {

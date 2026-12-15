@@ -1,10 +1,10 @@
-import { googleStartUrl, ssoProviderId, ssoStartUrl } from "@/lib/api/auth";
+import { ssoProviderId, ssoStartUrl } from "@/lib/api/auth";
 import { authMethodLabel } from "@/lib/auth-methods";
 
 /** Where a method row's action leads: the Email, Password or Passkeys card. */
 export type MethodTarget = "email" | "password" | "passkeys";
 
-/** A row's next step: jump to a card, or leave the page (Link Google). */
+/** A row's next step: jump to a card, or leave the page (Link <provider>). */
 export type MethodAction =
   | { label: string; target: MethodTarget }
   | { label: string; href: string };
@@ -33,10 +33,7 @@ export interface MethodUser {
 /** Where Settings sends a link: back to the Security tab. */
 const LINK_REDIRECT = "/settings?tab=security";
 
-/** Linking Google from Settings: a full-page flow that comes back to this tab. */
-export const GOOGLE_LINK_URL = googleStartUrl({ link: true, redirect: LINK_REDIRECT });
-
-/** Linking an SSO provider from Settings (full page, like Google). */
+/** Linking an SSO provider from Settings: a full-page flow that comes back to this tab. */
 export function ssoLinkUrl(id: number): string {
   return ssoStartUrl(id, { link: true, redirect: LINK_REDIRECT });
 }
@@ -107,16 +104,6 @@ export function methodState(
         action: { label: "Add an email", target: "email" },
       };
     }
-    case "google": {
-      const linked = identities.find((i) => i.provider === "google");
-      if (linked) return linkedState(label, linked);
-      return {
-        label,
-        state: "Not linked",
-        tone: "action",
-        action: { label: "Link Google", href: GOOGLE_LINK_URL },
-      };
-    }
     case "passkey": {
       if (user.passkeys === undefined) return { label, state: "Checking…", tone: "unavailable" };
       if (user.passkeys > 0) {
@@ -139,23 +126,26 @@ export function methodState(
   }
 }
 
-/** "Google", "SSO" (a GUI provider) for a linked identity's provider. */
+/**
+ * "SSO" for an `sso:<id>` provider, "Google" for a legacy built-in Google
+ * identity, else the capitalised id.
+ */
 export function providerLabel(provider: string): string {
   const name = authMethodLabel(provider);
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-/** A provider the account can still link: Google or an SSO provider. */
+/** An SSO provider the account can still link. */
 export interface LinkableProvider {
   id: string;
   label: string;
-  /** Icon: an SSO template, or "google". */
+  /** Icon: the provider's SSO template. */
   template: string;
   href: string;
 }
 
 /**
- * The offered methods that link an external account (google, sso:*) and that
+ * The offered methods that link an external account (sso:*) and that
  * this account has not linked yet, in the login page's order.
  */
 export function linkableProviders(
@@ -165,10 +155,6 @@ export function linkableProviders(
   const out: LinkableProvider[] = [];
   for (const m of methods) {
     if (identities.some((i) => i.provider === m.id)) continue;
-    if (m.id === "google") {
-      out.push({ id: m.id, label: "Google", template: "google", href: GOOGLE_LINK_URL });
-      continue;
-    }
     const ssoId = ssoProviderId(m.id);
     if (ssoId !== null) {
       out.push({

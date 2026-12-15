@@ -11,7 +11,7 @@ import (
 )
 
 // Linked identities (v5.0.0, table user_identities): an external account
-// (Google or a GUI SSO provider) that signs a user in.
+// (an SSO provider) that signs a user in.
 
 var (
 	// ErrIdentityTaken: the external account is linked to another user.

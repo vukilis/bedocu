@@ -35,7 +35,7 @@ type AdminUserResponse struct {
 	Disabled      bool              `json:"disabled"`
 	DisabledAt    *int64            `json:"disabled_at"`
 	CreatedAt     int64             `json:"created_at"`
-	LastSeenAt    *int64            `json:"last_seen_at"` // null = no live session
+	LastLoginAt   *int64            `json:"last_login_at"` // null = never signed in
 	SessionCount  int64             `json:"session_count"`
 	ProjectCount  int64             `json:"project_count"`
 }
@@ -61,14 +61,14 @@ func adminUserResponse(u users.User) AdminUserResponse {
 	for i, r := range u.Roles {
 		roles[i] = RoleRefResponse{ID: r.ID, Name: r.Name}
 	}
-	var lastSeen *int64
-	if u.LastSeenAt > 0 {
-		lastSeen = &u.LastSeenAt
+	var lastLogin *int64
+	if u.LastLoginAt > 0 {
+		lastLogin = &u.LastLoginAt
 	}
 	return AdminUserResponse{
 		ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerifiedAt != nil, DisplayName: u.DisplayName, Roles: roles,
 		IsAdmin: u.IsAdmin(), Disabled: u.DisabledAt != nil, DisabledAt: u.DisabledAt, CreatedAt: u.CreatedAt,
-		LastSeenAt: lastSeen, SessionCount: u.SessionCount, ProjectCount: u.ProjectCount,
+		LastLoginAt: lastLogin, SessionCount: u.SessionCount, ProjectCount: u.ProjectCount,
 	}
 }
 

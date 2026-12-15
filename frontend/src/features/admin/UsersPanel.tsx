@@ -98,7 +98,7 @@ export function UsersPanel() {
                 <TableHead>User</TableHead>
                 <TableHead>Roles</TableHead>
                 <TableHead className="hidden sm:table-cell">Status</TableHead>
-                <TableHead className="hidden md:table-cell">Last active</TableHead>
+                <TableHead className="hidden md:table-cell">Last login</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Projects</TableHead>
                 <TableHead className="w-10">
                   <span className="sr-only">Actions</span>
@@ -158,7 +158,7 @@ export function UsersPanel() {
                     )}
                   </TableCell>
                   <TableCell className="hidden text-muted-foreground md:table-cell">
-                    {u.last_seen_at ? formatDateTime(u.last_seen_at, prefs) : "—"}
+                    {u.last_login_at ? formatDateTime(u.last_login_at, prefs) : "Never"}
                   </TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">
                     {u.project_count}

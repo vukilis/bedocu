@@ -534,16 +534,16 @@ func TestPasskeyLastSignInMethod(t *testing.T) {
 }
 
 func TestPasskeyIdentityUnlinkCountsPasskeys(t *testing.T) {
-	p := newPasskeyEnv(t, config.MethodPasskey, config.MethodGoogle)
+	p := newPasskeyEnv(t, config.MethodPasskey)
 	ctx := context.Background()
 	u, err := p.us.CreateFromEmail(ctx, users.EmailSignupInput{Email: "eve@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.svc.LinkIdentity(ctx, u.ID, "google", "g-eve", "eve@gmail.com"); err != nil {
+	if err := p.svc.LinkIdentity(ctx, u.ID, "sso:999", "g-eve", "eve@gmail.com"); err != nil {
 		t.Fatal(err)
 	}
-	res, err := p.svc.SignIn(ctx, u.ID, config.MethodGoogle, p.svc.ClientIP(httptest.NewRequest(http.MethodGet, "/", nil)), "test")
+	res, err := p.svc.SignIn(ctx, u.ID, config.MethodPasskey, p.svc.ClientIP(httptest.NewRequest(http.MethodGet, "/", nil)), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,8 +551,7 @@ func TestPasskeyIdentityUnlinkCountsPasskeys(t *testing.T) {
 	if rec := p.register(t, res.Token, newSoftKey(t), ""); rec.Code != http.StatusCreated {
 		t.Fatalf("register = %d %s", rec.Code, rec.Body)
 	}
-	// Google is not available here (no provider), so the identity never
-	// counted; the passkey is a way in, so unlinking is allowed.
+	// The identity's provider is not available here, so it never counted; the passkey is a way in, so unlinking is allowed.
 	var ids IdentitiesResponse
 	_ = json.Unmarshal(p.do(http.MethodGet, "/api/v1/me/identities", "", s).Body.Bytes(), &ids)
 	if len(ids.Items) != 1 {

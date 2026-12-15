@@ -233,8 +233,8 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	if _, err := e.svc.IssueLink(context.Background(), e.ids["alice"], "alice@example.com", auth.BrowserHash("browser"), 15*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	// A linked Google identity and a pending email sign-up code.
-	if err := e.svc.LinkIdentity(context.Background(), e.ids["alice"], "google", "google-sub-1", "alice@gmail.com"); err != nil {
+	// A linked SSO identity and a pending email sign-up code.
+	if err := e.svc.LinkIdentity(context.Background(), e.ids["alice"], "sso:1", "sso-sub-1", "alice@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.IssueSignupCode(context.Background(), "newcomer@example.com", 10*time.Minute); err != nil {

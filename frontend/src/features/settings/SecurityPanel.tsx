@@ -86,7 +86,7 @@ function jumpTo(target: MethodTarget) {
 export function SecurityPanel() {
   const user = useMe().data;
   const qc = useQueryClient();
-  // A failed Link Google comes back here through /login/done (read once).
+  // A failed SSO link comes back here through /login/done (read once).
   const [linkError] = useState(takeLinkError);
   // Coming back from a link: the identities changed behind the cache's back.
   useEffect(() => {
@@ -156,7 +156,7 @@ function MethodRow({ state }: { state: MethodState }) {
       </div>
       {action &&
         ("href" in action ? (
-          // A full-page flow (Google, SSO), back to this tab through /login/done.
+          // A full-page flow (SSO), back to this tab through /login/done.
           <Button asChild variant="outline" size="sm">
             <a href={action.href} onClick={() => rememberAuthProvider(state.label)}>
               {action.label}
@@ -671,7 +671,7 @@ function PasskeyRow({
   );
 }
 
-/** Linked accounts (Google, SSO providers) that sign in to this account. */
+/** Linked accounts (SSO providers) that sign in to this account. */
 function LinkedAccountsCard({ linkError }: { linkError: string }) {
   const identities = useMyIdentities();
   const methods = useQuery(authMethodsQueryOptions).data?.methods ?? [];

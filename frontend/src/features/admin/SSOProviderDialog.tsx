@@ -1,6 +1,8 @@
 // Add / edit an SSO provider (decided 2026-12-13, Memos-style). Loaded lazily
 // from Admin → Authentication. A new provider starts with a template picker
-// that prefills endpoints, scopes and field mapping.
+// that prefills endpoints, scopes and field mapping; the templates come from
+// the provider list's answer (decided 2026-12-15). Only GUI providers are
+// edited here: env providers are read-only.
 import { CheckIcon } from "lucide-react";
 import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from "react";
 import { toast } from "sonner";
@@ -24,14 +26,13 @@ import {
   useUpdateSSOProvider,
 } from "@/lib/api/admin";
 import { isApiError } from "@/lib/api/client";
-import type { AdminSSOProvider, SSOTemplate } from "@/lib/api/types";
+import type { AdminSSOProvider, SSOTemplate, SSOTemplateInfo } from "@/lib/api/types";
 import { RedirectUrl } from "./redirect-url";
 import {
   applyDiscovery,
   endpointUrlError,
   formBody,
   providerForm,
-  SSO_TEMPLATES,
   type SSOFormErrors,
   type SSOFormValues,
   serverErrorField,
@@ -48,12 +49,15 @@ export default function SSOProviderDialog({
   onOpenChange,
   provider,
   secretKeyConfigured,
+  templates,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** null = add a provider. */
   provider: AdminSSOProvider | null;
   secretKeyConfigured: boolean;
+  /** The server's templates (GET /api/v1/admin/auth/providers). */
+  templates: readonly SSOTemplateInfo[];
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -64,6 +68,7 @@ export default function SSOProviderDialog({
             key={provider?.id ?? "new"}
             provider={provider}
             secretKeyConfigured={secretKeyConfigured}
+            templates={templates}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -75,17 +80,19 @@ export default function SSOProviderDialog({
 function ProviderForm({
   provider,
   secretKeyConfigured,
+  templates,
   onClose,
 }: {
   provider: AdminSSOProvider | null;
   secretKeyConfigured: boolean;
+  templates: readonly SSOTemplateInfo[];
   onClose: () => void;
 }) {
   const id = useId();
   const editing = provider !== null;
   const [step, setStep] = useState<Step>(editing ? "form" : "template");
   const [values, setValues] = useState<SSOFormValues>(() =>
-    provider ? providerForm(provider) : templateForm("github"),
+    provider ? providerForm(provider) : templateForm(templates, templates[0]?.id ?? "github"),
   );
   const [errors, setErrors] = useState<SSOFormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -106,7 +113,7 @@ function ProviderForm({
   };
 
   const pickTemplate = (t: SSOTemplate) => {
-    setValues((v) => switchTemplate(v, t));
+    setValues((v) => switchTemplate(templates, v, t));
     setErrors({});
   };
 
@@ -206,6 +213,7 @@ function ProviderForm({
           </DialogDescription>
         </DialogHeader>
         <TemplatePicker
+          templates={templates}
           value={values.template}
           onChange={pickTemplate}
           onPick={() => setStep("form")}
@@ -222,7 +230,7 @@ function ProviderForm({
     );
   }
 
-  const def = templateDef(values.template);
+  const def = templateDef(templates, values.template);
   const field = (
     key: keyof SSOFormValues,
     label: string,
@@ -255,7 +263,12 @@ function ProviderForm({
       {!editing && (
         <div className="flex flex-col gap-2">
           <span className="font-medium text-sm">Template</span>
-          <TemplatePicker value={values.template} onChange={pickTemplate} compact />
+          <TemplatePicker
+            templates={templates}
+            value={values.template}
+            onChange={pickTemplate}
+            compact
+          />
         </div>
       )}
 
@@ -417,11 +430,13 @@ function ProviderForm({
 }
 
 function TemplatePicker({
+  templates,
   value,
   onChange,
   onPick,
   compact = false,
 }: {
+  templates: readonly SSOTemplateInfo[];
   value: SSOTemplate;
   onChange: (t: SSOTemplate) => void;
   /** Double click / Enter on a card goes on to the form. */
@@ -433,7 +448,7 @@ function TemplatePicker({
       className={compact ? "grid grid-cols-2 gap-2 sm:grid-cols-5" : "grid gap-2 sm:grid-cols-2"}
     >
       <legend className="sr-only">Template</legend>
-      {SSO_TEMPLATES.map((t) => {
+      {templates.map((t) => {
         const checked = t.id === value;
         return (
           <button

@@ -33,16 +33,6 @@ const (
 	emailSendWindow = 15 * time.Minute
 )
 
-// emailStartsPerMin limits "Continue with email" lookups per IP.
-const emailStartsPerMin = 30
-
-// EmailStartResponse is POST /api/v1/auth/email/start: where the login page
-// goes next for the address, decided from its domain only (never the
-// account): google (Google sign-in), code (email code) or none.
-type EmailStartResponse struct {
-	Next string `json:"next"`
-}
-
 // EmailRequest is the body of POST /api/v1/auth/email-code and
 // /api/v1/auth/magic-link.
 type EmailRequest struct {
@@ -79,8 +69,6 @@ func registerEmailAuthRoutes(root, api *http.ServeMux, d Deps) {
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
 	sends := newIPLimiter(emailSendsPerIP, emailSendWindow)
 	limited := func(h http.Handler) http.Handler { return csrf(rateLimited(d, sends, h)) }
-	starts := newIPLimiter(emailStartsPerMin, time.Minute)
-	root.Handle("POST /api/v1/auth/email/start", csrf(rateLimited(d, starts, handleEmailStart(d, newGoogleDomains(d.MX)))))
 	root.Handle("POST /api/v1/auth/email-code", limited(handleRequestEmailCode(d)))
 	root.Handle("POST /api/v1/auth/email-code/verify", csrf(d.Auth.LoadSession(handleVerifyEmailCode(d))))
 	root.Handle("POST /api/v1/auth/magic-link", limited(handleRequestMagicLink(d)))
@@ -147,30 +135,6 @@ func requestTarget(w http.ResponseWriter, r *http.Request, d Deps) (*EmailReques
 	}
 	req.Email = u.Email // mail the stored address, not the typed spelling
 	return &req, u.ID, true
-}
-
-// POST /api/v1/auth/email/start {email}: {next: google|code|none}.
-func handleEmailStart(d Deps, google *googleDomains) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		var req EmailRequest
-		if !decodeJSON(w, r, 4<<10, &req) {
-			return
-		}
-		domain := emailDomain(strings.TrimSpace(req.Email))
-		if domain == "" {
-			WriteError(w, http.StatusBadRequest, CodeBadRequest, "a valid email address is required")
-			return
-		}
-		next := "none"
-		switch {
-		case methodAvailable(d, config.MethodGoogle) && google.isGoogle(r.Context(), domain):
-			next = config.MethodGoogle
-		case methodAvailable(d, config.MethodEmailCode):
-			next = "code"
-		}
-		WriteJSON(w, http.StatusOK, EmailStartResponse{Next: next})
-	}
 }
 
 // validNewEmail reports whether an address is fit for a new account (a
@@ -517,4 +481,13 @@ func handleConfirmEmailVerification(d Deps) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, userResponse(&res))
 	}
+}
+
+// emailDomain is the part after the last '@' ("" when there is none).
+func emailDomain(email string) string {
+	i := strings.LastIndexByte(email, '@')
+	if i <= 0 || i == len(email)-1 {
+		return ""
+	}
+	return strings.ToLower(email[i+1:])
 }

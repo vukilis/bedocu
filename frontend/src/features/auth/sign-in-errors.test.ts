@@ -33,7 +33,7 @@ describe("signInErrorMessage", () => {
 
 describe("externalSignInMessage", () => {
   it.each([
-    ["google_unavailable", "not available"],
+    ["sso_unavailable", "not available"],
     ["state_mismatch", "try again"],
     ["email_unverified", "not verified"],
     ["no_account", "no account"],
@@ -57,7 +57,7 @@ describe("externalSignInMessage", () => {
   });
 
   it("falls back for unknown or missing codes", () => {
-    const fallback = "Could not sign in with Google. Please try again.";
+    const fallback = "Could not sign in with SSO. Please try again.";
     expect(externalSignInMessage("weird")).toBe(fallback);
     expect(externalSignInMessage(undefined)).toBe(fallback);
   });

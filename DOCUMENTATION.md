@@ -14,6 +14,12 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
     - [4. Start](#4-start)
     - [What lives where](#what-lives-where)
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
+  - [Sign-in methods](#sign-in-methods)
+    - [Self sign-up](#self-sign-up)
+    - [Mail](#mail)
+    - [SSO providers (GUI)](#sso-providers-gui)
+    - [SSO providers from `.env`](#sso-providers-from-env)
+    - [Locked out](#locked-out)
   - [Optional features](#optional-features)
   - [Database](#database)
     - [PostgreSQL or MariaDB](#postgresql-or-mariadb)
@@ -182,6 +188,185 @@ The image does not declare a fixed port (no `EXPOSE`): the server listens on
 `BEDOCU_PORT` (default 8080), and `compose.yml` publishes the same port from
 `.env`. With `docker run`, publish the port you set (`-p 9000:9000` for
 `BEDOCU_PORT=9000`).
+
+## Sign-in methods
+
+Which ways of signing in the login page offers is set **only** in `.env` (or
+the `environment:` of the compose service); there is no settings page for it.
+Change `BEDOCU_AUTH_METHODS` and restart:
+
+```sh
+# password,email_code,magic_link,passkey (or none)
+BEDOCU_AUTH_METHODS=password,passkey
+docker compose up -d
+```
+
+| Method | Needs |
+| --- | --- |
+| `password` | nothing (the default) |
+| `email_code` | [mail](#mail); a 6-digit code to the user's verified email |
+| `magic_link` | [mail](#mail); a one-time sign-in link to the user's verified email |
+| `passkey` | `BEDOCU_BASE_URL` on https (or `http://localhost`); users add passkeys in Settings → Security |
+
+Google, GitHub, GitLab and any OpenID Connect provider (Keycloak, Authentik,
+Authelia, Entra ID, …) are not methods but [SSO providers](#sso-providers-gui),
+added in Admin → Authentication or [in `.env`](#sso-providers-from-env); their
+buttons follow the methods on the login page.
+
+A method that is listed but misses a required setting stops startup with a
+message naming the variable. Admin → Authentication shows what is active.
+Secrets can come from files (`*_FILE` variables), e.g. Docker secrets: see the
+commented `secrets:` blocks in `compose.yml`.
+
+### Passkeys
+
+With `passkey` in `BEDOCU_AUTH_METHODS`, users add passkeys (Touch ID, Windows
+Hello, a phone, a security key) in Settings → Security → **Passkeys** and then
+sign in with **Sign in with a passkey** (or by picking one from the browser's
+autofill), without typing a username. Browsers allow passkeys only on a secure
+origin: `BEDOCU_BASE_URL` must be the `https://` address users open (or
+`http://localhost` for testing). Its host name is the passkey's domain, so a
+passkey keeps working only while that host stays the same; an IP address is
+not accepted. `BEDOCU_WEBAUTHN_RP_NAME` (default `bedocu`) is the name the
+browser shows. A passkey counts as a way in: the last one of an account with
+no other method can't be deleted.
+
+### Self sign-up
+
+By default only admins create accounts. With `BEDOCU_AUTH_SIGNUP=true` and
+`password` in `BEDOCU_AUTH_METHODS` the login page links to **Create an
+account**: a visitor picks a username, display name and password, gets the
+`user` role (their own projects only, nothing shared) and is signed in. They
+can add and verify an email in Settings → Security later, which unlocks the
+email methods. Sign-ups are limited to 10 requests per hour per IP and logged
+as `auth/signup`. The same setting lets an email code to a new address
+(`email_code`) and a first sign-in through an SSO provider create an account
+(see [Continue with email](#continue-with-email)). Turn it on only where anyone who can reach the instance may
+have an account.
+
+### Mail
+
+Email codes, magic links and email verification send mail over SMTP:
+
+```sh
+BEDOCU_SMTP_HOST=smtp.example.com
+BEDOCU_SMTP_PORT=587
+BEDOCU_SMTP_USER=docs@example.com
+BEDOCU_SMTP_PASSWORD=...
+BEDOCU_SMTP_FROM=bedocu <docs@example.com>
+BEDOCU_SMTP_TLS=starttls   # tls for port 465, none only on a trusted network
+```
+
+For development, `BEDOCU_MAIL_DEV=true` writes mails to the log instead of
+sending them.
+
+### SSO providers (GUI)
+
+Besides the env-configured methods, admins can add any number of OAuth 2.0
+sign-in providers in **Admin → Authentication → SSO providers**. A template
+(GitHub, GitLab, Google, OpenID Connect, Custom) fills in the endpoints, scopes
+and the userinfo field mapping; you enter a name, the client ID and the client
+secret. With **OpenID Connect**, enter the provider's issuer URL (e.g.
+`https://id.example.com/realms/main`) and press **Discover**: bedocu reads
+`<issuer>/.well-known/openid-configuration` and fills in the authorization,
+token and userinfo URLs (the issuer itself is not stored; sign-in uses the
+userinfo endpoint with the scopes `openid email profile`).
+No `BEDOCU_AUTH_METHODS` entry is needed: an enabled provider appears on the
+login page after the env methods and in Settings → Security → Linked accounts.
+
+Client secrets are stored encrypted, so these providers need a key:
+
+```sh
+BEDOCU_SECRET_KEY=$(openssl rand -base64 48)   # or BEDOCU_SECRET_KEY_FILE; at least 32 characters
+```
+
+Without it the providers are not offered and secrets can't be saved. If the
+key changes, stored secrets no longer decrypt: those providers show an error
+until you re-enter their secret. Register bedocu at the provider with the
+redirect URL shown in the panel,
+`<BEDOCU_BASE_URL>/api/v1/auth/sso/<id>/callback`.
+
+**Accounts:** a first sign-in through a provider creates the user (role
+`user`, no password) only with `BEDOCU_AUTH_SIGNUP=true`, limited to
+`BEDOCU_AUTH_ALLOWED_DOMAINS` when set; otherwise only existing users can use
+it. An external account whose
+verified email equals an account's verified email signs into (and is linked
+to) that account; an account is never linked by an unverified address. An
+email counts as verified only when the provider says so (the mapped
+`email_verified` field) or when the provider is marked as trusting its emails
+(the GitHub template reads the primary verified address from GitHub's API).
+Users link and unlink accounts in Settings → Security.
+
+**Google:** in Google Cloud Console → APIs & Services → Credentials create an
+*OAuth client ID* of type *Web application*, add the redirect URL
+(`<BEDOCU_BASE_URL>/api/v1/auth/sso/<id or key>/callback`) and add a provider
+with the Google template, in the panel or in `.env`:
+
+```sh
+BEDOCU_SSO_PROVIDERS=google
+BEDOCU_SSO_GOOGLE_TEMPLATE=google
+BEDOCU_SSO_GOOGLE_CLIENT_ID=1234-abc.apps.googleusercontent.com
+BEDOCU_SSO_GOOGLE_CLIENT_SECRET=...   # or BEDOCU_SSO_GOOGLE_CLIENT_SECRET_FILE
+```
+
+#### Continue with email
+
+With `email_code` on, the login page has an email field: **Continue with
+email** mails a 6-digit code to any address (Google addresses included; Google
+and the other SSO providers have their own buttons). With
+`BEDOCU_AUTH_SIGNUP=true` a code or an SSO sign-in for a new address creates
+the account; it has no password until the user sets one in Settings →
+Security.
+
+### SSO providers from `.env`
+
+The same providers can be declared in `.env` instead, e.g. when the whole
+setup lives in version control. Both ways can be used together. List the
+providers by a short key (lowercase letters, digits, `_`), then set each one's
+variables with the key in upper case:
+
+```sh
+BEDOCU_SSO_PROVIDERS=gitlab,keycloak
+
+BEDOCU_SSO_GITLAB_TEMPLATE=gitlab
+BEDOCU_SSO_GITLAB_CLIENT_ID=...
+BEDOCU_SSO_GITLAB_CLIENT_SECRET=...          # or _CLIENT_SECRET_FILE
+
+BEDOCU_SSO_KEYCLOAK_TEMPLATE=oidc
+BEDOCU_SSO_KEYCLOAK_NAME=Company login
+BEDOCU_SSO_KEYCLOAK_ISSUER=https://id.example.com/realms/main
+BEDOCU_SSO_KEYCLOAK_CLIENT_ID=bedocu
+BEDOCU_SSO_KEYCLOAK_CLIENT_SECRET_FILE=/run/secrets/keycloak_secret
+```
+
+| Variable (`BEDOCU_SSO_<KEY>_…`) | |
+| --- | --- |
+| `TEMPLATE` | `github`, `gitlab`, `google`, `oidc` or `custom` (required) |
+| `CLIENT_ID`, `CLIENT_SECRET` / `CLIENT_SECRET_FILE` | required |
+| `NAME` | button label; default the template's name (`oidc`/`custom`: the key) |
+| `ISSUER` | `oidc`: endpoints are discovered from it at startup |
+| `AUTH_URL`, `TOKEN_URL`, `USERINFO_URL` | override the template; required for `custom` (and `oidc` without an issuer) |
+| `SCOPES`, `FIELD_SUBJECT`, `FIELD_USERNAME`, `FIELD_EMAIL`, `FIELD_DISPLAY_NAME`, `FIELD_EMAIL_VERIFIED`, `TRUST_EMAIL` | override the template's scopes and userinfo mapping |
+
+The redirect URL to register is `<BEDOCU_BASE_URL>/api/v1/auth/sso/<key>/callback`
+(e.g. `…/auth/sso/gitlab/callback`), known before the first start. These
+providers need no `BEDOCU_SECRET_KEY`: the secret is only kept in memory.
+They are applied at every start and show in Admin → Authentication with a
+"from .env" badge, read-only except the enable switch (which stays as set
+across restarts). A name a GUI provider already uses stops
+startup. Removing a key from `BEDOCU_SSO_PROVIDERS` turns that provider off but
+keeps it (and the accounts linked to it), so adding it back restores them;
+delete it in the panel to remove it for good. An invalid setting stops
+startup with a message naming the variable; a failed OpenID discovery only
+makes that provider unavailable and is retried every minute.
+
+### Locked out
+
+bedocu always starts. When the methods in `BEDOCU_AUTH_METHODS` leave nobody a
+way in (for example `none`, or password turned off before any admin added a
+passkey or linked an account), the login page says that no sign-in method is
+configured. Add `password` back to `BEDOCU_AUTH_METHODS` and restart, or reset
+the admin with [`reset-admin`](#recover-the-admin-account).
 
 ## Optional features
 

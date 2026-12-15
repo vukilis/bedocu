@@ -31,7 +31,9 @@ const (
 	CodeInvalidProvider    = "invalid_provider"    // 400: SSO provider field invalid (message names it)
 	CodeProviderNameTaken  = "provider_name_taken" // 409: another SSO provider has this name
 	CodeSecretKeyMissing   = "secret_key_missing"  // 409: storing an SSO secret without BEDOCU_SECRET_KEY
-	CodeDiscoveryFailed    = "discovery_failed"    // 502: OpenID discovery of an SSO issuer failed
+	// 409: PATCH/DELETE of an SSO provider declared in BEDOCU_SSO_PROVIDERS.
+	CodeProviderManagedByEnv = "provider_managed_by_env"
+	CodeDiscoveryFailed      = "discovery_failed" // 502: OpenID discovery of an SSO issuer failed
 
 	CodePreconditionRequired = "precondition_required" // 428: document save without If-Match
 	CodeProjectNameTaken     = "project_name_taken"    // 409: owner already has a project with this name

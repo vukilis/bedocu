@@ -1,11 +1,10 @@
-// External sign-in from the login page (Google or an SSO provider): a popup
+// External sign-in from the login page (an SSO provider): a popup
 // that reports back over a BroadcastChannel (COOP same-origin severs
 // window.opener), or a full-page redirect when the popup is blocked. No
 // provider script runs on our pages.
 import { useEffect, useRef, useState } from "react";
 import {
   AUTH_CHANNEL,
-  googleStartUrl,
   parseAuthMessage,
   rememberAuthProvider,
   ssoStartUrl,
@@ -19,17 +18,17 @@ export interface ExternalProvider {
   url: (popup: boolean) => string;
 }
 
-/** Google, optionally with the address preselected on its chooser. */
-export function googleProvider(redirect: string, loginHint?: string): ExternalProvider {
-  return {
-    label: "Google",
-    url: (popup) => googleStartUrl({ loginHint, redirect, popup }),
-  };
-}
-
-/** A GUI-configured SSO provider (`sso:<id>`). */
-export function ssoProvider(id: number, label: string, redirect: string): ExternalProvider {
-  return { label, url: (popup) => ssoStartUrl(id, { redirect, popup }) };
+/**
+ * An SSO provider (`sso:<id>`). loginHint preselects the account on the
+ * provider's chooser (template google; others ignore it).
+ */
+export function ssoProvider(
+  id: number,
+  label: string,
+  redirect: string,
+  loginHint?: string,
+): ExternalProvider {
+  return { label, url: (popup) => ssoStartUrl(id, { loginHint, redirect, popup }) };
 }
 
 export interface ExternalSignIn {

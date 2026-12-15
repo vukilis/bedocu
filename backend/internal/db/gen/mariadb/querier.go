@@ -548,6 +548,8 @@ type Querier interface {
 	SetUserDisplayName(ctx context.Context, arg SetUserDisplayNameParams) error
 	// Admin edit: sets the address and its verification (NULL = unverified).
 	SetUserEmail(ctx context.Context, arg SetUserEmailParams) error
+	// Last sign-in time, set with every new session (kept after logout).
+	SetUserLastLogin(ctx context.Context, arg SetUserLastLoginParams) error
 	// A real password change (reset-admin, settings): bumps password_changed_at.
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	// The user's personal logo (file name in <data>/branding; NULL = none).

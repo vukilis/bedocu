@@ -44,14 +44,12 @@ export function signInErrorMessage(error: unknown, step: SignInStep = "password"
 }
 
 /**
- * A friendly message for the `error` code an external sign-in (Google or an
- * SSO provider) ends with (/login/done, /login?error=). `provider` names it
+ * A friendly message for the `error` code an external sign-in (an SSO
+ * provider) ends with (/login/done, /login?error=). `provider` names it
  * in the sentence. Unknown codes get a generic sentence.
  */
-export function externalSignInMessage(code: string | undefined, provider = "Google"): string {
+export function externalSignInMessage(code: string | undefined, provider = "SSO"): string {
   switch (code) {
-    case "google_unavailable":
-      return "Sign-in with Google is not available right now. Please try again later.";
     case "sso_unavailable":
       return `Sign-in with ${provider} is not available right now. Please try again later.`;
     case "state_mismatch":
@@ -74,6 +72,3 @@ export function externalSignInMessage(code: string | undefined, provider = "Goog
       return `Could not sign in with ${provider}. Please try again.`;
   }
 }
-
-/** "Continue with email" answered none: no enabled method takes this address. */
-export const EMAIL_NOT_USABLE = "This email address can't be used to sign in here.";

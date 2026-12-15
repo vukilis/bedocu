@@ -23,7 +23,6 @@ import (
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
-	"github.com/vukilis/bedocu/internal/sso"
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/users"
 )
@@ -82,18 +81,12 @@ type Deps struct {
 	// Mail sends email codes, magic links and verification codes; nil (or
 	// disabled) turns the email methods and email verification off.
 	Mail *mail.Sender
-	// Google is the Google sign-in provider; nil turns the google method
-	// off (also when BEDOCU_AUTH_METHODS lists it).
-	Google *sso.Provider
-	// SSO holds the OAuth 2.0 providers admins add in the GUI; nil turns
+	// SSO holds the OAuth 2.0 providers (GUI and .env); nil turns
 	// them off (no sign-in routes, no admin API).
 	SSO *ssoproviders.Service
 	// Passkeys registers passkeys and verifies passkey sign-ins; nil turns
 	// the passkey method off (also when BEDOCU_AUTH_METHODS lists it).
 	Passkeys *passkeys.Service
-	// MX looks up MX records for "Continue with email"; nil =
-	// net.DefaultResolver.
-	MX MXResolver
 }
 
 // NewRouter returns the application's root handler.

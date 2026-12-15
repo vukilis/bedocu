@@ -11,7 +11,6 @@ import type {
   AdminAuthMethodStatus,
   AdminAuthSetting,
 } from "@/lib/api/types";
-import { RedirectUrl } from "./redirect-url";
 import { SSOProvidersCard } from "./SSOProvidersCard";
 
 const METHOD_STATUS: Record<AdminAuthMethodStatus, { label: string; cls: string }> = {
@@ -111,8 +110,6 @@ export function AuthenticationPanel() {
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
                   <dt className="text-muted-foreground">Self sign-up</dt>
                   <dd>{auth.data.signup ? "On" : "Off"}</dd>
-                  <dt className="text-muted-foreground">Auto-create users</dt>
-                  <dd>{auth.data.auto_create ? "On" : "Off"}</dd>
                   <dt className="text-muted-foreground">Allowed domains</dt>
                   <dd className="break-words">
                     {auth.data.allowed_domains.length > 0
@@ -125,8 +122,8 @@ export function AuthenticationPanel() {
                   <dd>{minutes(auth.data.link_ttl_seconds)}</dd>
                 </dl>
                 <p className="mt-2 text-muted-foreground text-xs">
-                  Self sign-up is set with <code>BEDOCU_AUTH_SIGNUP</code>. Auto-create and allowed
-                  domains apply to Google and SSO provider sign-ins.
+                  Self sign-up is set with <code>BEDOCU_AUTH_SIGNUP</code>: off means only admins
+                  create users. Allowed domains limit new accounts.
                 </p>
               </CardContent>
             </Card>
@@ -157,20 +154,12 @@ function MethodCard({ method }: { method: AdminAuthMethod }) {
           <StatusBadge status={METHOD_STATUS[method.status]} />
         </CardAction>
       </CardHeader>
-      {(method.error || method.redirect_url || method.settings.length > 0) && (
+      {(method.error || method.settings.length > 0) && (
         <CardContent className="flex flex-col gap-3 px-4">
           {method.error && (
             <p className="text-destructive text-sm" role="alert">
               {method.error}
             </p>
-          )}
-          {method.redirect_url && (
-            <div className="flex flex-col gap-1">
-              <span className="text-muted-foreground text-xs">
-                Redirect URL (register it at the provider)
-              </span>
-              <RedirectUrl url={method.redirect_url} />
-            </div>
           )}
           <SettingsList settings={method.settings} />
         </CardContent>

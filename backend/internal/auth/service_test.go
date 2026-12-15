@@ -281,6 +281,46 @@ func TestLogoutAndCleanup(t *testing.T) {
 	}
 }
 
+// The last sign-in time is kept on the user after every session is gone
+// and moves on with the next sign-in.
+func TestLastLoginSurvivesLogout(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t, nil)
+	id := e.createAdmin(t, "admin")
+	lastLogin := func() int64 {
+		t.Helper()
+		u, err := e.db.Read.GetUserByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.LastLoginAt == nil {
+			return 0
+		}
+		return *u.LastLoginAt
+	}
+	if got := lastLogin(); got != 0 {
+		t.Fatalf("last_login_at before sign-in = %d, want 0", got)
+	}
+	first := e.clock.Now().UnixMilli()
+	a, err := e.login(t, "admin", testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Logout(ctx, a.User.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastLogin(); got != first {
+		t.Fatalf("last_login_at after logout = %d, want %d", got, first)
+	}
+	e.clock.Advance(time.Hour)
+	if _, err := e.login(t, "admin", testPassword); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := lastLogin(), e.clock.Now().UnixMilli(); got != want {
+		t.Fatalf("last_login_at after second sign-in = %d, want %d", got, want)
+	}
+}
+
 func TestAuthenticateBadTokens(t *testing.T) {
 	e := newTestEnv(t, nil)
 	tok, _, _ := NewToken()

@@ -90,12 +90,8 @@ var envVars = []envVar{
 	{"BEDOCU_AUTH_CODE_TTL", durationVar(func(c *Config) *time.Duration { return &c.Auth.CodeTTL })},
 	{"BEDOCU_AUTH_MAGIC_LINK_TTL", durationVar(func(c *Config) *time.Duration { return &c.Auth.MagicLinkTTL })},
 	{"BEDOCU_AUTH_SIGNUP", boolVar(func(c *Config) *bool { return &c.Auth.Signup })},
-	{"BEDOCU_AUTH_AUTO_CREATE", boolVar(func(c *Config) *bool { return &c.Auth.AutoCreate })},
 	{"BEDOCU_AUTH_ALLOWED_DOMAINS", func(c *Config, v string) error { c.Auth.AllowedDomains = lowerList(v); return nil }},
 	{"BEDOCU_WEBAUTHN_RP_NAME", func(c *Config, v string) error { c.Auth.WebAuthnRPName = v; return nil }},
-	{"BEDOCU_GOOGLE_CLIENT_ID", func(c *Config, v string) error { c.Auth.Google.ClientID = v; return nil }},
-	{"BEDOCU_GOOGLE_CLIENT_SECRET", func(c *Config, v string) error { c.Auth.Google.ClientSecret = v; return nil }},
-	{"BEDOCU_GOOGLE_CLIENT_SECRET_FILE", fileVar(func(c *Config) *string { return &c.Auth.Google.ClientSecret })},
 	{"BEDOCU_SECRET_KEY", func(c *Config, v string) error { c.Auth.SecretKey = v; return nil }},
 	{"BEDOCU_SECRET_KEY_FILE", fileVar(func(c *Config) *string { return &c.Auth.SecretKey })},
 
@@ -126,8 +122,7 @@ var envVars = []envVar{
 // may start or end with spaces).
 var rawEnv = map[string]bool{
 	"BEDOCU_ADMIN_PASSWORD": true, "BEDOCU_DB_PASSWORD": true, "BEDOCU_SMTP_PASSWORD": true,
-	"BEDOCU_GOOGLE_CLIENT_SECRET": true,
-	"BEDOCU_SECRET_KEY":           true,
+	"BEDOCU_SECRET_KEY": true,
 }
 
 // applyEnv overlays BEDOCU_* variables. An unset or empty variable leaves the

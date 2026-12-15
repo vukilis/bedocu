@@ -1,11 +1,14 @@
-// SSO provider templates (decided 2026-12-13, Memos-style): they live only in
-// the client and prefill the provider form; the server stores the resolved
-// values plus the template id.
+// SSO provider form helpers (decided 2026-12-13, Memos-style). The templates
+// that prefill the form come from the server (decided 2026-12-15: Go's
+// internal/ssotemplates is their single source, sent with the provider list
+// as `templates`), so every helper here takes that list as a parameter. The
+// server stores the resolved values plus the template id.
 import type {
   AdminSSOProvider,
   AdminSSOProviderInput,
   ProviderDiscovery,
   SSOTemplate,
+  SSOTemplateInfo,
 } from "@/lib/api/types";
 
 /** Everything the provider form edits. */
@@ -28,127 +31,44 @@ export interface SSOFormValues {
   enabled: boolean;
 }
 
-/** What a template prefills: endpoints, scopes and the field mapping. */
-type TemplateValues = Pick<
-  SSOFormValues,
-  | "auth_url"
-  | "token_url"
-  | "userinfo_url"
-  | "scopes"
-  | "field_subject"
-  | "field_username"
-  | "field_email"
-  | "field_display_name"
-  | "field_email_verified"
-  | "trust_email"
->;
+/** A template as the server sends it (GET /api/v1/admin/auth/providers `templates`). */
+export type SSOTemplateDef = SSOTemplateInfo;
 
-export interface SSOTemplateDef {
-  id: SSOTemplate;
-  label: string;
-  /** A short line under the template picker. */
-  hint: string;
-  values: TemplateValues;
-}
-
-export const SSO_TEMPLATES: readonly SSOTemplateDef[] = [
-  {
-    id: "github",
-    label: "GitHub",
-    hint: "GitHub OAuth app. The primary verified email is read from the GitHub API.",
+/** Stand-in for a template the list doesn't have (not loaded yet, or unknown): nothing prefilled. */
+function blankTemplate(id: SSOTemplate): SSOTemplateDef {
+  return {
+    id,
+    label: id === "oidc" ? "OpenID Connect" : id.charAt(0).toUpperCase() + id.slice(1),
+    hint: "",
     values: {
-      auth_url: "https://github.com/login/oauth/authorize",
-      token_url: "https://github.com/login/oauth/access_token",
-      userinfo_url: "https://api.github.com/user",
-      scopes: "read:user user:email",
-      field_subject: "id",
-      field_username: "login",
-      field_email: "email",
-      field_display_name: "name",
+      auth_url: "",
+      token_url: "",
+      userinfo_url: "",
+      scopes: "",
+      field_subject: "",
+      field_username: "",
+      field_email: "",
+      field_display_name: "",
       field_email_verified: "",
       trust_email: false,
     },
-  },
-  {
-    id: "gitlab",
-    label: "GitLab",
-    hint: "GitLab.com application. For a self-managed GitLab, replace gitlab.com in the endpoints with your host.",
-    values: {
-      auth_url: "https://gitlab.com/oauth/authorize",
-      token_url: "https://gitlab.com/oauth/token",
-      userinfo_url: "https://gitlab.com/oauth/userinfo",
-      scopes: "openid profile email",
-      field_subject: "sub",
-      field_username: "nickname",
-      field_email: "email",
-      field_display_name: "name",
-      field_email_verified: "email_verified",
-      trust_email: false,
-    },
-  },
-  {
-    id: "google",
-    label: "Google",
-    hint: "OAuth client of type Web application in the Google Cloud console.",
-    values: {
-      auth_url: "https://accounts.google.com/o/oauth2/v2/auth",
-      token_url: "https://oauth2.googleapis.com/token",
-      userinfo_url: "https://openidconnect.googleapis.com/v1/userinfo",
-      scopes: "openid email profile",
-      field_subject: "sub",
-      field_username: "email",
-      field_email: "email",
-      field_display_name: "name",
-      field_email_verified: "email_verified",
-      trust_email: false,
-    },
-  },
-  {
-    id: "oidc",
-    label: "OpenID Connect",
-    hint: "Any OpenID Connect provider (Keycloak, Authentik, Authelia, Zitadel, …): enter its issuer URL and discover the endpoints.",
-    values: {
-      auth_url: "",
-      token_url: "",
-      userinfo_url: "",
-      scopes: "openid email profile",
-      field_subject: "sub",
-      field_username: "preferred_username",
-      field_email: "email",
-      field_display_name: "name",
-      field_email_verified: "email_verified",
-      trust_email: false,
-    },
-  },
-  {
-    id: "custom",
-    label: "Custom",
-    hint: "Any OAuth 2.0 provider with a user info endpoint (Authentik, Keycloak, Authelia, …).",
-    values: {
-      auth_url: "",
-      token_url: "",
-      userinfo_url: "",
-      scopes: "openid email profile",
-      field_subject: "sub",
-      field_username: "preferred_username",
-      field_email: "email",
-      field_display_name: "name",
-      field_email_verified: "email_verified",
-      trust_email: false,
-    },
-  },
-];
+  };
+}
 
-export function templateDef(id: string): SSOTemplateDef {
-  return SSO_TEMPLATES.find((t) => t.id === id) ?? (SSO_TEMPLATES.at(-1) as SSOTemplateDef);
+/** The template with this id from the server's list (a blank stand-in when it isn't there). */
+export function templateDef(templates: readonly SSOTemplateDef[], id: SSOTemplate): SSOTemplateDef {
+  return templates.find((t) => t.id === id) ?? blankTemplate(id);
 }
 
 /** Templates whose provider has no natural name: the admin names it (after their IdP). */
 const UNNAMED_TEMPLATES: readonly SSOTemplate[] = ["oidc", "custom"];
 
 /** A new provider's form, prefilled from a template (named after it, except OIDC and Custom). */
-export function templateForm(template: SSOTemplate): SSOFormValues {
-  const def = templateDef(template);
+export function templateForm(
+  templates: readonly SSOTemplateDef[],
+  template: SSOTemplate,
+): SSOFormValues {
+  const def = templateDef(templates, template);
   return {
     name: UNNAMED_TEMPLATES.includes(template) ? "" : def.label,
     template,
@@ -164,9 +84,14 @@ export function templateForm(template: SSOTemplate): SSOFormValues {
  * prefilled again; the credentials and Enabled stay. The name follows the
  * template while it is still the previous template's default.
  */
-export function switchTemplate(form: SSOFormValues, template: SSOTemplate): SSOFormValues {
-  const next = templateForm(template);
-  const nameIsDefault = form.name.trim() === "" || form.name === templateForm(form.template).name;
+export function switchTemplate(
+  templates: readonly SSOTemplateDef[],
+  form: SSOFormValues,
+  template: SSOTemplate,
+): SSOFormValues {
+  const next = templateForm(templates, template);
+  const nameIsDefault =
+    form.name.trim() === "" || form.name === templateForm(templates, form.template).name;
   return {
     ...next,
     name: nameIsDefault ? next.name : form.name,
@@ -174,6 +99,11 @@ export function switchTemplate(form: SSOFormValues, template: SSOTemplate): SSOF
     client_secret: form.client_secret,
     enabled: form.enabled,
   };
+}
+
+/** The env var prefix of an env-declared provider: `BEDOCU_SSO_<KEY>_`. */
+export function envVarPrefix(key: string): string {
+  return `BEDOCU_SSO_${key.toUpperCase()}_`;
 }
 
 /** An existing provider's form (the secret is never sent back: empty = keep). */
@@ -292,6 +222,12 @@ export function serverErrorField(
   message: string,
 ): { field: keyof SSOFormValues | null; message: string } {
   switch (code) {
+    case "provider_managed_by_env":
+      return {
+        field: null,
+        message:
+          "This provider is declared in .env (BEDOCU_SSO_PROVIDERS). Change it there and restart bedocu.",
+      };
     case "provider_name_taken":
       return { field: "name", message: "Another provider already has this name." };
     case "secret_key_missing":

@@ -13,16 +13,16 @@ import (
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 )
 
-// Linked identities (v5.0.0): the external accounts (Google) that sign the
+// Linked identities (v5.0.0): the external accounts (SSO providers) that sign the
 // user in, listed and unlinked in Settings → Security.
 
 // IdentityResponse is one linked identity.
 // Keep in sync with Identity in frontend/src/lib/api/types.ts.
 type IdentityResponse struct {
 	ID         int64  `json:"id"`
-	Provider   string `json:"provider"` // google | sso:<id>
-	Label      string `json:"label"`    // Google, the SSO provider's name, or "Deleted provider"
-	Template   string `json:"template"` // google, or the SSO provider's template ("" when deleted)
+	Provider   string `json:"provider"` // sso:<id> (older rows may hold another provider name)
+	Label      string `json:"label"`    // the SSO provider's name, "Deleted provider", or the raw provider
+	Template   string `json:"template"` // the SSO provider's template ("" when deleted)
 	Email      string `json:"email"`    // as the provider reported it at the last sign-in
 	CreatedAt  int64  `json:"created_at"`
 	LastUsedAt int64  `json:"last_used_at"`

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchMe,
-  googleStartUrl,
   magicLinkToken,
   normalizeCode,
   parseAuthMessage,
@@ -113,18 +112,6 @@ describe("magicLinkToken", () => {
   });
 });
 
-describe("googleStartUrl", () => {
-  it("builds the start URL", () => {
-    expect(googleStartUrl()).toBe("/api/v1/auth/google/start");
-    expect(
-      googleStartUrl({ loginHint: "a+b@gmail.com", redirect: "/docs/x?edit=true", popup: true }),
-    ).toBe(
-      "/api/v1/auth/google/start?login_hint=a%2Bb%40gmail.com&redirect=%2Fdocs%2Fx%3Fedit%3Dtrue&popup=1",
-    );
-    expect(googleStartUrl({ link: true })).toBe("/api/v1/auth/google/start?link=1");
-  });
-});
-
 describe("ssoStartUrl", () => {
   it("builds the start URL", () => {
     expect(ssoStartUrl(3)).toBe("/api/v1/auth/sso/3/start");
@@ -133,6 +120,11 @@ describe("ssoStartUrl", () => {
     );
     expect(ssoStartUrl(1, { link: true, redirect: "/settings?tab=security" })).toBe(
       "/api/v1/auth/sso/1/start?redirect=%2Fsettings%3Ftab%3Dsecurity&link=1",
+    );
+    expect(
+      ssoStartUrl(2, { loginHint: "a+b@gmail.com", redirect: "/docs/x?edit=true", popup: true }),
+    ).toBe(
+      "/api/v1/auth/sso/2/start?login_hint=a%2Bb%40gmail.com&redirect=%2Fdocs%2Fx%3Fedit%3Dtrue&popup=1",
     );
   });
 });

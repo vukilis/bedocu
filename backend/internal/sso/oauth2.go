@@ -1,3 +1,6 @@
+// Package sso signs users in through an external OAuth 2.0 provider (SSO
+// providers from the GUI or .env): authorization code with PKCE and state,
+// the identity read from the userinfo endpoint.
 package sso
 
 import (
@@ -22,6 +25,22 @@ const GitHubEmailsURL = "https://api.github.com/user/emails"
 
 // maxUserinfoBytes bounds a userinfo (or emails) answer.
 const maxUserinfoBytes = 1 << 20
+
+// MaxLoginHintLen bounds a login_hint (an email address).
+const MaxLoginHintLen = 320
+
+// Claims are the user fields a provider confirmed.
+type Claims struct {
+	Subject       string
+	Email         string
+	EmailVerified bool
+	Name          string
+	// Username is the provider's login name ("" when it has none).
+	Username string
+}
+
+// NewVerifier returns a fresh PKCE code verifier.
+func NewVerifier() string { return oauth2.GenerateVerifier() }
 
 // Fields maps userinfo JSON keys (top level) to the claims bedocu uses.
 type Fields struct {
@@ -49,6 +68,9 @@ type OAuth2Config struct {
 	// GitHubEmails reads the primary verified address from
 	// GitHubEmailsURL (template github).
 	GitHubEmails bool
+	// GoogleParams adds prompt=select_account and the login hint to the
+	// authorization URL (template google).
+	GoogleParams bool
 	// GitHubEmailsURL overrides GitHubEmailsURL (tests); "" = the default.
 	GitHubEmailsURL string
 	// HTTPClient talks to the provider; nil = a client with a 15 s timeout.
@@ -76,9 +98,18 @@ func NewOAuth2(cfg OAuth2Config) *OAuth2Provider {
 	}}
 }
 
-// AuthURL is the provider's authorization URL (PKCE S256 and state).
-func (p *OAuth2Provider) AuthURL(state, verifier string) string {
-	return p.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
+// AuthURL is the provider's authorization URL (PKCE S256 and state). With
+// GoogleParams it also asks Google to show the account chooser and
+// prefills loginHint ("" = none); other providers ignore loginHint.
+func (p *OAuth2Provider) AuthURL(state, verifier, loginHint string) string {
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
+	if p.cfg.GoogleParams {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
+		if h := strings.TrimSpace(loginHint); h != "" && len(h) <= MaxLoginHintLen {
+			opts = append(opts, oauth2.SetAuthURLParam("login_hint", h))
+		}
+	}
+	return p.oauth.AuthCodeURL(state, opts...)
 }
 
 // Exchange trades an authorization code for an access token and reads the

@@ -107,7 +107,7 @@ export function useChangePassword() {
   });
 }
 
-/** Accounts linked for sign-in (Google, SSO providers). */
+/** Accounts linked for sign-in (SSO providers; legacy "google" rows too). */
 export function useMyIdentities() {
   return useQuery({
     queryKey: queryKeys.myIdentities,

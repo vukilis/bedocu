@@ -16,14 +16,14 @@ import (
 // both enabled there and implemented (implementedMethods grows with v5.0.0).
 
 // implementedMethods are the sign-in methods this build can serve.
-var implementedMethods = []string{config.MethodPassword, config.MethodEmailCode, config.MethodMagicLink, config.MethodPasskey, config.MethodGoogle}
+var implementedMethods = []string{config.MethodPassword, config.MethodEmailCode, config.MethodMagicLink, config.MethodPasskey}
 
 // AuthMethod is one sign-in method on the login page.
 // Keep in sync with AuthMethod in frontend/src/lib/api/types.ts.
 type AuthMethod struct {
-	ID    string `json:"id"`    // password|email_code|magic_link|passkey|google|sso:<id>
+	ID    string `json:"id"`    // password|email_code|magic_link|passkey|sso:<id>
 	Label string `json:"label"` // button label
-	// Template of a GUI SSO provider (github|gitlab|google|oidc|custom), for its icon.
+	// Template of an SSO provider (github|gitlab|google|oidc|custom), for its icon.
 	Template string `json:"template,omitempty"`
 }
 
@@ -37,7 +37,7 @@ type AuthMethodsResponse struct {
 	AdminLockedOut bool `json:"admin_locked_out"`
 	// Signup: the login page offers the /signup form ("Create an account":
 	// BEDOCU_AUTH_SIGNUP and the password method). Sign-up by email code or
-	// Google happens through those methods and needs no link.
+	// an SSO provider happens through those methods and needs no link.
 	Signup bool `json:"signup"`
 }
 
@@ -47,7 +47,6 @@ var methodLabels = map[string]string{
 	config.MethodEmailCode: "Email code",
 	config.MethodMagicLink: "Email link",
 	config.MethodPasskey:   "Passkey",
-	config.MethodGoogle:    "Google",
 }
 
 // enabledMethods are the configured methods (password alone without a
@@ -70,8 +69,6 @@ func methodAvailable(d Deps, m string) bool {
 	switch m {
 	case config.MethodEmailCode, config.MethodMagicLink:
 		return mailOn(d)
-	case config.MethodGoogle:
-		return d.Google != nil && d.Google.Available()
 	case config.MethodPasskey:
 		return d.Passkeys != nil
 	}
@@ -90,7 +87,7 @@ func availableMethods(d Deps) []AuthMethod {
 		}
 		out = append(out, AuthMethod{ID: m, Label: methodLabels[m]})
 	}
-	// GUI SSO providers need no BEDOCU_AUTH_METHODS entry; they follow the
+	// SSO providers need no BEDOCU_AUTH_METHODS entry; they follow the
 	// env methods.
 	if d.SSO != nil {
 		for _, p := range d.SSO.Available(context.Background()) {
@@ -131,8 +128,6 @@ func adminLockedOut(ctx context.Context, d Deps, methods []AuthMethod) bool {
 			email = true
 		case config.MethodPasskey:
 			passkey = true
-		case config.MethodGoogle:
-			providers = append(providers, m.ID)
 		default:
 			if strings.HasPrefix(m.ID, ssoproviders.KeyPrefix) {
 				providers = append(providers, m.ID)

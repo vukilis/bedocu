@@ -225,7 +225,7 @@ func TestAdminAuthStatus(t *testing.T) {
 	for _, m := range res.Methods {
 		status[m.ID] = m.Status
 	}
-	want := map[string]string{"password": "ok", "email_code": "ok", "magic_link": "ok", "passkey": "off", "google": "off"}
+	want := map[string]string{"password": "ok", "email_code": "ok", "magic_link": "ok", "passkey": "off"}
 	for id, s := range want {
 		if status[id] != s {
 			t.Errorf("%s status = %q, want %q", id, status[id], s)
@@ -234,7 +234,7 @@ func TestAdminAuthStatus(t *testing.T) {
 	if res.Mail.Mode != "dev" || res.Mail.Status != "ok" {
 		t.Errorf("mail = %+v", res.Mail)
 	}
-	for _, gone := range []string{"oidc", "github"} { // never-released env methods (decided 2026-12-14)
+	for _, gone := range []string{"oidc", "github", "google"} { // never-released env methods (decided 2026-12-14/15)
 		if _, ok := status[gone]; ok {
 			t.Errorf("method %s still listed", gone)
 		}

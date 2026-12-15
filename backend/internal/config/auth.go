@@ -17,13 +17,12 @@ const (
 	MethodEmailCode = "email_code"
 	MethodMagicLink = "magic_link"
 	MethodPasskey   = "passkey"
-	MethodGoogle    = "google"
 )
 
 // AuthMethods are the known sign-in methods in the order the login page
 // shows them.
 var AuthMethods = []string{
-	MethodPassword, MethodEmailCode, MethodMagicLink, MethodPasskey, MethodGoogle,
+	MethodPassword, MethodEmailCode, MethodMagicLink, MethodPasskey,
 }
 
 // MethodsNone is the BEDOCU_AUTH_METHODS value that turns every method off
@@ -51,13 +50,6 @@ type Mail struct {
 
 // Enabled reports whether mail can be delivered (SMTP or dev mode).
 func (m Mail) Enabled() bool { return m.Host != "" || m.Dev }
-
-// OAuthApp is the Google OAuth client (env only). GitHub and other OpenID
-// Connect providers are added in the GUI (SSO providers).
-type OAuthApp struct {
-	ClientID     string
-	ClientSecret string
-}
 
 // MethodEnabled reports whether a sign-in method is listed in
 // BEDOCU_AUTH_METHODS.
@@ -103,9 +95,6 @@ func (c *Config) validateAuth() []string {
 			add("%s must be between 1m and 1h (got %s)", name, d)
 		}
 	}
-	if a.Signup && !a.MethodEnabled(MethodPassword) && !a.MethodEnabled(MethodEmailCode) && !a.MethodEnabled(MethodGoogle) {
-		add("BEDOCU_AUTH_SIGNUP needs password, email_code or google in BEDOCU_AUTH_METHODS")
-	}
 	if a.SecretKey != "" && utf8.RuneCountInString(a.SecretKey) < MinSecretKeyLen {
 		add("BEDOCU_SECRET_KEY must be at least %d characters (generate one with: openssl rand -base64 48)", MinSecretKeyLen)
 	}
@@ -144,10 +133,6 @@ func (c *Config) validateAuth() []string {
 		case MethodPasskey:
 			if u, err := url.Parse(c.Server.BaseURL); err == nil && u.Scheme != "https" && u.Hostname() != "localhost" {
 				add("BEDOCU_AUTH_METHODS: passkey needs BEDOCU_BASE_URL on https (or http://localhost), got %q", c.Server.BaseURL)
-			}
-		case MethodGoogle:
-			if a.Google.ClientID == "" || a.Google.ClientSecret == "" {
-				add("BEDOCU_AUTH_METHODS: google needs BEDOCU_GOOGLE_CLIENT_ID and BEDOCU_GOOGLE_CLIENT_SECRET")
 			}
 		}
 	}

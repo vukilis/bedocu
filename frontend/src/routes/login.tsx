@@ -14,11 +14,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmailSignIn } from "@/features/auth/EmailSignIn";
 import { FormAlert, LoginLayout } from "@/features/auth/login-layout";
-import { GoogleMark, ProviderIcon } from "@/features/auth/provider-icons";
+import { ProviderIcon } from "@/features/auth/provider-icons";
 import { externalSignInMessage, signInErrorMessage } from "@/features/auth/sign-in-errors";
 import {
   type ExternalSignIn,
-  googleProvider,
   ssoProvider,
   useExternalSignIn,
 } from "@/features/auth/use-external-sign-in";
@@ -38,7 +37,7 @@ import { isPasskeySupported } from "@/lib/webauthn";
 
 interface LoginSearch {
   redirect?: string;
-  /** A failed Google or SSO sign-in (full-page flow, from /login/done). */
+  /** A failed SSO sign-in (full-page flow, from /login/done). */
   error?: string;
 }
 
@@ -102,12 +101,11 @@ function LoginPage() {
   const hasPassword = !methods || has("password");
   const emailCode = has("email_code");
   const magicLink = has("magic_link");
-  const google = has("google");
-  // GUI-configured OAuth providers (sso:<id>), after the env methods.
+  // SSO providers (sso:<id>, GUI or .env), after the built-in methods.
   const sso = methods?.filter((m) => ssoProviderId(m.id) !== null) ?? [];
   const passkey = has("passkey");
   const passkeySupported = passkey && isPasskeySupported();
-  const none = !hasPassword && !emailCode && !magicLink && !google && !passkey && sso.length === 0;
+  const none = !hasPassword && !emailCode && !magicLink && !passkey && sso.length === 0;
   useDocumentTitle("Sign in");
 
   const target = safeRedirect(search.redirect);
@@ -119,7 +117,7 @@ function LoginPage() {
   const externalError =
     external.error ??
     (search.error ? externalSignInMessage(search.error, lastAuthProvider()) : null);
-  const email = emailCode || magicLink || google;
+  const email = emailCode || magicLink;
 
   if (external.waiting !== null) {
     return (
@@ -159,7 +157,6 @@ function LoginPage() {
               onClick={passkeyLogin.start}
             />
           )}
-          {google && <GoogleButton onClick={() => external.start(googleProvider(target))} />}
           {sso.map((m) => (
             <SSOButton
               key={m.id}
@@ -171,7 +168,6 @@ function LoginPage() {
             <EmailSignIn
               code={emailCode}
               link={magicLink}
-              google={google ? (hint) => external.start(googleProvider(target, hint)) : null}
               primary={!hasPassword}
               onSignedIn={onSignedIn}
             />
@@ -221,16 +217,7 @@ function PasskeyButton({
   );
 }
 
-function GoogleButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button type="button" variant="outline" size="lg" className="h-11 w-full" onClick={onClick}>
-      <GoogleMark />
-      Sign in with Google
-    </Button>
-  );
-}
-
-/** A GUI-configured provider's button: "Continue with <name>". */
+/** An SSO provider's button: "Continue with <name>". */
 function SSOButton({ method, onClick }: { method: AuthMethod; onClick: () => void }) {
   return (
     <Button type="button" variant="outline" size="lg" className="h-11 w-full" onClick={onClick}>

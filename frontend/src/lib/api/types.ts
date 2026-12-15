@@ -81,7 +81,7 @@ export interface User {
   is_admin: boolean;
   /** Uploaded avatar (versioned URL, cacheable); null = generated initials avatar. */
   avatar_url: string | null;
-  /** The account has a password (false for accounts made by email code or Google sign-up). */
+  /** The account has a password (false for accounts made by email code or SSO sign-up). */
   has_password: boolean;
 }
 
@@ -176,19 +176,38 @@ export interface Branding {
 }
 
 /** A sign-in method id (BEDOCU_AUTH_METHODS). */
-export type AuthMethodId =
-  | "password"
-  | "email_code"
-  | "magic_link"
-  | "passkey"
-  | "google"
-  | SSOMethodId;
+export type AuthMethodId = "password" | "email_code" | "magic_link" | "passkey" | SSOMethodId;
 
 /** A GUI-configured OAuth provider's method id: `sso:<provider id>`. */
 export type SSOMethodId = `sso:${number}`;
 
-/** Templates an SSO provider is created from (Go validates the same list). */
+/** Templates an SSO provider is created from (Go: internal/ssotemplates). */
 export type SSOTemplate = "github" | "gitlab" | "google" | "oidc" | "custom";
+
+/** What a template prefills: endpoints, scopes and the field mapping. */
+export interface SSOTemplateValues {
+  auth_url: string;
+  token_url: string;
+  userinfo_url: string;
+  /** Space-separated. */
+  scopes: string;
+  field_subject: string;
+  field_username: string;
+  field_email: string;
+  field_display_name: string;
+  /** "" = use trust_email. */
+  field_email_verified: string;
+  trust_email: boolean;
+}
+
+/** One SSO provider template (Go: ssotemplates.Template), served with the provider list. */
+export interface SSOTemplateInfo {
+  id: SSOTemplate;
+  label: string;
+  /** A short line under the template picker. */
+  hint: string;
+  values: SSOTemplateValues;
+}
 
 /** One sign-in method the login page offers. Mirrors AuthMethod in Go. */
 export interface AuthMethod {
@@ -208,15 +227,9 @@ export interface AuthMethods {
   signup: boolean;
 }
 
-/** POST /api/v1/auth/email/start answer: what "Continue with email" does next. */
-export interface EmailStartResponse {
-  /** google: open the Google sign-in; code: mail a code; none: no method takes this address. */
-  next: "google" | "code" | "none";
-}
-
-/** Error codes /login/done carries after a Google sign-in (query `error`). */
+/** Error codes /login/done carries after an SSO sign-in (query `error`). */
 export type ExternalSignInError =
-  | "google_unavailable"
+  | "sso_unavailable"
   | "state_mismatch"
   | "email_unverified"
   | "no_account"
@@ -226,7 +239,10 @@ export type ExternalSignInError =
   | "cancelled"
   | "not_signed_in";
 
-/** Providers of a linked identity (user_identities.provider). */
+/**
+ * Providers of a linked identity (user_identities.provider). "google" is a
+ * legacy row of the removed built-in method: listed and unlinkable only.
+ */
 export type IdentityProvider = "google" | SSOMethodId;
 
 /** GET /api/v1/me/identities item (Go: httpapi.Identity). */
@@ -779,8 +795,8 @@ export interface AdminUser {
   disabled: boolean;
   disabled_at: number | null;
   created_at: number;
-  /** null = no live session. */
-  last_seen_at: number | null;
+  /** Last sign-in; kept after logout. null = never signed in. */
+  last_login_at: number | null;
   session_count: number;
   /** Owned projects. */
   project_count: number;
@@ -844,8 +860,6 @@ export interface AdminAuthMethod {
   available: boolean;
   status: AdminAuthMethodStatus;
   error?: string;
-  /** Redirect URL to register at the provider (google). */
-  redirect_url?: string;
   settings: AdminAuthSetting[];
 }
 
@@ -861,8 +875,7 @@ export interface AdminAuthMail {
 export interface AdminAuthResponse {
   methods: AdminAuthMethod[];
   mail: AdminAuthMail;
-  /** Auto-create and allowed domains apply to Google and SSO providers. */
-  auto_create: boolean;
+  /** Email domains a new account may use (empty = any). */
   allowed_domains: string[];
   /** Self sign-up from the login page (BEDOCU_AUTH_SIGNUP). */
   signup: boolean;
@@ -872,10 +885,23 @@ export interface AdminAuthResponse {
 
 export type AdminSSOProviderStatus = "ok" | "off" | "error";
 
-/** One GUI-configured OAuth provider (Go: httpapi.AdminSSOProvider). */
+/** Where an SSO provider was declared: the admin GUI or BEDOCU_SSO_PROVIDERS. */
+export type AdminSSOProviderSource = "gui" | "env";
+
+/** One OAuth provider, added in the GUI or declared in .env (Go: httpapi.AdminSSOProvider). */
 export interface AdminSSOProvider {
   id: number;
   name: string;
+  source: AdminSSOProviderSource;
+  /** The key in BEDOCU_SSO_PROVIDERS ("" for GUI providers). */
+  env_key: string;
+  /**
+   * Still listed in BEDOCU_SSO_PROVIDERS: read-only here except `enabled`
+   * (other PATCH fields and DELETE answer 409 provider_managed_by_env; the
+   * switch survives restarts). An env provider removed from .env is not
+   * managed, disabled, and can only be deleted.
+   */
+  managed: boolean;
   template: SSOTemplate;
   client_id: string;
   /** A client secret is stored (it is never returned). */
@@ -907,6 +933,8 @@ export interface AdminSSOProvidersResponse {
   items: AdminSSOProvider[];
   /** BEDOCU_SECRET_KEY is set: secrets can be stored. */
   secret_key_configured: boolean;
+  /** The provider templates (the server is their single source, decided 2026-12-15). */
+  templates: SSOTemplateInfo[];
 }
 
 /** POST /api/v1/admin/auth/providers body; PATCH takes any subset. */

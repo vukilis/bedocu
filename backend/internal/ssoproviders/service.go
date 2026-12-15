@@ -21,18 +21,28 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/secretbox"
 	"github.com/vukilis/bedocu/internal/sso"
+	"github.com/vukilis/bedocu/internal/ssotemplates"
 )
 
-// Templates are the accepted template ids (the endpoints and field
-// mappings they stand for live only in the client).
-var Templates = []string{"github", "gitlab", "google", "oidc", "custom"}
+// Templates are the accepted template ids (internal/ssotemplates).
+var Templates = ssotemplates.IDs()
 
 // TemplateGitHub also reads GitHub's emails endpoint.
-const TemplateGitHub = "github"
+const TemplateGitHub = ssotemplates.GitHub
+
+// TemplateGoogle gets Google's account chooser and login hint.
+const TemplateGoogle = ssotemplates.Google
+
+// Provider sources.
+const (
+	SourceGUI = "gui"
+	SourceEnv = "env"
+)
 
 // Provider status.
 const (
@@ -62,6 +72,9 @@ var (
 	// ErrSecretKeyMissing: a secret is to be stored but BEDOCU_SECRET_KEY is
 	// not set.
 	ErrSecretKeyMissing = errors.New("secret key missing")
+	// ErrManagedByEnv: the provider is declared in BEDOCU_SSO_PROVIDERS and
+	// can only be changed there.
+	ErrManagedByEnv = errors.New("provider managed by env")
 )
 
 // InvalidError is a validation failure; Field is the JSON field name.
@@ -129,10 +142,21 @@ type Patch struct {
 	Position           *int64
 }
 
+// onlyEnabled reports whether p changes nothing but Enabled (the one change
+// allowed on an env provider).
+func (p Patch) onlyEnabled() bool {
+	return p.Enabled != nil && p == Patch{Enabled: p.Enabled}
+}
+
 // Provider is a provider as the admin sees it (no secret).
 type Provider struct {
 	ID int64
 	Settings
+	// EnvKey is the BEDOCU_SSO_PROVIDERS key of an env provider ("" = GUI).
+	EnvKey string
+	// Managed: an env provider still listed in BEDOCU_SSO_PROVIDERS
+	// (read-only in the GUI except for Enabled).
+	Managed     bool
 	HasSecret   bool
 	RedirectURL string
 	Status      string // ok | off | error
@@ -143,6 +167,14 @@ type Provider struct {
 
 // Key is the provider's identity provider key.
 func (p Provider) Key() string { return Key(p.ID) }
+
+// Source is SourceEnv for a provider declared in env, else SourceGUI.
+func (p Provider) Source() string {
+	if p.EnvKey != "" {
+		return SourceEnv
+	}
+	return SourceGUI
+}
 
 // Config wires the service.
 type Config struct {
@@ -157,6 +189,9 @@ type Config struct {
 	HTTPClient *http.Client
 	// GitHubEmailsURL overrides sso.GitHubEmailsURL (tests).
 	GitHubEmailsURL string
+	// Env are the providers declared in env (BEDOCU_SSO_PROVIDERS); their
+	// secrets stay in memory. Sync writes them into auth_providers.
+	Env []config.SSOProvider
 }
 
 type entry struct {
@@ -171,6 +206,13 @@ type Service struct {
 
 	mu   sync.Mutex
 	snap []entry // nil = not loaded
+
+	env map[string]config.SSOProvider // by key
+
+	dmu sync.Mutex
+	// discErr holds the last discovery error of env oidc providers whose
+	// issuer could not be read (key → message); retried in the background.
+	discErr map[string]string
 }
 
 // New returns the service. An invalid key is an error (config validation
@@ -186,7 +228,10 @@ func New(cfg Config) (*Service, error) {
 		cfg.HTTPClient = &http.Client{Timeout: 15 * time.Second}
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	s := &Service{cfg: cfg}
+	s := &Service{cfg: cfg, env: make(map[string]config.SSOProvider, len(cfg.Env)), discErr: map[string]string{}}
+	for _, e := range cfg.Env {
+		s.env[e.Key] = e
+	}
 	if cfg.SecretKey != "" {
 		b, err := secretbox.New(cfg.SecretKey)
 		if err != nil {
@@ -203,6 +248,12 @@ func (s *Service) KeyConfigured() bool { return s.box != nil }
 // RedirectURL is the callback URL to register at provider id.
 func (s *Service) RedirectURL(id int64) string {
 	return s.cfg.BaseURL + "/api/v1/auth/sso/" + strconv.FormatInt(id, 10) + "/callback"
+}
+
+// EnvRedirectURL is the callback URL of env provider key (predictable
+// before the first start).
+func (s *Service) EnvRedirectURL(key string) string {
+	return s.cfg.BaseURL + "/api/v1/auth/sso/" + key + "/callback"
 }
 
 // invalidate drops the cache; the next read reloads.
@@ -245,7 +296,15 @@ func (s *Service) build(ctx context.Context, r gen.AuthProvider) entry {
 		},
 	}
 	var secret string
+	if r.EnvKey != nil {
+		var ok bool
+		if secret, ok = s.envProvider(r, &p); !ok {
+			return entry{p: p}
+		}
+	}
 	switch {
+	case r.EnvKey != nil:
+		// Checked by envProvider.
 	case !r.Enabled:
 		p.Status = StatusOff
 		return entry{p: p}
@@ -272,6 +331,7 @@ func (s *Service) build(ctx context.Context, r gen.AuthProvider) entry {
 			DisplayName: p.FieldDisplayName, EmailVerified: p.FieldEmailVerified,
 		},
 		TrustEmail: p.TrustEmail, GitHubEmails: p.Template == TemplateGitHub,
+		GoogleParams:    p.Template == TemplateGoogle,
 		GitHubEmailsURL: s.cfg.GitHubEmailsURL, HTTPClient: s.cfg.HTTPClient,
 	})}
 }
@@ -335,6 +395,26 @@ func (s *Service) Usable(ctx context.Context, id int64) (Provider, *sso.OAuth2Pr
 	return Provider{}, nil, false
 }
 
+// Resolve maps a path reference of /api/v1/auth/sso/{id}/... to a provider
+// id: the numeric id, or the key of an env provider. ok=false when it names
+// none.
+func (s *Service) Resolve(ctx context.Context, ref string) (int64, bool) {
+	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
+		return id, id > 0
+	}
+	es, err := s.entries(ctx)
+	if err != nil {
+		s.cfg.Logger.ErrorContext(ctx, "sso providers", "err", err)
+		return 0, false
+	}
+	for _, e := range es {
+		if e.p.EnvKey != "" && e.p.EnvKey == ref {
+			return e.p.ID, true
+		}
+	}
+	return 0, false
+}
+
 // UsableKey reports whether an identity provider key ("sso:<id>") names an
 // available provider.
 func (s *Service) UsableKey(ctx context.Context, key string) bool {
@@ -377,7 +457,11 @@ func apply(st *Settings, p Patch) {
 }
 
 // normalize trims the settings and checks them.
-func normalize(st *Settings) error {
+func normalize(st *Settings) error { return normalizeURLs(st, true) }
+
+// normalizeURLs is normalize; urlsRequired=false accepts empty endpoint
+// URLs (an env oidc provider whose discovery has not succeeded yet).
+func normalizeURLs(st *Settings, urlsRequired bool) error {
 	st.Name = strings.TrimSpace(st.Name)
 	if n := utf8.RuneCountInString(st.Name); n < 1 || n > MaxNameLen || strings.IndexFunc(st.Name, unicode.IsControl) >= 0 {
 		return invalid("name", "name must be 1 to %d characters", MaxNameLen)
@@ -395,6 +479,9 @@ func normalize(st *Settings) error {
 		v     *string
 	}{{"auth_url", &st.AuthURL}, {"token_url", &st.TokenURL}, {"userinfo_url", &st.UserinfoURL}} {
 		*u.v = strings.TrimSpace(*u.v)
+		if *u.v == "" && !urlsRequired {
+			continue
+		}
 		if err := checkURL(*u.v); err != nil {
 			return invalid(u.field, "%s %s", u.field, err.Error())
 		}
@@ -502,7 +589,8 @@ func (s *Service) Create(ctx context.Context, p Patch, createdBy int64) (Provide
 
 // Update changes a provider and returns it with the names (JSON) of the
 // fields that changed ("client_secret" when a new one was given). Errors:
-// ErrNotFound, *InvalidError, ErrNameTaken, ErrSecretKeyMissing.
+// ErrNotFound, ErrManagedByEnv (an env provider still listed takes only
+// Enabled), *InvalidError, ErrNameTaken, ErrSecretKeyMissing.
 func (s *Service) Update(ctx context.Context, id int64, p Patch) (Provider, []string, error) {
 	row, err := s.cfg.DB.Read.GetAuthProvider(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -513,12 +601,20 @@ func (s *Service) Update(ctx context.Context, id int64, p Patch) (Provider, []st
 	}
 	old := s.build(ctx, row).p.Settings
 	st := old
-	apply(&st, p)
-	if err := normalize(&st); err != nil {
-		return Provider{}, nil, err
-	}
 	sealed := row.ClientSecret
-	if p.ClientSecret != nil && *p.ClientSecret != "" {
+	if s.managed(row) {
+		// An env provider: only the switch is the admin's (Sync keeps it).
+		if !p.onlyEnabled() {
+			return Provider{}, nil, ErrManagedByEnv
+		}
+		st.Enabled = *p.Enabled
+	} else {
+		apply(&st, p)
+		if err := normalize(&st); err != nil {
+			return Provider{}, nil, err
+		}
+	}
+	if !s.managed(row) && p.ClientSecret != nil && *p.ClientSecret != "" {
 		if sealed, err = s.seal(*p.ClientSecret); err != nil {
 			return Provider{}, nil, err
 		}
@@ -576,7 +672,8 @@ func diff(a, b Settings) []string {
 
 // Delete removes a provider and, in the same transaction, its linked
 // identities; it returns the deleted provider and how many identities went.
-// Errors: ErrNotFound.
+// An env provider can be deleted once it left BEDOCU_SSO_PROVIDERS.
+// Errors: ErrNotFound, ErrManagedByEnv.
 func (s *Service) Delete(ctx context.Context, id int64) (Provider, int64, error) {
 	var (
 		p      Provider
@@ -589,6 +686,9 @@ func (s *Service) Delete(ctx context.Context, id int64) (Provider, int64, error)
 		}
 		if err != nil {
 			return fmt.Errorf("get auth provider: %w", err)
+		}
+		if s.managed(row) {
+			return ErrManagedByEnv
 		}
 		p = s.build(ctx, row).p
 		if idents, err = q.DeleteUserIdentitiesByProvider(ctx, Key(id)); err != nil {

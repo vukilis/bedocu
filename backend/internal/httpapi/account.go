@@ -294,7 +294,7 @@ type SessionResponse struct {
 	IP         string `json:"ip"`
 	Location   string `json:"location"`
 	UserAgent  string `json:"user_agent"`
-	Method     string `json:"method"` // sign-in method: password|email_code|magic_link|passkey|google|sso
+	Method     string `json:"method"` // sign-in method: password|email_code|magic_link|passkey|sso
 	CreatedAt  int64  `json:"created_at"`
 	LastSeenAt int64  `json:"last_seen_at"`
 	ExpiresAt  int64  `json:"expires_at"`

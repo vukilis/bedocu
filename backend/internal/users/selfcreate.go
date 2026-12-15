@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// Accounts created by sign-up through a verified email (email code, Google;
+// Accounts created by sign-up through a verified email (email code, SSO provider;
 // v5.0.0): role user, the email verified, no password, a username derived
 // from the address.
 

@@ -30,26 +30,27 @@ type AuditLog struct {
 }
 
 type AuthProvider struct {
-	ID                 int64  `json:"id"`
-	Name               string `json:"name"`
-	Template           string `json:"template"`
-	ClientID           string `json:"client_id"`
-	ClientSecret       string `json:"client_secret"`
-	AuthUrl            string `json:"auth_url"`
-	TokenUrl           string `json:"token_url"`
-	UserinfoUrl        string `json:"userinfo_url"`
-	Scopes             string `json:"scopes"`
-	FieldSubject       string `json:"field_subject"`
-	FieldUsername      string `json:"field_username"`
-	FieldEmail         string `json:"field_email"`
-	FieldDisplayName   string `json:"field_display_name"`
-	FieldEmailVerified string `json:"field_email_verified"`
-	TrustEmail         bool   `json:"trust_email"`
-	Enabled            bool   `json:"enabled"`
-	Position           int64  `json:"position"`
-	CreatedBy          *int64 `json:"created_by"`
-	CreatedAt          int64  `json:"created_at"`
-	UpdatedAt          int64  `json:"updated_at"`
+	ID                 int64   `json:"id"`
+	Name               string  `json:"name"`
+	Template           string  `json:"template"`
+	ClientID           string  `json:"client_id"`
+	ClientSecret       string  `json:"client_secret"`
+	AuthUrl            string  `json:"auth_url"`
+	TokenUrl           string  `json:"token_url"`
+	UserinfoUrl        string  `json:"userinfo_url"`
+	Scopes             string  `json:"scopes"`
+	FieldSubject       string  `json:"field_subject"`
+	FieldUsername      string  `json:"field_username"`
+	FieldEmail         string  `json:"field_email"`
+	FieldDisplayName   string  `json:"field_display_name"`
+	FieldEmailVerified string  `json:"field_email_verified"`
+	TrustEmail         bool    `json:"trust_email"`
+	Enabled            bool    `json:"enabled"`
+	Position           int64   `json:"position"`
+	CreatedBy          *int64  `json:"created_by"`
+	CreatedAt          int64   `json:"created_at"`
+	UpdatedAt          int64   `json:"updated_at"`
+	EnvKey             *string `json:"env_key"`
 }
 
 type AuthToken struct {
@@ -278,6 +279,7 @@ type User struct {
 	UpdatedAt         int64  `json:"updated_at"`
 	PasswordChangedAt int64  `json:"password_changed_at"`
 	EmailVerifiedAt   *int64 `json:"email_verified_at"`
+	LastLoginAt       *int64 `json:"last_login_at"`
 }
 
 type UserIdentity struct {

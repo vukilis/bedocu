@@ -108,7 +108,7 @@ function DeleteAccountForm({ onCancel }: { onCancel: () => void }) {
   const navigate = useNavigate();
   const me = useMe().data;
   const username = me?.username ?? "";
-  // An account without a password (email code / Google sign-up) confirms by
+  // An account without a password (email code / SSO sign-up) confirms by
   // typing its username; the server then needs no password.
   const hasPassword = me?.has_password ?? true;
   const confirmed = hasPassword ? password !== "" : password === username;

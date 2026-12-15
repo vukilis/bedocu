@@ -234,20 +234,19 @@ type Auth struct {
 	MagicLinkTTL time.Duration // BEDOCU_AUTH_MAGIC_LINK_TTL
 	// Signup lets visitors create their own account (role user)
 	// (BEDOCU_AUTH_SIGNUP): the /signup form (password method), an email
-	// code to an unused address (email_code) or Google; needs one of them.
+	// code to an unused address (email_code) and first SSO sign-ins.
 	Signup bool
-	// AutoCreate lets an external sign-in (Google, GUI SSO providers) create a
-	// user that doesn't exist yet (BEDOCU_AUTH_AUTO_CREATE).
-	AutoCreate bool
-	// AllowedDomains limits AutoCreate to these email domains
+	// AllowedDomains limits Signup to these email domains
 	// (BEDOCU_AUTH_ALLOWED_DOMAINS, lowercase); empty = any.
 	AllowedDomains []string
 	WebAuthnRPName string // BEDOCU_WEBAUTHN_RP_NAME
-	Google         OAuthApp
 	// SecretKey encrypts the client secrets of SSO providers added in the
 	// GUI (BEDOCU_SECRET_KEY / _FILE, at least 32 characters); "" = those
 	// providers are off.
 	SecretKey string
+	// SSO are the providers declared in env (BEDOCU_SSO_PROVIDERS), in list
+	// order; startup syncs them into auth_providers.
+	SSO []SSOProvider
 }
 
 // Admin holds the bootstrap admin (env only).
@@ -358,6 +357,7 @@ func Load(lookup LookupFunc) (*Config, error) {
 	}
 
 	problems := applyEnv(&cfg, lookup)
+	problems = append(problems, applySSO(&cfg, lookup)...)
 	problems = append(problems, cfg.validate()...)
 	if len(problems) > 0 {
 		return nil, &ValidationError{Problems: problems}

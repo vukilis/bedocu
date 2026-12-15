@@ -1219,6 +1219,10 @@ func (a postgresQuerier) SetUserEmail(ctx context.Context, arg gen.SetUserEmailP
 	return a.q.SetUserEmail(ctx, postgres.SetUserEmailParams(arg))
 }
 
+func (a postgresQuerier) SetUserLastLogin(ctx context.Context, arg gen.SetUserLastLoginParams) error {
+	return a.q.SetUserLastLogin(ctx, postgres.SetUserLastLoginParams(arg))
+}
+
 func (a postgresQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, postgres.SetUserPasswordParams(arg))
 }

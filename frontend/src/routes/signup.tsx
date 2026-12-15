@@ -1,12 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-import ArrowLeftIcon from "lucide-react/icons/arrow-left";
 import ArrowRightIcon from "lucide-react/icons/arrow-right";
 import EyeIcon from "lucide-react/icons/eye";
 import EyeOffIcon from "lucide-react/icons/eye-off";
 import Loader2Icon from "lucide-react/icons/loader-circle";
 import LockKeyholeIcon from "lucide-react/icons/lock-keyhole";
-import ShieldAlertIcon from "lucide-react/icons/shield-alert";
 import UserRoundIcon from "lucide-react/icons/user-round";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -23,8 +20,9 @@ interface SignupSearch {
   redirect?: string;
 }
 
-// Self sign-up (BEDOCU_AUTH_SIGNUP). A cold route like /login: icons and
-// primitives by subpath only (build/chunks.ts).
+// Self sign-up (BEDOCU_AUTH_SIGNUP with the password method). Closed sign-up
+// redirects to /login, so the page can't be reached by typing the URL. A cold
+// route like /login: icons and primitives by subpath only (build/chunks.ts).
 export const Route = createFileRoute("/signup")({
   validateSearch: (search: Record<string, unknown>): SignupSearch =>
     typeof search.redirect === "string" ? { redirect: search.redirect } : {},
@@ -32,9 +30,18 @@ export const Route = createFileRoute("/signup")({
     // Already logged in: nothing to sign up for.
     const user = await context.queryClient.ensureQueryData(meQueryOptions);
     if (user) throw redirect({ href: safeRedirect(search.redirect), replace: true });
+    // Server unreachable: show the form; its submit reports the network error.
+    const methods = await context.queryClient
+      .ensureQueryData(authMethodsQueryOptions)
+      .catch(() => undefined);
+    if (methods && !methods.signup) {
+      throw redirect({
+        to: "/login",
+        search: search.redirect ? { redirect: search.redirect } : {},
+        replace: true,
+      });
+    }
   },
-  loader: ({ context }) =>
-    context.queryClient.ensureQueryData(authMethodsQueryOptions).catch(() => undefined),
   component: SignupPage,
 });
 
@@ -45,12 +52,9 @@ function SignupPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const version = useBranding().data?.version;
-  const methods = useQuery(authMethodsQueryOptions);
   useDocumentTitle("Create account");
 
   const loginSearch = search.redirect ? { redirect: search.redirect } : {};
-  // Server unreachable: show the form; its submit reports the network error.
-  const enabled = methods.data ? methods.data.signup : !methods.isSuccess;
 
   return (
     <LoginLayout
@@ -58,44 +62,21 @@ function SignupPage() {
       title="Create an account"
       subtitle="Choose a username and password to get started."
     >
-      {enabled ? (
-        <div className="flex flex-col gap-6">
-          <SignupForm
-            onSignedUp={() => navigate({ href: safeRedirect(search.redirect), replace: true })}
-          />
-          <p className="text-center text-muted-foreground text-sm">
-            Already have an account?{" "}
-            <Link
-              to="/login"
-              search={loginSearch}
-              className="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Sign in
-            </Link>
-          </p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-5">
-          <div
-            role="alert"
-            className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+      <div className="flex flex-col gap-6">
+        <SignupForm
+          onSignedUp={() => navigate({ href: safeRedirect(search.redirect), replace: true })}
+        />
+        <p className="text-center text-muted-foreground text-sm">
+          Already have an account?{" "}
+          <Link
+            to="/login"
+            search={loginSearch}
+            className="font-medium text-primary underline-offset-4 hover:underline"
           >
-            <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-600" />
-            <div className="flex flex-col gap-1">
-              <p className="font-medium">Sign-up is not enabled</p>
-              <p className="text-muted-foreground">
-                Ask an administrator to create an account for you.
-              </p>
-            </div>
-          </div>
-          <Button asChild variant="outline" className="h-11 w-full">
-            <Link to="/login" search={loginSearch}>
-              <ArrowLeftIcon className="size-4" />
-              Back to sign in
-            </Link>
-          </Button>
-        </div>
-      )}
+            Sign in
+          </Link>
+        </p>
+      </div>
     </LoginLayout>
   );
 }

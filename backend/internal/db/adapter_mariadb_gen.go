@@ -1167,6 +1167,10 @@ func (a mariadbQuerier) SetUserEmail(ctx context.Context, arg gen.SetUserEmailPa
 	return a.q.SetUserEmail(ctx, mariadb.SetUserEmailParams(arg))
 }
 
+func (a mariadbQuerier) SetUserLastLogin(ctx context.Context, arg gen.SetUserLastLoginParams) error {
+	return a.q.SetUserLastLogin(ctx, mariadb.SetUserLastLoginParams(arg))
+}
+
 func (a mariadbQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, mariadb.SetUserPasswordParams(arg))
 }

@@ -33,11 +33,9 @@ type AdminAuthMethod struct {
 	// dependencies, e.g. mail, work).
 	Available bool `json:"available"`
 	// Status: ok | off | not_implemented | error.
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
-	// RedirectURL to register at the provider (google).
-	RedirectURL string        `json:"redirect_url,omitempty"`
-	Settings    []AuthSetting `json:"settings"`
+	Status   string        `json:"status"`
+	Error    string        `json:"error,omitempty"`
+	Settings []AuthSetting `json:"settings"`
 }
 
 // AdminAuthMail is the mail transport's state.
@@ -54,10 +52,8 @@ type AdminAuthResponse struct {
 	Methods []AdminAuthMethod `json:"methods"`
 	Mail    AdminAuthMail     `json:"mail"`
 	// Signup: visitors may create an account (BEDOCU_AUTH_SIGNUP), through
-	// the /signup form (password), an email code or Google.
-	Signup bool `json:"signup"`
-	// AutoCreate and AllowedDomains apply to Google and GUI SSO providers.
-	AutoCreate     bool     `json:"auto_create"`
+	// the /signup form (password), an email code or an SSO provider.
+	Signup         bool     `json:"signup"`
 	AllowedDomains []string `json:"allowed_domains"`
 	CodeTTLSeconds int64    `json:"code_ttl_seconds"`
 	LinkTTLSeconds int64    `json:"link_ttl_seconds"`
@@ -92,7 +88,7 @@ func handleAdminAuth(d Deps) http.HandlerFunc {
 		base := cfg.Server.BaseURL
 
 		res := AdminAuthResponse{
-			Signup: signupEnabled(d), AutoCreate: a.AutoCreate, AllowedDomains: a.AllowedDomains,
+			Signup: signupEnabled(d), AllowedDomains: a.AllowedDomains,
 			CodeTTLSeconds: int64(a.CodeTTL.Seconds()), LinkTTLSeconds: int64(a.MagicLinkTTL.Seconds()),
 		}
 		if res.AllowedDomains == nil {
@@ -125,9 +121,6 @@ func handleAdminAuth(d Deps) http.HandlerFunc {
 			config.MethodEmailCode: {plain("BEDOCU_AUTH_CODE_TTL", a.CodeTTL.String())},
 			config.MethodMagicLink: {plain("BEDOCU_AUTH_MAGIC_LINK_TTL", a.MagicLinkTTL.String())},
 			config.MethodPasskey:   {plain("BEDOCU_WEBAUTHN_RP_NAME", a.WebAuthnRPName), plain("BEDOCU_BASE_URL", base)},
-			config.MethodGoogle: {
-				plain("BEDOCU_GOOGLE_CLIENT_ID", a.Google.ClientID), secret("BEDOCU_GOOGLE_CLIENT_SECRET", a.Google.ClientSecret),
-			},
 		}
 		for _, id := range config.AuthMethods {
 			label := methodLabels[id]
@@ -138,22 +131,11 @@ func handleAdminAuth(d Deps) http.HandlerFunc {
 			if mt.Settings == nil {
 				mt.Settings = []AuthSetting{}
 			}
-			if id == config.MethodGoogle {
-				mt.RedirectURL = base + "/api/v1/auth/google/callback"
-			}
 			switch {
 			case !mt.Enabled:
 				mt.Status = "off"
 			case !slices.Contains(implementedMethods, id):
 				mt.Status = "not_implemented"
-			case id == config.MethodGoogle && d.Google == nil:
-				mt.Status, mt.Error = "error", "not configured"
-			case id == config.MethodGoogle:
-				if _, err := d.Google.Status(); err != nil {
-					mt.Status, mt.Error = "error", err.Error()
-				} else {
-					mt.Status = "ok"
-				}
 			case id == config.MethodPasskey && !mt.Available:
 				mt.Status, mt.Error = "error", "not configured (check BEDOCU_BASE_URL)"
 			case !mt.Available:

@@ -5,7 +5,6 @@ import { queryKeys } from "./keys";
 import type {
   AuthMethods,
   AuthSessionResponse,
-  EmailStartResponse,
   LoginRequest,
   MagicLinkVerifyResponse,
   PasskeyOptionsResponse,
@@ -101,17 +100,7 @@ export function useStartSession() {
 }
 
 /**
- * "Continue with email": which way this address signs in, decided from its
- * domain only (google, a mailed code, or none).
- */
-export function useEmailStart() {
-  return useMutation({
-    mutationFn: (email: string) => api.post<EmailStartResponse>("auth/email/start", { email }),
-  });
-}
-
-/**
- * After a sign-in that happened outside this page (the Google popup or
+ * After a sign-in that happened outside this page (an SSO popup or
  * redirect): reads the new session from the probe and seeds it like a login.
  * Resolves to null when the probe finds no session.
  */
@@ -124,40 +113,27 @@ export function useAdoptSession() {
   };
 }
 
-/** Options of the Google sign-in start URL. */
-export interface GoogleStartOptions {
-  /** Preselects the account on Google's chooser. */
+/** Options of an SSO provider's start URL. */
+export interface SSOStartOptions {
+  /** Preselects the account on the provider's chooser (template google; others ignore it). */
   loginHint?: string;
   /** Where /login/done goes afterwards (passed through safeRedirect on the way back). */
   redirect?: string;
   /** The flow runs in a popup that reports back over BroadcastChannel. */
   popup?: boolean;
-  /** Link Google to the signed-in account instead of signing in. */
+  /** Link the provider to the signed-in account instead of signing in. */
   link?: boolean;
 }
 
-/** An external sign-in's start endpoint with its query (a navigation target, not a fetch). */
-function startUrl(path: string, opts: GoogleStartOptions): string {
+/** GET /api/v1/auth/sso/{id}/start with its query (a navigation target, not a fetch). */
+export function ssoStartUrl(id: number, opts: SSOStartOptions = {}): string {
   const qs = new URLSearchParams();
   if (opts.loginHint) qs.set("login_hint", opts.loginHint);
   if (opts.redirect) qs.set("redirect", opts.redirect);
   if (opts.popup) qs.set("popup", "1");
   if (opts.link) qs.set("link", "1");
   const q = qs.toString();
-  return `/api/v1/auth/${path}/start${q ? `?${q}` : ""}`;
-}
-
-/** GET /api/v1/auth/google/start with its query. */
-export function googleStartUrl(opts: GoogleStartOptions = {}): string {
-  return startUrl("google", opts);
-}
-
-/** Options of an SSO provider's start URL (no login hint: generic OAuth). */
-export type SSOStartOptions = Omit<GoogleStartOptions, "loginHint">;
-
-/** GET /api/v1/auth/sso/{id}/start with its query. */
-export function ssoStartUrl(id: number, opts: SSOStartOptions = {}): string {
-  return startUrl(`sso/${id}`, opts);
+  return `/api/v1/auth/sso/${id}/start${q ? `?${q}` : ""}`;
 }
 
 /** The provider id of an `sso:<id>` method or identity, or null for anything else. */
@@ -197,19 +173,19 @@ export function rememberAuthProvider(label: string): void {
   }
 }
 
-/** The label rememberAuthProvider stored last; "Google" when there is none. */
+/** The label rememberAuthProvider stored last; "SSO" when there is none. */
 export function lastAuthProvider(): string {
   try {
-    return sessionStorage.getItem(PROVIDER_KEY) || "Google";
+    return sessionStorage.getItem(PROVIDER_KEY) || "SSO";
   } catch {
-    return "Google";
+    return "SSO";
   }
 }
 
 const LINK_ERROR_KEY = "bedocu:link-error";
 
 /**
- * Keeps the error of a failed link (Settings → Link Google, full-page flow)
+ * Keeps the error of a failed link (Settings → Link <provider>, full-page flow)
  * for the page /login/done returns to; sessionStorage, read once.
  */
 export function stashLinkError(code: string): void {

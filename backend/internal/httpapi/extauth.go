@@ -8,72 +8,57 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
-	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/sso"
 	"github.com/vukilis/bedocu/internal/users"
 )
 
-// Google sign-in (v5.0.0): OpenID Connect with PKCE and a nonce. /start
-// stores the flow in a short-lived HttpOnly cookie and redirects to
-// Google; /callback resolves the account and always ends on
+// External sign-in (v5.0.0), shared by the SSO providers: /start stores
+// the flow in a short-lived HttpOnly cookie and redirects to the provider;
+// /callback resolves the account and always ends on
 // /login/done?status=ok|error&error=<code>&popup=1&redirect=<path>.
 
 const (
-	googleStateCookie = "bedocu_google"
-	googleCookiePath  = "/api/v1/auth/google"
-	googleStateTTL    = 10 * time.Minute
-	googleStartsPerIP = 30 // per minute
-	maxRedirectLen    = 2048
-	maxLoginHintLen   = 320
+	extStateTTL    = 10 * time.Minute
+	extStartsPerIP = 30 // per minute
+	maxRedirectLen = 2048
 )
 
 // Error codes of /login/done.
 const (
-	ssoGoogleUnavailable = "google_unavailable"
-	ssoStateMismatch     = "state_mismatch"
-	ssoEmailUnverified   = "email_unverified"
-	ssoNoAccount         = "no_account"
-	ssoDomainNotAllowed  = "domain_not_allowed"
-	ssoAccountDisabled   = "account_disabled"
-	ssoIdentityTaken     = "identity_taken"
-	ssoCancelled         = "cancelled"     // the user declined at Google
-	ssoNotSignedIn       = "not_signed_in" // link mode without a session
+	ssoStateMismatch    = "state_mismatch"
+	ssoEmailUnverified  = "email_unverified"
+	ssoNoAccount        = "no_account"
+	ssoDomainNotAllowed = "domain_not_allowed"
+	ssoAccountDisabled  = "account_disabled"
+	ssoIdentityTaken    = "identity_taken"
+	ssoCancelled        = "cancelled"     // the user declined at the provider
+	ssoNotSignedIn      = "not_signed_in" // link mode without a session
 )
 
-// extFlow is the state cookie's content (Google and GUI SSO providers).
+// extFlow is the state cookie's content.
 type extFlow struct {
 	State    string `json:"s"`
-	Nonce    string `json:"n,omitempty"`
 	Verifier string `json:"v"`
 	Popup    bool   `json:"p,omitempty"`
 	Redirect string `json:"r,omitempty"`
 	LinkUser int64  `json:"l,omitempty"`
-	Provider int64  `json:"pid,omitempty"` // GUI SSO provider id
+	Provider int64  `json:"pid,omitempty"` // SSO provider id
 	Expires  int64  `json:"e"`
 }
 
 // extProvider is an external sign-in as account resolution and the audit
 // log see it.
 type extProvider struct {
-	key         string         // user_identities.provider: google | sso:<id>
-	method      string         // session and audit method: google | sso
+	key         string         // user_identities.provider: sso:<id>
+	method      string         // session and audit method: sso
 	unavailable string         // error code when the provider fails
 	meta        map[string]any // extra audit meta (sso: provider id and name)
-}
-
-var googleExt = extProvider{key: config.MethodGoogle, method: auth.MethodGoogle, unavailable: ssoGoogleUnavailable}
-
-func registerGoogleRoutes(root *http.ServeMux, d Deps) {
-	lim := newIPLimiter(googleStartsPerIP, time.Minute)
-	root.Handle("GET /api/v1/auth/google/start", rateLimited(d, lim, d.Auth.LoadSession(handleGoogleStart(d))))
-	root.Handle("GET /api/v1/auth/google/callback", rateLimited(d, lim, d.Auth.LoadSession(handleGoogleCallback(d))))
 }
 
 // safeRedirect keeps a same-origin path ("/docs/x?y"), else "".
@@ -116,54 +101,6 @@ func setFlowCookie(w http.ResponseWriter, d Deps, name, path, value string, maxA
 	})
 }
 
-// GET /api/v1/auth/google/start?login_hint=&redirect=&popup=1[&link=1]
-func handleGoogleStart(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		popup, redirect := q.Get("popup") == "1", safeRedirect(q.Get("redirect"))
-		if !enabledGoogle(d) {
-			loginDone(w, r, ssoGoogleUnavailable, popup, redirect)
-			return
-		}
-		flow := extFlow{Popup: popup, Redirect: redirect, Verifier: sso.NewVerifier(), Expires: d.Auth.Now().Add(googleStateTTL).UnixMilli()}
-		if q.Get("link") == "1" {
-			u := auth.UserFromContext(r.Context())
-			if u == nil {
-				loginDone(w, r, ssoNotSignedIn, popup, redirect)
-				return
-			}
-			flow.LinkUser = u.ID
-		}
-		var err error
-		if flow.State, _, err = auth.NewToken(); err == nil {
-			flow.Nonce, _, err = auth.NewToken()
-		}
-		if err != nil {
-			internalError(w, r, d, "google state", err)
-			return
-		}
-		hint := strings.TrimSpace(q.Get("login_hint"))
-		if len(hint) > maxLoginHintLen {
-			hint = ""
-		}
-		target, err := d.Google.AuthURL(r.Context(), sso.AuthRequest{
-			State: flow.State, Nonce: flow.Nonce, Verifier: flow.Verifier, LoginHint: hint,
-		})
-		if err != nil {
-			loginDone(w, r, ssoGoogleUnavailable, popup, redirect)
-			return
-		}
-		startRedirect(w, r, d, googleStateCookie, googleCookiePath, flow, target)
-	}
-}
-
-// enabledGoogle: the method is listed and a provider is configured. Unlike
-// methodAvailable it ignores a failed discovery: AuthURL and Exchange retry
-// it when due.
-func enabledGoogle(d Deps) bool {
-	return d.Google != nil && slices.Contains(enabledMethods(d), config.MethodGoogle)
-}
-
 // startRedirect stores the flow in its cookie and redirects to the
 // provider.
 func startRedirect(w http.ResponseWriter, r *http.Request, d Deps, cookie, path string, flow extFlow, target string) {
@@ -172,7 +109,7 @@ func startRedirect(w http.ResponseWriter, r *http.Request, d Deps, cookie, path 
 		internalError(w, r, d, "sign-in state", err)
 		return
 	}
-	setFlowCookie(w, d, cookie, path, base64.RawURLEncoding.EncodeToString(raw), int(googleStateTTL.Seconds()))
+	setFlowCookie(w, d, cookie, path, base64.RawURLEncoding.EncodeToString(raw), int(extStateTTL.Seconds()))
 	w.Header().Set("Cache-Control", "no-store")
 	//nolint:gosec // target is the provider's authorization URL (env or admin config), not user input.
 	http.Redirect(w, r, target, http.StatusFound)
@@ -192,33 +129,6 @@ func readFlow(r *http.Request, d Deps, cookie string) (extFlow, bool) {
 	}
 	f.Redirect = safeRedirect(f.Redirect)
 	return f, true
-}
-
-// GET /api/v1/auth/google/callback?state=&code=
-func handleGoogleCallback(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		flow, ok := readFlow(r, d, googleStateCookie)
-		setFlowCookie(w, d, googleStateCookie, googleCookiePath, "", -1) // single use
-		if !checkCallback(w, r, d, googleExt, flow, ok) {
-			return
-		}
-		fail := func(code string) { loginDone(w, r, code, flow.Popup, flow.Redirect) }
-		if !enabledGoogle(d) {
-			fail(ssoGoogleUnavailable)
-			return
-		}
-		claims, err := d.Google.Exchange(r.Context(), q.Get("code"), flow.Verifier, flow.Nonce)
-		if err != nil {
-			if !errors.Is(err, sso.ErrUnavailable) {
-				d.Logger.WarnContext(r.Context(), "google sign-in", "err", err)
-			}
-			failedExt(r, d, googleExt, 0, "", ssoGoogleUnavailable)
-			fail(ssoGoogleUnavailable)
-			return
-		}
-		extFinish(w, r, d, googleExt, flow, claims)
-	}
 }
 
 // checkCallback checks the callback's state against the flow cookie and the
@@ -350,7 +260,7 @@ func extResolve(r *http.Request, d Deps, x extProvider, c sso.Claims) (int64, st
 		d.Logger.ErrorContext(ctx, "external email lookup", "provider", x.key, "err", err)
 		return 0, x.unavailable
 	}
-	if !externalSignupOpen(d) {
+	if !signupEnabled(d) {
 		return 0, ssoNoAccount
 	}
 	if !domainAllowed(d, c.Email) {

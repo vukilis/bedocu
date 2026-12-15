@@ -32,7 +32,7 @@ type SignupRequest struct {
 }
 
 // signupEnabled reports whether visitors may create accounts at all
-// (BEDOCU_AUTH_SIGNUP): through the /signup form, an email code or Google.
+// (BEDOCU_AUTH_SIGNUP): through the /signup form, an email code or an SSO provider.
 func signupEnabled(d Deps) bool {
 	return d.Config != nil && d.Config.Auth.Signup && d.Users != nil
 }
@@ -57,13 +57,6 @@ func domainAllowed(d Deps, email string) bool {
 // the address: sign-up on, email_code available, domain allowed.
 func emailSignupOpen(d Deps, email string) bool {
 	return signupEnabled(d) && methodAvailable(d, config.MethodEmailCode) && domainAllowed(d, email)
-}
-
-// externalSignupOpen reports whether an external sign-in (Google) may create
-// an account (BEDOCU_AUTH_SIGNUP or BEDOCU_AUTH_AUTO_CREATE); the domain
-// check is separate.
-func externalSignupOpen(d Deps) bool {
-	return d.Config != nil && d.Users != nil && (d.Config.Auth.Signup || d.Config.Auth.AutoCreate)
 }
 
 func registerSignupRoutes(root *http.ServeMux, d Deps) {

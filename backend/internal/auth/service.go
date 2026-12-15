@@ -200,8 +200,7 @@ const (
 	MethodEmailCode = "email_code"
 	MethodMagicLink = "magic_link"
 	MethodPasskey   = "passkey"
-	MethodGoogle    = "google"
-	// MethodSSO is a GUI SSO provider (auth_providers); the provider is in
+	// MethodSSO is an SSO provider (auth_providers); the provider is in
 	// the auth/login audit meta.
 	MethodSSO = "sso"
 )
@@ -272,6 +271,10 @@ func (s *Service) createSession(ctx context.Context, userID int64, method string
 		})
 		if err != nil {
 			return fmt.Errorf("create session: %w", err)
+		}
+		loginAt := now.UnixMilli()
+		if err := q.SetUserLastLogin(ctx, gen.SetUserLastLoginParams{Now: &loginAt, ID: userID}); err != nil {
+			return fmt.Errorf("set last login: %w", err)
 		}
 		if s.opts.MaxSessionsPerUser > 0 {
 			if _, err := q.EvictOldSessions(ctx, gen.EvictOldSessionsParams{
