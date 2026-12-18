@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v5.2.0]
+
+### Changed
+
+- **QR sign-in shows the account.** The page where you approve a QR sign-in
+  now shows which account the other device will be signed in to, with
+  **Use another account** to switch before you approve. The confirmation
+  names the account too.
+
 ## [v5.1.0]
 
 ### Added
@@ -935,6 +944,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v5.2.0]: https://github.com/vukilis/bedocu/compare/v5.1.0...v5.2.0
 [v5.1.0]: https://github.com/vukilis/bedocu/compare/v5.0.0...v5.1.0
 [v5.0.0]: https://github.com/vukilis/bedocu/compare/v4.1.0...v5.0.0
 [v4.1.0]: https://github.com/vukilis/bedocu/compare/v4.0.0...v4.1.0

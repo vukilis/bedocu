@@ -3,11 +3,12 @@
 // route outside the app shell (build/chunks.ts LIGHT_ROUTES): icons and
 // primitives by subpath only.
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import CheckIcon from "lucide-react/icons/check";
 import ClockIcon from "lucide-react/icons/clock-3";
 import GlobeIcon from "lucide-react/icons/globe";
 import Loader2Icon from "lucide-react/icons/loader-circle";
+import LogOutIcon from "lucide-react/icons/log-out";
 import MapPinIcon from "lucide-react/icons/map-pin";
 import MonitorIcon from "lucide-react/icons/monitor";
 import ShieldAlertIcon from "lucide-react/icons/shield-alert";
@@ -17,10 +18,19 @@ import { Button } from "@/components/ui/button";
 import { FormAlert, LoginLayout } from "@/features/auth/login-layout";
 import { type QrAnswer, readQrAnswer, writeQrAnswer } from "@/features/auth/qr-state";
 import { useDocumentTitle } from "@/features/branding/branding";
-import { fetchQrRequest, meQueryOptions, useAnswerQrRequest } from "@/lib/api/auth";
+import { applyBranding, DEFAULT_BRAND_NAME } from "@/features/theme/appearance";
+import { avatarColor, initials } from "@/features/topnav/avatar";
+import {
+  fetchQrRequest,
+  meQueryOptions,
+  useAnswerQrRequest,
+  useLogout,
+  useMe,
+} from "@/lib/api/auth";
 import { useBranding } from "@/lib/api/branding";
 import { isApiError } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/keys";
+import type { User } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 
 export const Route = createFileRoute("/qr/$id")({
@@ -33,6 +43,7 @@ export const Route = createFileRoute("/qr/$id")({
 
 function QrApprovePage() {
   const { id } = Route.useParams();
+  const me = useMe().data ?? null;
   const version = useBranding().data?.version;
   useDocumentTitle("Approve sign-in");
   // An answer this tab already sent survives a reload (phones reload tabs
@@ -63,7 +74,7 @@ function QrApprovePage() {
         title={approved ? "Sign-in approved" : "Sign-in denied"}
         subtitle={
           approved
-            ? "The other device is now signed in to your account."
+            ? `The other device is now signed in as ${me?.username ?? "you"}.`
             : "The other device was not signed in."
         }
       >
@@ -117,6 +128,7 @@ function QrApprovePage() {
       subtitle="A device asks to sign in to your account."
     >
       <div className="flex flex-col gap-5">
+        {me && <SigningInAs user={me} disabled={answer.isPending} />}
         <dl className="flex flex-col gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
           <Detail icon={<MonitorIcon className="size-4" />} label="Device">
             {[r.browser, r.os].filter(Boolean).join(" on ") || "Unknown"}
@@ -171,6 +183,54 @@ function QrApprovePage() {
         </div>
       </div>
     </LoginLayout>
+  );
+}
+
+/**
+ * The account the other device will get: approving signs it in as whoever is
+ * signed in here, so show who that is and offer to switch first.
+ */
+function SigningInAs({ user, disabled }: { user: User; disabled: boolean }) {
+  const { id } = Route.useParams();
+  const navigate = useNavigate();
+  const logout = useLogout();
+  const name = user.display_name || user.username;
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border px-4 py-3">
+      <p className="text-muted-foreground text-xs">The other device will be signed in as</p>
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className={`relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full font-medium text-sm text-white ${avatarColor(user.username)}`}
+        >
+          {initials(name)}
+          {user.avatar_url && (
+            <img src={user.avatar_url} alt="" className="absolute inset-0 size-full object-cover" />
+          )}
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{name}</span>
+          <span className="truncate text-muted-foreground text-sm">@{user.username}</span>
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled || logout.isPending}
+        onClick={() =>
+          logout.mutate(undefined, {
+            onSettled: () => {
+              applyBranding({ name: DEFAULT_BRAND_NAME, logoUrl: null });
+              navigate({ to: "/login", search: { redirect: `/qr/${id}` }, replace: true });
+            },
+          })
+        }
+      >
+        <LogOutIcon className="size-4" />
+        Use another account
+      </Button>
+    </div>
   );
 }
 

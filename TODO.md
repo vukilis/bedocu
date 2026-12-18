@@ -25,6 +25,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v4.1.0**: redesigned login page (brand panel with the built-in logo, name and the fixed app description, password toggle), app version on the login page (`version` in `GET /api/v1/branding`), login keeps your own colour theme after logout; workspace settings removed (breaking, API only).
 - **v5.0.0**: sign-in methods from env (email code, magic link, passkeys, self sign-up), SSO providers from the GUI and `.env` (GitHub, GitLab, Google, OIDC, custom; encrypted secrets), Settings → Security (verified email, linked accounts), Admin → Authentication, last login in Admin → Users, PostgreSQL/MariaDB files in `data/` (compose).
 - **v5.1.0**: groups and per-user/per-group access (with Manage) on projects and collections, SSO group mapping, sign-up and content blacklists, two-factor (TOTP), QR sign-in, database on the dashboard, attachments per user, editor selection count, fullscreen hides the top bar.
+- **v5.2.0**: QR sign-in approval page shows the account being signed in, with **Use another account**.
 
 ## v6.0.0 — Track 5: Live collaboration
 
