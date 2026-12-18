@@ -5,6 +5,7 @@ import {
   APPEARANCE_KEY,
   applyAppearance,
   applyBranding,
+  DEFAULT_BRAND_NAME,
   documentTitle,
   readCachedAppearance,
   toAppearance,
@@ -113,7 +114,7 @@ describe("applyBranding", () => {
     applyBranding({ name: " ", logoUrl: null });
     expect(icon.attrs.get("href")).toBe("/favicon.svg");
     expect(icon.attrs.get("type")).toBe("image/svg+xml");
-    expect(readCachedAppearance()).toMatchObject({ name: "bedocu", logoUrl: null });
+    expect(readCachedAppearance()).toMatchObject({ name: DEFAULT_BRAND_NAME, logoUrl: null });
   });
 });
 
@@ -128,7 +129,7 @@ describe("readCachedAppearance", () => {
       palette: "neutral",
       accent: "",
       accentText: "",
-      name: "bedocu",
+      name: DEFAULT_BRAND_NAME,
       logoUrl: null,
       personal: false,
     });
@@ -150,7 +151,7 @@ describe("documentTitle", () => {
   it.each([
     ["Acme", undefined, "Acme"],
     ["Acme", "Plan", "Plan · Acme"],
-    ["  ", "Plan", "Plan · bedocu"],
+    ["  ", "Plan", "Plan · BeDocu"],
   ])("%s / %s -> %s", (ws, page, want) => {
     expect(documentTitle(ws, page)).toBe(want);
   });

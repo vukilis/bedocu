@@ -34,11 +34,12 @@ SELECT d.id, d.project_id, d.collection_id, d.folder,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
        c.name AS project_name,
        CAST(CAST(c.owner_id = $1 OR 1 = CAST($2 AS BIGINT) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = $1 AND pp.project_id = c.id), 0) >= 3 AS INTEGER) AS BIGINT) AS can_write
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = $1 AND pg.project_id = c.id), 0) >= 3 AS INTEGER) AS BIGINT) AS can_write
 FROM documents d
 JOIN projects c ON c.id = d.project_id
 LEFT JOIN collections co ON co.id = d.collection_id
@@ -46,11 +47,12 @@ LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.archived_at IS NOT NULL
   AND (0 = CAST($3 AS BIGINT) OR d.project_id = $3)
   AND (c.owner_id = $1 OR 1 = CAST($2 AS BIGINT) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = $1 AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = $1 AND pg.project_id = c.id), 0) >= 2)
   AND (0 = CAST($4 AS BIGINT)
        OR d.archived_at < CAST($5 AS BIGINT)
        OR (d.archived_at = CAST($5 AS BIGINT) AND d.id < $4))

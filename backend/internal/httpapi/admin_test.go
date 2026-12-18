@@ -280,3 +280,39 @@ func TestAdminUserLifecycle(t *testing.T) {
 		t.Fatalf("users after delete = %+v", l.Items)
 	}
 }
+
+// TestAdminUsersAttachments: admin user rows count the attachments each
+// user uploaded and their total size.
+func TestAdminUsersAttachments(t *testing.T) {
+	e := newAdminEnv(t)
+	rec := e.as("admin", http.MethodPost, "/api/v1/admin/users", `{"username":"alice","password":"`+testPassword+`"}`)
+	wantStatus(t, rec, http.StatusCreated, "")
+	alice := decodeBody[AdminUserResponse](t, rec)
+	rec = e.as("admin", http.MethodPost, "/api/v1/projects", `{"name":"Docs"}`)
+	wantStatus(t, rec, http.StatusCreated, "")
+	p := decodeBody[ProjectResponse](t, rec)
+
+	ctx := t.Context()
+	for i, a := range []struct {
+		by   *int64
+		size int64
+	}{{&alice.ID, 1000}, {&alice.ID, 2500}, {nil, 99}} {
+		if _, err := e.db.Writer().ExecContext(ctx, `INSERT INTO attachments
+			(project_id, stored_name, name, mime_type, size_bytes, uploaded_by, created_at)
+			VALUES (?, ?, 'f.png', 'image/png', ?, ?, 1)`, p.ID, fmt.Sprintf("u%d-f.png", i), a.size, a.by); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rec = e.as("admin", http.MethodGet, "/api/v1/admin/users", "")
+	wantStatus(t, rec, http.StatusOK, "")
+	for _, u := range decodeBody[struct{ Items []AdminUserResponse }](t, rec).Items {
+		want := [2]int64{}
+		if u.ID == alice.ID {
+			want = [2]int64{2, 3500}
+		}
+		if got := [2]int64{u.AttachmentsCount, u.AttachmentsBytes}; got != want {
+			t.Errorf("%s attachments = %v, want %v", u.Username, got, want)
+		}
+	}
+}

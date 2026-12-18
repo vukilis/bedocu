@@ -171,9 +171,8 @@ WHERE (t.project_id IS NULL AND 1 = CAST($1 AS BIGINT))
    OR (t.project_id IS NOT NULL
        AND (0 = CAST($2 AS BIGINT) OR t.project_id = $2)
        AND (p.owner_id = $3 OR 1 = CAST($4 AS BIGINT) OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = $3 AND cp.project_id = t.project_id AND cp.can_read
+            SELECT 1 FROM acl_project_grants pg
+            WHERE pg.user_id = $3 AND pg.project_id = t.project_id AND pg.lvl >= 2
        )))
 ORDER BY t.project_id IS NOT NULL, project_name, lower(t.name), t.id
 `

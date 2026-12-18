@@ -28,6 +28,9 @@ const envSSOPrefix = "BEDOCU_SSO_"
 // MaxSSONameLen is the longest provider name (auth_providers.name).
 const MaxSSONameLen = 64
 
+// maxSSOAdminGroupLen fits auth_providers.admin_group (MariaDB VARCHAR(255)).
+const maxSSOAdminGroupLen = 255
+
 var ssoKeyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // SSOProvider is one env SSO provider with the template's values resolved
@@ -50,7 +53,11 @@ type SSOProvider struct {
 	FieldEmail         string
 	FieldDisplayName   string
 	FieldEmailVerified string
-	TrustEmail         bool
+	// FieldGroups is the userinfo key with the user's groups and
+	// AdminGroup the claimed group that grants admin ("" = off).
+	FieldGroups string
+	AdminGroup  string
+	TrustEmail  bool
 }
 
 // SSOEnvPrefix is the variable prefix of provider key k (BEDOCU_SSO_<K>_).
@@ -182,6 +189,7 @@ func readSSOProvider(k string, lookup LookupFunc) (SSOProvider, []string) {
 	}{
 		{"FIELD_SUBJECT", &sp.FieldSubject}, {"FIELD_USERNAME", &sp.FieldUsername}, {"FIELD_EMAIL", &sp.FieldEmail},
 		{"FIELD_DISPLAY_NAME", &sp.FieldDisplayName}, {"FIELD_EMAIL_VERIFIED", &sp.FieldEmailVerified},
+		{"FIELD_GROUPS", &sp.FieldGroups},
 	} {
 		val := get(f.suffix)
 		if val == "" {
@@ -191,6 +199,13 @@ func readSSOProvider(k string, lookup LookupFunc) (SSOProvider, []string) {
 			add("%s%s must be a userinfo key without spaces (got %q)", pre, f.suffix, val)
 		}
 		*f.dst = val
+	}
+	sp.AdminGroup = get("ADMIN_GROUP")
+	switch {
+	case len(sp.AdminGroup) > maxSSOAdminGroupLen || strings.IndexFunc(sp.AdminGroup, unicode.IsControl) >= 0:
+		add("%sADMIN_GROUP must be a group name of at most %d bytes", pre, maxSSOAdminGroupLen)
+	case sp.AdminGroup != "" && sp.FieldGroups == "":
+		add("%sADMIN_GROUP needs %sFIELD_GROUPS", pre, pre)
 	}
 	if s := get("TRUST_EMAIL"); s != "" {
 		b, err := strconv.ParseBool(s)

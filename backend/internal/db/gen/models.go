@@ -4,6 +4,23 @@
 
 package gen
 
+type AclCollectionGrant struct {
+	UserID       int64  `json:"user_id"`
+	CollectionID int64  `json:"collection_id"`
+	ProjectID    int64  `json:"project_id"`
+	Kind         string `json:"kind"`
+	SubjectID    int64  `json:"subject_id"`
+	Lvl          int64  `json:"lvl"`
+}
+
+type AclProjectGrant struct {
+	UserID    int64  `json:"user_id"`
+	ProjectID int64  `json:"project_id"`
+	Kind      string `json:"kind"`
+	SubjectID int64  `json:"subject_id"`
+	Lvl       int64  `json:"lvl"`
+}
+
 type Attachment struct {
 	ID         int64  `json:"id"`
 	ProjectID  int64  `json:"project_id"`
@@ -51,6 +68,8 @@ type AuthProvider struct {
 	CreatedAt          int64   `json:"created_at"`
 	UpdatedAt          int64   `json:"updated_at"`
 	EnvKey             *string `json:"env_key"`
+	FieldGroups        string  `json:"field_groups"`
+	AdminGroup         string  `json:"admin_group"`
 }
 
 type AuthToken struct {
@@ -66,6 +85,29 @@ type AuthToken struct {
 	UsedAt      *int64 `json:"used_at"`
 }
 
+type BlacklistFlag struct {
+	ID         int64  `json:"id"`
+	DocumentID int64  `json:"document_id"`
+	RuleID     *int64 `json:"rule_id"`
+	UserID     *int64 `json:"user_id"`
+	MatchText  string `json:"match_text"`
+	CreatedAt  int64  `json:"created_at"`
+	ResolvedAt *int64 `json:"resolved_at"`
+	ResolvedBy *int64 `json:"resolved_by"`
+}
+
+type BlacklistRule struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	Pattern   string `json:"pattern"`
+	IsRegex   bool   `json:"is_regex"`
+	Action    string `json:"action"`
+	Note      string `json:"note"`
+	CreatedBy *int64 `json:"created_by"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
 type Collection struct {
 	ID        int64  `json:"id"`
 	ProjectID int64  `json:"project_id"`
@@ -76,6 +118,16 @@ type Collection struct {
 	Position  int64  `json:"position"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
+}
+
+type CollectionAcl struct {
+	ID           int64  `json:"id"`
+	CollectionID int64  `json:"collection_id"`
+	UserID       *int64 `json:"user_id"`
+	GroupID      *int64 `json:"group_id"`
+	CanRead      bool   `json:"can_read"`
+	CanWrite     bool   `json:"can_write"`
+	CanManage    bool   `json:"can_manage"`
 }
 
 type CollectionPermission struct {
@@ -186,6 +238,20 @@ type EmailSignup struct {
 	UsedAt    *int64 `json:"used_at"`
 }
 
+type Group struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+type GroupMember struct {
+	GroupID   int64  `json:"group_id"`
+	UserID    int64  `json:"user_id"`
+	Source    string `json:"source"`
+	CreatedAt int64  `json:"created_at"`
+}
+
 type Notification struct {
 	ID         int64  `json:"id"`
 	UserID     int64  `json:"user_id"`
@@ -222,6 +288,16 @@ type Project struct {
 	UpdatedAt int64  `json:"updated_at"`
 	Icon      string `json:"icon"`
 	Color     string `json:"color"`
+}
+
+type ProjectAcl struct {
+	ID        int64  `json:"id"`
+	ProjectID int64  `json:"project_id"`
+	UserID    *int64 `json:"user_id"`
+	GroupID   *int64 `json:"group_id"`
+	CanRead   bool   `json:"can_read"`
+	CanWrite  bool   `json:"can_write"`
+	CanManage bool   `json:"can_manage"`
 }
 
 type ProjectPermission struct {
@@ -264,6 +340,14 @@ type Template struct {
 	UpdatedBy *int64 `json:"updated_by"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
+}
+
+type TotpRecoveryCode struct {
+	ID        int64  `json:"id"`
+	UserID    int64  `json:"user_id"`
+	CodeHash  []byte `json:"code_hash"`
+	CreatedAt int64  `json:"created_at"`
+	UsedAt    *int64 `json:"used_at"`
 }
 
 type User struct {
@@ -317,6 +401,15 @@ type UserPreference struct {
 }
 
 type UserRole struct {
-	UserID int64 `json:"user_id"`
-	RoleID int64 `json:"role_id"`
+	UserID int64  `json:"user_id"`
+	RoleID int64  `json:"role_id"`
+	Source string `json:"source"`
+}
+
+type UserTotp struct {
+	UserID    int64  `json:"user_id"`
+	Secret    string `json:"secret"`
+	CreatedAt int64  `json:"created_at"`
+	EnabledAt *int64 `json:"enabled_at"`
+	LastStep  int64  `json:"last_step"`
 }

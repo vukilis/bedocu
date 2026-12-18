@@ -14,6 +14,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/blacklist"
 	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
@@ -26,9 +27,11 @@ import (
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/qrlogin"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/ssoproviders"
+	"github.com/vukilis/bedocu/internal/totp"
 	"github.com/vukilis/bedocu/internal/web"
 )
 
@@ -114,7 +117,12 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	if created {
 		logBootstrap(ctx, database, auditLog, cfg.Admin.Username)
 	}
-	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, logger)
+	// Sign-up and content blacklists (v5.1.0), cached in memory.
+	blacklistSvc, err := blacklist.New(ctx, database, nil)
+	if err != nil {
+		return err
+	}
+	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, blacklistSvc, logger)
 	if err != nil {
 		return err
 	}
@@ -179,6 +187,12 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	}
 	bg.Go(func() { ssoSvc.RunDiscovery(bgCtx, ssoproviders.DiscoveryRetryInterval) })
 
+	// TOTP second factor (v5.1.0): secrets sealed with BEDOCU_SECRET_KEY.
+	totpSvc, err := totp.New(totp.Config{DB: database, SecretKey: cfg.Auth.SecretKey, BaseURL: cfg.Server.BaseURL})
+	if err != nil {
+		return fmt.Errorf("totp: %w", err)
+	}
+
 	router := httpapi.NewRouter(httpapi.Deps{
 		Logger: logger,
 		SPA:    spa,
@@ -202,6 +216,9 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Mail:        mailer,
 		SSO:         ssoSvc,
 		Passkeys:    newPasskeys(cfg, database, logger),
+		QRLogin:     qrlogin.New(nil),
+		TOTP:        totpSvc,
+		Blacklist:   blacklistSvc,
 		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 

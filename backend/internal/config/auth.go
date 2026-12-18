@@ -17,12 +17,15 @@ const (
 	MethodEmailCode = "email_code"
 	MethodMagicLink = "magic_link"
 	MethodPasskey   = "passkey"
+	// MethodQR signs a browser in by scanning its QR code with a device
+	// that is already signed in (v5.1.0, decided 2026-12-17).
+	MethodQR = "qr"
 )
 
 // AuthMethods are the known sign-in methods in the order the login page
 // shows them.
 var AuthMethods = []string{
-	MethodPassword, MethodEmailCode, MethodMagicLink, MethodPasskey,
+	MethodPassword, MethodEmailCode, MethodMagicLink, MethodPasskey, MethodQR,
 }
 
 // MethodsNone is the BEDOCU_AUTH_METHODS value that turns every method off

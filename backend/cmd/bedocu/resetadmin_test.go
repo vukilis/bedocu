@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
 // testConfig writes a config.yaml that points paths into a temp dir and
@@ -108,5 +110,30 @@ func TestResetAdminState(t *testing.T) {
 	}
 	if ok, _ := auth.NewHasher(auth.DefaultArgon2Params).Verify("a long new password", u.PasswordHash); !ok {
 		t.Fatal("password not set")
+	}
+
+	// A second reset turns the admin's TOTP off (lost authenticator).
+	enabled := int64(1)
+	if err := d.Write.CreateUserTOTP(ctx, gen.CreateUserTOTPParams{UserID: u.ID, Secret: "v1:x", Now: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Write.EnableUserTOTP(ctx, gen.EnableUserTOTPParams{UserID: u.ID, Now: &enabled, Step: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Write.CreateTOTPRecoveryCode(ctx, gen.CreateTOTPRecoveryCodeParams{UserID: u.ID, CodeHash: []byte("h"), Now: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := resetAdmin(ctx, []string{"-username", "admin"}, strings.NewReader(""), &out, lookup, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "two-factor authentication turned off") {
+		t.Errorf("stdout = %q", out.String())
+	}
+	if _, err := d.Read.GetUserTOTP(ctx, u.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("totp row after reset: %v", err)
+	}
+	if n, _ := d.Read.CountTOTPRecoveryCodesLeft(ctx, u.ID); n != 0 {
+		t.Errorf("recovery codes after reset: %d", n)
 	}
 }

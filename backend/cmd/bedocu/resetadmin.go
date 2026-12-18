@@ -40,7 +40,7 @@ func resetAdmin(ctx context.Context, args []string, stdin io.Reader, stdout io.W
 	fs.Usage = func() {
 		fmt.Fprint(stdout, "Usage: bedocu reset-admin [-username NAME] [-email EMAIL] [-password-stdin]\n\n"+
 			"Resets the password of NAME (from $BEDOCU_ADMIN_PASSWORD or stdin), re-enables the account,\n"+
-			"grants the admin role and revokes all its sessions. Creates the user if it does not exist.\n\n")
+			"grants the admin role, turns its two-factor authentication off and revokes all its sessions. Creates the user if it does not exist.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -99,15 +99,19 @@ func resetAdmin(ctx context.Context, args []string, stdin io.Reader, stdout io.W
 	// must not hide that the reset itself worked.
 	if err := audit.Insert(ctx, database, audit.Entry{
 		UserID: res.UserID, Category: audit.CatAuth, Action: action, TargetType: "user", TargetID: audit.ID(res.UserID),
-		Meta: map[string]any{"username": strings.TrimSpace(*username), "revoked_sessions": res.RevokedSessions, "via": "cli"},
+		Meta: map[string]any{"username": strings.TrimSpace(*username), "revoked_sessions": res.RevokedSessions, "totp_reset": res.TOTPReset, "via": "cli"},
 	}); err != nil {
 		fmt.Fprintf(stdout, "warning: could not write the audit log entry: %v\n", err)
 	}
 	if res.Created {
 		fmt.Fprintf(stdout, "created admin user %q (id %d)\n", strings.TrimSpace(*username), res.UserID)
 	} else {
-		fmt.Fprintf(stdout, "reset admin user %q (id %d): password updated, account enabled, admin role ensured, %d session(s) revoked\n",
-			strings.TrimSpace(*username), res.UserID, res.RevokedSessions)
+		totpNote := ""
+		if res.TOTPReset {
+			totpNote = ", two-factor authentication turned off"
+		}
+		fmt.Fprintf(stdout, "reset admin user %q (id %d): password updated, account enabled, admin role ensured, %d session(s) revoked%s\n",
+			strings.TrimSpace(*username), res.UserID, res.RevokedSessions, totpNote)
 	}
 	return nil
 }

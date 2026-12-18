@@ -17,11 +17,12 @@ JOIN documents d ON d.id = n.document_id
 JOIN projects c ON c.id = d.project_id
 WHERE n.user_id = $1 AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
   AND (c.owner_id = $1 OR 1 = CAST($2 AS BIGINT) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = $1 AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = $1 AND pg.project_id = c.id), 0) >= 2)
 `
 
 type CountUnreadNotificationsParams struct {
@@ -60,11 +61,12 @@ WHERE s.document_id = $4 AND s.user_id != $1 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = u.id AND pg.project_id = c.id), 0) >= 2)
 `
 
 type CreateChangeNotificationsParams struct {
@@ -105,11 +107,12 @@ WHERE u.id = $3 AND d.id = $4 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = u.id AND pg.project_id = c.id), 0) >= 2)
   AND NOT EXISTS (
         SELECT 1 FROM notifications n
         WHERE n.user_id = u.id AND n.document_id = d.id AND n.kind = 'mention' AND n.read_at IS NULL
@@ -239,11 +242,12 @@ WHERE n.user_id = $1
   AND (0 = CAST($2 AS BIGINT) OR n.id < $2)
   AND d.archived_at IS NULL
   AND (c.owner_id = $1 OR 1 = CAST($3 AS BIGINT) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = $1 AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = $1 AND pg.project_id = c.id), 0) >= 2)
 ORDER BY n.id DESC
 LIMIT $4::bigint
 `

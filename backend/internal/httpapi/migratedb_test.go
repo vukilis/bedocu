@@ -168,8 +168,8 @@ type migrateFixture struct {
 // with a collection and a folder, notes with versions and an old path, an
 // attachment, a share link, mentions, follows, views, notifications,
 // templates, a custom emoji, preferences with shortcuts, an archived note,
-// auth tokens, a linked identity, an email sign-up code, a passkey, an SSO
-// provider and the audit log.
+// auth tokens, a linked identity, an email sign-up code, a passkey, TOTP
+// with recovery codes, an SSO provider and the audit log.
 func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	t.Helper()
 	var f migrateFixture
@@ -186,6 +186,13 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	f.coll = decodeBody[CollectionResponse](t, rec).ID
 	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/permissions/%d", p.ID, f.team), `{"access":"read"}`), http.StatusOK, "")
 	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/collections/%d/permissions/%d", f.coll, f.team), `{"access":"write"}`), http.StatusOK, "")
+	// A group with a member, a project entry and a collection entry (v5.1.0).
+	rec = e.as("admin", http.MethodPost, "/api/v1/admin/groups", `{"name":"Editors"}`)
+	wantStatus(t, rec, http.StatusCreated, "")
+	group := decodeBody[GroupResponse](t, rec).ID
+	wantStatus(t, e.as("admin", http.MethodPut, fmt.Sprintf("/api/v1/admin/groups/%d/members/%d", group, e.ids["bob"]), ""), http.StatusNoContent, "")
+	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/projects/%d/permissions/groups/%d", p.ID, group), `{"access":"view"}`), http.StatusOK, "")
+	wantStatus(t, e.as("alice", http.MethodPut, fmt.Sprintf("/api/v1/collections/%d/permissions/groups/%d", f.coll, group), `{"access":"read"}`), http.StatusOK, "")
 
 	png := testPNG(t, 8)
 	body, ct := multipartBody(t, "file", "diagram.png", png)
@@ -245,6 +252,38 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 		UserID: e.ids["alice"], Name: "Laptop", CredentialID: []byte{1, 2, 3, 0xff}, PublicKey: []byte{0xa5, 0x01, 0x02},
 		AttestationType: "none", Aaguid: make([]byte, 16), SignCount: 3, Transports: "internal,hybrid",
 		BackupEligible: true, BackupState: false, Now: 1_700_000_000_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// TOTP of bob (v5.1.0): an enabled secret and recovery codes (bytes,
+	// one used, one with a NULL used_at). The test router has no TOTP
+	// service, so bob's sign-in stays one step.
+	enabledAt := int64(1_700_000_000_000)
+	if err := e.db.Write.CreateUserTOTP(context.Background(), gen.CreateUserTOTPParams{UserID: e.ids["bob"], Secret: "v1:sealed", Now: enabledAt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Write.EnableUserTOTP(context.Background(), gen.EnableUserTOTPParams{UserID: e.ids["bob"], Now: &enabledAt, Step: 56_666_666}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range [][]byte{{0x01, 0xff}, {0x02, 0x00}} {
+		if err := e.db.Write.CreateTOTPRecoveryCode(context.Background(), gen.CreateTOTPRecoveryCodeParams{UserID: e.ids["bob"], CodeHash: h, Now: enabledAt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.db.Write.UseTOTPRecoveryCode(context.Background(), gen.UseTOTPRecoveryCodeParams{UserID: e.ids["bob"], CodeHash: []byte{0x01, 0xff}, Now: &enabledAt}); err != nil {
+		t.Fatal(err)
+	}
+	// Blacklists (v5.1.0): a regex rule (boolean) and an open flag (NULL
+	// resolved_at) on the plan.
+	adminID := e.ids["admin"]
+	ruleID, err := e.db.Write.CreateBlacklistRule(context.Background(), gen.CreateBlacklistRuleParams{
+		Kind: "content", Pattern: "zeb+ra", IsRegex: true, Action: "flag", Note: "test", CreatedBy: &adminID, Now: enabledAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Write.CreateBlacklistFlag(context.Background(), gen.CreateBlacklistFlagParams{
+		RuleID: &ruleID, UserID: &adminID, MatchText: "zebra", Now: enabledAt, DocumentID: f.rootDoc.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -202,7 +202,7 @@ the `environment:` of the compose service); there is no settings page for it.
 Change `BEDOCU_AUTH_METHODS` and restart:
 
 ```sh
-# password,email_code,magic_link,passkey (or none)
+# password,email_code,magic_link,passkey,qr (or none)
 BEDOCU_AUTH_METHODS=password,passkey
 docker compose up -d
 ```
@@ -213,6 +213,7 @@ docker compose up -d
 | `email_code` | [mail](#mail); a 6-digit code to the user's verified email |
 | `magic_link` | [mail](#mail); a one-time sign-in link to the user's verified email |
 | `passkey` | `BEDOCU_BASE_URL` on https (or `http://localhost`); users add passkeys in Settings → Security |
+| `qr` | another device where the user is already signed in (see [QR code sign-in](#qr-code-sign-in)) |
 
 Google, GitHub, GitLab and any OpenID Connect provider (Keycloak, Authentik,
 Authelia, Entra ID, …) are not methods but [SSO providers](#sso-providers-gui),
@@ -237,6 +238,36 @@ not accepted. `BEDOCU_WEBAUTHN_RP_NAME` (default `bedocu`) is the name the
 browser shows. A passkey counts as a way in: the last one of an account with
 no other method can't be deleted.
 
+### QR code sign-in
+
+With `qr` in `BEDOCU_AUTH_METHODS` the login page offers **Sign in with QR
+code**. It shows a QR code (and its link) that is valid for 2 minutes and works
+once. Scan it with a phone or computer where you are already signed in: that
+device shows which browser, system, IP address and place ask to sign in, and
+signs the waiting browser in when you approve. Requests live only in memory, so
+a restart drops pending ones. Since it needs a device that is already signed
+in, QR sign-in never counts as a way in: an account (or the last admin) still
+needs another method. Approve only a sign-in you started yourself, in front of
+you: a QR code or link someone sent you would sign *them* in as you.
+
+### Two-factor authentication (TOTP)
+
+Every user can protect their account with a code from an authenticator app
+(Aegis, 2FAS, Google Authenticator, 1Password, …) in Settings → Security →
+**Two-factor authentication**: scan the QR code (or type the key), confirm with
+a code and save the ten recovery codes, each of which works once. From then on
+sign-in with a password, an email code or an email link asks for a code too.
+Passkeys, SSO providers and QR sign-in don't: they already prove more than a
+password (and an SSO provider runs its own two-factor check).
+
+It needs `BEDOCU_SECRET_KEY` (at least 32 characters; the same key encrypts SSO
+client secrets), since the authenticator keys are stored encrypted. Without it
+the card says two-factor is unavailable. If the key changes, the stored keys
+can no longer be read: users sign in with a recovery code and set two-factor up
+again. A user who lost both their device and their recovery codes asks an admin
+to **Reset two-factor** in Admin → Users; `bedocu reset-admin` also turns it off
+for that admin.
+
 ### Self sign-up
 
 By default only admins create accounts. With `BEDOCU_AUTH_SIGNUP=true` and
@@ -249,6 +280,17 @@ as `auth/signup`. The same setting lets an email code to a new address
 (`email_code`) and a first sign-in through an SSO provider create an account
 (see [Continue with email](#continue-with-email)). Turn it on only where anyone who can reach the instance may
 have an account.
+
+**Blacklist:** in Admin → Blacklist admins block self sign-up by email
+address or domain (`example.com` or `@example.com` also covers its
+subdomains), username or IP address/CIDR range; regular expressions (Go RE2
+syntax, case ignored) work for emails and usernames. Every self sign-up path
+is checked (the form, a code to a new address, a first SSO sign-in);
+admin-created accounts and existing users are not affected. The same page
+holds content rules, checked on every note save, new note and backup import
+(admins included): **Reject** refuses the save and names the matched text,
+**Flag** saves the note, notifies the admins and lists it under Flagged notes
+until resolved.
 
 ### Mail
 
@@ -302,6 +344,18 @@ email counts as verified only when the provider says so (the mapped
 `email_verified` field) or when the provider is marked as trusting its emails
 (the GitHub template reads the primary verified address from GitHub's API).
 Users link and unlink accounts in Settings → Security.
+
+**Groups from the provider:** set the provider's **Groups field** (the
+userinfo key that holds the user's groups, e.g. `groups` for Keycloak or
+Authentik; an array or a comma-separated string) and, optionally, an **Admin
+group** (env: `BEDOCU_SSO_<K>_FIELD_GROUPS`, `BEDOCU_SSO_<K>_ADMIN_GROUP`). On
+every sign-in through that provider the user joins the bedocu groups (Admin →
+Groups) whose names match a provider group, case ignored, and leaves those the
+provider no longer sends. Groups are never created automatically, and members
+an admin added by hand are never removed. Members of the admin group get the
+`admin` role; it is taken away again only if this provider gave it and
+another admin remains. When the provider sends no groups field at all, nothing
+changes.
 
 **Google:** in Google Cloud Console → APIs & Services → Credentials create an
 *OAuth client ID* of type *Web application*, add the redirect URL

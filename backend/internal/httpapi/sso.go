@@ -37,7 +37,8 @@ func registerSSORoutes(root *http.ServeMux, d Deps) {
 func ssoExt(p ssoproviders.Provider) extProvider {
 	return extProvider{
 		key: p.Key(), method: auth.MethodSSO, unavailable: ssoUnavailable,
-		meta: map[string]any{"provider_id": p.ID, "provider_name": p.Name},
+		meta:      map[string]any{"provider_id": p.ID, "provider_name": p.Name},
+		groupSync: p.FieldGroups != "", adminGroup: p.AdminGroup, name: p.Name,
 	}
 }
 
@@ -134,6 +135,8 @@ type AdminAuthProvider struct {
 	FieldEmail         string `json:"field_email"`
 	FieldDisplayName   string `json:"field_display_name"`
 	FieldEmailVerified string `json:"field_email_verified"`
+	FieldGroups        string `json:"field_groups"` // userinfo key of the groups claim ("" = no group sync)
+	AdminGroup         string `json:"admin_group"`  // claimed group that grants admin ("" = off)
 	TrustEmail         bool   `json:"trust_email"`
 	Enabled            bool   `json:"enabled"`
 	Position           int64  `json:"position"`
@@ -210,6 +213,8 @@ type providerRequest struct {
 	FieldEmail         *string `json:"field_email"`
 	FieldDisplayName   *string `json:"field_display_name"`
 	FieldEmailVerified *string `json:"field_email_verified"`
+	FieldGroups        *string `json:"field_groups"`
+	AdminGroup         *string `json:"admin_group"`
 	TrustEmail         *bool   `json:"trust_email"`
 	Enabled            *bool   `json:"enabled"`
 	Position           *int64  `json:"position"`
@@ -221,6 +226,7 @@ func (p providerRequest) patch() ssoproviders.Patch {
 		AuthURL: p.AuthURL, TokenURL: p.TokenURL, UserinfoURL: p.UserinfoURL, Scopes: p.Scopes,
 		FieldSubject: p.FieldSubject, FieldUsername: p.FieldUsername, FieldEmail: p.FieldEmail,
 		FieldDisplayName: p.FieldDisplayName, FieldEmailVerified: p.FieldEmailVerified,
+		FieldGroups: p.FieldGroups, AdminGroup: p.AdminGroup,
 		TrustEmail: p.TrustEmail, Enabled: p.Enabled, Position: p.Position,
 	}
 }
@@ -231,6 +237,7 @@ func adminProvider(p ssoproviders.Provider) AdminAuthProvider {
 		AuthURL: p.AuthURL, TokenURL: p.TokenURL, UserinfoURL: p.UserinfoURL, Scopes: p.Scopes,
 		FieldSubject: p.FieldSubject, FieldUsername: p.FieldUsername, FieldEmail: p.FieldEmail,
 		FieldDisplayName: p.FieldDisplayName, FieldEmailVerified: p.FieldEmailVerified,
+		FieldGroups: p.FieldGroups, AdminGroup: p.AdminGroup,
 		TrustEmail: p.TrustEmail, Enabled: p.Enabled, Position: p.Position,
 		RedirectURL: p.RedirectURL, Source: p.Source(), EnvKey: p.EnvKey, Managed: p.Managed,
 		Status: p.Status, Error: p.Error,

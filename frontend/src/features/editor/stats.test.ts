@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentStats } from "./stats";
+import { documentStats, selectionStats } from "./stats";
 
 describe("documentStats", () => {
   it("is zero for an empty note", () => {
@@ -60,5 +60,21 @@ describe("documentStats", () => {
   it("rounds reading time, at least one minute", () => {
     expect(documentStats("word").minutes).toBe(1);
     expect(documentStats(Array(660).fill("word").join(" ")).minutes).toBe(3);
+  });
+});
+
+describe("selectionStats", () => {
+  it("is zero for empty selections", () => {
+    expect(selectionStats([])).toEqual({ words: 0, characters: 0 });
+    expect(selectionStats(["", ""])).toEqual({ words: 0, characters: 0 });
+  });
+
+  it("counts words split on Unicode whitespace and code points", () => {
+    expect(selectionStats(["Ćao  đaci,\u00a0**svi**\n"])).toEqual({ words: 3, characters: 19 });
+    expect(selectionStats(["a 🙂"])).toEqual({ words: 2, characters: 3 });
+  });
+
+  it("sums across selections", () => {
+    expect(selectionStats(["one two", "three"])).toEqual({ words: 3, characters: 12 });
   });
 });

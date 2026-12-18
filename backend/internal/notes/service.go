@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vukilis/bedocu/internal/blacklist"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
@@ -47,8 +48,11 @@ type Options struct {
 	// in_app). A user's own preference wins.
 	NotifyMentionOff bool
 	NotifyChangeOff  bool
-	Logger           *slog.Logger     // nil: slog.Default()
-	Now              func() time.Time // nil: time.Now
+	// Content checks document titles and contents against the content
+	// blacklist on create, save and import (nil: no rules).
+	Content ContentChecker
+	Logger  *slog.Logger     // nil: slog.Default()
+	Now     func() time.Time // nil: time.Now
 }
 
 // Service implements projects and documents on top of the Store and SQLite.
@@ -105,6 +109,9 @@ type Document struct {
 	Content string
 	// Missing: the file is not on disk (content is empty).
 	Missing bool
+	// Flagged: content flag rules this save matched for the first time
+	// (an open flag was recorded); never part of an API answer.
+	Flagged []blacklist.Match `json:"-"`
 }
 
 func hashContent(b []byte) string {
@@ -695,6 +702,11 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		s.removeFiles(ctx, copied)
 		return Document{}, err
 	}
+	flags, err := s.checkBlacklist(title, in.Content)
+	if err != nil {
+		s.removeFiles(ctx, copied)
+		return Document{}, err
+	}
 	data := []byte(in.Content)
 	fi, err := s.store.WriteAtomic(rel, data)
 	if err != nil {
@@ -702,7 +714,10 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}
 	hash, now, uid := hashContent(data), s.now().UnixMilli(), &userID
-	var id int64
+	var (
+		id      int64
+		flagged []blacklist.Match
+	)
 	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
@@ -728,6 +743,9 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		if err := syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
 			return err
 		}
+		if flagged, err = recordFlags(ctx, q, id, userID, flags, now); err != nil {
+			return err
+		}
 		return FTSIndex(ctx, tx, id, title, in.Content)
 	})
 	if err != nil {
@@ -738,7 +756,9 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		s.pruneEmptyFolders(ctx, rel)
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}
-	return s.loadDocument(ctx, s.db.Write, id)
+	doc, err := s.loadDocument(ctx, s.db.Write, id)
+	doc.Flagged = flagged
+	return doc, err
 }
 
 // UpdateInput is the input of UpdateDocument.
@@ -861,6 +881,14 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		return cur, nil
 	}
 
+	// The blacklist judges changed text only: a move or a type change of
+	// text saved before a rule existed goes through.
+	var flags []blacklist.Match
+	if hash != cur.ContentHash || title != cur.Title {
+		if flags, err = s.checkBlacklist(title, in.Content); err != nil {
+			return Document{}, err
+		}
+	}
 	keep := ""
 	if sameLocation {
 		keep = cur.Slug
@@ -917,6 +945,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 
 	now, uid := s.now().UnixMilli(), &userID
 	newVersion := cur.Version + 1
+	var flagged []blacklist.Match
 	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
 			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
@@ -953,6 +982,9 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 				return err
 			}
 		}
+		if flagged, err = recordFlags(ctx, q, id, userID, flags, now); err != nil {
+			return err
+		}
 		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave, p.origin())
 	})
 	if err != nil {
@@ -974,10 +1006,12 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		s.pruneEmptyFolders(ctx, cur.Path)
 		s.relinkSources(ctx, rel, false)
 	}
-	return s.savedDocument(ctx, cur, userID, p, savedState{
+	doc, err := s.savedDocument(ctx, cur, userID, p, savedState{
 		id: id, slug: slug, title: title, typ: typ, rel: rel, content: in.Content, hash: hash,
 		version: newVersion, now: now, fi: fi,
 	})
+	doc.Flagged = flagged
+	return doc, err
 }
 
 // savedState is what UpdateDocument wrote, for savedDocument.

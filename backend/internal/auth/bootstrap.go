@@ -88,6 +88,7 @@ type ResetAdminResult struct {
 	UserID          int64
 	Created         bool  // the user did not exist and was created
 	RevokedSessions int64 // sessions deleted
+	TOTPReset       bool  // the account's TOTP second factor was turned off
 }
 
 // ResetAdmin is the recovery path behind `bedocu reset-admin`: it sets the
@@ -130,6 +131,15 @@ func ResetAdmin(ctx context.Context, d *db.DB, h *Hasher, creds AdminCredentials
 			}
 			if res.RevokedSessions, err = q.DeleteUserSessions(ctx, u.ID); err != nil {
 				return fmt.Errorf("revoke sessions: %w", err)
+			}
+			// A lost authenticator must not keep the admin out (v5.1.0).
+			n, err := q.DeleteUserTOTP(ctx, u.ID)
+			if err != nil {
+				return fmt.Errorf("reset totp: %w", err)
+			}
+			res.TOTPReset = n > 0
+			if err := q.DeleteTOTPRecoveryCodes(ctx, u.ID); err != nil {
+				return fmt.Errorf("delete recovery codes: %w", err)
 			}
 		}
 		res.UserID = u.ID

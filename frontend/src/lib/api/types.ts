@@ -51,7 +51,15 @@ export type ErrorCode =
   | "invalid_provider"
   | "provider_name_taken"
   | "secret_key_missing"
-  | "discovery_failed";
+  | "discovery_failed"
+  | "content_blocked"
+  | "signup_blocked"
+  | "invalid_pattern"
+  | "totp_enabled"
+  | "totp_not_set_up"
+  | "mfa_expired"
+  | "group_name_taken"
+  | "subject_not_bound";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -154,7 +162,7 @@ export interface Preferences {
   start_view: StartView;
   notify_mention: NotifyMode;
   notify_change: NotifyMode;
-  /** Effective name (the user's, else "bedocu"), ≤ 64 runes. PATCH "" resets. */
+  /** Effective name (the user's, else "BeDocu"), ≤ 64 runes. PATCH "" resets. */
   brand_name: string;
   /** Effective description, ≤ 280 runes, shown on Home. PATCH "" resets. */
   brand_description: string;
@@ -164,7 +172,7 @@ export interface Preferences {
 
 /** GET /api/v1/branding (no session): what the login and public share pages need. */
 export interface Branding {
-  /** The built-in brand name ("bedocu"). */
+  /** The built-in brand name ("BeDocu"). */
   name: string;
   /** Default colour theme (config). */
   color_theme: ColorTheme;
@@ -176,7 +184,13 @@ export interface Branding {
 }
 
 /** A sign-in method id (BEDOCU_AUTH_METHODS). */
-export type AuthMethodId = "password" | "email_code" | "magic_link" | "passkey" | SSOMethodId;
+export type AuthMethodId =
+  | "password"
+  | "email_code"
+  | "magic_link"
+  | "passkey"
+  | "qr"
+  | SSOMethodId;
 
 /** A GUI-configured OAuth provider's method id: `sso:<provider id>`. */
 export type SSOMethodId = `sso:${number}`;
@@ -291,6 +305,72 @@ export interface MagicLinkVerifyResponse {
   user: User | null;
   /** The link was opened in another browser than the one that asked for it. */
   confirm_required: boolean;
+  /** The account needs a TOTP code next (POST /api/v1/auth/totp). */
+  totp_required: boolean;
+}
+
+/**
+ * What password login, email code and magic link verification answer instead
+ * of their usual body when the account has two-factor on: the session starts
+ * only after POST /api/v1/auth/totp (which answers that usual body).
+ */
+export interface TotpRequired {
+  totp_required: true;
+}
+
+/** POST /api/v1/auth/totp body: one of the two. */
+export type TotpVerifyRequest = { code: string } | { recovery_code: string };
+
+/** GET /api/v1/me/totp (Go: httpapi.TotpStatus). */
+export interface TotpStatus {
+  enabled: boolean;
+  /** unix ms; null while off. */
+  enabled_at: number | null;
+  recovery_codes_left: number;
+  /** BEDOCU_SECRET_KEY is set: two-factor can be turned on. */
+  available: boolean;
+}
+
+/** POST /api/v1/me/totp/setup answer. Shown once; never cached. */
+export interface TotpSetup {
+  /** Base32, no padding. */
+  secret: string;
+  /** otpauth:// URI the QR code encodes. */
+  uri: string;
+  /** The QR code of `uri` as an SVG document. */
+  qr_svg: string;
+}
+
+/** POST /api/v1/me/totp/enable and /recovery-codes answer: shown once. */
+export interface RecoveryCodes {
+  recovery_codes: string[];
+}
+
+/** POST /api/v1/auth/qr/start answer. */
+export interface QrStart {
+  /** <BASE_URL>/qr/<id>: the approval page a signed-in device opens. */
+  url: string;
+  qr_svg: string;
+  /** unix ms. */
+  expires_at: number;
+}
+
+export type QrStatus = "pending" | "scanned" | "approved" | "denied" | "expired";
+
+/** POST /api/v1/auth/qr/poll answer; `user` only with approved. */
+export interface QrPoll {
+  status: QrStatus;
+  user?: User;
+}
+
+/** GET /api/v1/auth/qr/{id}: who asks to be signed in (the approving device sees it). */
+export interface QrRequest {
+  browser: string;
+  os: string;
+  ip: string;
+  location: string;
+  created_at: number;
+  expires_at: number;
 }
 
 /** GET /api/v1/documents/recent row: a search hit without snippet. */
@@ -369,8 +449,10 @@ export interface Project {
   can_read_any: boolean;
   /** Can write at the root or in at least one collection (collection overrides). */
   can_write_any: boolean;
-  /** Can rename/delete it and manage its permissions and appearance (owner or admin). */
+  /** Manage at the root: its permissions and appearance (owner, admin or a manage entry). */
   can_manage: boolean;
+  /** Can rename and delete it (owner or admin). */
+  can_rename: boolean;
   /** Non-archived documents. */
   document_count: number;
   /** Lucide icon name ("" = default). */
@@ -410,6 +492,8 @@ export interface Collection {
   can_read: boolean;
   /** The caller can create/edit notes in it (effective). */
   can_write: boolean;
+  /** The caller manages it: its permissions and appearance (v5.1.0). */
+  can_manage: boolean;
   /** Display order inside the project. */
   position: number;
   created_at: number;
@@ -800,6 +884,12 @@ export interface AdminUser {
   session_count: number;
   /** Owned projects. */
   project_count: number;
+  /** Two-factor (TOTP) is on. */
+  totp_enabled: boolean;
+  /** Attachments the user uploaded (v5.1.0). */
+  attachments_count: number;
+  /** Their total size in bytes. */
+  attachments_bytes: number;
 }
 
 /** POST /api/v1/admin/users body (Go: httpapi.AdminCreateUserRequest). */
@@ -837,6 +927,15 @@ export interface AdminStats {
   attachments: number;
   /** Archived documents. */
   archived: number;
+  /** The database engine and its server version (v5.1.0). */
+  database: AdminStatsDatabase;
+}
+
+/** Go: httpapi.AdminStatsDatabase. */
+export interface AdminStatsDatabase {
+  engine: "sqlite" | "postgres" | "mariadb";
+  /** Server version, e.g. "3.50.4", "17.2", "11.4.2". */
+  version: string;
 }
 
 /** One env variable behind a sign-in method or mail (Go: httpapi.AuthSetting). */
@@ -881,6 +980,8 @@ export interface AdminAuthResponse {
   signup: boolean;
   code_ttl_seconds: number;
   link_ttl_seconds: number;
+  /** Users may turn on two-factor (BEDOCU_SECRET_KEY is set). */
+  totp_available: boolean;
 }
 
 export type AdminSSOProviderStatus = "ok" | "off" | "error";
@@ -917,6 +1018,10 @@ export interface AdminSSOProvider {
   field_display_name: string;
   /** "" = use trust_email. */
   field_email_verified: string;
+  /** Userinfo key with the user's groups ("" = no group sync, v5.1.0). */
+  field_groups: string;
+  /** Claimed group whose members get the admin role ("" = off). */
+  admin_group: string;
   trust_email: boolean;
   enabled: boolean;
   position: number;
@@ -953,6 +1058,8 @@ export interface AdminSSOProviderInput {
   field_email: string;
   field_display_name: string;
   field_email_verified: string;
+  field_groups: string;
+  admin_group: string;
   trust_email: boolean;
   enabled: boolean;
 }
@@ -997,15 +1104,37 @@ export interface PermissionRole {
   name: string;
 }
 
-/** GET/PUT/DELETE /api/v1/projects/{id}/permissions[/{role_id}]. */
+/** Access of a user or group ACL entry: the role levels plus manage (permissions, appearance). */
+export type AclAccess = AccessLevel | "manage";
+
+/** One user's ACL entry on a project or collection (Go: httpapi.PermissionUser; v5.1.0). */
+export interface PermissionUser {
+  user_id: number;
+  username: string;
+  display_name: string;
+  access: AclAccess;
+}
+
+/** One group's ACL entry on a project or collection (Go: httpapi.PermissionGroup; v5.1.0). */
+export interface PermissionGroup {
+  group_id: number;
+  group_name: string;
+  access: AclAccess;
+}
+
+/** GET/PUT/DELETE /api/v1/projects/{id}/permissions[/...]. */
 export interface ProjectPermissions {
   /** Sorted by role name. */
   bindings: PermissionBinding[];
   /** Roles that may be bound, sorted by name. */
   roles: PermissionRole[];
+  /** User entries. */
+  users: PermissionUser[];
+  /** Group entries. */
+  groups: PermissionGroup[];
 }
 
-/** GET/PUT/DELETE /api/v1/collections/{id}/permissions[/{role_id}]. */
+/** GET/PUT/DELETE /api/v1/collections/{id}/permissions[/...]. */
 export interface CollectionPermissions {
   /** The project's bindings. */
   inherited: PermissionBinding[];
@@ -1013,6 +1142,50 @@ export interface CollectionPermissions {
   overrides: PermissionBinding[];
   /** Roles bound to the project: the ones an override can target. */
   roles: PermissionRole[];
+  /** The project's user entries (the users an override can target). */
+  inherited_users: PermissionUser[];
+  /** The project's group entries (the groups an override can target). */
+  inherited_groups: PermissionGroup[];
+  override_users: PermissionUser[];
+  override_groups: PermissionGroup[];
+}
+
+/** GET /api/v1/admin/groups item (Go: httpapi.GroupResponse; v5.1.0). */
+export interface Group {
+  id: number;
+  name: string;
+  member_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/** GET /api/v1/admin/groups/{id}/members item (Go: httpapi.GroupMember). */
+export interface GroupMember {
+  user_id: number;
+  username: string;
+  display_name: string;
+  /** "" = added by an admin, "sso:<id>" = synced from an SSO provider. */
+  source: string;
+  created_at: number;
+}
+
+/** A user in GET /api/v1/directory. */
+export interface DirectoryUser {
+  id: number;
+  username: string;
+  display_name: string;
+}
+
+/** A group in GET /api/v1/directory. */
+export interface DirectoryGroup {
+  id: number;
+  name: string;
+}
+
+/** GET /api/v1/directory?q=&limit= (any signed-in user; at most 20 of each). */
+export interface Directory {
+  users: DirectoryUser[];
+  groups: DirectoryGroup[];
 }
 
 /** GET /api/v1/admin/roles item (Go: httpapi.RoleResponse). */
@@ -1054,8 +1227,11 @@ export interface ProjectMember {
 /** One notification (Go: httpapi.Notification). Timestamps are unix ms. */
 export interface Notification {
   id: number;
-  /** mention: I was @mentioned; change: a note I follow was edited. */
-  kind: "mention" | "change";
+  /**
+   * mention: I was @mentioned; change: a note I follow was edited; flagged
+   * (admins): a save matched a flagged content blacklist rule.
+   */
+  kind: "mention" | "change" | "flagged";
   /** Who caused it; null = deleted user. */
   actor: UserRef | null;
   document: { id: number; title: string };
@@ -1129,4 +1305,58 @@ export interface CustomEmoji {
   url: string;
   created_at: number;
   created_by: number | null;
+}
+
+// ---------------------------------------------------------------- blacklist
+
+/** What a blacklist rule checks (Go: blacklist rule kind). */
+export type BlacklistKind = "email" | "username" | "ip" | "content";
+
+/** block: sign-up rules (email, username, ip); reject | flag: content rules. */
+export type BlacklistAction = "block" | "reject" | "flag";
+
+/** GET /api/v1/admin/blacklist/rules item (Go: httpapi.BlacklistRule). Timestamps are unix ms. */
+export interface BlacklistRule {
+  id: number;
+  kind: BlacklistKind;
+  pattern: string;
+  /** Go RE2, case-insensitive; false = plain matching (see the kind). */
+  is_regex: boolean;
+  action: BlacklistAction;
+  note: string;
+  /** null = deleted user. */
+  created_by: UserRef | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/** POST /api/v1/admin/blacklist/rules (PATCH takes the same fields, partial; kind is fixed). */
+export interface BlacklistRuleInput {
+  kind: BlacklistKind;
+  pattern: string;
+  is_regex: boolean;
+  action: BlacklistAction;
+  note: string;
+}
+
+/** GET /api/v1/admin/blacklist/flags item (Go: httpapi.BlacklistFlag). */
+export interface BlacklistFlag {
+  id: number;
+  document: {
+    id: number;
+    title: string;
+    project_id: number;
+    project_name: string;
+    dir: string;
+    archived: boolean;
+  };
+  /** null = the rule was deleted. */
+  rule: { id: number; pattern: string; is_regex: boolean } | null;
+  /** Who saved the note; null = deleted user. */
+  user: UserRef | null;
+  /** The text that matched. */
+  match: string;
+  created_at: number;
+  resolved_at: number | null;
+  resolved_by: UserRef | null;
 }

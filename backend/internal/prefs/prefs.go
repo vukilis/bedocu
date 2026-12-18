@@ -64,7 +64,7 @@ type Preferences struct {
 
 // DefaultBrandName is the brand name of a user who set none, and the name
 // on the login and public share pages.
-const DefaultBrandName = "bedocu"
+const DefaultBrandName = "BeDocu"
 
 // DefaultBrandDescription is what the app is: the description on Home for a
 // user who set none.

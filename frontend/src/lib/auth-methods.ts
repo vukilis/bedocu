@@ -6,6 +6,7 @@ export const AUTH_METHOD_LABELS: Record<AuthMethodId, string> = {
   email_code: "email code",
   magic_link: "email link",
   passkey: "passkey",
+  qr: "QR code",
 };
 
 /** "password", "SSO" for a GUI provider (sso:<id>), or the raw id for an unknown method. */

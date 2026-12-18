@@ -58,6 +58,9 @@ type MagicLinkVerifyRequest struct {
 type MagicLinkVerifyResponse struct {
 	User            *UserResponse `json:"user"`
 	ConfirmRequired bool          `json:"confirm_required"`
+	// TOTPRequired: the link was good, but the user has TOTP on; finish
+	// with POST /api/v1/auth/totp (which answers this shape with the user).
+	TOTPRequired bool `json:"totp_required"`
 }
 
 // EmailVerifyConfirmRequest is the body of POST /api/v1/me/email/verify/confirm.
@@ -173,7 +176,7 @@ func handleRequestEmailCode(d Deps) http.HandlerFunc {
 				d.Logger.ErrorContext(r.Context(), "email sign-up lookup", "err", err)
 				break
 			}
-			if inUse {
+			if inUse || signupBlocked(r, d, config.MethodEmailCode, req.Email, "") {
 				break
 			}
 			code, err := d.Auth.IssueSignupCode(r.Context(), req.Email, codeTTL(d))
@@ -211,6 +214,11 @@ func signupByCode(w http.ResponseWriter, r *http.Request, d Deps, email, code st
 		return true
 	}
 	a.AttemptSucceeded(ip, email)
+	if signupBlocked(r, d, config.MethodEmailCode, email, "") {
+		// A rule added after the code was sent: no account, nothing revealed.
+		WriteError(w, http.StatusUnauthorized, CodeInvalidCode, "the code is wrong or has expired")
+		return true
+	}
 	u, err := d.Users.CreateFromEmail(r.Context(), users.EmailSignupInput{Email: email})
 	if err != nil {
 		if errors.Is(err, users.ErrEmailTaken) { // taken since the code was sent
@@ -269,7 +277,7 @@ func handleVerifyEmailCode(d Deps) http.HandlerFunc {
 			return
 		}
 		a.AttemptSucceeded(ip, req.Email)
-		signInUser(w, r, d, u.ID, config.MethodEmailCode, req.Email, nil)
+		signInFirstFactor(w, r, d, u.ID, config.MethodEmailCode, req.Email, nil, nil)
 	}
 }
 
@@ -404,9 +412,9 @@ func handleVerifyMagicLink(d Deps) http.HandlerFunc {
 			Name: magicLinkCookie, Path: "/api/v1/auth/magic-link", MaxAge: -1, HttpOnly: true,
 			SameSite: http.SameSiteLaxMode, Secure: d.Auth.Options().CookieSecure,
 		})
-		signInUser(w, r, d, res.UserID, config.MethodMagicLink, res.Email, func(u UserResponse) any {
+		signInFirstFactor(w, r, d, res.UserID, config.MethodMagicLink, res.Email, func(u UserResponse) any {
 			return MagicLinkVerifyResponse{User: &u}
-		})
+		}, MagicLinkVerifyResponse{TOTPRequired: true})
 	}
 }
 

@@ -307,3 +307,33 @@ describe("envVarPrefix", () => {
     expect(envVarPrefix("corp_idp2")).toBe("BEDOCU_SSO_CORP_IDP2_");
   });
 });
+
+describe("group mapping", () => {
+  it("starts off and survives a template switch", () => {
+    const f = templateForm(TEMPLATES, "oidc");
+    expect(f).toMatchObject({ field_groups: "", admin_group: "" });
+    const g = switchTemplate(
+      TEMPLATES,
+      { ...f, field_groups: "groups", admin_group: "admins" },
+      "custom",
+    );
+    expect(g).toMatchObject({ field_groups: "groups", admin_group: "admins" });
+  });
+
+  it("is trimmed in the body and validated", () => {
+    const f = {
+      ...templateForm(TEMPLATES, "github"),
+      client_id: "id",
+      client_secret: "s",
+      field_groups: " groups ",
+      admin_group: " Bedocu Admins ",
+    };
+    expect(formBody(f)).toMatchObject({ field_groups: "groups", admin_group: "Bedocu Admins" });
+    expect(validateSSOForm(f, false)).toEqual({});
+    expect(validateSSOForm({ ...f, field_groups: "my groups" }, false).field_groups).toBeTruthy();
+    expect(validateSSOForm({ ...f, field_groups: "" }, false).admin_group).toBeTruthy();
+    expect(serverErrorField("invalid_provider", "admin_group needs field_groups").field).toBe(
+      "admin_group",
+    );
+  });
+});

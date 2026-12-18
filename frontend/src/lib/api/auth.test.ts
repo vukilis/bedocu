@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchMe,
+  isTotpRequired,
   magicLinkToken,
   normalizeCode,
+  normalizeRecoveryCode,
   parseAuthMessage,
   safeRedirect,
+  sessionUser,
   ssoProviderId,
   ssoStartUrl,
 } from "./auth";
@@ -156,5 +159,29 @@ describe("parseAuthMessage", () => {
     [null, null],
   ])("%j", (data, want) => {
     expect(parseAuthMessage(data)).toEqual(want);
+  });
+});
+
+describe("two-factor answers", () => {
+  const user = { id: 1, username: "ana" } as User;
+
+  it("recognises totp_required", () => {
+    expect(isTotpRequired({ totp_required: true })).toBe(true);
+    expect(isTotpRequired({ totp_required: false })).toBe(false);
+    expect(isTotpRequired(user)).toBe(false);
+    expect(isTotpRequired(null)).toBe(false);
+  });
+
+  it("finds the user in each answer shape", () => {
+    expect(sessionUser(user)).toBe(user);
+    expect(sessionUser({ user, confirm_required: false })).toBe(user);
+    expect(sessionUser({ user: null, confirm_required: true })).toBeNull();
+    expect(sessionUser({ totp_required: true })).toBeNull();
+    expect(sessionUser(undefined)).toBeNull();
+  });
+
+  it("normalizes recovery codes", () => {
+    expect(normalizeRecoveryCode(" ABCDE-12345 ")).toBe("abcde12345");
+    expect(normalizeRecoveryCode("abcde 12345")).toBe("abcde12345");
   });
 });

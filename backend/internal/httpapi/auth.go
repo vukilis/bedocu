@@ -85,6 +85,8 @@ func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
 	registerSSORoutes(root, d)
 	registerIdentityRoutes(api, d)
 	registerPasskeyRoutes(root, api, d)
+	registerQRLoginRoutes(root, api, d)
+	registerTOTPRoutes(root, api, d)
 	api.HandleFunc("GET /api/v1/me", handleMe)
 }
 
@@ -134,7 +136,7 @@ func handleLogin(d Deps) http.HandlerFunc {
 			return
 		}
 
-		res, err := a.Login(r.Context(), auth.LoginRequest{
+		uid, err := a.CheckLogin(r.Context(), auth.LoginRequest{
 			Username: req.Username, Password: req.Password,
 			IP: a.ClientIP(r), UserAgent: r.UserAgent(),
 		})
@@ -171,7 +173,8 @@ func handleLogin(d Deps) http.HandlerFunc {
 			return
 		}
 
-		finishSignIn(w, r, d, res, config.MethodPassword, nil)
+		// A user with TOTP on gets {"totp_required": true} and no session yet.
+		signInFirstFactor(w, r, d, uid, config.MethodPassword, req.Username, nil, nil)
 	}
 }
 

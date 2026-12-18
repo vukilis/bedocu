@@ -38,25 +38,23 @@ SELECT a.id, a.project_id, a.document_id, a.stored_name, a.name, a.mime_type, a.
        CAST(COALESCE(d.title, '') AS TEXT) AS document_title,
        CAST(CAST(d.id IS NOT NULL AND d.archived_at IS NOT NULL AS INTEGER) AS BIGINT) AS document_archived,
        CAST(COALESCE(u.username, '') AS TEXT) AS uploaded_by_username,
-       CAST(CAST(c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS BIGINT) OR COALESCE((SELECT MAX(GREATEST(
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END,
-            COALESCE((SELECT MAX(CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END)
-                      FROM collection_permissions ov JOIN collections oc ON oc.id = ov.collection_id
-                      WHERE ov.role_id = pp.role_id AND oc.project_id = pp.project_id), 0)))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = c.id), 0) >= 3 AS INTEGER) AS BIGINT) AS can_write
+       CAST(CAST(c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS BIGINT) OR COALESCE((SELECT MAX(GREATEST(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 3 AS INTEGER) AS BIGINT) AS can_write
 FROM attachments a
 JOIN projects c ON c.id = a.project_id
 LEFT JOIN documents d ON d.id = a.document_id AND d.project_id = a.project_id
 LEFT JOIN users u ON u.id = a.uploaded_by
 WHERE (0 = CAST(sqlc.arg(project_id) AS BIGINT) OR a.project_id = sqlc.arg(project_id))
-  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS BIGINT) OR COALESCE((SELECT MAX(GREATEST(
-            CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END,
-            COALESCE((SELECT MAX(CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END)
-                      FROM collection_permissions ov JOIN collections oc ON oc.id = ov.collection_id
-                      WHERE ov.role_id = pp.role_id AND oc.project_id = pp.project_id), 0)))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = c.id), 0) >= 2)
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS BIGINT) OR COALESCE((SELECT MAX(GREATEST(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2)
   AND (0 = CAST(sqlc.arg(before_id) AS BIGINT)
        OR a.created_at < sqlc.arg(before_at)
        OR (a.created_at = sqlc.arg(before_at) AND a.id < sqlc.arg(before_id)))

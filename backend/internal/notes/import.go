@@ -709,9 +709,12 @@ func suffixName(name string, n, maxLen int) string {
 func (s *Service) importFailed(ctx context.Context, p string, err error, st *ImportStats) error {
 	var inv *InvalidError
 	var conflict *ConflictError
+	var blocked *ContentBlockedError
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case errors.As(err, &blocked):
+		st.issue(p, fmt.Sprintf("blocked by the content blacklist (matched %q)", blocked.Match.Text))
 	case errors.Is(err, errBudget):
 		return invalid("the backup unpacks to more than its declared size allows")
 	case errors.As(err, &inv):

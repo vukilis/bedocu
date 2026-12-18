@@ -49,6 +49,7 @@ import {
 import { useClientConfig } from "@/lib/api/config";
 import { queryKeys } from "@/lib/api/keys";
 import { usePreferences } from "@/lib/api/preferences";
+import { useMyTotp } from "@/lib/api/totp";
 import type { Identity, Passkey, User } from "@/lib/api/types";
 import { formatDate } from "@/lib/datetime";
 import { defaultPasskeyName, isCancelError, isPasskeySupported } from "@/lib/webauthn";
@@ -59,13 +60,16 @@ import {
   type MethodState,
   type MethodTarget,
   methodState,
+  totpState,
 } from "./sign-in-methods";
+import { TOTP_CARD_ID, TotpCard } from "./TotpCard";
 
 /** Ids of the cards the Sign-in methods overview jumps to. */
 const CARD_ID: Record<MethodTarget, string> = {
   email: "security-email",
   password: "security-password",
   passkeys: "security-passkeys",
+  totp: TOTP_CARD_ID,
 };
 
 /** Scrolls to a card and focuses its first visible input. */
@@ -101,6 +105,7 @@ export function SecurityPanel() {
       {/* Remount after a save so the form shows the stored (trimmed) value. */}
       <EmailCard key={user.email} user={user} />
       <PasswordCard hasPassword={user.has_password} />
+      <TotpCard />
       {passkeyOffered && <PasskeysCard />}
       <LinkedAccountsCard linkError={linkError} />
     </div>
@@ -117,6 +122,7 @@ function SignInMethodsCard({ user, passkeyOffered }: { user: User; passkeyOffere
   const methods = useQuery(authMethodsQueryOptions);
   const identities = useMyIdentities().data;
   const passkeys = useMyPasskeys(passkeyOffered).data?.length;
+  const totp = useMyTotp().data;
   if (methods.isPending) return null;
   return (
     <Card>
@@ -139,6 +145,7 @@ function SignInMethodsCard({ user, passkeyOffered }: { user: User; passkeyOffere
                 state={methodState(m.id, { ...user, passkeys }, identities, m.label)}
               />
             ))}
+            <MethodRow state={totpState(totp)} />
           </ul>
         )}
       </CardContent>

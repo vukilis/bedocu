@@ -55,10 +55,14 @@ type Grant struct {
 	View  bool // the project and its document titles
 	Read  bool // document content, versions, attachments
 	Write bool // create, edit, move, archive documents
+	// Manage: write + the location's permissions and appearance. User and
+	// group entries only; role bindings ignore it.
+	Manage bool
 }
 
 // normalized applies the implications (Write → Read → View).
 func (g Grant) normalized() Grant {
+	g.Write = g.Write || g.Manage
 	g.Read = g.Read || g.Write
 	g.View = g.View || g.Read
 	return g

@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormAlert, LoginLayout } from "@/features/auth/login-layout";
 import { signInErrorMessage } from "@/features/auth/sign-in-errors";
+import { MFA_EXPIRED_MESSAGE, TotpStep } from "@/features/auth/TotpStep";
 import { useDocumentTitle } from "@/features/branding/branding";
-import { magicLinkToken, useVerifyMagicLink } from "@/lib/api/auth";
+import { isTotpRequired, magicLinkToken, useVerifyMagicLink } from "@/lib/api/auth";
 import { useBranding } from "@/lib/api/branding";
 
 // The mailed sign-in link: /login/magic#<token>. The token sits in the
@@ -17,7 +18,12 @@ export const Route = createFileRoute("/login_/magic")({
   component: MagicLinkPage,
 });
 
-type State = { kind: "verifying" } | { kind: "confirm" } | { kind: "error"; error: unknown };
+type State =
+  | { kind: "verifying" }
+  | { kind: "confirm" }
+  | { kind: "totp" }
+  | { kind: "expired" }
+  | { kind: "error"; error: unknown };
 
 function MagicLinkPage() {
   const version = useBranding().data?.version;
@@ -37,7 +43,8 @@ function MagicLinkPage() {
       { token, confirm },
       {
         onSuccess: (res) => {
-          if (res.user) void navigate({ to: "/", replace: true });
+          if (isTotpRequired(res)) setState({ kind: "totp" });
+          else if (res.user) void navigate({ to: "/", replace: true });
           else setState({ kind: "confirm" });
         },
         onError: (error) => setState({ kind: "error", error }),
@@ -73,6 +80,33 @@ function MagicLinkPage() {
             Sign in on this device
           </Button>
           <BackToLogin label="Cancel" />
+        </div>
+      </LoginLayout>
+    );
+  }
+
+  if (state.kind === "totp") {
+    return (
+      <LoginLayout
+        version={version}
+        title="Two-factor authentication"
+        subtitle="One more step to sign in."
+      >
+        <TotpStep
+          onSignedIn={() => void navigate({ to: "/", replace: true })}
+          onExpired={() => setState({ kind: "expired" })}
+          onCancel={() => void navigate({ to: "/login", replace: true })}
+        />
+      </LoginLayout>
+    );
+  }
+
+  if (state.kind === "expired") {
+    return (
+      <LoginLayout version={version} title="Sign-in link" subtitle="Please sign in again.">
+        <div className="flex flex-col gap-4">
+          <FormAlert>{MFA_EXPIRED_MESSAGE}</FormAlert>
+          <BackToLogin label="Back to sign in" />
         </div>
       </LoginLayout>
     );

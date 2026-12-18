@@ -206,7 +206,7 @@ interface ProjectCtx {
   slug: string;
   /** Write access at the project root (notes there, collections, templates). */
   writable: boolean;
-  /** Owner or admin: permissions and the project's appearance. */
+  /** Manage at the root (owner, admin, manage entry): permissions and appearance. */
   manage: boolean;
 }
 
@@ -228,8 +228,9 @@ function ProjectItem({
   onToggle: () => void;
 }) {
   const listId = useId();
-  const manage = project.can_manage;
-  const hasMenu = manage || project.can_write;
+  // Rename and delete stay with the owner and admins; managers get Settings….
+  const canRename = project.can_rename;
+  const hasMenu = canRename || project.can_manage || project.can_write;
   // Count and the "⋯" menu share one slot: the count gives way to the menu on
   // hover/focus (touch screens have no hover, so the menu is always shown there).
   const revealMenu =
@@ -257,7 +258,7 @@ function ProjectItem({
     writable: project.can_write,
     manage: project.can_manage,
   };
-  const rename = useRowRename(manage);
+  const rename = useRowRename(canRename);
   const renameProject = useRenameProject();
   // An input row for a new collection, from the "⋯" menu's New → Collection.
   const [creating, setCreating] = useState(false);
@@ -618,7 +619,9 @@ function CollectionItem({ node, ...props }: NodeRowProps & { node: CollectionNod
   // move, delete); notes and folders inside follow the collection's access.
   // A node without a list row has no actions.
   const manage = project.writable && collection !== null;
-  const hasMenu = collection !== null && (manage || writable || project.manage);
+  // Permissions and appearance: managers of the project root or of the collection.
+  const managePermissions = project.manage || (collection?.can_manage ?? false);
+  const hasMenu = collection !== null && (manage || writable || managePermissions);
   const rename = useRowRename(manage);
   const renameCollection = useRenameCollection();
   const drag = useCollectionDrag(collection, manage && !rename.editing);
@@ -670,7 +673,7 @@ function CollectionItem({ node, ...props }: NodeRowProps & { node: CollectionNod
                 collection={collection}
                 canWrite={writable}
                 canManage={manage}
-                canManagePermissions={project.manage}
+                canManagePermissions={managePermissions}
                 onRename={rename.start}
                 onNewFolder={newFolder.start}
               />

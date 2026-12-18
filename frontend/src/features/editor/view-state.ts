@@ -35,5 +35,15 @@ export function useViewState(onClose?: () => void) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // Fullscreen also hides the app's top nav (CSS rule on html[data-editor-fullscreen]);
+  // cleared on exit and when the editor unmounts (route change).
+  useEffect(() => {
+    if (!fullscreen) return;
+    const root = document.documentElement;
+    root.dataset.editorFullscreen = "";
+    return () => {
+      delete root.dataset.editorFullscreen;
+    };
+  }, [fullscreen]);
   return { fullscreen, setFullscreen, preview, setPreview };
 }

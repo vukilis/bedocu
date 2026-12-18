@@ -1,8 +1,9 @@
 import { ssoProviderId, ssoStartUrl } from "@/lib/api/auth";
+import type { TotpStatus } from "@/lib/api/types";
 import { authMethodLabel } from "@/lib/auth-methods";
 
 /** Where a method row's action leads: the Email, Password or Passkeys card. */
-export type MethodTarget = "email" | "password" | "passkeys";
+export type MethodTarget = "email" | "password" | "passkeys" | "totp";
 
 /** A row's next step: jump to a card, or leave the page (Link <provider>). */
 export type MethodAction =
@@ -121,9 +122,30 @@ export function methodState(
         action: { label: "Add a passkey", target: "passkeys" },
       };
     }
+    case "qr":
+      return { label, state: "Approve from a device where you're signed in", tone: "ready" };
     default:
       return { label, state: "Not available yet", tone: "unavailable" };
   }
+}
+
+/** The two-factor row under the methods: a second step, not a method of its own. */
+export function totpState(status: TotpStatus | undefined): MethodState {
+  const label = "Two-factor authentication";
+  if (!status) return { label, state: "Checking…", tone: "unavailable" };
+  if (status.enabled) {
+    const left = status.recovery_codes_left;
+    return {
+      label,
+      state: `On · ${left === 1 ? "1 recovery code" : `${left} recovery codes`} left`,
+      tone: left <= 2 ? "action" : "ready",
+      action: { label: "Manage", target: "totp" },
+    };
+  }
+  if (!status.available) {
+    return { label, state: "Not available on this server", tone: "unavailable" };
+  }
+  return { label, state: "Off", tone: "action", action: { label: "Set up", target: "totp" } };
 }
 
 /**

@@ -157,11 +157,12 @@ WHERE MATCH(f.title, f.content) AGAINST (? IN BOOLEAN MODE)
   AND (? IS NULL OR d.collection_id = ?)
   AND (? = '' OR d.type = ?)
   AND (? = 0 OR c.owner_id = ? OR COALESCE((SELECT MAX(COALESCE(
-          (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
-           FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-          CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
-        FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-        WHERE ur.user_id = ? AND pp.project_id = d.project_id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = ? AND pg.project_id = d.project_id), 0) >= 2)
 ORDER BY 10 * MATCH(f.title) AGAINST (? IN BOOLEAN MODE) + MATCH(f.content) AGAINST (? IN BOOLEAN MODE) DESC, d.id
 LIMIT ? OFFSET ?`
 

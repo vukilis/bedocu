@@ -14,8 +14,9 @@ import (
 // newNotesService opens the notes root, builds the document service and runs
 // the startup reconcile (must happen after the admin bootstrap, which owns
 // projects found on disk, and before the server listens). The returned
-// close func releases the notes root handle.
-func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, logger *slog.Logger) (*notes.Service, func() error, error) {
+// close func releases the notes root handle. content checks saves against
+// the content blacklist.
+func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, content notes.ContentChecker, logger *slog.Logger) (*notes.Service, func() error, error) {
 	store, err := notes.OpenStore(cfg.Paths.Notes)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open notes directory %s: %w", cfg.Paths.Notes, err)
@@ -26,6 +27,7 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, l
 		MaxContentBytes:   cfg.Notes.MaxDocumentBytes(),
 		NotifyMentionOff:  cfg.Defaults.NotifyMention == "off",
 		NotifyChangeOff:   cfg.Defaults.NotifyChange == "off",
+		Content:           content,
 		Logger:            logger,
 	})
 	start := time.Now()

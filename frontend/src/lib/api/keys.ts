@@ -26,6 +26,10 @@ export const queryKeys = {
   myIdentities: ["myIdentities"] as const,
   /** GET /me/passkeys. */
   myPasskeys: ["myPasskeys"] as const,
+  /** GET /me/totp (two-factor state). */
+  myTotp: ["myTotp"] as const,
+  /** GET /auth/qr/{id} (a QR sign-in request, seen by the approving device). */
+  qrRequest: (id: string) => ["qrRequest", id] as const,
   /** GET /me/sessions. */
   mySessions: ["mySessions"] as const,
   /** Prefix of every log list (own and admin). */
@@ -42,6 +46,10 @@ export const queryKeys = {
   adminUserSessions: (userId: number) => ["admin", "users", userId, "sessions"] as const,
   /** GET /admin/roles. */
   adminRoles: ["admin", "roles"] as const,
+  /** GET /admin/groups. */
+  adminGroups: ["admin", "groups"] as const,
+  /** GET /admin/groups/{id}/members. */
+  adminGroupMembers: (groupId: number) => ["admin", "groups", groupId, "members"] as const,
   /** GET /admin/projects. */
   adminProjects: ["admin", "projects"] as const,
   /** GET /admin/stats. */
@@ -50,6 +58,11 @@ export const queryKeys = {
   adminAuth: ["admin", "auth"] as const,
   /** GET /admin/auth/providers (SSO providers from the GUI). */
   adminSSOProviders: ["admin", "sso-providers"] as const,
+  /** GET /admin/blacklist/rules. */
+  adminBlacklistRules: ["admin", "blacklist", "rules"] as const,
+  /** GET /admin/blacklist/flags?status= (all loaded pages). */
+  adminBlacklistFlags: (status: "open" | "resolved") =>
+    ["admin", "blacklist", "flags", status] as const,
   /** Prefix of every archive list. */
   archiveAll: ["archive"] as const,
   /** GET /archive?project_id= (all loaded pages; 0 = every project). */
@@ -83,6 +96,8 @@ export const queryKeys = {
   /** GET /collections/{id}/permissions. */
   collectionPermissions: (collectionId: number) =>
     ["permissions", "collection", collectionId] as const,
+  /** GET /directory?q= (users and groups for the ACL pickers). */
+  directory: (q: string) => ["directory", q] as const,
   /** GET /projects/{id}/members (users who can read it: @mentions). */
   projectMembers: (projectId: number) => ["projectMembers", projectId] as const,
   /** Prefix of every notification query (list + unread count). */

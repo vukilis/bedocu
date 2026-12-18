@@ -3,8 +3,10 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -59,10 +61,32 @@ func TestAdminStats(t *testing.T) {
 	rec = e.as("admin", http.MethodGet, "/api/v1/admin/stats", "")
 	wantStatus(t, rec, http.StatusOK, "")
 	got := decodeBody[AdminStatsResponse](t, rec)
+	if got.Database.Engine != string(e.db.Engine()) || got.Database.Version == "" ||
+		strings.ContainsAny(got.Database.Version, " -") {
+		t.Fatalf("database = %+v, want engine %q and a bare version", got.Database, e.db.Engine())
+	}
 	want := AdminStatsResponse{
 		Users: 2, Roles: 3, Projects: 1, Collections: 1, Folders: 2, Documents: 2, Archived: 1,
+		Database: got.Database,
 	}
 	if got != want {
 		t.Fatalf("stats = %+v, want %+v", got, want)
+	}
+}
+
+func TestTrimVersion(t *testing.T) {
+	for _, tc := range []struct {
+		e       db.Engine
+		in, out string
+	}{
+		{db.EngineSQLite, "3.50.4", "3.50.4"},
+		{db.EnginePostgres, "17.2", "17.2"},
+		{db.EnginePostgres, "16.4 (Debian 16.4-1.pgdg120+2)", "16.4"},
+		{db.EngineMariaDB, "11.4.2-MariaDB-ubu2404", "11.4.2"},
+		{db.EngineMariaDB, "10.11.6-MariaDB-log", "10.11.6"},
+	} {
+		if got := trimVersion(tc.e, tc.in); got != tc.out {
+			t.Errorf("trimVersion(%s, %q) = %q, want %q", tc.e, tc.in, got, tc.out)
+		}
 	}
 }

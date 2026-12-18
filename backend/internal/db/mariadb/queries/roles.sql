@@ -126,3 +126,17 @@ DELETE FROM collection_permissions WHERE role_id = sqlc.arg(role_id) AND collect
 -- name: DeleteCollectionPermissions :exec
 -- Every override of a collection (it moved to another project).
 DELETE FROM collection_permissions WHERE collection_id = sqlc.arg(collection_id);
+
+-- name: AddUserRoleFromSource :exec
+-- The SSO group sync grants a role with source 'sso:<provider id>'; a role
+-- the user already has keeps its source.
+INSERT INTO user_roles (user_id, role_id, source) VALUES (sqlc.arg(user_id), sqlc.arg(role_id), sqlc.arg(source))
+ON DUPLICATE KEY UPDATE user_id = user_id;
+
+-- name: GetUserRoleSource :one
+SELECT source FROM user_roles WHERE user_id = sqlc.arg(user_id) AND role_id = sqlc.arg(role_id);
+
+-- name: DeleteUserRoleFromSource :execrows
+-- Removes a role only when the given source granted it.
+DELETE FROM user_roles
+WHERE user_id = sqlc.arg(user_id) AND role_id = sqlc.arg(role_id) AND source = sqlc.arg(source);

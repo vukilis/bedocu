@@ -175,7 +175,7 @@ export function CollectionsManagerPanel({
                     <AccessBadge access={collectionAccess(c)} />
                   </TableCell>
                   <TableCell>
-                    {canSettings && (
+                    {(canSettings || c.can_manage) && (
                       <DropdownMenu>
                         <RowMenuTrigger label={`Actions for collection ${c.name}`} />
                         <DropdownMenuContent align="end">

@@ -123,11 +123,12 @@ JOIN projects c ON c.id = s.project_id
 LEFT JOIN collections co ON co.id = s.collection_id
 WHERE t.id = ? AND s.id <> t.id AND s.archived_at IS NULL
   AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = s.collection_id),
-            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = ? AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = s.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2)
 ORDER BY s.title, s.id
 LIMIT ?
 `
@@ -315,18 +316,18 @@ WHERE c.id = ? AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
        OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1)
        OR (1 = CAST(? AS SIGNED) AND COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = ?),
-            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2)
-       OR (0 = CAST(? AS SIGNED) AND COALESCE((SELECT MAX(GREATEST(
-            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END,
-            COALESCE((SELECT MAX(CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END)
-                      FROM collection_permissions ov JOIN collections oc ON oc.id = ov.collection_id
-                      WHERE ov.role_id = pp.role_id AND oc.project_id = pp.project_id), 0)))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = u.id AND pp.project_id = c.id), 0) >= 2))
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = ?),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = u.id AND pg.project_id = c.id), 0) >= 2)
+       OR (0 = CAST(? AS SIGNED) AND COALESCE((SELECT MAX(GREATEST(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = u.id AND pg.project_id = c.id), 0) >= 2))
 ORDER BY u.username
 LIMIT ?
 `

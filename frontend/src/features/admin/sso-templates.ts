@@ -27,6 +27,10 @@ export interface SSOFormValues {
   field_email: string;
   field_display_name: string;
   field_email_verified: string;
+  /** Userinfo key with the user's groups ("" = no group sync). */
+  field_groups: string;
+  /** Claimed group whose members get the admin role ("" = off). */
+  admin_group: string;
   trust_email: boolean;
   enabled: boolean;
 }
@@ -75,6 +79,9 @@ export function templateForm(
     client_id: "",
     client_secret: "",
     ...def.values,
+    // Templates leave group mapping off.
+    field_groups: "",
+    admin_group: "",
     enabled: true,
   };
 }
@@ -97,6 +104,8 @@ export function switchTemplate(
     name: nameIsDefault ? next.name : form.name,
     client_id: form.client_id,
     client_secret: form.client_secret,
+    field_groups: form.field_groups,
+    admin_group: form.admin_group,
     enabled: form.enabled,
   };
 }
@@ -122,6 +131,8 @@ export function providerForm(p: AdminSSOProvider): SSOFormValues {
     field_email: p.field_email,
     field_display_name: p.field_display_name,
     field_email_verified: p.field_email_verified,
+    field_groups: p.field_groups,
+    admin_group: p.admin_group,
     trust_email: p.trust_email,
     enabled: p.enabled,
   };
@@ -145,6 +156,8 @@ export function formBody(v: SSOFormValues): AdminSSOProviderInput {
     field_email: v.field_email.trim(),
     field_display_name: v.field_display_name.trim(),
     field_email_verified: v.field_email_verified.trim(),
+    field_groups: v.field_groups.trim(),
+    admin_group: v.admin_group.trim(),
     trust_email: v.trust_email,
     enabled: v.enabled,
   };
@@ -192,6 +205,10 @@ export function validateSSOForm(v: SSOFormValues, hasSecret: boolean): SSOFormEr
     if (err) errors[f] = err;
   }
   if (!v.field_subject.trim()) errors.field_subject = "Required.";
+  if (/\s/.test(v.field_groups.trim())) errors.field_groups = "A userinfo key, without spaces.";
+  if (v.admin_group.trim() && !v.field_groups.trim()) {
+    errors.admin_group = "Set the groups field first.";
+  }
   return errors;
 }
 
@@ -200,6 +217,9 @@ const FORM_FIELDS: readonly (keyof SSOFormValues)[] = [
   "field_email_verified",
   "field_display_name",
   "field_username",
+  // admin_group first: its errors also name field_groups.
+  "admin_group",
+  "field_groups",
   "field_subject",
   "field_email",
   "client_secret",

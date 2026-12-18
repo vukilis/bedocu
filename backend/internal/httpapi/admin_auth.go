@@ -57,6 +57,8 @@ type AdminAuthResponse struct {
 	AllowedDomains []string `json:"allowed_domains"`
 	CodeTTLSeconds int64    `json:"code_ttl_seconds"`
 	LinkTTLSeconds int64    `json:"link_ttl_seconds"`
+	// TOTPAvailable: users can turn on TOTP (BEDOCU_SECRET_KEY is set).
+	TOTPAvailable bool `json:"totp_available"`
 }
 
 // mailCheckTimeout bounds the SMTP check of the status page.
@@ -90,6 +92,7 @@ func handleAdminAuth(d Deps) http.HandlerFunc {
 		res := AdminAuthResponse{
 			Signup: signupEnabled(d), AllowedDomains: a.AllowedDomains,
 			CodeTTLSeconds: int64(a.CodeTTL.Seconds()), LinkTTLSeconds: int64(a.MagicLinkTTL.Seconds()),
+			TOTPAvailable: d.TOTP.Available(),
 		}
 		if res.AllowedDomains == nil {
 			res.AllowedDomains = []string{}

@@ -129,6 +129,10 @@ func (s *Service) Hasher() *Hasher { return s.hasher }
 // ClientIP returns the real client IP of r (see IPResolver).
 func (s *Service) ClientIP(r *http.Request) netip.Addr { return s.ips.ClientIP(r) }
 
+// Locate is the GeoIP location of ip, as sessions record it
+// (UnknownLocation without a GeoIP database).
+func (s *Service) Locate(ip netip.Addr) string { return s.geo.Locate(ip) }
+
 // LoginRequest is the input of Login.
 type LoginRequest struct {
 	Username  string
@@ -148,37 +152,57 @@ type LoginResult struct {
 // Login checks the credentials and creates a session. Errors:
 // *RateLimitedError, ErrInvalidCredentials, ErrUserDisabled, or an internal error.
 func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, error) {
+	u, err := s.checkLogin(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.startSession(ctx, u, MethodPassword, req.IP, req.UserAgent)
+}
+
+// CheckLogin checks the credentials like Login (rate limit, rehash) but
+// creates no session: the caller signs the user in with SignIn, possibly
+// after a second factor (v5.1.0). Returns the user id; errors as Login.
+func (s *Service) CheckLogin(ctx context.Context, req LoginRequest) (int64, error) {
+	u, err := s.checkLogin(ctx, req)
+	if err != nil {
+		return 0, err
+	}
+	return u.ID, nil
+}
+
+func (s *Service) checkLogin(ctx context.Context, req LoginRequest) (gen.User, error) {
+	var none gen.User
 	ipKey := req.IP.String()
 	if ok, retry := s.limiter.Reserve(ipKey, req.Username); !ok {
-		return nil, &RateLimitedError{RetryAfter: retry}
+		return none, &RateLimitedError{RetryAfter: retry}
 	}
 
 	username := strings.TrimSpace(req.Username)
 	if username == "" || len(req.Password) > MaxPasswordBytes {
 		s.hasher.VerifyDummy(req.Password[:min(len(req.Password), MaxPasswordBytes)])
-		return nil, ErrInvalidCredentials
+		return none, ErrInvalidCredentials
 	}
 	u, err := s.db.Read.GetUserByUsername(ctx, username)
 	if errors.Is(err, sql.ErrNoRows) {
 		s.hasher.VerifyDummy(req.Password) // equalize timing with a real check
-		return nil, ErrInvalidCredentials
+		return none, ErrInvalidCredentials
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
+		return none, fmt.Errorf("get user: %w", err)
 	}
 	if u.PasswordHash == "" { // no password set: never matches
 		s.hasher.VerifyDummy(req.Password)
-		return nil, ErrInvalidCredentials
+		return none, ErrInvalidCredentials
 	}
 	ok, err := s.hasher.Verify(req.Password, u.PasswordHash)
 	if err != nil {
-		return nil, fmt.Errorf("verify password for user %d: %w", u.ID, err)
+		return none, fmt.Errorf("verify password for user %d: %w", u.ID, err)
 	}
 	if !ok {
-		return nil, ErrInvalidCredentials
+		return none, ErrInvalidCredentials
 	}
 	if u.DisabledAt != nil {
-		return nil, ErrUserDisabled
+		return none, ErrUserDisabled
 	}
 	s.limiter.Success(ipKey, req.Username)
 
@@ -190,7 +214,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest) (*LoginResult, er
 		}
 	}
 
-	return s.startSession(ctx, u, MethodPassword, req.IP, req.UserAgent)
+	return u, nil
 }
 
 // Sign-in methods stored on sessions (sessions.method); the same names as

@@ -16,12 +16,12 @@ import (
 // both enabled there and implemented (implementedMethods grows with v5.0.0).
 
 // implementedMethods are the sign-in methods this build can serve.
-var implementedMethods = []string{config.MethodPassword, config.MethodEmailCode, config.MethodMagicLink, config.MethodPasskey}
+var implementedMethods = []string{config.MethodPassword, config.MethodEmailCode, config.MethodMagicLink, config.MethodPasskey, config.MethodQR}
 
 // AuthMethod is one sign-in method on the login page.
 // Keep in sync with AuthMethod in frontend/src/lib/api/types.ts.
 type AuthMethod struct {
-	ID    string `json:"id"`    // password|email_code|magic_link|passkey|sso:<id>
+	ID    string `json:"id"`    // password|email_code|magic_link|passkey|qr|sso:<id>
 	Label string `json:"label"` // button label
 	// Template of an SSO provider (github|gitlab|google|oidc|custom), for its icon.
 	Template string `json:"template,omitempty"`
@@ -47,6 +47,7 @@ var methodLabels = map[string]string{
 	config.MethodEmailCode: "Email code",
 	config.MethodMagicLink: "Email link",
 	config.MethodPasskey:   "Passkey",
+	config.MethodQR:        "QR code",
 }
 
 // enabledMethods are the configured methods (password alone without a
@@ -71,6 +72,8 @@ func methodAvailable(d Deps, m string) bool {
 		return mailOn(d)
 	case config.MethodPasskey:
 		return d.Passkeys != nil
+	case config.MethodQR:
+		return d.QRLogin != nil
 	}
 	return true
 }
@@ -113,7 +116,8 @@ func registerAuthMethodRoutes(mux *http.ServeMux, d Deps) {
 // adminLockedOut reports whether no active admin can sign in with methods:
 // no password method, no admin with a verified email for an email method,
 // no admin with a linked identity of an available provider, no admin with
-// a passkey (passkey method available).
+// a passkey (passkey method available). QR sign-in never counts: it needs
+// a device that is signed in already.
 func adminLockedOut(ctx context.Context, d Deps, methods []AuthMethod) bool {
 	if len(methods) == 0 || d.DB == nil {
 		return false // the "no method" notice covers it

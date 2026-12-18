@@ -11,12 +11,29 @@ import {
   templateScopes,
 } from "./managers";
 
-const flags = { owned: false, can_manage: false, can_write: false, can_read: false };
+const flags = {
+  owned: false,
+  can_rename: false,
+  can_manage: false,
+  can_write: false,
+  can_read: false,
+};
 
 describe("projectAccess", () => {
   it.each([
-    [{ ...flags, owned: true, can_manage: true, can_write: true, can_read: true }, "Owner"],
-    [{ ...flags, can_manage: true, can_write: true, can_read: true }, "Admin"],
+    [
+      {
+        ...flags,
+        owned: true,
+        can_rename: true,
+        can_manage: true,
+        can_write: true,
+        can_read: true,
+      },
+      "Owner",
+    ],
+    [{ ...flags, can_rename: true, can_manage: true, can_write: true, can_read: true }, "Admin"],
+    [{ ...flags, can_manage: true, can_write: true, can_read: true }, "Manage"],
     [{ ...flags, can_write: true, can_read: true }, "Write"],
     [{ ...flags, can_read: true }, "Read"],
     [flags, "View"],
@@ -24,10 +41,14 @@ describe("projectAccess", () => {
 });
 
 describe("collectionAccess", () => {
-  it("ranks write over read over view", () => {
-    expect(collectionAccess({ can_write: true, can_read: true })).toBe("Write");
-    expect(collectionAccess({ can_write: false, can_read: true })).toBe("Read");
-    expect(collectionAccess({ can_write: false, can_read: false })).toBe("View");
+  it("ranks manage over write over read over view", () => {
+    const c = { can_manage: false, can_write: false, can_read: false };
+    expect(collectionAccess({ ...c, can_manage: true, can_write: true, can_read: true })).toBe(
+      "Manage",
+    );
+    expect(collectionAccess({ ...c, can_write: true, can_read: true })).toBe("Write");
+    expect(collectionAccess({ ...c, can_read: true })).toBe("Read");
+    expect(collectionAccess(c)).toBe("View");
   });
 });
 

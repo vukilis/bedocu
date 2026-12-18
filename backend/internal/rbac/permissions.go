@@ -12,15 +12,17 @@ import (
 // Level is an access level of a binding or override as the API spells it.
 type Level string
 
-// The levels of a binding or collection override. There is no "none": a
-// binding is removed instead, and an override can't go below view.
+// The levels of a binding, ACL entry or collection override. There is no
+// "none": an entry is removed instead, and an override can't go below view.
+// Manage exists only for user and group entries (v5.1.0).
 const (
-	LevelView  Level = "view"
-	LevelRead  Level = "read"
-	LevelWrite Level = "write"
+	LevelView   Level = "view"
+	LevelRead   Level = "read"
+	LevelWrite  Level = "write"
+	LevelManage Level = "manage"
 )
 
-// ParseLevel parses "view" | "read" | "write".
+// ParseLevel parses a role level: "view" | "read" | "write".
 func ParseLevel(s string) (Level, bool) {
 	switch l := Level(s); l {
 	case LevelView, LevelRead, LevelWrite:
@@ -29,9 +31,23 @@ func ParseLevel(s string) (Level, bool) {
 	return "", false
 }
 
-// Grant returns the flags of the level.
+// ParseACLLevel parses a user or group entry level: "view" | "read" |
+// "write" | "manage".
+func ParseACLLevel(s string) (Level, bool) {
+	if Level(s) == LevelManage {
+		return LevelManage, true
+	}
+	return ParseLevel(s)
+}
+
+// Grant returns the flags of the level (role grants ignore Manage).
 func (l Level) Grant() Grant {
-	return Grant{View: true, Read: l == LevelRead || l == LevelWrite, Write: l == LevelWrite}
+	return Grant{
+		View:   true,
+		Read:   l == LevelRead || l == LevelWrite || l == LevelManage,
+		Write:  l == LevelWrite || l == LevelManage,
+		Manage: l == LevelManage,
+	}
 }
 
 // levelOf is the level of stored can_read / can_write flags.
@@ -69,8 +85,10 @@ type RoleRef struct {
 
 // ProjectPermissions is the permissions panel of a project.
 type ProjectPermissions struct {
-	Bindings []RoleLevel // by role name
-	Roles    []RoleRef   // bindable roles, by name
+	Bindings []RoleLevel  // by role name
+	Roles    []RoleRef    // bindable roles, by name
+	Users    []UserLevel  // user entries, by username
+	Groups   []GroupLevel // group entries, by name
 }
 
 // CollectionPermissions is the permissions panel of a collection.
@@ -78,6 +96,12 @@ type CollectionPermissions struct {
 	Inherited []RoleLevel // the project's bindings
 	Overrides []RoleLevel
 	Roles     []RoleRef // roles bound to the project (what an override can target)
+	// User and group entries of the project (inherited) and of the
+	// collection (overrides).
+	InheritedUsers  []UserLevel
+	InheritedGroups []GroupLevel
+	OverrideUsers   []UserLevel
+	OverrideGroups  []GroupLevel
 }
 
 func projectBindings(ctx context.Context, q gen.Querier, projectID int64) ([]RoleLevel, error) {
@@ -108,7 +132,15 @@ func (m *Manager) ProjectPermissions(ctx context.Context, projectID int64) (Proj
 	for i, r := range roles {
 		refs[i] = RoleRef{ID: r.ID, Name: r.Name}
 	}
-	return ProjectPermissions{Bindings: binds, Roles: refs}, nil
+	users, err := projectUserLevels(ctx, q, projectID)
+	if err != nil {
+		return ProjectPermissions{}, fmt.Errorf("rbac: %w", err)
+	}
+	groups, err := projectGroupLevels(ctx, q, projectID)
+	if err != nil {
+		return ProjectPermissions{}, fmt.Errorf("rbac: %w", err)
+	}
+	return ProjectPermissions{Bindings: binds, Roles: refs, Users: users, Groups: groups}, nil
 }
 
 // CollectionPermissions returns the project bindings, the overrides of a
@@ -138,7 +170,20 @@ func (m *Manager) CollectionPermissions(ctx context.Context, collectionID int64)
 	for i, b := range binds {
 		refs[i] = RoleRef{ID: b.RoleID, Name: b.RoleName}
 	}
-	return CollectionPermissions{Inherited: binds, Overrides: ovs, Roles: refs}, nil
+	out := CollectionPermissions{Inherited: binds, Overrides: ovs, Roles: refs}
+	if out.InheritedUsers, err = projectUserLevels(ctx, q, c.ProjectID); err != nil {
+		return CollectionPermissions{}, fmt.Errorf("rbac: %w", err)
+	}
+	if out.InheritedGroups, err = projectGroupLevels(ctx, q, c.ProjectID); err != nil {
+		return CollectionPermissions{}, fmt.Errorf("rbac: %w", err)
+	}
+	if out.OverrideUsers, err = collectionUserLevels(ctx, q, collectionID); err != nil {
+		return CollectionPermissions{}, fmt.Errorf("rbac: %w", err)
+	}
+	if out.OverrideGroups, err = collectionGroupLevels(ctx, q, collectionID); err != nil {
+		return CollectionPermissions{}, fmt.Errorf("rbac: %w", err)
+	}
+	return out, nil
 }
 
 // ProjectLevel returns role roleID's binding level on a project ("" = none).

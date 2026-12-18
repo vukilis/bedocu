@@ -24,6 +24,8 @@ func TestLoadSSOProviders(t *testing.T) {
 		"BEDOCU_SSO_CORP_ISSUER":                   "https://id.example.com/realms/x",
 		"BEDOCU_SSO_CORP_SCOPES":                   "openid,email  groups",
 		"BEDOCU_SSO_CORP_TRUST_EMAIL":              "true",
+		"BEDOCU_SSO_CORP_FIELD_GROUPS":             "groups",
+		"BEDOCU_SSO_CORP_ADMIN_GROUP":              " Bedocu Admins ",
 		"BEDOCU_SSO_CUSTOM_1_TEMPLATE":             "custom",
 		"BEDOCU_SSO_CUSTOM_1_NAME":                 "Authentik",
 		"BEDOCU_SSO_CUSTOM_1_CLIENT_ID":            "c",
@@ -46,8 +48,12 @@ func TestLoadSSOProviders(t *testing.T) {
 		t.Errorf("gh = %+v", gh)
 	}
 	if corp.Name != "corp" || corp.ClientSecret != "from-file" || corp.Issuer != "https://id.example.com/realms/x" ||
-		corp.AuthURL != "" || corp.Scopes != "openid email groups" || !corp.TrustEmail || corp.FieldUsername != "preferred_username" {
+		corp.AuthURL != "" || corp.Scopes != "openid email groups" || !corp.TrustEmail || corp.FieldUsername != "preferred_username" ||
+		corp.FieldGroups != "groups" || corp.AdminGroup != "Bedocu Admins" {
 		t.Errorf("corp = %+v", corp)
+	}
+	if gh.FieldGroups != "" || gh.AdminGroup != "" {
+		t.Errorf("gh groups = %q, %q", gh.FieldGroups, gh.AdminGroup)
 	}
 	if cu.Name != "Authentik" || cu.TokenURL != "http://localhost:9000/token" || cu.FieldSubject != "uid" || cu.FieldEmailVerified != "email_verified" {
 		t.Errorf("custom = %+v", cu)
@@ -108,6 +114,9 @@ func TestLoadSSOProviderErrors(t *testing.T) {
 		{"issuer on github", gh(map[string]string{"BEDOCU_SSO_GH_ISSUER": "https://id.example.com"}), "BEDOCU_SSO_GH_ISSUER is only used by template oidc"},
 		{"bad trust email", gh(map[string]string{"BEDOCU_SSO_GH_TRUST_EMAIL": "maybe"}), "BEDOCU_SSO_GH_TRUST_EMAIL: invalid boolean"},
 		{"field with space", gh(map[string]string{"BEDOCU_SSO_GH_FIELD_EMAIL": "e mail"}), "BEDOCU_SSO_GH_FIELD_EMAIL must be a userinfo key"},
+		{"groups field with space", gh(map[string]string{"BEDOCU_SSO_GH_FIELD_GROUPS": "my groups"}), "BEDOCU_SSO_GH_FIELD_GROUPS must be a userinfo key"},
+		{"admin group without field", gh(map[string]string{"BEDOCU_SSO_GH_ADMIN_GROUP": "admins"}), "BEDOCU_SSO_GH_ADMIN_GROUP needs BEDOCU_SSO_GH_FIELD_GROUPS"},
+		{"long admin group", gh(map[string]string{"BEDOCU_SSO_GH_FIELD_GROUPS": "groups", "BEDOCU_SSO_GH_ADMIN_GROUP": strings.Repeat("a", 256)}), "BEDOCU_SSO_GH_ADMIN_GROUP must be a group name"},
 		{"long name", gh(map[string]string{"BEDOCU_SSO_GH_NAME": strings.Repeat("n", 65)}), "BEDOCU_SSO_GH_NAME must be at most 64"},
 		{"custom without urls", gh(map[string]string{"BEDOCU_SSO_GH_TEMPLATE": "custom", "BEDOCU_SSO_GH_AUTH_URL": "https://a.example.com/auth"}),
 			"BEDOCU_SSO_GH_TOKEN_URL is required for template custom"},

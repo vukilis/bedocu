@@ -52,6 +52,7 @@ import {
 } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
 import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
+import { SelectionCount, useSelectionStore } from "@/features/editor/SelectionCount";
 import type { ScrollPos } from "@/features/editor/scroll-sync";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { VersionHistory } from "@/features/editor/VersionHistory";
@@ -62,7 +63,12 @@ import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
 import { useCollections } from "@/lib/api/collections";
 import { useClientConfig } from "@/lib/api/config";
-import { conflictCurrent, useCreateDocument, useUpdateDocument } from "@/lib/api/documents";
+import {
+  conflictCurrent,
+  contentBlockedMessage,
+  useCreateDocument,
+  useUpdateDocument,
+} from "@/lib/api/documents";
 import { emojiMap, useEmojis } from "@/lib/api/emojis";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { queryKeys } from "@/lib/api/keys";
@@ -295,6 +301,7 @@ function EditorShell({
   const view = useViewState(onClose);
   const wide = useMediaQuery(DESKTOP_QUERY);
   const handle = useRef<EditorHandle | null>(null);
+  const selection = useSelectionStore();
   const previewScroll = useRef<((pos: ScrollPos) => void) | null>(null);
   // Latest draft for the editor's onChange (Monaco calls it outside React's render).
   const draftRef = useRef(draft);
@@ -450,6 +457,7 @@ function EditorShell({
                 onSave={onSave}
                 mentionSuggestions={readOnly ? undefined : refs.suggestions}
                 emojis={emojiList}
+                onSelectionStats={selection.set}
               />
             </Suspense>
           </div>
@@ -478,6 +486,7 @@ function EditorShell({
       {footer && (
         <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
           {footer}
+          <SelectionCount store={selection} />
         </div>
       )}
     </div>
@@ -627,6 +636,8 @@ export function NewDocumentEditor({
 
   const latest = useRef(effective);
   latest.current = effective;
+  // A content blacklist rule refused the last save: shown until the next edit.
+  const [blocked, setBlocked] = useState<{ draft: Draft; message: string } | null>(null);
   function save(then: "save" | "done") {
     const d = latest.current;
     if (create.isPending) return;
@@ -667,7 +678,11 @@ export function NewDocumentEditor({
                 },
           );
         },
-        onError: (err) => toast.error(apiErrorMessage(err, "Could not save the note.")),
+        onError: (err) => {
+          const msg = contentBlockedMessage(err);
+          if (msg) setBlocked({ draft: d, message: msg });
+          toast.error(msg ?? apiErrorMessage(err, "Could not save the note."));
+        },
         onSettled: () => setPending(null),
       },
     );
@@ -699,6 +714,13 @@ export function NewDocumentEditor({
         linkBase={templateBase}
         onSave={() => save("save")}
         onClose={close}
+        banner={
+          blocked &&
+          blocked.draft.title === effective.title &&
+          blocked.draft.content === effective.content ? (
+            <ContentBlockedBanner message={blocked.message} />
+          ) : undefined
+        }
         actions={
           <>
             <Button
@@ -799,6 +821,9 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   const [saving, setSaving] = useState(false);
   // The draft whose autosave failed: autosave pauses until the next edit.
   const [failed, setFailed] = useState<Draft | null>(null);
+  // A content blacklist rule refused the save of this draft (422 content_blocked):
+  // autosave stops until the next edit and the banner says why.
+  const [blocked, setBlocked] = useState<{ draft: Draft; message: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   // "Done" was pressed: back to the read view once everything is saved.
   const [exiting, setExiting] = useState(false);
@@ -917,6 +942,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
             return { ...d, content };
           });
           setFailed(null);
+          setBlocked(null);
           unversioned.current = mode === "auto";
           void qc.invalidateQueries({ queryKey: queryKeys.versions(doc.id) });
         },
@@ -924,7 +950,13 @@ export function DocumentEditor({ doc }: { doc: Document }) {
           setExiting(false); // stay in the editor so the changes aren't lost
           const current = conflictCurrent(err);
           const holder = lockHolder(err);
-          if (current) {
+          const blockedMsg = contentBlockedMessage(err);
+          if (blockedMsg) {
+            // Retrying can't help until the text changes.
+            setBlocked({ draft: sent, message: blockedMsg });
+            setFailed(sent);
+            if (mode === "explicit") toast.error(blockedMsg);
+          } else if (current) {
             setConflict(current);
           } else if (holder) {
             lock.lost(holder); // the banner explains; edits stay here
@@ -1022,6 +1054,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   if (saving) status = "Saving…";
   else if (locked) status = dirty ? <span className="text-destructive">Not saved</span> : "Locked";
   else if (conflict) status = <span className="text-destructive">Conflict</span>;
+  else if (blocked && blocked.draft === draft)
+    status = <span className="text-destructive">Not saved: blocked</span>;
   else if (failed && failed === draft) status = <span className="text-destructive">Not saved</span>;
   else if (dirty) status = ep.autosave ? "Unsaved changes…" : "Unsaved changes";
   else status = "Saved";
@@ -1105,6 +1139,9 @@ export function DocumentEditor({ doc }: { doc: Document }) {
                 onTakeOver={lock.takeOver}
               />
             )}
+            {blocked && blocked.draft === draft && (
+              <ContentBlockedBanner message={blocked.message} />
+            )}
             {(doc.missing || readOnly) && (
               <div className="flex flex-col gap-2 border-b px-3 py-2 md:px-4">
                 {doc.missing && (
@@ -1183,5 +1220,17 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         }}
       />
     </>
+  );
+}
+
+/** A content blacklist rule refused the save; the server's message names the matched text. */
+function ContentBlockedBanner({ message }: { message: string }) {
+  return (
+    <div className="border-b px-3 py-2 md:px-4">
+      <p role="alert" className="flex items-center gap-2 text-destructive text-sm">
+        <TriangleAlertIcon className="size-4 shrink-0" />
+        <span>Not saved: {message} Change the text and save again.</span>
+      </p>
+    </div>
   );
 }

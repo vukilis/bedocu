@@ -42,8 +42,18 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "Another provider already has this name.";
     case "secret_key_missing":
       return "BEDOCU_SECRET_KEY is not set, so provider secrets can't be stored.";
+    case "totp_enabled":
+      return "Two-factor authentication is already on.";
+    case "totp_not_set_up":
+      return "The setup expired. Start it again.";
     case "invalid_provider":
       return error.message || fallback;
+    case "content_blocked":
+      return error.message || "The note contains text that is not allowed here.";
+    case "signup_blocked":
+      return "Sign-up is not allowed for this account.";
+    case "invalid_pattern":
+      return error.message || "The pattern is not valid.";
     case "role_name_taken":
       return "A role with this name already exists.";
     case "builtin_role":
@@ -58,6 +68,10 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "An emoji with this name already exists.";
     case "invalid_name":
       return "Use 1–32 lowercase letters, digits, _ + or -.";
+    case "group_name_taken":
+      return "A group with this name already exists.";
+    case "subject_not_bound":
+      return "Give this user or group access to the project first; an override only refines a project entry.";
     case "role_not_bound":
       return "Bind the role to the project first; an override only refines a project binding.";
     case "invalid_icon":

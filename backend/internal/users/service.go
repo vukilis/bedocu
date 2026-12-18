@@ -81,6 +81,8 @@ type User struct {
 	LastLoginAt     int64 // 0 = never signed in
 	SessionCount    int64
 	ProjectCount    int64 // owned projects
+	AttachmentCount int64 // attachments the user uploaded
+	AttachmentBytes int64 // their total size
 }
 
 // IsAdmin reports whether the user has the built-in admin role.
@@ -144,6 +146,7 @@ func toUser(r gen.ListUsersAdminRow) User {
 		ID: r.ID, Username: r.Username, Email: r.Email, EmailVerifiedAt: r.EmailVerifiedAt, DisplayName: r.DisplayName,
 		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastLoginAt: r.LastLoginAt,
 		SessionCount: r.SessionCount, ProjectCount: r.ProjectCount, Roles: []RoleRef{},
+		AttachmentCount: r.AttachmentsCount, AttachmentBytes: r.AttachmentsBytes,
 	}
 	if r.Roles != "" {
 		for p := range strings.SplitSeq(r.Roles, "\x1f") {

@@ -392,7 +392,7 @@ func handleBackup(d Deps) http.HandlerFunc {
 		cats := make([]notes.BackupProject, len(readable))
 		for i, c := range readable {
 			cats[i] = notes.BackupProject{ID: c.ID, Name: c.Name, Slug: c.Slug, NoTemplates: !c.CanRead}
-			if !c.CanManage {
+			if !c.CanRename { // not owner or admin: per-location rule
 				cats[i].ReadAs = u.ID
 			}
 		}

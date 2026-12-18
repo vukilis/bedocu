@@ -30,7 +30,10 @@ const (
 	CodePasskeyTaken       = "passkey_taken"       // 409: the credential is registered already
 	CodeInvalidProvider    = "invalid_provider"    // 400: SSO provider field invalid (message names it)
 	CodeProviderNameTaken  = "provider_name_taken" // 409: another SSO provider has this name
-	CodeSecretKeyMissing   = "secret_key_missing"  // 409: storing an SSO secret without BEDOCU_SECRET_KEY
+	CodeSecretKeyMissing   = "secret_key_missing"  // 409: storing an SSO or TOTP secret without BEDOCU_SECRET_KEY
+	CodeTOTPEnabled        = "totp_enabled"        // 409: TOTP setup while TOTP is on
+	CodeTOTPNotSetUp       = "totp_not_set_up"     // 409: TOTP enable/disable without a setup
+	CodeMFAExpired         = "mfa_expired"         // 401: no or expired TOTP sign-in challenge: start over
 	// 409: PATCH/DELETE of an SSO provider declared in BEDOCU_SSO_PROVIDERS.
 	CodeProviderManagedByEnv = "provider_managed_by_env"
 	CodeDiscoveryFailed      = "discovery_failed" // 502: OpenID discovery of an SSO issuer failed
@@ -69,6 +72,13 @@ const (
 	CodeInvalidIcon  = "invalid_icon"   // 400: project/collection icon not [a-z0-9-]{0,48}
 	CodeInvalidColor = "invalid_color"  // 400: project/collection color not in the palette
 	CodeRoleNotBound = "role_not_bound" // 400: collection override for a role without a project binding
+
+	CodeSubjectNotBound = "subject_not_bound" // 400: collection entry for a user or group without a project entry
+	CodeGroupNameTaken  = "group_name_taken"  // 409: a group with this name exists (case-insensitive)
+
+	CodeSignupBlocked  = "signup_blocked"  // 403: a sign-up blacklist rule matched (also a /login/done error)
+	CodeContentBlocked = "content_blocked" // 422: a content blacklist rule (reject) matched; the message names the text
+	CodeInvalidPattern = "invalid_pattern" // 400: blacklist rule pattern doesn't parse (regex, IP/CIDR, email)
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

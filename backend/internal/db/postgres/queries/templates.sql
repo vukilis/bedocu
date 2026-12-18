@@ -33,9 +33,8 @@ WHERE (t.project_id IS NULL AND 1 = CAST(sqlc.arg(with_workspace) AS BIGINT))
    OR (t.project_id IS NOT NULL
        AND (0 = CAST(sqlc.arg(only_project) AS BIGINT) OR t.project_id = sqlc.arg(only_project))
        AND (p.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS BIGINT) OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = sqlc.arg(user_id) AND cp.project_id = t.project_id AND cp.can_read
+            SELECT 1 FROM acl_project_grants pg
+            WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = t.project_id AND pg.lvl >= 2
        )))
 ORDER BY t.project_id IS NOT NULL, project_name, lower(t.name), t.id;
 

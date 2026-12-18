@@ -11,6 +11,8 @@ import type {
   AdminStats,
   AdminUpdateUserRequest,
   AdminUser,
+  Group,
+  GroupMember,
   Page,
   Project,
   ProviderDiscovery,
@@ -198,6 +200,11 @@ export function useResetUserPassword() {
   );
 }
 
+/** Turns off a user's two-factor (they lost their device and recovery codes). */
+export function useResetUserTotp() {
+  return useAdminMutation((id: number) => api.delete<void>(`admin/users/${id}/totp`));
+}
+
 export function useDeleteUser() {
   return useAdminMutation((id: number) => api.delete<AdminDeleteUserResult>(`admin/users/${id}`));
 }
@@ -250,6 +257,55 @@ export function useSetBinding() {
 export function useDeleteBinding() {
   return useAdminMutation(({ roleId, projectId }: { roleId: number; projectId: number }) =>
     api.delete<Role>(`admin/roles/${roleId}/projects/${projectId}`),
+  );
+}
+
+// ---------------------------------------------------------------- groups
+
+export const adminGroupsQueryOptions = queryOptions({
+  queryKey: queryKeys.adminGroups,
+  queryFn: async ({ signal }) =>
+    (await api.get<{ items: Group[] }>("admin/groups", { signal })).items,
+});
+
+/** Admin → Groups: every group, sorted by name. */
+export function useAdminGroups() {
+  return useQuery(adminGroupsQueryOptions);
+}
+
+/** A group's members (admin only). */
+export function useGroupMembers(groupId: number) {
+  return useQuery({
+    queryKey: queryKeys.adminGroupMembers(groupId),
+    queryFn: async ({ signal }) =>
+      (await api.get<{ items: GroupMember[] }>(`admin/groups/${groupId}/members`, { signal }))
+        .items,
+  });
+}
+
+export function useCreateGroup() {
+  return useAdminMutation((body: { name: string }) => api.post<Group>("admin/groups", body));
+}
+
+export function useRenameGroup() {
+  return useAdminMutation(({ id, name }: { id: number; name: string }) =>
+    api.patch<Group>(`admin/groups/${id}`, { name }),
+  );
+}
+
+export function useDeleteGroup() {
+  return useAdminMutation((id: number) => api.delete<void>(`admin/groups/${id}`));
+}
+
+export function useAddGroupMember() {
+  return useAdminMutation(({ groupId, userId }: { groupId: number; userId: number }) =>
+    api.put<void>(`admin/groups/${groupId}/members/${userId}`),
+  );
+}
+
+export function useRemoveGroupMember() {
+  return useAdminMutation(({ groupId, userId }: { groupId: number; userId: number }) =>
+    api.delete<void>(`admin/groups/${groupId}/members/${userId}`),
   );
 }
 

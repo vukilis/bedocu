@@ -163,6 +163,30 @@ describe("log labels", () => {
       }),
       "3 documents created · 2 collections created",
     ],
+    [
+      entry("project", "permission_set", {
+        role: "editors",
+        old_access: "view",
+        access: "write",
+        project: "Docs",
+      }),
+      "role “editors” · view → write · in “Docs”",
+    ],
+    [
+      entry("project", "permission_set", {
+        subject: "user",
+        username: "ana",
+        access: "manage",
+        project: "Docs",
+        collection: "API",
+      }),
+      "user @ana · manage · in “Docs / API”",
+    ],
+    [
+      entry("project", "permission_delete", { subject: "group", group: "ops", old_access: "read" }),
+      "group “ops” · was read",
+    ],
+    [entry("admin", "group_member_add", { name: "ops", username: "ana" }), "“ops” · @ana"],
     [entry("auth", "logout"), ""],
   ])("describes %o", (e, want) => {
     expect(logDetails(e)).toBe(want);

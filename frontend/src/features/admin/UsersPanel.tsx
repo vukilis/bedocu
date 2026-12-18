@@ -6,7 +6,9 @@ import {
   MonitorSmartphoneIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  ShieldCheckIcon,
   ShieldIcon,
+  ShieldOffIcon,
   Trash2Icon,
   UserPenIcon,
 } from "lucide-react";
@@ -40,7 +42,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAdminUsers, useDeleteUser, useSetUserDisabled } from "@/lib/api/admin";
+import { formatBytes } from "@/features/settings/log-labels";
+import {
+  useAdminUsers,
+  useDeleteUser,
+  useResetUserTotp,
+  useSetUserDisabled,
+} from "@/lib/api/admin";
 import { useMe } from "@/lib/api/auth";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
@@ -54,7 +62,7 @@ import {
   ResetPasswordDialog,
 } from "./UserDialogs";
 
-type DialogKind = "edit" | "roles" | "password" | "sessions" | "disable" | "delete";
+type DialogKind = "edit" | "roles" | "password" | "sessions" | "totp" | "disable" | "delete";
 
 export function UsersPanel() {
   const users = useAdminUsers();
@@ -99,6 +107,7 @@ export function UsersPanel() {
                 <TableHead>Roles</TableHead>
                 <TableHead className="hidden sm:table-cell">Status</TableHead>
                 <TableHead className="hidden md:table-cell">Last login</TableHead>
+                <TableHead className="hidden text-right md:table-cell">Attachments</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Projects</TableHead>
                 <TableHead className="w-10">
                   <span className="sr-only">Actions</span>
@@ -116,6 +125,15 @@ export function UsersPanel() {
                           <span className="ml-1.5 font-normal text-muted-foreground text-xs">
                             (you)
                           </span>
+                        )}
+                        {u.totp_enabled && (
+                          <ShieldCheckIcon
+                            role="img"
+                            aria-label="Two-factor on"
+                            className="ml-1.5 inline size-3.5 align-[-2px] text-emerald-600 dark:text-emerald-500"
+                          >
+                            <title>Two-factor on</title>
+                          </ShieldCheckIcon>
                         )}
                         {u.disabled && (
                           <Badge variant="destructive" className="ml-1.5 sm:hidden">
@@ -160,6 +178,14 @@ export function UsersPanel() {
                   <TableCell className="hidden text-muted-foreground md:table-cell">
                     {u.last_login_at ? formatDateTime(u.last_login_at, prefs) : "Never"}
                   </TableCell>
+                  <TableCell
+                    className="hidden text-right text-muted-foreground tabular-nums md:table-cell"
+                    title={`${u.attachments_count} uploaded, ${u.attachments_bytes} bytes`}
+                  >
+                    {u.attachments_count > 0
+                      ? `${u.attachments_count} · ${formatBytes(u.attachments_bytes)}`
+                      : "0"}
+                  </TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">
                     {u.project_count}
                   </TableCell>
@@ -183,6 +209,12 @@ export function UsersPanel() {
           <EditUserDialog
             user={target}
             open={dialog.kind === "edit"}
+            onOpenChange={(o) => !o && close()}
+            onResetTotp={() => setDialog({ kind: "totp", user: target })}
+          />
+          <ResetTotpDialog
+            user={target}
+            open={dialog.kind === "totp"}
             onOpenChange={(o) => !o && close()}
           />
           <EditRolesDialog
@@ -247,6 +279,11 @@ function UserActions({
         <DropdownMenuItem onSelect={() => onOpen("password")}>
           <KeyRoundIcon /> Reset password
         </DropdownMenuItem>
+        {user.totp_enabled && (
+          <DropdownMenuItem onSelect={() => onOpen("totp")}>
+            <ShieldOffIcon /> Reset two-factor
+          </DropdownMenuItem>
+        )}
         {!isSelf && (
           <>
             <DropdownMenuSeparator />
@@ -321,6 +358,46 @@ function DisableDialog({ user, open, onOpenChange }: UserDialogProps) {
             }}
           >
             Disable
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function ResetTotpDialog({ user, open, onOpenChange }: UserDialogProps) {
+  const reset = useResetUserTotp();
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Reset two-factor for {user.username}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Two-factor authentication is turned off and their recovery codes stop working. They sign
+            in with their first factor alone until they set it up again. Only do this after you made
+            sure the request really comes from them.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={reset.isPending}
+            onClick={(e) => {
+              e.preventDefault();
+              reset.mutate(user.id, {
+                onSuccess: () => {
+                  onOpenChange(false);
+                  toast.success(`Two-factor reset for ${user.username}`);
+                },
+                onError: (err) => {
+                  onOpenChange(false);
+                  toast.error(apiErrorMessage(err, "Could not reset two-factor."));
+                },
+              });
+            }}
+          >
+            {reset.isPending ? "Resetting…" : "Reset two-factor"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

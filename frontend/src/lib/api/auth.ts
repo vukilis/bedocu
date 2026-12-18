@@ -8,7 +8,12 @@ import type {
   LoginRequest,
   MagicLinkVerifyResponse,
   PasskeyOptionsResponse,
+  QrPoll,
+  QrRequest,
+  QrStart,
   SignupRequest,
+  TotpRequired,
+  TotpVerifyRequest,
   User,
 } from "./types";
 
@@ -44,11 +49,75 @@ export const authMethodsQueryOptions = queryOptions({
   staleTime: 5 * 60_000,
 });
 
+/** The first factor passed, but the account has two-factor on: ask for a code next. */
+export function isTotpRequired(v: unknown): v is TotpRequired {
+  return (
+    typeof v === "object" && v !== null && (v as { totp_required?: unknown }).totp_required === true
+  );
+}
+
+/**
+ * The user a sign-in answer carries: the User itself (password, email code)
+ * or its `user` field (magic link, QR poll); null for anything else.
+ */
+export function sessionUser(res: unknown): User | null {
+  if (typeof res !== "object" || res === null || isTotpRequired(res)) return null;
+  if ("user" in res) {
+    const u = (res as { user: unknown }).user;
+    return typeof u === "object" && u !== null ? (u as User) : null;
+  }
+  return "id" in res && "username" in res ? (res as User) : null;
+}
+
 export function useLogin() {
   const start = useStartSession();
   return useMutation({
-    mutationFn: (body: LoginRequest) => api.post<User>("auth/login", body),
-    onSuccess: start,
+    mutationFn: (body: LoginRequest) => api.post<User | TotpRequired>("auth/login", body),
+    onSuccess: (res) => {
+      const user = sessionUser(res);
+      if (user) start(user);
+    },
+  });
+}
+
+/**
+ * The second step of a sign-in that answered totp_required: a TOTP or
+ * recovery code. Answers what the first factor would have answered (a User,
+ * or the magic link's answer), so callers continue as that factor does.
+ */
+export function useVerifyTotp<T = unknown>() {
+  const start = useStartSession();
+  return useMutation({
+    mutationFn: (body: TotpVerifyRequest) => api.post<T>("auth/totp", body),
+    onSuccess: (res) => {
+      const user = sessionUser(res);
+      if (user) start(user);
+    },
+  });
+}
+
+/** Starts a QR sign-in: the code to show and when it expires (binds a cookie). */
+export function useStartQrSignIn() {
+  return useMutation({
+    mutationFn: () => api.post<QrStart>("auth/qr/start"),
+  });
+}
+
+/** Asks whether the QR sign-in was approved; signs in once it is. */
+export function pollQrSignIn(signal?: AbortSignal): Promise<QrPoll> {
+  return api.post<QrPoll>("auth/qr/poll", undefined, { signal });
+}
+
+/** The approving device: who asks to be signed in (marks it scanned). */
+export function fetchQrRequest(id: string, signal?: AbortSignal): Promise<QrRequest> {
+  return api.get<QrRequest>(`auth/qr/${encodeURIComponent(id)}`, { signal });
+}
+
+/** The approving device approves or denies a QR sign-in. */
+export function useAnswerQrRequest(id: string) {
+  return useMutation({
+    mutationFn: (answer: "approve" | "deny") =>
+      api.post<void>(`auth/qr/${encodeURIComponent(id)}/${answer}`),
   });
 }
 
@@ -223,8 +292,11 @@ export function useVerifyEmailCode() {
   const start = useStartSession();
   return useMutation({
     mutationFn: (body: { email: string; code: string }) =>
-      api.post<User>("auth/email-code/verify", body),
-    onSuccess: start,
+      api.post<User | TotpRequired>("auth/email-code/verify", body),
+    onSuccess: (res) => {
+      const user = sessionUser(res);
+      if (user) start(user);
+    },
   });
 }
 
@@ -243,11 +315,21 @@ export function useVerifyMagicLink() {
   const start = useStartSession();
   return useMutation({
     mutationFn: (body: { token: string; confirm: boolean }) =>
-      api.post<MagicLinkVerifyResponse>("auth/magic-link/verify", body),
+      api.post<MagicLinkVerifyResponse | TotpRequired>("auth/magic-link/verify", body),
     onSuccess: (res) => {
-      if (res.user) start(res.user);
+      const user = sessionUser(res);
+      if (user) start(user);
     },
   });
+}
+
+/**
+ * A recovery code as typed: letters and digits only, lower case, so
+ * "ABCDE-12345", "abcde 12345" and "abcde12345" are the same code (the server
+ * matches ignoring case, spaces and dashes too).
+ */
+export function normalizeRecoveryCode(input: string): string {
+  return input.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 /** Digits only, at most 6: a pasted "123 456" or "Code: 123456" still works. */

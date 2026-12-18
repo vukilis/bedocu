@@ -392,6 +392,26 @@ function ProviderForm({
         </div>
       </Section>
 
+      <Section
+        title="Group mapping"
+        description="Optional. Leave empty to manage groups and admins only in bedocu."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          {field(
+            "field_groups",
+            "Groups field",
+            { placeholder: "groups" },
+            "User info key with the user's groups; bedocu groups with the same name are synced on every sign-in.",
+          )}
+          {field(
+            "admin_group",
+            "Admin group",
+            { placeholder: "bedocu-admins" },
+            "Members get the admin role; leaving the group removes it again.",
+          )}
+        </div>
+      </Section>
+
       <div className="flex items-center gap-3">
         <Switch
           id={`${id}-enabled`}

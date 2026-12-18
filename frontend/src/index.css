@@ -232,3 +232,8 @@
 .dark {
   color-scheme: dark;
 }
+
+/* Editor fullscreen (features/editor/view-state.ts) hides the top nav. */
+html[data-editor-fullscreen] [data-topnav] {
+  display: none;
+}

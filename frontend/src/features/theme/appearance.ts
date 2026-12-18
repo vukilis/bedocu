@@ -10,7 +10,7 @@ import { HEX_COLOR, isColorTheme } from "./palettes";
 export const APPEARANCE_KEY = "appearance";
 
 /** The built-in brand name (Go: prefs.DefaultBrandName); a user may set their own. */
-export const DEFAULT_BRAND_NAME = "bedocu";
+export const DEFAULT_BRAND_NAME = "BeDocu";
 
 /** The built-in favicon (public/favicon.svg), used while there is no logo. */
 export const DEFAULT_FAVICON = "/favicon.svg";

@@ -118,26 +118,28 @@ export function ProjectsManagerPanel({
                         <DropdownMenuItem onSelect={() => onOpenCollections(p.id)}>
                           <LayersIcon /> Open collections
                         </DropdownMenuItem>
-                        {p.can_manage && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onSelect={() => setDialog({ kind: "rename", project: p })}
-                            >
-                              <PencilIcon /> Rename
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() => setDialog({ kind: "settings", project: p })}
-                            >
-                              <SettingsIcon /> Settings…
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => setDialog({ kind: "delete", project: p })}
-                            >
-                              <Trash2Icon /> Delete
-                            </DropdownMenuItem>
-                          </>
+                        {(p.can_manage || p.can_rename) && <DropdownMenuSeparator />}
+                        {p.can_rename && (
+                          <DropdownMenuItem
+                            onSelect={() => setDialog({ kind: "rename", project: p })}
+                          >
+                            <PencilIcon /> Rename
+                          </DropdownMenuItem>
+                        )}
+                        {(p.can_manage || p.can_rename) && (
+                          <DropdownMenuItem
+                            onSelect={() => setDialog({ kind: "settings", project: p })}
+                          >
+                            <SettingsIcon /> Settings…
+                          </DropdownMenuItem>
+                        )}
+                        {p.can_rename && (
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => setDialog({ kind: "delete", project: p })}
+                          >
+                            <Trash2Icon /> Delete
+                          </DropdownMenuItem>
                         )}
                       </DropdownMenuContent>
                     </DropdownMenu>

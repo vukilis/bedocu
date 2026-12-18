@@ -6,6 +6,7 @@ import EyeOffIcon from "lucide-react/icons/eye-off";
 import KeyRoundIcon from "lucide-react/icons/key-round";
 import Loader2Icon from "lucide-react/icons/loader-circle";
 import LockKeyholeIcon from "lucide-react/icons/lock-keyhole";
+import QrCodeIcon from "lucide-react/icons/qr-code";
 import ShieldAlertIcon from "lucide-react/icons/shield-alert";
 import UserRoundIcon from "lucide-react/icons/user-round";
 import { type FormEvent, useState } from "react";
@@ -15,7 +16,9 @@ import { Label } from "@/components/ui/label";
 import { EmailSignIn } from "@/features/auth/EmailSignIn";
 import { FormAlert, LoginLayout } from "@/features/auth/login-layout";
 import { ProviderIcon } from "@/features/auth/provider-icons";
+import { QrSignIn } from "@/features/auth/QrSignIn";
 import { externalSignInMessage, signInErrorMessage } from "@/features/auth/sign-in-errors";
+import { MFA_EXPIRED_MESSAGE, TotpStep } from "@/features/auth/TotpStep";
 import {
   type ExternalSignIn,
   ssoProvider,
@@ -25,6 +28,7 @@ import { usePasskeySignIn } from "@/features/auth/use-passkey-sign-in";
 import { useDocumentTitle } from "@/features/branding/branding";
 import {
   authMethodsQueryOptions,
+  isTotpRequired,
   lastAuthProvider,
   meQueryOptions,
   safeRedirect,
@@ -104,8 +108,13 @@ function LoginPage() {
   // SSO providers (sso:<id>, GUI or .env), after the built-in methods.
   const sso = methods?.filter((m) => ssoProviderId(m.id) !== null) ?? [];
   const passkey = has("passkey");
+  const qr = has("qr");
   const passkeySupported = passkey && isPasskeySupported();
-  const none = !hasPassword && !emailCode && !magicLink && !passkey && sso.length === 0;
+  const none = !hasPassword && !emailCode && !magicLink && !passkey && !qr && sso.length === 0;
+  // The two-factor step after password or email code (totp_required), and the QR code view.
+  const [step, setStep] = useState<"methods" | "totp" | "qr">("methods");
+  // Why the two-factor step sent the user back (its challenge expired).
+  const [restartMessage, setRestartMessage] = useState<string | null>(null);
   useDocumentTitle("Sign in");
 
   const target = safeRedirect(search.redirect);
@@ -118,6 +127,41 @@ function LoginPage() {
     external.error ??
     (search.error ? externalSignInMessage(search.error, lastAuthProvider()) : null);
   const email = emailCode || magicLink;
+  const onTotpRequired = () => {
+    setRestartMessage(null);
+    setStep("totp");
+  };
+
+  if (step === "totp") {
+    return (
+      <LoginLayout
+        version={version}
+        title="Two-factor authentication"
+        subtitle="One more step to sign in."
+      >
+        <TotpStep
+          onSignedIn={onSignedIn}
+          onExpired={() => {
+            setRestartMessage(MFA_EXPIRED_MESSAGE);
+            setStep("methods");
+          }}
+          onCancel={() => setStep("methods")}
+        />
+      </LoginLayout>
+    );
+  }
+
+  if (step === "qr") {
+    return (
+      <LoginLayout
+        version={version}
+        title="Sign in with a QR code"
+        subtitle="Approve this sign-in from a device you already use."
+      >
+        <QrSignIn onSignedIn={onSignedIn} onCancel={() => setStep("methods")} />
+      </LoginLayout>
+    );
+  }
 
   if (external.waiting !== null) {
     return (
@@ -134,8 +178,15 @@ function LoginPage() {
       ) : (
         <div className="flex flex-col gap-6">
           {methodsData?.admin_locked_out && <NoMethodsNotice admin />}
+          {restartMessage && <FormAlert>{restartMessage}</FormAlert>}
           {externalError && <FormAlert>{externalError}</FormAlert>}
-          {hasPassword && <PasswordForm onSignedIn={onSignedIn} webauthn={passkeySupported} />}
+          {hasPassword && (
+            <PasswordForm
+              onSignedIn={onSignedIn}
+              onTotpRequired={onTotpRequired}
+              webauthn={passkeySupported}
+            />
+          )}
           {hasPassword && methodsData?.signup && (
             <p className="text-center text-muted-foreground text-sm">
               Don't have an account?{" "}
@@ -148,7 +199,7 @@ function LoginPage() {
               </Link>
             </p>
           )}
-          {hasPassword && (email || passkey || sso.length > 0) && <OrDivider />}
+          {hasPassword && (email || passkey || qr || sso.length > 0) && <OrDivider />}
           {passkey && (
             <PasskeyButton
               supported={passkeySupported}
@@ -156,6 +207,21 @@ function LoginPage() {
               error={passkeyLogin.error}
               onClick={passkeyLogin.start}
             />
+          )}
+          {qr && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="h-11 w-full"
+              onClick={() => {
+                setRestartMessage(null);
+                setStep("qr");
+              }}
+            >
+              <QrCodeIcon aria-hidden="true" className="size-4" />
+              Sign in with QR code
+            </Button>
           )}
           {sso.map((m) => (
             <SSOButton
@@ -170,6 +236,7 @@ function LoginPage() {
               link={magicLink}
               primary={!hasPassword}
               onSignedIn={onSignedIn}
+              onTotpRequired={onTotpRequired}
             />
           )}
         </div>
@@ -260,9 +327,12 @@ function OrDivider() {
 
 function PasswordForm({
   onSignedIn,
+  onTotpRequired,
   webauthn = false,
 }: {
   onSignedIn: () => void;
+  /** The account has two-factor on: ask for a code next. */
+  onTotpRequired: () => void;
   /** Offer passkeys in the username field's autofill (conditional UI). */
   webauthn?: boolean;
 }) {
@@ -277,7 +347,7 @@ function PasswordForm({
         username: String(form.get("username") ?? ""),
         password: String(form.get("password") ?? ""),
       },
-      { onSuccess: onSignedIn },
+      { onSuccess: (res) => (isTotpRequired(res) ? onTotpRequired() : onSignedIn()) },
     );
   }
 

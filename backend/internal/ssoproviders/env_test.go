@@ -112,12 +112,13 @@ func TestSyncEnvProviders(t *testing.T) {
 	// Second start: updated in place (same id).
 	changed := ghEnv("GitHub Corp")
 	changed.Scopes = "read:user"
+	changed.FieldGroups, changed.AdminGroup = "groups", "admins"
 	s = newEnvService(t, d, "", []config.SSOProvider{changed}, nil)
 	if err := s.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
 	q := byName(t, s, "GitHub Corp")
-	if q.ID != p.ID || q.Scopes != "read:user" || q.Status != StatusOK {
+	if q.ID != p.ID || q.Scopes != "read:user" || q.Status != StatusOK || q.FieldGroups != "groups" || q.AdminGroup != "admins" {
 		t.Errorf("updated = %+v", q)
 	}
 

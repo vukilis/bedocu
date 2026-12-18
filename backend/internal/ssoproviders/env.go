@@ -109,6 +109,7 @@ func settingsOf(r gen.AuthProvider) Settings {
 		AuthURL: r.AuthUrl, TokenURL: r.TokenUrl, UserinfoURL: r.UserinfoUrl, Scopes: r.Scopes,
 		FieldSubject: r.FieldSubject, FieldUsername: r.FieldUsername, FieldEmail: r.FieldEmail,
 		FieldDisplayName: r.FieldDisplayName, FieldEmailVerified: r.FieldEmailVerified,
+		FieldGroups: r.FieldGroups, AdminGroup: r.AdminGroup,
 		TrustEmail: r.TrustEmail, Enabled: r.Enabled, Position: r.Position,
 	}
 }
@@ -120,6 +121,7 @@ func envSettings(e config.SSOProvider, i int) Settings {
 		AuthURL: e.AuthURL, TokenURL: e.TokenURL, UserinfoURL: e.UserinfoURL, Scopes: e.Scopes,
 		FieldSubject: e.FieldSubject, FieldUsername: e.FieldUsername, FieldEmail: e.FieldEmail,
 		FieldDisplayName: e.FieldDisplayName, FieldEmailVerified: e.FieldEmailVerified,
+		FieldGroups: e.FieldGroups, AdminGroup: e.AdminGroup,
 		TrustEmail: e.TrustEmail, Enabled: true, Position: int64(i),
 	}
 }
@@ -213,6 +215,7 @@ func (s *Service) Sync(ctx context.Context) error {
 					AuthUrl: st.AuthURL, TokenUrl: st.TokenURL, UserinfoUrl: st.UserinfoURL, Scopes: st.Scopes,
 					FieldSubject: st.FieldSubject, FieldUsername: st.FieldUsername, FieldEmail: st.FieldEmail,
 					FieldDisplayName: st.FieldDisplayName, FieldEmailVerified: st.FieldEmailVerified,
+					FieldGroups: st.FieldGroups, AdminGroup: st.AdminGroup,
 					TrustEmail: st.TrustEmail, Enabled: st.Enabled, Position: st.Position, EnvKey: &key, Now: now,
 				}); err != nil {
 					return s.syncError(e, err)
@@ -268,6 +271,7 @@ func updateRow(ctx context.Context, q gen.Querier, id int64, st Settings, now in
 		AuthUrl: st.AuthURL, TokenUrl: st.TokenURL, UserinfoUrl: st.UserinfoURL, Scopes: st.Scopes,
 		FieldSubject: st.FieldSubject, FieldUsername: st.FieldUsername, FieldEmail: st.FieldEmail,
 		FieldDisplayName: st.FieldDisplayName, FieldEmailVerified: st.FieldEmailVerified,
+		FieldGroups: st.FieldGroups, AdminGroup: st.AdminGroup,
 		TrustEmail: st.TrustEmail, Enabled: st.Enabled, Position: st.Position, Now: now, ID: id,
 	})
 	if err == nil && n == 0 {

@@ -31,7 +31,8 @@ type ProjectResponse struct {
 	// one collection (collection overrides can widen a role).
 	CanReadAny    bool  `json:"can_read_any"`
 	CanWriteAny   bool  `json:"can_write_any"`
-	CanManage     bool  `json:"can_manage"` // rename/delete/permissions/appearance: owner or admin
+	CanManage     bool  `json:"can_manage"` // manage at the root: permissions, appearance (owner, admin or a manage entry)
+	CanRename     bool  `json:"can_rename"` // rename, delete: owner or admin
 	DocumentCount int64 `json:"document_count"`
 }
 
@@ -45,7 +46,7 @@ func projectResponse(c rbac.VisibleProject) ProjectResponse {
 		ID: c.ID, Name: c.Name, Slug: c.Slug, OwnerID: c.OwnerID, OwnerUsername: c.OwnerUsername,
 		Icon: c.Icon, Color: c.Color,
 		Owned: c.Owned, Shared: c.Shared, CanRead: c.CanRead, CanWrite: c.CanWrite,
-		CanReadAny: c.AnyRead, CanWriteAny: c.AnyWrite, CanManage: c.CanManage, DocumentCount: c.DocumentCount,
+		CanReadAny: c.AnyRead, CanWriteAny: c.AnyWrite, CanManage: c.CanManage, CanRename: c.CanRename, DocumentCount: c.DocumentCount,
 	}
 }
 
@@ -132,7 +133,10 @@ func internalError(w http.ResponseWriter, r *http.Request, d Deps, what string, 
 // writeNotesError maps notes service errors to API errors.
 func writeNotesError(w http.ResponseWriter, r *http.Request, d Deps, what string, err error) {
 	var inv *notes.InvalidError
+	var blocked *notes.ContentBlockedError
 	switch {
+	case errors.As(err, &blocked):
+		writeContentBlocked(w, r, d, blocked)
 	case errors.Is(err, notes.ErrNotFound):
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 	case errors.Is(err, notes.ErrNameTaken):
@@ -209,8 +213,8 @@ func handleCreateProject(d Deps) http.HandlerFunc {
 	}
 }
 
-// PATCH /api/v1/projects/{id} {name?, icon?, color?}: rename and/or change
-// the appearance (owner or admin).
+// PATCH /api/v1/projects/{id} {name?, icon?, color?}: rename (owner or
+// admin) and/or change the appearance (manage at the root).
 func handleUpdateProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
@@ -225,8 +229,11 @@ func handleUpdateProject(d Deps) http.HandlerFunc {
 			return
 		}
 		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)
+		if req.Name != nil && *req.Name != old.Name && !authorize(w, r, d, rbac.Own, id) {
+			return
+		}
 		name := old.Name
-		if req.Name != nil {
+		if req.Name != nil && *req.Name != old.Name {
 			c, err := d.Notes.RenameProject(r.Context(), id, *req.Name)
 			if err != nil {
 				writeNotesError(w, r, d, "rename project", err)
@@ -259,7 +266,7 @@ func handleUpdateProject(d Deps) http.HandlerFunc {
 func handleDeleteProject(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
-		if !ok || !authorize(w, r, d, rbac.Manage, id) {
+		if !ok || !authorize(w, r, d, rbac.Own, id) {
 			return
 		}
 		old, _, _ := d.RBAC.VisibleOne(r.Context(), auth.UserFromContext(r.Context()), id)

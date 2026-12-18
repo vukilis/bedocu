@@ -1,5 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
-import { AtSignIcon, BellIcon, BellOffIcon, CheckCheckIcon, PencilIcon, XIcon } from "lucide-react";
+import {
+  AtSignIcon,
+  BellIcon,
+  BellOffIcon,
+  CheckCheckIcon,
+  FlagIcon,
+  PencilIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -16,6 +24,7 @@ import {
 import type { Notification } from "@/lib/api/types";
 import { formatRelative } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { notificationVerb } from "./notification-text";
 
 /** "99+" above 99. */
 function badge(n: number): string {
@@ -33,7 +42,7 @@ function NotificationItem({
 }) {
   const unread = n.read_at === null;
   const title = n.document.title || "Untitled";
-  const Icon = n.kind === "change" ? PencilIcon : AtSignIcon;
+  const Icon = n.kind === "change" ? PencilIcon : n.kind === "flagged" ? FlagIcon : AtSignIcon;
   return (
     <li className="group flex items-start gap-1 rounded-md hover:bg-accent focus-within:bg-accent">
       <button
@@ -50,8 +59,7 @@ function NotificationItem({
             <span className="font-medium text-foreground">
               {n.actor?.username ?? "A deleted user"}
             </span>{" "}
-            {n.kind === "change" ? "edited" : "mentioned you in"}{" "}
-            <span className="font-medium text-foreground">{title}</span>
+            {notificationVerb(n.kind)} <span className="font-medium text-foreground">{title}</span>
           </span>
           <span className="block text-muted-foreground text-xs">
             {formatRelative(n.created_at)}

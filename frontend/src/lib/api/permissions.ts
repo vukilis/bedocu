@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-query";
 import { api } from "./client";
 import { queryKeys } from "./keys";
-import type { AccessLevel, CollectionPermissions, ProjectPermissions } from "./types";
+import type { AccessLevel, AclAccess, CollectionPermissions, ProjectPermissions } from "./types";
 
 export function projectPermissionsQueryOptions(projectId: number) {
   return queryOptions({
@@ -123,5 +123,48 @@ export function useDeleteCollectionPermission() {
       qc.setQueryData(queryKeys.collectionPermissions(collectionId), data);
       return invalidateAccess(qc, projectId);
     },
+  });
+}
+
+// ---------------------------------------------------------------- users and groups (v5.1.0)
+
+/** Kind of an ACL entry's subject (besides roles). */
+export type AclSubjectKind = "user" | "group";
+
+export interface SubjectPermissionVars {
+  /** "projects" or "collections". */
+  scope: "projects" | "collections";
+  /** The project or collection id. */
+  id: number;
+  /** The project the location belongs to (its lists are refetched). */
+  projectId: number;
+  kind: AclSubjectKind;
+  subjectId: number;
+}
+
+function subjectPath({ scope, id, kind, subjectId }: SubjectPermissionVars): string {
+  return `${scope}/${id}/permissions/${kind === "user" ? "users" : "groups"}/${subjectId}`;
+}
+
+/**
+ * Sets a user's or group's entry on a project or collection (view, read,
+ * write or manage). A collection entry needs a project entry for the same
+ * subject (400 subject_not_bound).
+ */
+export function useSetSubjectPermission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: SubjectPermissionVars & { access: AclAccess }) =>
+      api.put<unknown>(subjectPath(vars), { access: vars.access }),
+    onSuccess: (_data, { projectId }) => invalidateAccess(qc, projectId),
+  });
+}
+
+/** Removes a user's or group's entry (a project entry takes its collection entries along). */
+export function useDeleteSubjectPermission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: SubjectPermissionVars) => api.delete<unknown>(subjectPath(vars)),
+    onSuccess: (_data, { projectId }) => invalidateAccess(qc, projectId),
   });
 }

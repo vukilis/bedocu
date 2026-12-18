@@ -13,15 +13,16 @@ const createAuthProvider = `-- name: CreateAuthProvider :one
 INSERT INTO auth_providers (
     name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes,
     field_subject, field_username, field_email, field_display_name, field_email_verified,
-    trust_email, enabled, position, created_by, env_key, created_at, updated_at
+    trust_email, enabled, position, created_by, env_key, field_groups, admin_group, created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8,
     $9, $10, $11,
     $12, $13,
-    $14, $15, $16, $17, $18, $19, $19
+    $14, $15, $16, $17, $18,
+    $19, $20, $21, $21
 )
-RETURNING id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key
+RETURNING id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key, field_groups, admin_group
 `
 
 type CreateAuthProviderParams struct {
@@ -43,6 +44,8 @@ type CreateAuthProviderParams struct {
 	Position           int64   `json:"position"`
 	CreatedBy          *int64  `json:"created_by"`
 	EnvKey             *string `json:"env_key"`
+	FieldGroups        string  `json:"field_groups"`
+	AdminGroup         string  `json:"admin_group"`
 	Now                int64   `json:"now"`
 }
 
@@ -66,6 +69,8 @@ func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProvider
 		arg.Position,
 		arg.CreatedBy,
 		arg.EnvKey,
+		arg.FieldGroups,
+		arg.AdminGroup,
 		arg.Now,
 	)
 	var i AuthProvider
@@ -91,6 +96,8 @@ func (q *Queries) CreateAuthProvider(ctx context.Context, arg CreateAuthProvider
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EnvKey,
+		&i.FieldGroups,
+		&i.AdminGroup,
 	)
 	return i, err
 }
@@ -121,7 +128,7 @@ func (q *Queries) DeleteUserIdentitiesByProvider(ctx context.Context, provider s
 }
 
 const getAuthProvider = `-- name: GetAuthProvider :one
-SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key FROM auth_providers WHERE id = $1
+SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key, field_groups, admin_group FROM auth_providers WHERE id = $1
 `
 
 func (q *Queries) GetAuthProvider(ctx context.Context, id int64) (AuthProvider, error) {
@@ -149,13 +156,15 @@ func (q *Queries) GetAuthProvider(ctx context.Context, id int64) (AuthProvider, 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EnvKey,
+		&i.FieldGroups,
+		&i.AdminGroup,
 	)
 	return i, err
 }
 
 const listAuthProviders = `-- name: ListAuthProviders :many
 
-SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key FROM auth_providers ORDER BY position, id
+SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key, field_groups, admin_group FROM auth_providers ORDER BY position, id
 `
 
 // SSO providers added in the GUI (v5.0.0, migration auth_providers).
@@ -192,6 +201,8 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]AuthProvider, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.EnvKey,
+			&i.FieldGroups,
+			&i.AdminGroup,
 		); err != nil {
 			return nil, err
 		}
@@ -214,8 +225,9 @@ UPDATE auth_providers SET
     field_username = $10, field_email = $11,
     field_display_name = $12, field_email_verified = $13,
     trust_email = $14, enabled = $15, position = $16,
-    updated_at = $17
-WHERE id = $18
+    field_groups = $17, admin_group = $18,
+    updated_at = $19
+WHERE id = $20
 `
 
 type UpdateAuthProviderParams struct {
@@ -235,6 +247,8 @@ type UpdateAuthProviderParams struct {
 	TrustEmail         bool   `json:"trust_email"`
 	Enabled            bool   `json:"enabled"`
 	Position           int64  `json:"position"`
+	FieldGroups        string `json:"field_groups"`
+	AdminGroup         string `json:"admin_group"`
 	Now                int64  `json:"now"`
 	ID                 int64  `json:"id"`
 }
@@ -257,6 +271,8 @@ func (q *Queries) UpdateAuthProvider(ctx context.Context, arg UpdateAuthProvider
 		arg.TrustEmail,
 		arg.Enabled,
 		arg.Position,
+		arg.FieldGroups,
+		arg.AdminGroup,
 		arg.Now,
 		arg.ID,
 	)

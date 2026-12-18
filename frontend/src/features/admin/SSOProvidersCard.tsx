@@ -293,6 +293,17 @@ function ProviderRow({
           there and restart bedocu. The switch stays as you set it across restarts.
         </p>
       )}
+      {p.field_groups && (
+        <p className="text-muted-foreground text-xs">
+          Groups synced from <code>{p.field_groups}</code>
+          {p.admin_group ? (
+            <>
+              ; members of <code>{p.admin_group}</code> get the admin role
+            </>
+          ) : null}
+          .
+        </p>
+      )}
       <RedirectUrl url={p.redirect_url} />
     </li>
   );

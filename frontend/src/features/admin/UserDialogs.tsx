@@ -269,17 +269,36 @@ function EditRolesForm({ user, onDone }: { user: AdminUser; onDone: () => void }
   );
 }
 
-export function EditUserDialog({ user, open, onOpenChange }: DialogProps & { user: AdminUser }) {
+export function EditUserDialog({
+  user,
+  open,
+  onOpenChange,
+  onResetTotp,
+}: DialogProps & {
+  user: AdminUser;
+  /** Opens the "Reset two-factor" confirmation (shown while it is on). */
+  onResetTotp: () => void;
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
-        {open && <EditUserForm user={user} onDone={() => onOpenChange(false)} />}
+        {open && (
+          <EditUserForm user={user} onDone={() => onOpenChange(false)} onResetTotp={onResetTotp} />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function EditUserForm({ user, onDone }: { user: AdminUser; onDone: () => void }) {
+function EditUserForm({
+  user,
+  onDone,
+  onResetTotp,
+}: {
+  user: AdminUser;
+  onDone: () => void;
+  onResetTotp: () => void;
+}) {
   const id = useId();
   const [email, setEmail] = useState(user.email);
   const [displayName, setDisplayName] = useState(user.display_name);
@@ -349,6 +368,19 @@ function EditUserForm({ user, onDone }: { user: AdminUser; onDone: () => void })
           placeholder={user.username}
           onChange={(e) => setDisplayName(e.target.value)}
         />
+      </div>
+      <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+        <span>
+          Two-factor:{" "}
+          <span className={user.totp_enabled ? "font-medium" : "text-muted-foreground"}>
+            {user.totp_enabled ? "on" : "off"}
+          </span>
+        </span>
+        {user.totp_enabled && (
+          <Button type="button" variant="outline" size="sm" onClick={onResetTotp}>
+            Reset two-factor
+          </Button>
+        )}
       </div>
       {!emailTaken && <FormError error={update.error} fallback="Could not update the user." />}
       <DialogFooter>

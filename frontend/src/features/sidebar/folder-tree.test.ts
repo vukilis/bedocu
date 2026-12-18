@@ -105,6 +105,7 @@ const col = (
   color: "",
   can_read: true,
   can_write: true,
+  can_manage: false,
   position,
   created_at: 0,
   updated_at: 0,

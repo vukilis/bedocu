@@ -95,6 +95,7 @@ describe("handlesDrag / canDropItem", () => {
       color: "",
       can_read: true,
       can_write: true,
+      can_manage: false,
       position: 0,
       created_at: 0,
       updated_at: 0,

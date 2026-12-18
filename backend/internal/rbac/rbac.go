@@ -6,16 +6,19 @@
 //
 // Access rule for a user U and a project C:
 //   - admin:  everything;
-//   - owner:  everything (view, read, write, manage = rename/delete);
-//   - a role of U with a project_permissions row for C: the row → view
-//     (the project and its document titles), can_read → view + read
-//     (content), can_write → view + read + write. Manage stays with the
-//     owner and admins;
-//   - inside a collection (and its folders), a collection_permissions
-//     override of the same role replaces that role's project level (it can
-//     narrow or widen it, but never below view); an override of a role
-//     without a project binding counts for nothing. The effective level is
-//     the max over U's roles (v2.4.0);
+//   - owner:  everything (view, read, write, manage, own = rename/delete/
+//     transfer);
+//   - a subject of U (one of its roles, U itself, one of its groups) with a
+//     project grant on C (role binding or ACL entry): the row → view (the
+//     project and its document titles), can_read → read (content),
+//     can_write → write, can_manage (user and group entries only) →
+//     manage (write + that location's permissions and appearance). Own
+//     stays with the owner and admins;
+//   - inside a collection (and its folders), a collection grant of the same
+//     subject replaces that subject's project level (it can narrow or widen
+//     it, but never below view); a collection grant of a subject without a
+//     project grant counts for nothing. The effective level is the max over
+//     U's subjects (v2.4.0, v5.1.0);
 //   - nobody else has any access (the API answers 404, not 403).
 //
 // Can/Access answer for the project root (project-scoped actions); CanAt/
@@ -46,8 +49,11 @@ const (
 	Read
 	// Write: create, edit, move and archive documents in the project.
 	Write
-	// Manage: rename or delete the project itself (owner or admin only).
+	// Manage: write plus editing the location's permissions and appearance
+	// (owner, admin or a manage entry).
 	Manage
+	// Own: rename, delete or transfer the project itself (owner or admin).
+	Own
 )
 
 func (a Action) String() string {
@@ -60,6 +66,8 @@ func (a Action) String() string {
 		return "write"
 	case Manage:
 		return "manage"
+	case Own:
+		return "own"
 	default:
 		return fmt.Sprintf("Action(%d)", int(a))
 	}
@@ -75,16 +83,19 @@ func New(d *db.DB) *Checker { return &Checker{q: d.Read} }
 
 // Role levels as the SQL of permissions.sql computes them.
 const (
-	lvlView  = 1
-	lvlRead  = 2
-	lvlWrite = 3
+	lvlView   = 1
+	lvlRead   = 2
+	lvlWrite  = 3
+	lvlManage = 4
 )
 
 // Access is the access a user has at one location of a project (the root
 // or a collection).
 type Access struct {
 	View, Read, Write, Manage bool
-	Owned                     bool
+	// Own: owner or admin (rename, delete, transfer the project).
+	Own   bool
+	Owned bool
 	// AnyRead / AnyWrite: read / write at some location of the project (the
 	// root or any collection), e.g. for attachments.
 	AnyRead, AnyWrite bool
@@ -101,6 +112,8 @@ func (a Access) Allows(act Action) bool {
 		return a.Write
 	case Manage:
 		return a.Manage
+	case Own:
+		return a.Own
 	default:
 		return false
 	}
@@ -112,7 +125,8 @@ func accessFrom(full, owned bool, lvl, anyLvl int64) Access {
 		View:     full || lvl >= lvlView,
 		Read:     full || lvl >= lvlRead,
 		Write:    full || lvl >= lvlWrite,
-		Manage:   full,
+		Manage:   full || lvl >= lvlManage,
+		Own:      full,
 		Owned:    owned,
 		AnyRead:  full || anyLvl >= lvlRead,
 		AnyWrite: full || anyLvl >= lvlWrite,
@@ -188,7 +202,7 @@ func (c *Checker) Collections(ctx context.Context, u *auth.User, projectID int64
 	}
 	out := make([]CollectionAccess, len(rows))
 	for i, r := range rows {
-		// The query already maps admin and owner to the write level; Manage
+		// The query already maps admin and owner to the manage level; Own
 		// and Owned are project facts, not filled in here.
 		out[i] = CollectionAccess{Collection: r.Collection, Access: accessFrom(false, false, r.Lvl, r.Lvl)}
 	}
@@ -205,12 +219,13 @@ type VisibleProject struct {
 	Icon          string
 	Color         string
 	Owned         bool
-	Shared        bool // visible through a role grant and not owned
-	CanRead       bool // at the project root; false: view-only (titles, no content)
-	CanWrite      bool // at the project root
-	AnyRead       bool // read at some location (root or a collection)
-	AnyWrite      bool // write at some location
-	CanManage     bool
+	Shared        bool  // visible through a role grant and not owned
+	CanRead       bool  // at the project root; false: view-only (titles, no content)
+	CanWrite      bool  // at the project root
+	AnyRead       bool  // read at some location (root or a collection)
+	AnyWrite      bool  // write at some location
+	CanManage     bool  // manage at the root (permissions, appearance)
+	CanRename     bool  // owner or admin (rename, delete, transfer)
 	DocumentCount int64 // non-archived
 }
 
@@ -302,7 +317,7 @@ func (c *Checker) visible(ctx context.Context, u *auth.User, onlyID int64) ([]Vi
 			Icon: r.Icon, Color: r.Color,
 			Owned: owned, Shared: !owned && r.Lvl >= lvlView, CanRead: a.Read, CanWrite: a.Write,
 			AnyRead: a.AnyRead, AnyWrite: a.AnyWrite,
-			CanManage: a.Manage, DocumentCount: r.DocumentCount,
+			CanManage: a.Manage, CanRename: a.Own, DocumentCount: r.DocumentCount,
 		}
 	}
 	return out, nil

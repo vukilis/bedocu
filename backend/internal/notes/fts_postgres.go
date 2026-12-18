@@ -167,11 +167,12 @@ FROM (
       AND (?5::bigint IS NULL OR d.collection_id = ?5::bigint)
       AND (?6::text = '' OR d.type = ?6::text)
       AND (?7::bigint = 0 OR c.owner_id = ?7::bigint OR COALESCE((SELECT MAX(COALESCE(
-              (SELECT CASE WHEN ov.can_write THEN 3 WHEN ov.can_read THEN 2 ELSE 1 END
-               FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-              CASE WHEN pp.can_write THEN 3 WHEN pp.can_read THEN 2 ELSE 1 END))
-            FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-            WHERE ur.user_id = ?7::bigint AND pp.project_id = d.project_id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = ?7::bigint AND pg.project_id = d.project_id), 0) >= 2)
     ORDER BY rank DESC, d.id
     LIMIT ?3 OFFSET ?4
 ) p

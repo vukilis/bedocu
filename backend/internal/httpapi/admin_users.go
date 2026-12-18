@@ -25,19 +25,22 @@ type RoleRefResponse struct {
 // AdminUserResponse is one user in the admin panel.
 // Keep in sync with AdminUser in frontend/src/lib/api/types.ts.
 type AdminUserResponse struct {
-	ID            int64             `json:"id"`
-	Username      string            `json:"username"`
-	Email         string            `json:"email"`
-	EmailVerified bool              `json:"email_verified"`
-	DisplayName   string            `json:"display_name"`
-	Roles         []RoleRefResponse `json:"roles"`
-	IsAdmin       bool              `json:"is_admin"`
-	Disabled      bool              `json:"disabled"`
-	DisabledAt    *int64            `json:"disabled_at"`
-	CreatedAt     int64             `json:"created_at"`
-	LastLoginAt   *int64            `json:"last_login_at"` // null = never signed in
-	SessionCount  int64             `json:"session_count"`
-	ProjectCount  int64             `json:"project_count"`
+	ID               int64             `json:"id"`
+	Username         string            `json:"username"`
+	Email            string            `json:"email"`
+	EmailVerified    bool              `json:"email_verified"`
+	DisplayName      string            `json:"display_name"`
+	Roles            []RoleRefResponse `json:"roles"`
+	IsAdmin          bool              `json:"is_admin"`
+	Disabled         bool              `json:"disabled"`
+	DisabledAt       *int64            `json:"disabled_at"`
+	CreatedAt        int64             `json:"created_at"`
+	LastLoginAt      *int64            `json:"last_login_at"` // null = never signed in
+	SessionCount     int64             `json:"session_count"`
+	ProjectCount     int64             `json:"project_count"`
+	AttachmentsCount int64             `json:"attachments_count"` // uploaded by the user (v5.1.0)
+	AttachmentsBytes int64             `json:"attachments_bytes"`
+	TOTPEnabled      bool              `json:"totp_enabled"` // two-factor authentication on (v5.1.0)
 }
 
 // AdminUpdateUserRequest is the body of PATCH /admin/users/{id}; absent =
@@ -69,6 +72,7 @@ func adminUserResponse(u users.User) AdminUserResponse {
 		ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerifiedAt != nil, DisplayName: u.DisplayName, Roles: roles,
 		IsAdmin: u.IsAdmin(), Disabled: u.DisabledAt != nil, DisabledAt: u.DisabledAt, CreatedAt: u.CreatedAt,
 		LastLoginAt: lastLogin, SessionCount: u.SessionCount, ProjectCount: u.ProjectCount,
+		AttachmentsCount: u.AttachmentCount, AttachmentsBytes: u.AttachmentBytes,
 	}
 }
 
@@ -152,9 +156,17 @@ func roleNames(rs []users.RoleRef) []string {
 	return out
 }
 
-func writeAdminUser(w http.ResponseWriter, status int, u users.User) {
+func writeAdminUser(w http.ResponseWriter, r *http.Request, d Deps, status int, u users.User) {
+	res := adminUserResponse(u)
+	if d.TOTP != nil {
+		on, err := d.TOTP.Enabled(r.Context(), u.ID)
+		if err != nil {
+			d.Logger.WarnContext(r.Context(), "totp status", "err", err)
+		}
+		res.TOTPEnabled = on
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, status, adminUserResponse(u))
+	WriteJSON(w, status, res)
 }
 
 // GET /api/v1/admin/users?cursor=&limit=
@@ -175,8 +187,10 @@ func handleAdminListUsers(d Deps) http.HandlerFunc {
 			return
 		}
 		items := make([]AdminUserResponse, len(list))
+		totpOn := totpEnabledSet(r, d)
 		for i, u := range list {
 			items[i] = adminUserResponse(u)
+			items[i].TOTPEnabled = totpOn[u.ID]
 		}
 		var nextCursor *string
 		if next != "" {
@@ -203,7 +217,7 @@ func handleAdminCreateUser(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "user_create", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
-		writeAdminUser(w, http.StatusCreated, u)
+		writeAdminUser(w, r, d, http.StatusCreated, u)
 	}
 }
 
@@ -240,7 +254,7 @@ func handleAdminUpdateUser(d Deps) http.HandlerFunc {
 			}
 			logAdmin(d, r, "user_update", "user", u.ID, meta)
 		}
-		writeAdminUser(w, http.StatusOK, u)
+		writeAdminUser(w, r, d, http.StatusOK, u)
 	}
 }
 
@@ -256,7 +270,7 @@ func handleAdminGetUser(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "get user", err)
 			return
 		}
-		writeAdminUser(w, http.StatusOK, u)
+		writeAdminUser(w, r, d, http.StatusOK, u)
 	}
 }
 
@@ -279,7 +293,7 @@ func handleAdminSetUserRoles(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "user_roles", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
-		writeAdminUser(w, http.StatusOK, u)
+		writeAdminUser(w, r, d, http.StatusOK, u)
 	}
 }
 
@@ -301,7 +315,7 @@ func handleAdminSetDisabled(d Deps, disabled bool) http.HandlerFunc {
 			action = "user_disable"
 		}
 		logAdmin(d, r, action, "user", u.ID, map[string]any{"username": u.Username})
-		writeAdminUser(w, http.StatusOK, u)
+		writeAdminUser(w, r, d, http.StatusOK, u)
 	}
 }
 

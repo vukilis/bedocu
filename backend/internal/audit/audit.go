@@ -77,6 +77,39 @@ const (
 	ActionAppearanceUpdate = "appearance_update"
 )
 
+// Group actions (v5.1.0): area CatAdmin, target type TargetGroup (meta
+// name, username). Keep the labels in
+// frontend/src/features/settings/log-labels.ts in sync.
+const (
+	TargetGroup             = "group"
+	ActionGroupCreate       = "group_create"
+	ActionGroupRename       = "group_rename"
+	ActionGroupDelete       = "group_delete"
+	ActionGroupMemberAdd    = "group_member_add"
+	ActionGroupMemberRemove = "group_member_remove"
+)
+
+// ActionSSOGroupSync (v5.1.0, area CatAuth, target type "user"): an SSO
+// sign-in changed the user's groups or admin role (meta provider, added,
+// removed, admin). Logged only when something changed.
+const ActionSSOGroupSync = "sso_group_sync"
+
+// Blacklist actions (v5.1.0): rule and flag changes in area CatAdmin
+// (target types TargetBlacklistRule, TargetBlacklistFlag), sign-ups stopped
+// by a rule in CatAuth, content rejected or flagged in CatDocument. Keep the
+// labels in frontend/src/features/settings/log-labels.ts in sync.
+const (
+	TargetBlacklistRule        = "blacklist_rule"
+	TargetBlacklistFlag        = "blacklist_flag"
+	ActionBlacklistRuleCreate  = "blacklist_rule_create"
+	ActionBlacklistRuleUpdate  = "blacklist_rule_update"
+	ActionBlacklistRuleDelete  = "blacklist_rule_delete"
+	ActionBlacklistFlagResolve = "blacklist_flag_resolve"
+	ActionSignupBlocked        = "signup_blocked"
+	ActionContentBlocked       = "content_blocked"
+	ActionContentFlagged       = "content_flagged"
+)
+
 // Tuning.
 const (
 	BatchSize     = 100

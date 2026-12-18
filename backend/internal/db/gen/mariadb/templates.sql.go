@@ -173,9 +173,8 @@ WHERE (t.project_id IS NULL AND 1 = CAST(? AS SIGNED))
    OR (t.project_id IS NOT NULL
        AND (0 = CAST(? AS SIGNED) OR t.project_id = CAST(? AS SIGNED))
        AND (p.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
-            SELECT 1 FROM project_permissions cp
-            JOIN user_roles ur ON ur.role_id = cp.role_id
-            WHERE ur.user_id = ? AND cp.project_id = t.project_id AND cp.can_read = 1
+            SELECT 1 FROM acl_project_grants pg
+            WHERE pg.user_id = ? AND pg.project_id = t.project_id AND pg.lvl >= 2
        )))
 ORDER BY t.project_id IS NOT NULL, project_name, t.name, t.id
 `

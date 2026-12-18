@@ -35,6 +35,7 @@ const (
 	ssoEmailUnverified  = "email_unverified"
 	ssoNoAccount        = "no_account"
 	ssoDomainNotAllowed = "domain_not_allowed"
+	ssoSignupBlocked    = CodeSignupBlocked // a sign-up blacklist rule matched
 	ssoAccountDisabled  = "account_disabled"
 	ssoIdentityTaken    = "identity_taken"
 	ssoCancelled        = "cancelled"     // the user declined at the provider
@@ -59,6 +60,11 @@ type extProvider struct {
 	method      string         // session and audit method: sso
 	unavailable string         // error code when the provider fails
 	meta        map[string]any // extra audit meta (sso: provider id and name)
+	// groupSync: the provider maps its groups claim (field_groups set);
+	// adminGroup is the claimed group that grants admin ("" = off).
+	groupSync  bool
+	adminGroup string
+	name       string // provider name (audit meta of the group sync)
 }
 
 // safeRedirect keeps a same-origin path ("/docs/x?y"), else "".
@@ -167,6 +173,10 @@ func extFinish(w http.ResponseWriter, r *http.Request, d Deps, x extProvider, fl
 		fail(code)
 		return
 	}
+	if !extSyncGroups(r, d, x, uid, c) {
+		fail(x.unavailable)
+		return
+	}
 	res, err := d.Auth.SignIn(r.Context(), uid, x.method, d.Auth.ClientIP(r), r.UserAgent())
 	switch {
 	case errors.Is(err, auth.ErrUserDisabled):
@@ -180,6 +190,41 @@ func extFinish(w http.ResponseWriter, r *http.Request, d Deps, x extProvider, fl
 	}
 	setSignedInMeta(w, r, d, res, x.method, x.meta)
 	loginDone(w, r, "", flow.Popup, flow.Redirect)
+}
+
+// extSyncGroups syncs the user's groups and admin role with the provider's
+// groups claim (SSO group mapping, v5.1.0) before the session starts; a
+// provider without field_groups or a claim missing from userinfo skips it.
+// Logs auth/sso_group_sync when something changed; false = the sync failed.
+func extSyncGroups(r *http.Request, d Deps, x extProvider, uid int64, c sso.Claims) bool {
+	if !x.groupSync || !c.GroupsPresent || d.Roles == nil {
+		return true
+	}
+	res, err := d.Roles.SyncSSOGroups(r.Context(), uid, x.key, c.Groups, x.adminGroup)
+	if err != nil {
+		d.Logger.ErrorContext(r.Context(), "sso group sync", "provider", x.key, "err", err)
+		return false
+	}
+	if !res.Changed() {
+		return true
+	}
+	added, removed := res.Added, res.Removed
+	if added == nil {
+		added = []string{}
+	}
+	if removed == nil {
+		removed = []string{}
+	}
+	meta := map[string]any{"provider": x.name, "added": added, "removed": removed}
+	if res.Admin != "" {
+		meta["admin"] = res.Admin
+	}
+	maps.Copy(meta, x.meta)
+	record(d, r, audit.Entry{
+		UserID: uid, Category: audit.CatAuth, Action: audit.ActionSSOGroupSync, TargetType: "user", TargetID: audit.ID(uid),
+		Meta: meta,
+	})
+	return true
 }
 
 // failedExt logs a failed external sign-in (auth/login_failed).
@@ -265,6 +310,9 @@ func extResolve(r *http.Request, d Deps, x extProvider, c sso.Claims) (int64, st
 	}
 	if !domainAllowed(d, c.Email) {
 		return 0, ssoDomainNotAllowed
+	}
+	if signupBlocked(r, d, x.key, c.Email, c.Username) {
+		return 0, ssoSignupBlocked
 	}
 	nu, err := d.Users.CreateFromEmail(ctx, users.EmailSignupInput{
 		Email: c.Email, DisplayName: c.Name,

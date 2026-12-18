@@ -11,10 +11,12 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
-// Permissions and appearance from the side panel (v2.4.0). The project
-// owner and admins bind existing roles to a project (view | read | write)
-// and override a bound role's level inside a collection. Creating and
-// deleting roles stays admin-only (admin_roles.go).
+// Permissions and appearance from the side panel (v2.4.0, v5.1.0). Whoever
+// manages a location (admin, project owner or a manage entry) binds existing
+// roles to it (view | read | write), adds user and group entries (view |
+// read | write | manage) and, in a collection, overrides a subject that has
+// a project entry. Creating and deleting roles stays admin-only
+// (admin_roles.go).
 
 func registerPermissionRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/projects/{id}/permissions", handleGetProjectPermissions(d))
@@ -23,6 +25,14 @@ func registerPermissionRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/collections/{id}/permissions", handleGetCollectionPermissions(d))
 	api.HandleFunc("PUT /api/v1/collections/{id}/permissions/{role_id}", handleSetCollectionPermission(d))
 	api.HandleFunc("DELETE /api/v1/collections/{id}/permissions/{role_id}", handleDeleteCollectionPermission(d))
+	for _, k := range []rbac.Subject{rbac.SubjectUser, rbac.SubjectGroup} {
+		seg := string(k) + "s/{subject_id}"
+		api.HandleFunc("PUT /api/v1/projects/{id}/permissions/"+seg, handleSetProjectACL(d, k))
+		api.HandleFunc("DELETE /api/v1/projects/{id}/permissions/"+seg, handleDeleteProjectACL(d, k))
+		api.HandleFunc("PUT /api/v1/collections/{id}/permissions/"+seg, handleSetCollectionACL(d, k))
+		api.HandleFunc("DELETE /api/v1/collections/{id}/permissions/"+seg, handleDeleteCollectionACL(d, k))
+	}
+	registerGroupRoutes(api, d)
 }
 
 // RoleAccess is one role with its access level ("view" | "read" | "write").
@@ -38,19 +48,42 @@ type RoleOption struct {
 	Name string `json:"name"`
 }
 
+// UserAccess is a user entry ("view" | "read" | "write" | "manage").
+// Keep in sync with frontend/src/lib/api/types.ts.
+type UserAccess struct {
+	UserID      int64  `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Access      string `json:"access"`
+}
+
+// GroupAccess is a group entry ("view" | "read" | "write" | "manage").
+// Keep in sync with frontend/src/lib/api/types.ts.
+type GroupAccess struct {
+	GroupID   int64  `json:"group_id"`
+	GroupName string `json:"group_name"`
+	Access    string `json:"access"`
+}
+
 // ProjectPermissionsResponse is the answer of the project permission routes.
 // Keep in sync with frontend/src/lib/api/types.ts.
 type ProjectPermissionsResponse struct {
-	Bindings []RoleAccess `json:"bindings"` // by role name
-	Roles    []RoleOption `json:"roles"`    // roles that may be bound, by name
+	Bindings []RoleAccess  `json:"bindings"` // by role name
+	Roles    []RoleOption  `json:"roles"`    // roles that may be bound, by name
+	Users    []UserAccess  `json:"users"`    // user entries, by username
+	Groups   []GroupAccess `json:"groups"`   // group entries, by name
 }
 
 // CollectionPermissionsResponse is the answer of the collection permission
 // routes. Keep in sync with frontend/src/lib/api/types.ts.
 type CollectionPermissionsResponse struct {
-	Inherited []RoleAccess `json:"inherited"` // the project's bindings
-	Overrides []RoleAccess `json:"overrides"`
-	Roles     []RoleOption `json:"roles"` // roles bound to the project
+	Inherited       []RoleAccess  `json:"inherited"` // the project's bindings
+	Overrides       []RoleAccess  `json:"overrides"`
+	Roles           []RoleOption  `json:"roles"`            // roles bound to the project
+	InheritedUsers  []UserAccess  `json:"inherited_users"`  // the project's user entries
+	InheritedGroups []GroupAccess `json:"inherited_groups"` // the project's group entries
+	OverrideUsers   []UserAccess  `json:"override_users"`
+	OverrideGroups  []GroupAccess `json:"override_groups"`
 }
 
 // AccessRequest is the body of the permission PUT routes.
@@ -62,6 +95,22 @@ func roleAccess(in []rbac.RoleLevel) []RoleAccess {
 	out := make([]RoleAccess, len(in))
 	for i, b := range in {
 		out[i] = RoleAccess{RoleID: b.RoleID, RoleName: b.RoleName, Access: string(b.Level)}
+	}
+	return out
+}
+
+func userAccess(in []rbac.UserLevel) []UserAccess {
+	out := make([]UserAccess, len(in))
+	for i, u := range in {
+		out[i] = UserAccess{UserID: u.UserID, Username: u.Username, DisplayName: u.DisplayName, Access: string(u.Level)}
+	}
+	return out
+}
+
+func groupAccess(in []rbac.GroupLevel) []GroupAccess {
+	out := make([]GroupAccess, len(in))
+	for i, g := range in {
+		out[i] = GroupAccess{GroupID: g.GroupID, GroupName: g.GroupName, Access: string(g.Level)}
 	}
 	return out
 }
@@ -84,7 +133,8 @@ func roleIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// parseAccess decodes {"access": ...}; ok=false means a 400 was written.
+// parseAccess decodes {"access": ...} of a role route (view | read |
+// write); ok=false means a 400 was written.
 func parseAccess(w http.ResponseWriter, r *http.Request) (rbac.Level, bool) {
 	var req AccessRequest
 	if !decodeJSON(w, r, 1<<10, &req) {
@@ -98,12 +148,39 @@ func parseAccess(w http.ResponseWriter, r *http.Request) (rbac.Level, bool) {
 	return l, true
 }
 
+// parseACLAccess is parseAccess for user and group entries, which also
+// take manage.
+func parseACLAccess(w http.ResponseWriter, r *http.Request) (rbac.Level, bool) {
+	var req AccessRequest
+	if !decodeJSON(w, r, 1<<10, &req) {
+		return "", false
+	}
+	l, ok := rbac.ParseACLLevel(req.Access)
+	if !ok {
+		WriteError(w, http.StatusBadRequest, CodeBadRequest, "access must be view, read, write or manage")
+		return "", false
+	}
+	return l, true
+}
+
+// subjectIDParam parses {subject_id}; ok=false means a 404 was written.
+func subjectIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("subject_id"), 10, 64)
+	if err != nil || id <= 0 {
+		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
+		return 0, false
+	}
+	return id, true
+}
+
 // writePermissionError maps rbac errors of the permission routes.
 func writePermissionError(w http.ResponseWriter, r *http.Request, d Deps, what string, err error) {
 	switch {
 	case errors.Is(err, rbac.ErrRoleNotBound):
 		WriteError(w, http.StatusBadRequest, CodeRoleNotBound, "the role has no access to the project; give it access to the project first")
-	case errors.Is(err, rbac.ErrCollectionNotFound):
+	case errors.Is(err, rbac.ErrSubjectNotBound):
+		WriteError(w, http.StatusBadRequest, CodeSubjectNotBound, "this user or group has no access to the project; give it access to the project first")
+	case errors.Is(err, rbac.ErrCollectionNotFound), errors.Is(err, rbac.ErrUserNotFound), errors.Is(err, rbac.ErrGroupNotFound):
 		WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 	default:
 		writeAdminError(w, r, d, what, err)
@@ -113,7 +190,7 @@ func writePermissionError(w http.ResponseWriter, r *http.Request, d Deps, what s
 // ---------------------------------------------------------------- project
 
 // managedProject parses {id} and checks that the caller manages the project
-// (admin or owner): hidden 404, visible 403.
+// root (admin, owner or a manage entry): hidden 404, visible 403.
 func managedProject(w http.ResponseWriter, r *http.Request, d Deps) (int64, bool) {
 	id, ok := pathID(w, r)
 	if !ok || !authorize(w, r, d, rbac.Manage, id) {
@@ -129,7 +206,9 @@ func writeProjectPermissions(w http.ResponseWriter, r *http.Request, d Deps, pro
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, http.StatusOK, ProjectPermissionsResponse{Bindings: roleAccess(p.Bindings), Roles: roleOptions(p.Roles)})
+	WriteJSON(w, http.StatusOK, ProjectPermissionsResponse{
+		Bindings: roleAccess(p.Bindings), Roles: roleOptions(p.Roles), Users: userAccess(p.Users), Groups: groupAccess(p.Groups),
+	})
 }
 
 // GET /api/v1/projects/{id}/permissions (admin or owner).
@@ -171,7 +250,7 @@ func handleSetProjectPermission(d Deps) http.HandlerFunc {
 				Category: audit.CatProject, Action: audit.ActionPermissionSet,
 				TargetType: audit.TargetProject, TargetID: audit.ID(id),
 				Meta: map[string]any{
-					"role": roleName(r, d, roleID), "role_id": roleID, "access": string(level), "old_access": string(old),
+					"subject": "role", "role": roleName(r, d, roleID), "role_id": roleID, "access": string(level), "old_access": string(old),
 					"project": projectName(r, d, id), "project_id": id,
 				},
 			})
@@ -206,7 +285,7 @@ func handleDeleteProjectPermission(d Deps) http.HandlerFunc {
 				Category: audit.CatProject, Action: audit.ActionPermissionDelete,
 				TargetType: audit.TargetProject, TargetID: audit.ID(id),
 				Meta: map[string]any{
-					"role": roleName(r, d, roleID), "role_id": roleID, "old_access": string(old),
+					"subject": "role", "role": roleName(r, d, roleID), "role_id": roleID, "old_access": string(old),
 					"project": projectName(r, d, id), "project_id": id,
 				},
 			})
@@ -218,7 +297,8 @@ func handleDeleteProjectPermission(d Deps) http.HandlerFunc {
 // ---------------------------------------------------------------- collection
 
 // managedCollection loads collection {id} and checks that the caller
-// manages its project (admin or owner): missing or hidden 404, visible 403.
+// manages the collection (admin, project owner or manage there): missing or
+// hidden 404, visible 403.
 func managedCollection(w http.ResponseWriter, r *http.Request, d Deps) (gen.Collection, bool) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -229,7 +309,7 @@ func managedCollection(w http.ResponseWriter, r *http.Request, d Deps) (gen.Coll
 		writeNotesError(w, r, d, "load collection", err)
 		return gen.Collection{}, false
 	}
-	if !authorize(w, r, d, rbac.Manage, c.ProjectID) {
+	if !authorizeAt(w, r, d, rbac.Manage, c.ProjectID, &c.ID) {
 		return gen.Collection{}, false
 	}
 	return c, true
@@ -244,6 +324,8 @@ func writeCollectionPermissions(w http.ResponseWriter, r *http.Request, d Deps, 
 	w.Header().Set("Cache-Control", "no-store")
 	WriteJSON(w, http.StatusOK, CollectionPermissionsResponse{
 		Inherited: roleAccess(p.Inherited), Overrides: roleAccess(p.Overrides), Roles: roleOptions(p.Roles),
+		InheritedUsers: userAccess(p.InheritedUsers), InheritedGroups: groupAccess(p.InheritedGroups),
+		OverrideUsers: userAccess(p.OverrideUsers), OverrideGroups: groupAccess(p.OverrideGroups),
 	})
 }
 
@@ -287,7 +369,7 @@ func handleSetCollectionPermission(d Deps) http.HandlerFunc {
 				Category: audit.CatProject, Action: audit.ActionPermissionSet,
 				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID),
 				Meta: map[string]any{
-					"role": roleName(r, d, roleID), "role_id": roleID, "access": string(level), "old_access": string(old),
+					"subject": "role", "role": roleName(r, d, roleID), "role_id": roleID, "access": string(level), "old_access": string(old),
 					"project": projectName(r, d, c.ProjectID), "project_id": c.ProjectID, "collection": c.Name,
 				},
 			})
@@ -322,9 +404,164 @@ func handleDeleteCollectionPermission(d Deps) http.HandlerFunc {
 				Category: audit.CatProject, Action: audit.ActionPermissionDelete,
 				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID),
 				Meta: map[string]any{
-					"role": roleName(r, d, roleID), "role_id": roleID, "old_access": string(old),
+					"subject": "role", "role": roleName(r, d, roleID), "role_id": roleID, "old_access": string(old),
 					"project": projectName(r, d, c.ProjectID), "project_id": c.ProjectID, "collection": c.Name,
 				},
+			})
+		}
+		writeCollectionPermissions(w, r, d, c.ID)
+	}
+}
+
+// ---------------------------------------------------------------- user and group entries
+
+// subjectMeta is the audit meta naming a user or group subject.
+func subjectMeta(r *http.Request, d Deps, kind rbac.Subject, id int64) map[string]any {
+	name, _ := d.Roles.SubjectName(r.Context(), kind, id)
+	return map[string]any{"subject": string(kind), string(kind): name, string(kind) + "_id": id}
+}
+
+// PUT /api/v1/projects/{id}/permissions/{users|groups}/{subject_id}
+// {"access": "manage"}: add or change a user or group entry (manage at the
+// project root).
+func handleSetProjectACL(d Deps, kind rbac.Subject) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managedProject(w, r, d)
+		if !ok {
+			return
+		}
+		sid, ok := subjectIDParam(w, r)
+		if !ok {
+			return
+		}
+		level, ok := parseACLAccess(w, r)
+		if !ok {
+			return
+		}
+		old, err := d.Roles.ProjectACLLevel(r.Context(), kind, sid, id)
+		if err != nil {
+			internalError(w, r, d, "project entry", err)
+			return
+		}
+		if err := d.Roles.SetProjectACL(r.Context(), kind, sid, id, level); err != nil {
+			writePermissionError(w, r, d, "set project entry", err)
+			return
+		}
+		if old != level {
+			meta := subjectMeta(r, d, kind, sid)
+			meta["access"], meta["old_access"] = string(level), string(old)
+			meta["project"], meta["project_id"] = projectName(r, d, id), id
+			record(d, r, audit.Entry{
+				Category: audit.CatProject, Action: audit.ActionPermissionSet,
+				TargetType: audit.TargetProject, TargetID: audit.ID(id), Meta: meta,
+			})
+		}
+		writeProjectPermissions(w, r, d, id)
+	}
+}
+
+// DELETE /api/v1/projects/{id}/permissions/{users|groups}/{subject_id}:
+// remove an entry; the subject's entries on the project's collections go
+// with it.
+func handleDeleteProjectACL(d Deps, kind rbac.Subject) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := managedProject(w, r, d)
+		if !ok {
+			return
+		}
+		sid, ok := subjectIDParam(w, r)
+		if !ok {
+			return
+		}
+		old, err := d.Roles.ProjectACLLevel(r.Context(), kind, sid, id)
+		if err != nil {
+			internalError(w, r, d, "project entry", err)
+			return
+		}
+		if err := d.Roles.DeleteProjectACL(r.Context(), kind, sid, id); err != nil {
+			writePermissionError(w, r, d, "delete project entry", err)
+			return
+		}
+		if old != "" {
+			meta := subjectMeta(r, d, kind, sid)
+			meta["old_access"] = string(old)
+			meta["project"], meta["project_id"] = projectName(r, d, id), id
+			record(d, r, audit.Entry{
+				Category: audit.CatProject, Action: audit.ActionPermissionDelete,
+				TargetType: audit.TargetProject, TargetID: audit.ID(id), Meta: meta,
+			})
+		}
+		writeProjectPermissions(w, r, d, id)
+	}
+}
+
+// PUT /api/v1/collections/{id}/permissions/{users|groups}/{subject_id}
+// {"access": "read"}: override a subject's project entry inside the
+// collection (400 subject_not_bound without a project entry).
+func handleSetCollectionACL(d Deps, kind rbac.Subject) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, ok := managedCollection(w, r, d)
+		if !ok {
+			return
+		}
+		sid, ok := subjectIDParam(w, r)
+		if !ok {
+			return
+		}
+		level, ok := parseACLAccess(w, r)
+		if !ok {
+			return
+		}
+		old, err := d.Roles.CollectionACLLevel(r.Context(), kind, sid, c.ID)
+		if err != nil {
+			internalError(w, r, d, "collection entry", err)
+			return
+		}
+		if err := d.Roles.SetCollectionACL(r.Context(), kind, sid, c.ID, level); err != nil {
+			writePermissionError(w, r, d, "set collection entry", err)
+			return
+		}
+		if old != level {
+			meta := subjectMeta(r, d, kind, sid)
+			meta["access"], meta["old_access"] = string(level), string(old)
+			meta["project"], meta["project_id"], meta["collection"] = projectName(r, d, c.ProjectID), c.ProjectID, c.Name
+			record(d, r, audit.Entry{
+				Category: audit.CatProject, Action: audit.ActionPermissionSet,
+				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID), Meta: meta,
+			})
+		}
+		writeCollectionPermissions(w, r, d, c.ID)
+	}
+}
+
+// DELETE /api/v1/collections/{id}/permissions/{users|groups}/{subject_id}:
+// drop an override; the subject's project level applies again.
+func handleDeleteCollectionACL(d Deps, kind rbac.Subject) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, ok := managedCollection(w, r, d)
+		if !ok {
+			return
+		}
+		sid, ok := subjectIDParam(w, r)
+		if !ok {
+			return
+		}
+		old, err := d.Roles.CollectionACLLevel(r.Context(), kind, sid, c.ID)
+		if err != nil {
+			internalError(w, r, d, "collection entry", err)
+			return
+		}
+		if err := d.Roles.DeleteCollectionACL(r.Context(), kind, sid, c.ID); err != nil {
+			writePermissionError(w, r, d, "delete collection entry", err)
+			return
+		}
+		if old != "" {
+			meta := subjectMeta(r, d, kind, sid)
+			meta["old_access"] = string(old)
+			meta["project"], meta["project_id"], meta["collection"] = projectName(r, d, c.ProjectID), c.ProjectID, c.Name
+			record(d, r, audit.Entry{
+				Category: audit.CatProject, Action: audit.ActionPermissionDelete,
+				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID), Meta: meta,
 			})
 		}
 		writeCollectionPermissions(w, r, d, c.ID)

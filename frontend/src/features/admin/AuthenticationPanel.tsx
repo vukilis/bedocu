@@ -116,6 +116,16 @@ export function AuthenticationPanel() {
                       ? auth.data.allowed_domains.join(", ")
                       : "Any"}
                   </dd>
+                  <dt className="text-muted-foreground">Two-factor (TOTP)</dt>
+                  <dd>
+                    {auth.data.totp_available ? (
+                      "Available"
+                    ) : (
+                      <span className="text-amber-700 dark:text-amber-400">
+                        Needs <code>BEDOCU_SECRET_KEY</code>
+                      </span>
+                    )}
+                  </dd>
                   <dt className="text-muted-foreground">Email code valid for</dt>
                   <dd>{minutes(auth.data.code_ttl_seconds)}</dd>
                   <dt className="text-muted-foreground">Magic link valid for</dt>
@@ -123,7 +133,8 @@ export function AuthenticationPanel() {
                 </dl>
                 <p className="mt-2 text-muted-foreground text-xs">
                   Self sign-up is set with <code>BEDOCU_AUTH_SIGNUP</code>: off means only admins
-                  create users. Allowed domains limit new accounts.
+                  create users. Allowed domains limit new accounts. Every user may turn on
+                  two-factor in Settings → Security while <code>BEDOCU_SECRET_KEY</code> is set.
                 </p>
               </CardContent>
             </Card>

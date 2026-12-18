@@ -21,6 +21,7 @@ import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as LoginDoneRouteImport } from './routes/login_.done'
 import { Route as LoginMagicRouteImport } from './routes/login_.magic'
+import { Route as QrIdRouteImport } from './routes/qr.$id'
 import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as AppDDocIdRouteImport } from './routes/_app/d/$docId'
 import { Route as AppDocsSplatRouteImport } from './routes/_app/docs/$'
@@ -86,6 +87,11 @@ const LoginMagicRoute = LoginMagicRouteImport.update({
   path: '/login/magic',
   getParentRoute: () => rootRouteImport,
 } as any)
+const QrIdRoute = QrIdRouteImport.update({
+  id: '/qr/$id',
+  path: '/qr/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
@@ -124,6 +130,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/login/done': typeof LoginDoneRoute
   '/login/magic': typeof LoginMagicRoute
+  '/qr/$id': typeof QrIdRoute
   '/s/$token': typeof STokenRoute
   '/d/$docId': typeof AppDDocIdRoute
   '/docs/$': typeof AppDocsSplatRoute
@@ -141,6 +148,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/login/done': typeof LoginDoneRoute
   '/login/magic': typeof LoginMagicRoute
+  '/qr/$id': typeof QrIdRoute
   '/s/$token': typeof STokenRoute
   '/': typeof AppIndexRoute
   '/d/$docId': typeof AppDDocIdRoute
@@ -161,6 +169,7 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/login_/done': typeof LoginDoneRoute
   '/login_/magic': typeof LoginMagicRoute
+  '/qr/$id': typeof QrIdRoute
   '/s/$token': typeof STokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/d/$docId': typeof AppDDocIdRoute
@@ -182,6 +191,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/login/done'
     | '/login/magic'
+    | '/qr/$id'
     | '/s/$token'
     | '/d/$docId'
     | '/docs/$'
@@ -199,6 +209,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/login/done'
     | '/login/magic'
+    | '/qr/$id'
     | '/s/$token'
     | '/'
     | '/d/$docId'
@@ -218,6 +229,7 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/login_/done'
     | '/login_/magic'
+    | '/qr/$id'
     | '/s/$token'
     | '/_app/'
     | '/_app/d/$docId'
@@ -232,6 +244,7 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   LoginDoneRoute: typeof LoginDoneRoute
   LoginMagicRoute: typeof LoginMagicRoute
+  QrIdRoute: typeof QrIdRoute
   STokenRoute: typeof STokenRoute
 }
 
@@ -321,6 +334,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginMagicRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/qr/$id': {
+      id: '/qr/$id'
+      path: '/qr/$id'
+      fullPath: '/qr/$id'
+      preLoaderRoute: typeof QrIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/s/$token': {
       id: '/s/$token'
       path: '/s/$token'
@@ -395,6 +415,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   LoginDoneRoute: LoginDoneRoute,
   LoginMagicRoute: LoginMagicRoute,
+  QrIdRoute: QrIdRoute,
   STokenRoute: STokenRoute,
 }
 export const routeTree = rootRouteImport

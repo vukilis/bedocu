@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/blacklist"
 	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
@@ -21,9 +22,11 @@ import (
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/qrlogin"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 	"github.com/vukilis/bedocu/internal/ssoproviders"
+	"github.com/vukilis/bedocu/internal/totp"
 	"github.com/vukilis/bedocu/internal/users"
 )
 
@@ -87,6 +90,16 @@ type Deps struct {
 	// Passkeys registers passkeys and verifies passkey sign-ins; nil turns
 	// the passkey method off (also when BEDOCU_AUTH_METHODS lists it).
 	Passkeys *passkeys.Service
+	// QRLogin holds pending QR sign-in requests; nil turns the qr method
+	// off (also when BEDOCU_AUTH_METHODS lists it).
+	QRLogin *qrlogin.Store
+	// TOTP stores the users' TOTP second factor and the pending sign-ins
+	// waiting for it; nil turns TOTP off (no second step, no setup).
+	TOTP *totp.Service
+	// Blacklist holds the sign-up and content rules; nil turns the sign-up
+	// checks and /api/v1/admin/blacklist off (content checks are wired into
+	// Notes separately).
+	Blacklist *blacklist.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -177,6 +190,9 @@ func NewRouter(d Deps) http.Handler {
 	registerAboutRoutes(api, d)
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
+	}
+	if d.Blacklist != nil {
+		registerAdminBlacklistRoutes(api, d)
 	}
 	if d.Config != nil && d.Config.Server.Pprof && d.Auth != nil {
 		registerPprofRoutes(api)

@@ -1,5 +1,6 @@
 import {
   ArchiveIcon,
+  BoxesIcon,
   BriefcaseIcon,
   FolderIcon,
   GlobeIcon,
@@ -13,6 +14,7 @@ import {
   type LucideIcon,
   MonitorSmartphoneIcon,
   PaperclipIcon,
+  ShieldBanIcon,
   ShieldCheckIcon,
   ShieldIcon,
   SlidersHorizontalIcon,
@@ -45,8 +47,10 @@ export const ADMIN_ICONS: Record<AdminTab, LucideIcon> = {
   dashboard: LayoutDashboardIcon,
   users: UsersIcon,
   roles: ShieldIcon,
+  groups: BoxesIcon,
   projects: FolderIcon,
   shares: GlobeIcon,
   emojis: SmileIcon,
   authentication: KeyRoundIcon,
+  blacklist: ShieldBanIcon,
 };

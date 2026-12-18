@@ -78,7 +78,7 @@ function IdentityForm({ prefs, defaultName }: { prefs: Preferences; defaultName:
           aria-describedby={`${id}-name-hint`}
         />
         <p id={`${id}-name-hint`} className="text-muted-foreground text-xs">
-          Shown in your sidebar and browser tab. Leave it empty for "bedocu". {nameLen}/{MAX_NAME}
+          Shown in your sidebar and browser tab. Leave it empty for "BeDocu". {nameLen}/{MAX_NAME}
         </p>
       </div>
       <div className="flex flex-col gap-1.5">

@@ -18,6 +18,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/config"
+	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/users"
 )
@@ -157,6 +158,7 @@ func newSSOEnvWithOP(t *testing.T, op *fakeOAuth2, key string, edit func(*config
 			t.Fatal(err)
 		}
 		d.SSO = svc
+		d.Roles = rbac.NewManager(d.DB)
 		d.Audit = audit.New(d.DB, audit.Options{Logger: slog.New(slog.DiscardHandler), FlushInterval: time.Hour})
 		t.Cleanup(func() { _ = d.Audit.Close(context.Background()) })
 		env.sso, env.us, env.audit = svc, d.Users, d.Audit
@@ -612,6 +614,87 @@ func TestSSOSignIn(t *testing.T) {
 			t.Errorf("link audit = %v", got)
 		}
 	})
+}
+
+func TestSSOGroupSync(t *testing.T) {
+	ctx := context.Background()
+	s := newSSOEnv(t, ssoTestKey, func(c *config.Config) { c.Auth.Signup = true })
+	roles := rbac.NewManager(s.db)
+	var manual rbac.Group
+	for _, name := range []string{"Dev", "Ops", "Manual"} {
+		g, err := roles.CreateGroup(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manual = g
+	}
+	p := s.create(t, s.providerBody("Corp", "custom", map[string]any{
+		"trust_email": true, "field_groups": "groups", "admin_group": "bedocu-admins",
+	}))
+	if p.FieldGroups != "groups" || p.AdminGroup != "bedocu-admins" {
+		t.Fatalf("created = %+v", p)
+	}
+	memberships := func(uid int64) map[string]string {
+		t.Helper()
+		rows, err := s.db.Read.ListUserGroupMemberships(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, r := range rows {
+			out[r.GroupName] = r.Source
+		}
+		return out
+	}
+	isAdmin := func(session string) bool {
+		for _, r := range s.me(t, session).Roles {
+			if r == "admin" {
+				return true
+			}
+		}
+		return false
+	}
+	src := ssoproviders.Key(p.ID)
+
+	// First sign-in (sign-up): groups and admin from the claim.
+	u := oauthUser{info: map[string]any{"id": 5, "email": "jane@corp.example", "groups": []any{"dev", "ops", "bedocu-admins", "unknown"}}}
+	res := s.flow(t, p.ID, "", u)
+	if res.status != "ok" || !isAdmin(res.session) {
+		t.Fatalf("first sign-in = %+v", res)
+	}
+	uid := s.me(t, res.session).ID
+	if got := memberships(uid); len(got) != 2 || got["Dev"] != src || got["Ops"] != src {
+		t.Fatalf("memberships = %v", got)
+	}
+	// An admin adds a manual membership; the claim never removes it.
+	if _, _, _, err := roles.AddGroupMember(ctx, manual.ID, uid); err != nil {
+		t.Fatal(err)
+	}
+
+	// Claim as a string; ops and the admin group left.
+	u.info["groups"] = "dev"
+	res = s.flow(t, p.ID, "", u)
+	if res.status != "ok" || isAdmin(res.session) {
+		t.Fatalf("second sign-in = %+v", res)
+	}
+	if got := memberships(uid); len(got) != 2 || got["Dev"] != src || got["Manual"] != "" {
+		t.Fatalf("memberships after = %v", got)
+	}
+
+	// Claim missing: nothing changes.
+	delete(u.info, "groups")
+	if res := s.flow(t, p.ID, "", u); res.status != "ok" {
+		t.Fatalf("third sign-in = %+v", res)
+	}
+	if got := memberships(uid); len(got) != 2 {
+		t.Fatalf("memberships without claim = %v", got)
+	}
+
+	logs := s.auditMeta(t, audit.ActionSSOGroupSync)
+	if len(logs) != 2 || !strings.Contains(logs[0], `"admin":"granted"`) || !strings.Contains(logs[0], `"added":["Dev","Ops"]`) ||
+		!strings.Contains(logs[1], `"admin":"revoked"`) || !strings.Contains(logs[1], `"removed":["Ops"]`) || !strings.Contains(logs[1], `"provider":"Corp"`) {
+		t.Errorf("sync audit = %v", logs)
+	}
 }
 
 func TestSSOMethodsAndUnlink(t *testing.T) {

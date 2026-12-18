@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  isTotpRequired,
   normalizeCode,
   useRequestEmailCode,
   useRequestMagicLink,
@@ -32,6 +33,7 @@ export function EmailSignIn({
   link,
   primary,
   onSignedIn,
+  onTotpRequired,
 }: {
   /** email_code is enabled. */
   code: boolean;
@@ -40,6 +42,8 @@ export function EmailSignIn({
   /** No password form above: the buttons are the main action and the field takes focus. */
   primary: boolean;
   onSignedIn: () => void;
+  /** The account has two-factor on: ask for a code next. */
+  onTotpRequired: () => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "email" });
   const [email, setEmail] = useState("");
@@ -83,6 +87,7 @@ export function EmailSignIn({
         resendError={requestCode.error}
         onBack={back}
         onSignedIn={onSignedIn}
+        onTotpRequired={onTotpRequired}
       />
     );
   }
@@ -192,6 +197,7 @@ function CodeStep({
   resendError,
   onBack,
   onSignedIn,
+  onTotpRequired,
 }: {
   email: string;
   resend: () => void;
@@ -199,13 +205,17 @@ function CodeStep({
   resendError: unknown;
   onBack: () => void;
   onSignedIn: () => void;
+  onTotpRequired: () => void;
 }) {
   const verify = useVerifyEmailCode();
   const [code, setCode] = useState("");
 
   const submit = (value: string) => {
     if (value.length !== 6 || verify.isPending) return;
-    verify.mutate({ email, code: value }, { onSuccess: onSignedIn });
+    verify.mutate(
+      { email, code: value },
+      { onSuccess: (res) => (isTotpRequired(res) ? onTotpRequired() : onSignedIn()) },
+    );
   };
 
   return (

@@ -263,8 +263,13 @@ SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disable
         WHERE ur.user_id = u.id)) AS roles,
        CAST(COALESCE(u.last_login_at, 0) AS SIGNED) AS last_login_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count,
-       (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count
+       (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count,
+       CAST(COALESCE(a.n, 0) AS SIGNED) AS attachments_count,
+       CAST(COALESCE(a.bytes, 0) AS SIGNED) AS attachments_bytes
 FROM users u
+LEFT JOIN (SELECT uploaded_by, COUNT(*) AS n, SUM(size_bytes) AS bytes
+           FROM attachments WHERE uploaded_by IS NOT NULL
+           GROUP BY uploaded_by) a ON a.uploaded_by = u.id
 WHERE u.id > ?
   AND (0 = CAST(? AS SIGNED) OR u.id = ?)
 ORDER BY u.id
@@ -278,24 +283,27 @@ type ListUsersAdminParams struct {
 }
 
 type ListUsersAdminRow struct {
-	ID              int64  `json:"id"`
-	Username        string `json:"username"`
-	Email           string `json:"email"`
-	EmailVerifiedAt *int64 `json:"email_verified_at"`
-	DisplayName     string `json:"display_name"`
-	DisabledAt      *int64 `json:"disabled_at"`
-	CreatedAt       int64  `json:"created_at"`
-	Roles           string `json:"roles"`
-	LastLoginAt     int64  `json:"last_login_at"`
-	SessionCount    int64  `json:"session_count"`
-	ProjectCount    int64  `json:"project_count"`
+	ID               int64  `json:"id"`
+	Username         string `json:"username"`
+	Email            string `json:"email"`
+	EmailVerifiedAt  *int64 `json:"email_verified_at"`
+	DisplayName      string `json:"display_name"`
+	DisabledAt       *int64 `json:"disabled_at"`
+	CreatedAt        int64  `json:"created_at"`
+	Roles            string `json:"roles"`
+	LastLoginAt      int64  `json:"last_login_at"`
+	SessionCount     int64  `json:"session_count"`
+	ProjectCount     int64  `json:"project_count"`
+	AttachmentsCount int64  `json:"attachments_count"`
+	AttachmentsBytes int64  `json:"attachments_bytes"`
 }
 
 // ---------------------------------------------------------------- Phase 6:
 // user management (admin panel).
 // Users for the admin panel, keyset-paginated by id (after_id = 0: first
 // page). only_id (0 = all) restricts it to one user. roles is
-// "<id>\x1e<name>" pairs joined with \x1f.
+// "<id>\x1e<name>" pairs joined with \x1f. attachments_* = files the user
+// uploaded (one scan of attachments per page, grouped by uploader).
 func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) ([]ListUsersAdminRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUsersAdmin,
 		arg.AfterID,
@@ -322,6 +330,8 @@ func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) 
 			&i.LastLoginAt,
 			&i.SessionCount,
 			&i.ProjectCount,
+			&i.AttachmentsCount,
+			&i.AttachmentsBytes,
 		); err != nil {
 			return nil, err
 		}

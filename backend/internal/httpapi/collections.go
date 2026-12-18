@@ -43,6 +43,29 @@ func authorizeInCollection(w http.ResponseWriter, r *http.Request, d Deps) (gen.
 	return loadCollection(w, r, d, true)
 }
 
+// authorizeCollectionAppearance loads collection {id} and checks write at
+// the root of its project or manage at the collection (icon and colour).
+func authorizeCollectionAppearance(w http.ResponseWriter, r *http.Request, d Deps) (gen.Collection, bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return gen.Collection{}, false
+	}
+	c, err := d.Notes.CollectionMeta(r.Context(), id)
+	if err != nil {
+		writeNotesError(w, r, d, "load collection", err)
+		return gen.Collection{}, false
+	}
+	u := auth.UserFromContext(r.Context())
+	root, err := d.RBAC.Access(r.Context(), u, c.ProjectID)
+	if err == nil && root.Write {
+		return c, true
+	}
+	if !authorizeAt(w, r, d, rbac.Manage, c.ProjectID, &c.ID) {
+		return gen.Collection{}, false
+	}
+	return c, true
+}
+
 func loadCollection(w http.ResponseWriter, r *http.Request, d Deps, inside bool) (gen.Collection, bool) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -206,8 +229,9 @@ type UpdateCollectionRequest struct {
 // it. Keep in sync with Collection in frontend/src/lib/api/types.ts.
 type CollectionResponse struct {
 	gen.Collection
-	CanRead  bool `json:"can_read"`
-	CanWrite bool `json:"can_write"`
+	CanRead   bool `json:"can_read"`
+	CanWrite  bool `json:"can_write"`
+	CanManage bool `json:"can_manage"` // manage at the collection: its permissions and appearance
 }
 
 // MoveCollectionRequest is the body of POST /collections/{id}/move.
@@ -235,7 +259,7 @@ func writeCollection(w http.ResponseWriter, r *http.Request, d Deps, status int,
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, status, CollectionResponse{Collection: c, CanRead: a.Read, CanWrite: a.Write})
+	WriteJSON(w, status, CollectionResponse{Collection: c, CanRead: a.Read, CanWrite: a.Write, CanManage: a.Manage})
 }
 
 // GET /api/v1/projects/{id}/collections: view access to the project.
@@ -252,7 +276,7 @@ func handleListCollections(d Deps) http.HandlerFunc {
 		}
 		items := make([]CollectionResponse, len(list))
 		for i, c := range list {
-			items[i] = CollectionResponse{Collection: c.Collection, CanRead: c.Read, CanWrite: c.Write}
+			items[i] = CollectionResponse{Collection: c.Collection, CanRead: c.Read, CanWrite: c.Write, CanManage: c.Manage}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, CollectionList{Items: items})
@@ -285,21 +309,29 @@ func handleCreateCollection(d Deps) http.HandlerFunc {
 	}
 }
 
-// PATCH /api/v1/collections/{id} {name?, icon?, color?}: rename and/or
-// change the appearance (write access at the root of its project).
+// PATCH /api/v1/collections/{id} {name?, icon?, color?}: rename (write
+// access at the root of its project) and/or change the appearance (write at
+// the root or manage at the collection).
 func handleUpdateCollection(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req UpdateCollectionRequest
 		if !decodeJSON(w, r, 4<<10, &req) || !validateAppearance(w, req) {
 			return
 		}
-		before, ok := authorizeCollection(w, r, d)
+		rename := req.Name != nil
+		var before gen.Collection
+		var ok bool
+		if rename {
+			before, ok = authorizeCollection(w, r, d)
+		} else {
+			before, ok = authorizeCollectionAppearance(w, r, d)
+		}
 		if !ok {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
 		c := before
-		if req.Name != nil {
+		if rename {
 			var err error
 			if c, err = d.Notes.RenameCollection(r.Context(), u.ID, before.ID, *req.Name); err != nil {
 				writeNotesError(w, r, d, "rename collection", err)

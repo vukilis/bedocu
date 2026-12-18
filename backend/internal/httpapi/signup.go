@@ -78,6 +78,10 @@ func handleSignup(d Deps) http.HandlerFunc {
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
 		}
+		if signupBlocked(r, d, "signup", "", req.Username) {
+			WriteError(w, http.StatusForbidden, CodeSignupBlocked, "sign-up is not allowed for this account")
+			return
+		}
 		u, err := d.Users.Create(r.Context(), users.CreateInput{
 			Username: req.Username, Password: req.Password, DisplayName: req.DisplayName,
 		})

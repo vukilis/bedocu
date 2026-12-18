@@ -436,8 +436,12 @@ func (s *Service) MoveCollection(ctx context.Context, uid, id, targetProjectID i
 		}); err != nil {
 			return err
 		}
-		// Overrides only count through the old project's bindings.
+		// Overrides and user/group entries only count through the old
+		// project's bindings and entries.
 		if err := q.DeleteCollectionPermissions(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteCollectionACL(ctx, id); err != nil {
 			return err
 		}
 		for _, pre := range [][2]string{{oldRel, newRel}, {ArchiveDir + "/" + oldRel, ArchiveDir + "/" + newRel}} {

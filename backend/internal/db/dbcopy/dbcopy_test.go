@@ -40,13 +40,15 @@ func TestTablesOrder(t *testing.T) {
 	for _, edge := range [][2]string{
 		{"users", "projects"}, {"projects", "collections"}, {"collections", "documents"}, {"roles", "user_roles"},
 		{"documents", "document_paths"}, {"documents", "document_versions"}, {"collections", "collection_permissions"},
+		{"groups", "group_members"}, {"projects", "project_acl"}, {"groups", "project_acl"}, {"collections", "collection_acl"},
+		{"blacklist_rules", "blacklist_flags"}, {"documents", "blacklist_flags"},
 	} {
 		if pos(edge[0]) > pos(edge[1]) {
 			t.Errorf("%s comes after %s: %v", edge[0], edge[1], tables)
 		}
 	}
 	for _, name := range tables {
-		if name == "goose_db_version" || strings.HasPrefix(name, "sqlite_") || strings.HasPrefix(name, "documents_fts") {
+		if name == "goose_db_version" || strings.HasPrefix(name, "sqlite_") || strings.HasPrefix(name, "documents_fts") || strings.HasPrefix(name, "acl_") {
 			t.Errorf("%s should not be copied", name)
 		}
 	}

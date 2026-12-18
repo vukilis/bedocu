@@ -28,7 +28,7 @@ export function BrandLogo({ className, logoUrl }: { className?: string; logoUrl:
   );
 }
 
-/** Logged-out pages: sets the tab title to "<page> · bedocu" (or "bedocu"). */
+/** Logged-out pages: sets the tab title to "<page> · BeDocu" (or "BeDocu"). */
 export function useDocumentTitle(page?: string) {
   useTabTitle(DEFAULT_BRAND_NAME, page);
 }

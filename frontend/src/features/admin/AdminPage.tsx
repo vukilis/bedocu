@@ -11,6 +11,10 @@ import { UsersPanel } from "./UsersPanel";
 const AuthenticationPanel = lazy(() =>
   import("./AuthenticationPanel").then((m) => ({ default: m.AuthenticationPanel })),
 );
+const BlacklistPanel = lazy(() =>
+  import("./BlacklistPanel").then((m) => ({ default: m.BlacklistPanel })),
+);
+const GroupsPanel = lazy(() => import("./GroupsPanel").then((m) => ({ default: m.GroupsPanel })));
 const EmojisPanel = lazy(() => import("./EmojisPanel").then((m) => ({ default: m.EmojisPanel })));
 
 /**
@@ -38,6 +42,12 @@ function AdminPanel({ tab }: { tab: AdminTab }) {
       return <UsersPanel />;
     case "roles":
       return <RolesPanel />;
+    case "groups":
+      return (
+        <Suspense fallback={<Skeleton className="h-24" />}>
+          <GroupsPanel />
+        </Suspense>
+      );
     case "projects":
       return <ProjectsPanel />;
     case "shares":
@@ -52,6 +62,12 @@ function AdminPanel({ tab }: { tab: AdminTab }) {
       return (
         <Suspense fallback={<Skeleton className="h-24" />}>
           <AuthenticationPanel />
+        </Suspense>
+      );
+    case "blacklist":
+      return (
+        <Suspense fallback={<Skeleton className="h-24" />}>
+          <BlacklistPanel />
         </Suspense>
       );
   }

@@ -2,6 +2,7 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   BriefcaseIcon,
+  DatabaseIcon,
   FileTextIcon,
   FolderIcon,
   GlobeIcon,
@@ -17,8 +18,11 @@ import { useAdminStats } from "@/lib/api/admin";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { AdminStats } from "@/lib/api/types";
 
+/** The numeric counts of the stats answer. */
+type CountKey = Exclude<keyof AdminStats, "database">;
+
 interface Tile {
-  key: keyof AdminStats;
+  key: CountKey;
   label: string;
   icon: LucideIcon;
   /** Tailwind classes of the icon badge. */
@@ -107,6 +111,12 @@ const GROUPS: readonly { label: string; tiles: readonly Tile[] }[] = [
   },
 ];
 
+const ENGINE_LABELS: Record<AdminStats["database"]["engine"], string> = {
+  sqlite: "SQLite",
+  postgres: "PostgreSQL",
+  mariadb: "MariaDB",
+};
+
 const numberFormat = new Intl.NumberFormat();
 const fmt = (n: number) => numberFormat.format(n);
 
@@ -145,6 +155,20 @@ export function DashboardPanel() {
           </div>
         ))
       )}
+      {stats.isError ? null : (
+        <div className="flex flex-col gap-2">
+          <h3 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+            System
+          </h3>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {stats.data ? (
+              <DatabaseTile db={stats.data.database} />
+            ) : (
+              <Skeleton className="h-[6.5rem] rounded-xl" />
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -176,5 +200,24 @@ function StatTile({ tile, stats }: { tile: Tile; stats: AdminStats }) {
     </Link>
   ) : (
     <div className={cls}>{body}</div>
+  );
+}
+
+function DatabaseTile({ db }: { db: AdminStats["database"] }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-muted-foreground text-sm">Database</span>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-500/10 text-slate-600 dark:text-slate-400">
+          <DatabaseIcon className="size-4" aria-hidden />
+        </span>
+      </div>
+      <div className="truncate font-semibold text-2xl leading-none">
+        {ENGINE_LABELS[db.engine] ?? db.engine}
+      </div>
+      <div className="h-4 truncate text-muted-foreground text-xs tabular-nums">
+        {db.version ? `version ${db.version}` : null}
+      </div>
+    </div>
   );
 }

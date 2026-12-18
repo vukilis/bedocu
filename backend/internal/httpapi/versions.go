@@ -139,6 +139,7 @@ func handleRestoreVersion(d Deps) http.HandlerFunc {
 			Category: audit.CatDocument, Action: "version_restore", TargetType: "document", TargetID: audit.ID(id),
 			Meta: map[string]any{"title": doc.Title, "version_id": vid},
 		})
+		logContentFlags(d, r, doc)
 		writeDocument(w, http.StatusOK, doc, true)
 	}
 }

@@ -5,6 +5,7 @@ import {
   methodState,
   providerLabel,
   ssoLinkUrl,
+  totpState,
 } from "./sign-in-methods";
 
 const none = { email: "", email_verified: false, has_password: true };
@@ -121,5 +122,29 @@ describe("identityLabel", () => {
   it("prefers the server's label", () => {
     expect(identityLabel({ provider: "sso:3", label: "Acme" })).toBe("Acme");
     expect(identityLabel({ provider: "google", label: "" })).toBe("Google");
+  });
+});
+
+describe("QR code and two-factor rows", () => {
+  it("QR code needs nothing from the account", () => {
+    expect(methodState("qr", none)).toMatchObject({ label: "QR code", tone: "ready" });
+  });
+
+  it("two-factor follows /me/totp", () => {
+    const base = { enabled: false, enabled_at: null, recovery_codes_left: 0, available: true };
+    expect(totpState(undefined).tone).toBe("unavailable");
+    expect(totpState(base)).toEqual({
+      label: "Two-factor authentication",
+      state: "Off",
+      tone: "action",
+      action: { label: "Set up", target: "totp" },
+    });
+    expect(totpState({ ...base, available: false }).tone).toBe("unavailable");
+    const on = { ...base, enabled: true, enabled_at: 1, recovery_codes_left: 10 };
+    expect(totpState(on)).toMatchObject({ state: "On · 10 recovery codes left", tone: "ready" });
+    expect(totpState({ ...on, recovery_codes_left: 1 })).toMatchObject({
+      state: "On · 1 recovery code left",
+      tone: "action",
+    });
   });
 });

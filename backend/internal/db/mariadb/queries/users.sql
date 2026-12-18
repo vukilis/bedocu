@@ -41,15 +41,21 @@ UPDATE users SET disabled_at = NULL, updated_at = sqlc.arg(now) WHERE id = sqlc.
 -- name: ListUsersAdmin :many
 -- Users for the admin panel, keyset-paginated by id (after_id = 0: first
 -- page). only_id (0 = all) restricts it to one user. roles is
--- "<id>\x1e<name>" pairs joined with \x1f.
+-- "<id>\x1e<name>" pairs joined with \x1f. attachments_* = files the user
+-- uploaded (one scan of attachments per page, grouped by uploader).
 SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disabled_at, u.created_at,
        CONCAT('', (SELECT COALESCE(SUBSTRING(GROUP_CONCAT(CONCAT(CHAR(31 USING utf8mb4), r.id, CHAR(30 USING utf8mb4), r.name) SEPARATOR ''), 2), '')
         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
         WHERE ur.user_id = u.id)) AS roles,
        CAST(COALESCE(u.last_login_at, 0) AS SIGNED) AS last_login_at,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count,
-       (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count
+       (SELECT COUNT(*) FROM projects c WHERE c.owner_id = u.id) AS project_count,
+       CAST(COALESCE(a.n, 0) AS SIGNED) AS attachments_count,
+       CAST(COALESCE(a.bytes, 0) AS SIGNED) AS attachments_bytes
 FROM users u
+LEFT JOIN (SELECT uploaded_by, COUNT(*) AS n, SUM(size_bytes) AS bytes
+           FROM attachments WHERE uploaded_by IS NOT NULL
+           GROUP BY uploaded_by) a ON a.uploaded_by = u.id
 WHERE u.id > sqlc.arg(after_id)
   AND (0 = CAST(sqlc.arg(only_id) AS SIGNED) OR u.id = sqlc.arg(only_id))
 ORDER BY u.id

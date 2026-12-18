@@ -1,7 +1,7 @@
 import { isApiError } from "@/lib/api/client";
 
 /** What the failed request was doing, for the wording of its error. */
-export type SignInStep = "password" | "request" | "code" | "link" | "passkey";
+export type SignInStep = "password" | "request" | "code" | "link" | "passkey" | "qr";
 
 const FALLBACK: Record<SignInStep, string> = {
   password: "Could not sign in. Please try again.",
@@ -9,6 +9,7 @@ const FALLBACK: Record<SignInStep, string> = {
   code: "Could not sign in. Please try again.",
   link: "Could not sign in with this link. Please try again.",
   passkey: "Could not sign in with a passkey. Please try again.",
+  qr: "Could not sign in with the QR code. Please try again.",
 };
 
 /** A friendly message for a failed sign-in request on the login pages. */
@@ -36,6 +37,8 @@ export function signInErrorMessage(error: unknown, step: SignInStep = "password"
         : step === "passkey"
           ? "Passkey sign-in is turned off."
           : "This sign-in method is turned off.";
+    case "signup_blocked":
+      return "Sign-up is not allowed for this account.";
     case "network_error":
       return "Cannot reach the server. Check your connection.";
     default:
@@ -66,6 +69,8 @@ export function externalSignInMessage(code: string | undefined, provider = "SSO"
       return `This ${provider} account is already linked to another bedocu account.`;
     case "cancelled":
       return `${provider} sign-in was cancelled.`;
+    case "signup_blocked":
+      return "Sign-up is not allowed for this account.";
     case "not_signed_in":
       return `Your session ended before the ${provider} account could be linked. Sign in and try again.`;
     default:

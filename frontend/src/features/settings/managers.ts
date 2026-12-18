@@ -2,21 +2,26 @@
 import { fold } from "@/features/templates/filter";
 import type { Collection, Project, Template } from "@/lib/api/types";
 
-export type ProjectAccess = "Owner" | "Admin" | "Write" | "Read" | "View";
+export type ProjectAccess = "Owner" | "Admin" | "Manage" | "Write" | "Read" | "View";
 
 /** The user's access to a project at its root, as a badge label. */
 export function projectAccess(
-  p: Pick<Project, "owned" | "can_manage" | "can_write" | "can_read">,
+  p: Pick<Project, "owned" | "can_rename" | "can_manage" | "can_write" | "can_read">,
 ): ProjectAccess {
   if (p.owned) return "Owner";
-  if (p.can_manage) return "Admin";
+  // Rename/delete: owner or admin; manage alone comes from a manage entry (v5.1.0).
+  if (p.can_rename) return "Admin";
+  if (p.can_manage) return "Manage";
   if (p.can_write) return "Write";
   if (p.can_read) return "Read";
   return "View";
 }
 
 /** The user's effective access inside a collection, as a badge label. */
-export function collectionAccess(c: Pick<Collection, "can_write" | "can_read">): ProjectAccess {
+export function collectionAccess(
+  c: Pick<Collection, "can_manage" | "can_write" | "can_read">,
+): ProjectAccess {
+  if (c.can_manage) return "Manage";
   if (c.can_write) return "Write";
   if (c.can_read) return "Read";
   return "View";

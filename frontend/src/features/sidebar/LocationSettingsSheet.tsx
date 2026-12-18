@@ -1,25 +1,16 @@
 // Side panel of a project or a collection (v2.4.0), opened from the row
-// menu's Settings…: General (name, icon, color) and, for the project owner
-// and admins, Permissions (project role bindings, collection overrides).
+// menu's Settings…: General (name, icon, color) and, for its managers
+// (owner, admins, manage entries; v5.1.0), Permissions (PermissionsTab).
 // Lazy-loaded: only the row menus import it, through React.lazy.
 
 import type { LucideIcon } from "lucide-react";
 import BriefcaseIcon from "lucide-react/icons/briefcase";
 import LayersIcon from "lucide-react/icons/layers";
-import PlusIcon from "lucide-react/icons/plus";
-import Trash2Icon from "lucide-react/icons/trash-2";
 import { type FormEvent, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -29,7 +20,6 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { isApiError } from "@/lib/api/client";
 import {
   useCollections,
   useRenameCollection,
@@ -37,29 +27,13 @@ import {
 } from "@/lib/api/collections";
 import { apiErrorMessage } from "@/lib/api/errors";
 import {
-  useCollectionPermissions,
-  useDeleteCollectionPermission,
-  useDeleteProjectPermission,
-  useProjectPermissions,
-  useSetCollectionPermission,
-  useSetProjectPermission,
-} from "@/lib/api/permissions";
-import {
   type Appearance,
   useProjects,
   useRenameProject,
   useUpdateProjectAppearance,
 } from "@/lib/api/projects";
-import type { AccessLevel, PermissionBinding, PermissionRole, Project } from "@/lib/api/types";
+import type { Project } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
-import {
-  ACCESS_LEVELS,
-  accessLabel,
-  collectionAccessRows,
-  compareAccess,
-  parseAccess,
-  unboundRoles,
-} from "./access";
 import {
   LOCATION_COLORS,
   LOCATION_ICONS,
@@ -67,6 +41,7 @@ import {
   locationIcon,
   locationSwatchClass,
 } from "./location-icons";
+import { CollectionPermissionsTab, ProjectPermissionsTab } from "./PermissionsTab";
 
 export function LocationSettingsSheet({
   projectId,
@@ -89,6 +64,8 @@ export function LocationSettingsSheet({
     : undefined;
   const loading = projects.isPending || (isCollection && collections.isPending);
   const target = isCollection ? collection : project;
+  // Projects: manage at the root; collections: manage at the collection.
+  const canPermissions = (isCollection ? collection?.can_manage : project?.can_manage) ?? false;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -116,7 +93,7 @@ export function LocationSettingsSheet({
           <Tabs defaultValue="general" className="px-4 pb-6">
             <TabsList>
               <TabsTrigger value="general">General</TabsTrigger>
-              {project.can_manage && <TabsTrigger value="permissions">Permissions</TabsTrigger>}
+              {canPermissions && <TabsTrigger value="permissions">Permissions</TabsTrigger>}
             </TabsList>
             <TabsContent value="general" className="pt-2">
               {collection ? (
@@ -125,14 +102,16 @@ export function LocationSettingsSheet({
                   name={collection.name}
                   icon={collection.icon}
                   color={collection.color}
-                  // Collections are managed by whoever writes the project root.
-                  canEdit={project.can_write}
+                  // Collections are renamed by whoever writes the project root;
+                  // their appearance also by the collection's managers.
+                  canRename={project.can_write}
+                  canEdit={project.can_write || collection.can_manage}
                 />
               ) : (
                 <ProjectGeneral project={project} />
               )}
             </TabsContent>
-            {project.can_manage && (
+            {canPermissions && (
               <TabsContent value="permissions" className="pt-2">
                 {collection ? (
                   <CollectionPermissionsTab collectionId={collection.id} project={project} />
@@ -160,6 +139,7 @@ function ProjectGeneral({ project }: { project: Project }) {
       icon={project.icon}
       color={project.color}
       defaultIcon={BriefcaseIcon}
+      canRename={project.can_rename}
       canEdit={project.can_manage}
       renaming={rename.isPending}
       onRename={(name) => rename.mutateAsync({ id: project.id, name })}
@@ -173,12 +153,14 @@ function CollectionGeneral({
   name,
   icon,
   color,
+  canRename,
   canEdit,
 }: {
   id: number;
   name: string;
   icon: string;
   color: string;
+  canRename: boolean;
   canEdit: boolean;
 }) {
   const rename = useRenameCollection();
@@ -190,6 +172,7 @@ function CollectionGeneral({
       icon={icon}
       color={color}
       defaultIcon={LayersIcon}
+      canRename={canRename}
       canEdit={canEdit}
       renaming={rename.isPending}
       onRename={(n) => rename.mutateAsync({ id, name: n })}
@@ -204,6 +187,7 @@ function GeneralForm({
   icon,
   color,
   defaultIcon,
+  canRename,
   canEdit,
   renaming,
   onRename,
@@ -214,6 +198,9 @@ function GeneralForm({
   icon: string;
   color: string;
   defaultIcon: LucideIcon;
+  /** May rename it. */
+  canRename: boolean;
+  /** May change its icon and color. */
   canEdit: boolean;
   renaming: boolean;
   onRename: (name: string) => Promise<unknown>;
@@ -244,8 +231,15 @@ function GeneralForm({
       {!canEdit && (
         <p className="text-muted-foreground text-sm">
           {kind === "project"
-            ? "Only the project's owner and admins can change these."
-            : "You need write access to the project to change these."}
+            ? "Only the project's owner, admins and its managers can change these."
+            : "You need write access to the project, or manage access here, to change these."}
+        </p>
+      )}
+      {canEdit && !canRename && (
+        <p className="text-muted-foreground text-sm">
+          {kind === "project"
+            ? "Only the project's owner and admins can rename it."
+            : "Renaming needs write access to the project."}
         </p>
       )}
       <form className="flex flex-col gap-2" onSubmit={submit}>
@@ -258,13 +252,13 @@ function GeneralForm({
             id={nameId}
             value={draft}
             maxLength={100}
-            disabled={!canEdit}
+            disabled={!canRename}
             onChange={(e) => setDraft(e.target.value)}
           />
           <Button
             type="submit"
             variant="outline"
-            disabled={!canEdit || !trimmed || trimmed === name || renaming}
+            disabled={!canRename || !trimmed || trimmed === name || renaming}
           >
             Save
           </Button>
@@ -368,330 +362,5 @@ function ColorChoice({
         selected && "ring-2 ring-foreground",
       )}
     />
-  );
-}
-
-// ---------------------------------------------------------------- permissions
-
-/** View / Read / Write picker, each with what it allows. */
-function AccessSelect({
-  value,
-  onChange,
-  label,
-  disabled,
-}: {
-  value: AccessLevel;
-  onChange: (v: AccessLevel) => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <Select value={value} onValueChange={(v) => onChange(parseAccess(v))} disabled={disabled}>
-      <SelectTrigger size="sm" className="w-28 shrink-0" aria-label={label}>
-        {/* Only the label in the trigger; the items also carry a description. */}
-        <SelectValue>{ACCESS_LEVELS.find((a) => a.level === value)?.label}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {ACCESS_LEVELS.map((a) => (
-          <SelectItem key={a.level} value={a.level}>
-            <span className="flex flex-col">
-              <span>{a.label}</span>
-              <span className="text-muted-foreground text-xs">{a.description}</span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function AccessLegend() {
-  return (
-    <ul className="flex flex-col gap-0.5 text-muted-foreground text-xs">
-      {ACCESS_LEVELS.map((a) => (
-        <li key={a.level}>
-          <span className="font-medium text-foreground">{a.label}</span>: {a.description}.
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Loading / error state of a permissions answer; null when the data is there. */
-function PermissionsState({ query }: { query: { isPending: boolean; error: unknown } }) {
-  if (query.isPending) {
-    return (
-      <div className="flex flex-col gap-2" role="status" aria-label="Loading permissions">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-      </div>
-    );
-  }
-  const err = query.error;
-  return (
-    <p className="text-muted-foreground text-sm" role="alert">
-      {isApiError(err) && err.status === 403
-        ? "Only the project's owner and admins can manage its permissions."
-        : apiErrorMessage(err, "Could not load the permissions.")}
-    </p>
-  );
-}
-
-/** A role row: name, access select, remove. */
-function BindingRow({
-  binding,
-  hint,
-  busy,
-  onAccess,
-  onRemove,
-}: {
-  binding: PermissionBinding;
-  hint?: string;
-  busy: boolean;
-  onAccess: (a: AccessLevel) => void;
-  onRemove: () => void;
-}) {
-  return (
-    <li className="flex items-center gap-2 py-1.5">
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm">{binding.role_name}</span>
-        {hint && <span className="text-muted-foreground text-xs">{hint}</span>}
-      </span>
-      <AccessSelect
-        value={binding.access}
-        onChange={onAccess}
-        label={`Access of ${binding.role_name}`}
-        disabled={busy}
-      />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Remove ${binding.role_name}`}
-        disabled={busy}
-        onClick={onRemove}
-      >
-        <Trash2Icon />
-      </Button>
-    </li>
-  );
-}
-
-/** "Add role" form: a role not bound yet and its access. */
-function AddRoleForm({
-  roles,
-  label,
-  emptyText,
-  busy,
-  onAdd,
-}: {
-  roles: readonly PermissionRole[];
-  label: string;
-  emptyText: string;
-  busy: boolean;
-  onAdd: (roleId: number, access: AccessLevel, done: () => void) => void;
-}) {
-  const [roleId, setRoleId] = useState("");
-  const [access, setAccess] = useState<AccessLevel>("read");
-  if (roles.length === 0) return <p className="text-muted-foreground text-xs">{emptyText}</p>;
-  return (
-    <form
-      className="flex items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (roleId) onAdd(Number(roleId), access, () => setRoleId(""));
-      }}
-    >
-      <Select value={roleId} onValueChange={setRoleId}>
-        <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={label}>
-          <SelectValue placeholder={`${label}…`} />
-        </SelectTrigger>
-        <SelectContent>
-          {roles.map((r) => (
-            <SelectItem key={r.id} value={String(r.id)}>
-              {r.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <AccessSelect value={access} onChange={setAccess} label="Access" />
-      <Button type="submit" size="sm" variant="outline" disabled={!roleId || busy}>
-        <PlusIcon /> Add
-      </Button>
-    </form>
-  );
-}
-
-function ProjectPermissionsTab({ projectId }: { projectId: number }) {
-  const perms = useProjectPermissions(projectId);
-  const set = useSetProjectPermission();
-  const del = useDeleteProjectPermission();
-  const busy = set.isPending || del.isPending;
-  const onError = (fallback: string) => (err: unknown) =>
-    toast.error(apiErrorMessage(err, fallback));
-
-  if (!perms.data) return <PermissionsState query={perms} />;
-  const { bindings, roles } = perms.data;
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <p className="text-muted-foreground text-sm">
-          Users get access to this project through their roles. The owner and admins always have
-          full access.
-        </p>
-        <AccessLegend />
-      </div>
-      {bindings.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No roles yet: only you and admins see it.</p>
-      ) : (
-        <ul className="divide-y">
-          {bindings.map((b) => (
-            <BindingRow
-              key={b.role_id}
-              binding={b}
-              busy={busy}
-              onAccess={(access) =>
-                set.mutate(
-                  { projectId, roleId: b.role_id, access },
-                  { onError: onError(`Could not change ${b.role_name}.`) },
-                )
-              }
-              onRemove={() =>
-                del.mutate(
-                  { projectId, roleId: b.role_id },
-                  {
-                    onSuccess: () => toast.success(`Removed ${b.role_name}`),
-                    onError: onError(`Could not remove ${b.role_name}.`),
-                  },
-                )
-              }
-            />
-          ))}
-        </ul>
-      )}
-      <AddRoleForm
-        roles={unboundRoles(roles, bindings)}
-        label="Add role"
-        emptyText="Every role is bound already."
-        busy={busy}
-        onAdd={(roleId, access, done) =>
-          set.mutate(
-            { projectId, roleId, access },
-            { onSuccess: done, onError: onError("Could not add the role.") },
-          )
-        }
-      />
-      <p className="text-muted-foreground text-xs">
-        Removing a role also removes its overrides on this project's collections.
-      </p>
-    </div>
-  );
-}
-
-function CollectionPermissionsTab({
-  collectionId,
-  project,
-}: {
-  collectionId: number;
-  project: Project;
-}) {
-  const perms = useCollectionPermissions(collectionId);
-  const set = useSetCollectionPermission();
-  const del = useDeleteCollectionPermission();
-  const busy = set.isPending || del.isPending;
-  const onError = (fallback: string) => (err: unknown) =>
-    toast.error(apiErrorMessage(err, fallback));
-
-  if (!perms.data) return <PermissionsState query={perms} />;
-  const { inherited, overrides, roles } = perms.data;
-  const rows = collectionAccessRows(inherited, overrides);
-  const inheritedOf = new Map(rows.map((r) => [r.role_id, r.inherited]));
-  const vars = (roleId: number) => ({ collectionId, projectId: project.id, roleId });
-
-  return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-2">
-        <h3 className="font-medium text-sm">Inherited from project</h3>
-        {rows.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            No roles are bound to “{project.name}”: only its owner and admins have access.
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {rows.map((r) => (
-              <li key={r.role_id} className="flex items-center gap-2 py-1.5">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm">{r.role_name}</span>
-                  <span className="text-muted-foreground text-xs">
-                    from project “{project.name}”
-                    {r.override && ` · overridden here: ${accessLabel(r.override)}`}
-                  </span>
-                </span>
-                <span className={cn("text-sm", r.override && "text-muted-foreground line-through")}>
-                  {accessLabel(r.inherited)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <h3 className="font-medium text-sm">Overrides on this collection</h3>
-        <p className="text-muted-foreground text-xs">
-          An override replaces a role's project access inside this collection and its folders. It
-          can narrow it (e.g. Write → View) or widen it (e.g. Read → Write). Only roles bound to the
-          project can have one.
-        </p>
-        <AccessLegend />
-        {overrides.length > 0 && (
-          <ul className="divide-y">
-            {overrides.map((o) => {
-              const from = inheritedOf.get(o.role_id);
-              const cmp = from ? compareAccess(from, o.access) : 0;
-              const hint = from
-                ? `Project: ${accessLabel(from)}${cmp < 0 ? " · narrowed" : cmp > 0 ? " · widened" : ""}`
-                : undefined;
-              return (
-                <BindingRow
-                  key={o.role_id}
-                  binding={o}
-                  hint={hint}
-                  busy={busy}
-                  onAccess={(access) =>
-                    set.mutate(
-                      { ...vars(o.role_id), access },
-                      { onError: onError(`Could not change ${o.role_name}.`) },
-                    )
-                  }
-                  onRemove={() =>
-                    del.mutate(vars(o.role_id), {
-                      onSuccess: () => toast.success(`${o.role_name} inherits the project again`),
-                      onError: onError(`Could not remove the override of ${o.role_name}.`),
-                    })
-                  }
-                />
-              );
-            })}
-          </ul>
-        )}
-        <AddRoleForm
-          roles={unboundRoles(roles, overrides)}
-          label="Add override"
-          emptyText={
-            roles.length === 0
-              ? "Bind a role to the project first (project Settings → Permissions)."
-              : "Every project role has an override already."
-          }
-          busy={busy}
-          onAdd={(roleId, access, done) =>
-            set.mutate(
-              { ...vars(roleId), access },
-              { onSuccess: done, onError: onError("Could not add the override.") },
-            )
-          }
-        />
-      </section>
-    </div>
   );
 }

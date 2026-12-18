@@ -183,6 +183,15 @@ export function viewOnlyDocument(error: unknown): DocumentSummary | null {
   return null;
 }
 
+/**
+ * The server's message for a 422 content_blocked error (it names the matched
+ * text), or null for any other error.
+ */
+export function contentBlockedMessage(error: unknown): string | null {
+  if (!isApiError(error) || error.code !== "content_blocked") return null;
+  return error.message || "The note contains text that is not allowed here.";
+}
+
 /** The server's current document from a 409 version_conflict error, or null for any other error. */
 export function conflictCurrent(error: unknown): Document | null {
   if (!isApiError(error) || error.code !== "version_conflict") return null;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "./client";
-import { conflictCurrent } from "./documents";
+import { conflictCurrent, contentBlockedMessage } from "./documents";
 import { fetchProjectDocuments } from "./projects";
 
 afterEach(() => {
@@ -45,6 +45,22 @@ describe("conflictCurrent", () => {
   it("returns null for other errors", () => {
     expect(conflictCurrent(new ApiError(404, "not_found", "x"))).toBeNull();
     expect(conflictCurrent(new Error("x"))).toBeNull();
+  });
+});
+
+describe("contentBlockedMessage", () => {
+  it("returns the server's message for a 422 content_blocked", () => {
+    const err = new ApiError(422, "content_blocked", 'The note contains "secret".');
+    expect(contentBlockedMessage(err)).toBe('The note contains "secret".');
+  });
+
+  it("falls back when the message is empty", () => {
+    expect(contentBlockedMessage(new ApiError(422, "content_blocked", ""))).toMatch(/not allowed/);
+  });
+
+  it("returns null for other errors", () => {
+    expect(contentBlockedMessage(new ApiError(409, "version_conflict", "x"))).toBeNull();
+    expect(contentBlockedMessage(new Error("x"))).toBeNull();
   });
 });
 

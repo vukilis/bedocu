@@ -10,6 +10,7 @@ import { appendBlock, isInlineUpload } from "./links";
 import { type MentionSuggestion, mentionQueryAt } from "./mentions";
 import { ensureMonacoTheme, monaco } from "./monaco";
 import { EDGE_PX, type ScrollPos } from "./scroll-sync";
+import { type SelectionStats, selectionStats } from "./stats";
 
 type CodeEditor = monaco.editor.IStandaloneCodeEditor;
 
@@ -46,6 +47,8 @@ export interface MarkdownEditorProps {
   mentionSuggestions?: () => Promise<MentionSuggestion[]>;
   /** Custom emojis for the ":name" autocomplete; absent or empty: none. */
   emojis?: readonly EmojiItem[];
+  /** Word and character count of the selection (null when nothing is selected). */
+  onSelectionStats?: (stats: SelectionStats | null) => void;
 }
 
 /** A custom emoji as the ":name" autocomplete needs it. */
@@ -303,14 +306,22 @@ export default function MarkdownEditor({
   onSave,
   mentionSuggestions,
   emojis,
+  onSelectionStats,
 }: MarkdownEditorProps) {
   const edRef = useRef<CodeEditor | null>(null);
   const [theme, setTheme] = useState(dark ? "vs-dark" : "vs");
   // Latest callbacks for the listeners registered once on mount.
-  const cb = useRef({ uploadFile, onScrollSync, onSave, mentionSuggestions, emojis });
+  const cb = useRef({
+    uploadFile,
+    onScrollSync,
+    onSave,
+    mentionSuggestions,
+    emojis,
+    onSelectionStats,
+  });
   // Set while scrollTo moves the editor, so the scroll is not echoed back.
   const syncing = useRef(false);
-  cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions, emojis };
+  cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions, emojis, onSelectionStats };
   const completion = useRef<monaco.IDisposable[]>([]);
   const [editor, setEditor] = useState<CodeEditor | null>(null);
   const keys = useShortcuts();
@@ -404,6 +415,39 @@ export default function MarkdownEditor({
         }
       }),
     ];
+    // Selection count: once per frame, and only while someone listens.
+    let frame = 0;
+    let hadSelection = false;
+    const countSelection = () => {
+      frame = 0;
+      const report = cb.current.onSelectionStats;
+      const model = ed.getModel();
+      if (!report || !model) return;
+      const texts: string[] = [];
+      for (const sel of ed.getSelections() ?? []) {
+        if (!sel.isEmpty()) {
+          texts.push(model.getValueInRange(sel, monaco.editor.EndOfLinePreference.LF));
+        }
+      }
+      if (texts.length === 0) {
+        if (hadSelection) report(null);
+        hadSelection = false;
+        return;
+      }
+      hadSelection = true;
+      report(selectionStats(texts));
+    };
+    completion.current.push(
+      ed.onDidChangeCursorSelection(() => {
+        if (cb.current.onSelectionStats && !frame) frame = requestAnimationFrame(countSelection);
+      }),
+      {
+        dispose: () => {
+          cancelAnimationFrame(frame);
+          if (hadSelection) cb.current.onSelectionStats?.(null);
+        },
+      },
+    );
     setEditor(ed);
     ed.onDidScrollChange((e) => {
       const sync = cb.current.onScrollSync;

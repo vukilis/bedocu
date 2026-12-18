@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/oauth2"
 )
@@ -37,6 +38,10 @@ type Claims struct {
 	Name          string
 	// Username is the provider's login name ("" when it has none).
 	Username string
+	// Groups are the user's groups from Fields.Groups; GroupsPresent is
+	// false when that field is off or missing from userinfo (no sync).
+	Groups        []string
+	GroupsPresent bool
 }
 
 // NewVerifier returns a fresh PKCE code verifier.
@@ -49,6 +54,7 @@ type Fields struct {
 	Email         string
 	DisplayName   string
 	EmailVerified string // "" = TrustEmail decides
+	Groups        string // "" = no group sync
 }
 
 // OAuth2Config describes one OAuth 2.0 provider.
@@ -150,7 +156,50 @@ func (p *OAuth2Provider) Exchange(ctx context.Context, code, verifier string) (C
 	if c.Name == "" {
 		c.Name = c.Username
 	}
+	if f.Groups != "" {
+		if v, ok := info[f.Groups]; ok && v != nil {
+			c.Groups, c.GroupsPresent = ParseGroups(v)
+		}
+	}
 	return c, nil
+}
+
+// MaxGroups bounds how many groups a claim may carry (longer lists are cut).
+const MaxGroups = 1000
+
+// ParseGroups reads a groups claim: a JSON array of strings (other items
+// skipped) or a string separated by commas or whitespace. Names are trimmed;
+// empty ones and repeats (case-insensitive) dropped. ok is false for any
+// other JSON type (the claim counts as missing).
+func ParseGroups(v any) (groups []string, ok bool) {
+	var raw []string
+	switch t := v.(type) {
+	case []any:
+		for _, it := range t {
+			if s, isStr := it.(string); isStr {
+				raw = append(raw, s)
+			}
+		}
+	case string:
+		raw = strings.FieldsFunc(t, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	default:
+		return nil, false
+	}
+	seen := make(map[string]bool, len(raw))
+	groups = make([]string, 0, len(raw))
+	for _, g := range raw {
+		g = strings.TrimSpace(g)
+		k := strings.ToLower(g)
+		if g == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		groups = append(groups, g)
+		if len(groups) == MaxGroups {
+			break
+		}
+	}
+	return groups, true
 }
 
 // githubEmail is the primary verified address from GitHub's emails

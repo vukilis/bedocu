@@ -18,7 +18,10 @@ export function TopNav({ user }: { user: User }) {
   const label = isDesktop ? (open ? "Hide sidebar" : "Show sidebar") : "Open navigation";
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-3">
+    <header
+      data-topnav
+      className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-3"
+    >
       <Button
         variant="ghost"
         size="icon-sm"

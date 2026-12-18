@@ -61,8 +61,10 @@ const (
 	maxClientIDLen = 512
 	maxScopesLen   = 512
 	maxFieldLen    = 128
-	maxURLLen      = 2048
-	maxSecretLen   = 4096
+	// maxAdminGroupLen fits the MariaDB column (VARCHAR(255)).
+	maxAdminGroupLen = 255
+	maxURLLen        = 2048
+	maxSecretLen     = 4096
 )
 
 var (
@@ -116,9 +118,14 @@ type Settings struct {
 	FieldEmail         string
 	FieldDisplayName   string
 	FieldEmailVerified string
-	TrustEmail         bool
-	Enabled            bool
-	Position           int64
+	// FieldGroups is the userinfo key with the user's groups ("" = no
+	// group sync); AdminGroup the claimed group whose members get the admin
+	// role ("" = off).
+	FieldGroups string
+	AdminGroup  string
+	TrustEmail  bool
+	Enabled     bool
+	Position    int64
 }
 
 // Patch changes a provider; nil = keep (create: the default). A nil or
@@ -137,6 +144,8 @@ type Patch struct {
 	FieldEmail         *string
 	FieldDisplayName   *string
 	FieldEmailVerified *string
+	FieldGroups        *string
+	AdminGroup         *string
 	TrustEmail         *bool
 	Enabled            *bool
 	Position           *int64
@@ -292,6 +301,7 @@ func (s *Service) build(ctx context.Context, r gen.AuthProvider) entry {
 			AuthURL: r.AuthUrl, TokenURL: r.TokenUrl, UserinfoURL: r.UserinfoUrl, Scopes: r.Scopes,
 			FieldSubject: r.FieldSubject, FieldUsername: r.FieldUsername, FieldEmail: r.FieldEmail,
 			FieldDisplayName: r.FieldDisplayName, FieldEmailVerified: r.FieldEmailVerified,
+			FieldGroups: r.FieldGroups, AdminGroup: r.AdminGroup,
 			TrustEmail: r.TrustEmail, Enabled: r.Enabled, Position: r.Position,
 		},
 	}
@@ -329,6 +339,7 @@ func (s *Service) build(ctx context.Context, r gen.AuthProvider) entry {
 		Fields: sso.Fields{
 			Subject: p.FieldSubject, Username: p.FieldUsername, Email: p.FieldEmail,
 			DisplayName: p.FieldDisplayName, EmailVerified: p.FieldEmailVerified,
+			Groups: p.FieldGroups,
 		},
 		TrustEmail: p.TrustEmail, GitHubEmails: p.Template == TemplateGitHub,
 		GoogleParams:    p.Template == TemplateGoogle,
@@ -445,6 +456,8 @@ func apply(st *Settings, p Patch) {
 	set(&st.FieldEmail, p.FieldEmail)
 	set(&st.FieldDisplayName, p.FieldDisplayName)
 	set(&st.FieldEmailVerified, p.FieldEmailVerified)
+	set(&st.FieldGroups, p.FieldGroups)
+	set(&st.AdminGroup, p.AdminGroup)
 	if p.TrustEmail != nil {
 		st.TrustEmail = *p.TrustEmail
 	}
@@ -496,6 +509,7 @@ func normalizeURLs(st *Settings, urlsRequired bool) error {
 	}{
 		{"field_subject", &st.FieldSubject}, {"field_username", &st.FieldUsername}, {"field_email", &st.FieldEmail},
 		{"field_display_name", &st.FieldDisplayName}, {"field_email_verified", &st.FieldEmailVerified},
+		{"field_groups", &st.FieldGroups},
 	} {
 		*f.v = strings.TrimSpace(*f.v)
 		if len(*f.v) > maxFieldLen || strings.IndexFunc(*f.v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
@@ -504,6 +518,13 @@ func normalizeURLs(st *Settings, urlsRequired bool) error {
 	}
 	if st.FieldSubject == "" {
 		return invalid("field_subject", "field_subject is required")
+	}
+	st.AdminGroup = strings.TrimSpace(st.AdminGroup)
+	if len(st.AdminGroup) > maxAdminGroupLen || !utf8.ValidString(st.AdminGroup) || strings.IndexFunc(st.AdminGroup, unicode.IsControl) >= 0 {
+		return invalid("admin_group", "admin_group must be a group name of at most %d bytes", maxAdminGroupLen)
+	}
+	if st.AdminGroup != "" && st.FieldGroups == "" {
+		return invalid("admin_group", "admin_group needs field_groups")
 	}
 	if st.Position < 0 {
 		return invalid("position", "position must not be negative")
@@ -574,6 +595,7 @@ func (s *Service) Create(ctx context.Context, p Patch, createdBy int64) (Provide
 		AuthUrl: st.AuthURL, TokenUrl: st.TokenURL, UserinfoUrl: st.UserinfoURL, Scopes: st.Scopes,
 		FieldSubject: st.FieldSubject, FieldUsername: st.FieldUsername, FieldEmail: st.FieldEmail,
 		FieldDisplayName: st.FieldDisplayName, FieldEmailVerified: st.FieldEmailVerified,
+		FieldGroups: st.FieldGroups, AdminGroup: st.AdminGroup,
 		TrustEmail: st.TrustEmail, Enabled: st.Enabled, Position: st.Position, CreatedBy: by,
 		Now: s.cfg.Now().UnixMilli(),
 	})
@@ -628,6 +650,7 @@ func (s *Service) Update(ctx context.Context, id int64, p Patch) (Provider, []st
 		AuthUrl: st.AuthURL, TokenUrl: st.TokenURL, UserinfoUrl: st.UserinfoURL, Scopes: st.Scopes,
 		FieldSubject: st.FieldSubject, FieldUsername: st.FieldUsername, FieldEmail: st.FieldEmail,
 		FieldDisplayName: st.FieldDisplayName, FieldEmailVerified: st.FieldEmailVerified,
+		FieldGroups: st.FieldGroups, AdminGroup: st.AdminGroup,
 		TrustEmail: st.TrustEmail, Enabled: st.Enabled, Position: st.Position,
 		Now: s.cfg.Now().UnixMilli(), ID: id,
 	})
@@ -664,6 +687,8 @@ func diff(a, b Settings) []string {
 	add("field_email", a.FieldEmail != b.FieldEmail)
 	add("field_display_name", a.FieldDisplayName != b.FieldDisplayName)
 	add("field_email_verified", a.FieldEmailVerified != b.FieldEmailVerified)
+	add("field_groups", a.FieldGroups != b.FieldGroups)
+	add("admin_group", a.AdminGroup != b.AdminGroup)
 	add("trust_email", a.TrustEmail != b.TrustEmail)
 	add("enabled", a.Enabled != b.Enabled)
 	add("position", a.Position != b.Position)

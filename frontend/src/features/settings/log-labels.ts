@@ -13,6 +13,8 @@ const LABELS: Record<string, string> = {
   "auth/admin_bootstrap": "First admin created",
   "auth/reset_admin": "Admin reset from the command line",
   "auth/reset_admin_create": "Admin created from the command line",
+  "auth/signup_blocked": "Sign-up blocked by the blacklist",
+  "auth/sso_group_sync": "Groups synced from an SSO provider",
   "document/create": "Created a document",
   "document/update": "Saved a document",
   "document/archive": "Archived a document",
@@ -26,6 +28,8 @@ const LABELS: Record<string, string> = {
   "document/share_create": "Created a public link",
   "document/share_revoke": "Revoked a public link",
   "document/share_expire": "A public link expired",
+  "document/content_blocked": "Save refused: blacklisted content",
+  "document/content_flagged": "Saved flagged content",
   "document/template_create": "Created a template",
   "document/template_update": "Saved a template",
   "document/template_delete": "Deleted a template",
@@ -38,8 +42,8 @@ const LABELS: Record<string, string> = {
   "project/collection_rename": "Renamed a collection",
   "project/collection_move": "Moved a collection to another project",
   "project/collection_delete": "Deleted a collection",
-  "project/permission_set": "Changed a role's access",
-  "project/permission_delete": "Removed a role's access",
+  "project/permission_set": "Changed access",
+  "project/permission_delete": "Removed access",
   "project/appearance_update": "Changed an icon or color",
   "settings/profile_update": "Updated the profile",
   "settings/username_change": "Changed the username",
@@ -67,12 +71,21 @@ const LABELS: Record<string, string> = {
   "admin/role_create": "Created a role",
   "admin/role_update": "Renamed a role",
   "admin/role_delete": "Deleted a role",
+  "admin/group_create": "Created a group",
+  "admin/group_rename": "Renamed a group",
+  "admin/group_delete": "Deleted a group",
+  "admin/group_member_add": "Added a user to a group",
+  "admin/group_member_remove": "Removed a user from a group",
   "admin/binding_set": "Granted a role access to a project",
   "admin/binding_delete": "Removed a role's access to a project",
   "admin/project_transfer": "Transferred a project",
   "admin/share_revoke": "Revoked a public link",
   "admin/emoji_create": "Added a custom emoji",
   "admin/emoji_delete": "Deleted a custom emoji",
+  "admin/blacklist_rule_create": "Added a blacklist rule",
+  "admin/blacklist_rule_update": "Changed a blacklist rule",
+  "admin/blacklist_rule_delete": "Deleted a blacklist rule",
+  "admin/blacklist_flag_resolve": "Resolved a flagged note",
   "admin/migrate_db": "Database copied from SQLite (command line)",
 };
 
@@ -124,8 +137,16 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     e.category === "project" &&
     (e.action === "permission_set" || e.action === "permission_delete")
   ) {
-    // "editors" · view → write · in "Project / Collection".
-    if (str(m.role)) parts.push(`“${str(m.role)}”`);
+    // role “editors” · view → write · in "Project / Collection". Entries
+    // before v5.1.0 have no subject: they are roles.
+    const subject = str(m.subject) ?? "role";
+    const name =
+      subject === "user"
+        ? (str(m.username) ?? str(m.user) ?? str(m.name))
+        : subject === "group"
+          ? (str(m.group) ?? str(m.group_name) ?? str(m.name))
+          : (str(m.role) ?? str(m.name));
+    if (name) parts.push(subject === "user" ? `user @${name}` : `${subject} “${name}”`);
     const from = str(m.old_access);
     const to = str(m.access);
     if (from && to) parts.push(`${from} → ${to}`);

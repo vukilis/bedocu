@@ -367,6 +367,7 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
 			Meta: meta,
 		})
+		logContentFlags(d, r, doc)
 		writeDocument(w, http.StatusCreated, doc, true)
 	}
 }
@@ -507,6 +508,7 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 // so they are logged only when they rename, retype or move the document;
 // explicit saves are always logged.
 func logDocumentUpdate(d Deps, r *http.Request, before gen.GetDocumentRow, doc notes.Document, autosave bool) {
+	logContentFlags(d, r, doc)
 	renamed := before.Title != doc.Title
 	retyped := before.Type != doc.Type
 	moved := before.ProjectID != doc.ProjectID || !sameCollection(before.CollectionID, doc.CollectionID) || before.Folder != doc.Folder

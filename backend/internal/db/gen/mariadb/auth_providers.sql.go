@@ -13,13 +13,14 @@ const createAuthProviderExec = `-- name: CreateAuthProviderExec :execlastid
 INSERT INTO auth_providers (
     name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes,
     field_subject, field_username, field_email, field_display_name, field_email_verified,
-    trust_email, enabled, position, created_by, env_key, created_at, updated_at
+    trust_email, enabled, position, created_by, env_key, field_groups, admin_group, created_at, updated_at
 ) VALUES (
     ?, ?, ?, ?,
     ?, ?, ?, ?,
     ?, ?, ?,
     ?, ?,
-    ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?,
+    ?, ?, ?, ?
 )
 `
 
@@ -42,6 +43,8 @@ type CreateAuthProviderExecParams struct {
 	Position           int64   `json:"position"`
 	CreatedBy          *int64  `json:"created_by"`
 	EnvKey             *string `json:"env_key"`
+	FieldGroups        string  `json:"field_groups"`
+	AdminGroup         string  `json:"admin_group"`
 	Now                int64   `json:"now"`
 }
 
@@ -67,6 +70,8 @@ func (q *Queries) CreateAuthProviderExec(ctx context.Context, arg CreateAuthProv
 		arg.Position,
 		arg.CreatedBy,
 		arg.EnvKey,
+		arg.FieldGroups,
+		arg.AdminGroup,
 		arg.Now,
 		arg.Now,
 	)
@@ -102,7 +107,7 @@ func (q *Queries) DeleteUserIdentitiesByProvider(ctx context.Context, provider s
 }
 
 const getAuthProvider = `-- name: GetAuthProvider :one
-SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key FROM auth_providers WHERE id = ?
+SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key, field_groups, admin_group FROM auth_providers WHERE id = ?
 `
 
 func (q *Queries) GetAuthProvider(ctx context.Context, id int64) (AuthProvider, error) {
@@ -130,13 +135,15 @@ func (q *Queries) GetAuthProvider(ctx context.Context, id int64) (AuthProvider, 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EnvKey,
+		&i.FieldGroups,
+		&i.AdminGroup,
 	)
 	return i, err
 }
 
 const listAuthProviders = `-- name: ListAuthProviders :many
 
-SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key FROM auth_providers ORDER BY position, id
+SELECT id, name, template, client_id, client_secret, auth_url, token_url, userinfo_url, scopes, field_subject, field_username, field_email, field_display_name, field_email_verified, trust_email, enabled, position, created_by, created_at, updated_at, env_key, field_groups, admin_group FROM auth_providers ORDER BY position, id
 `
 
 // SSO providers added in the GUI (v5.0.0, migration auth_providers).
@@ -173,6 +180,8 @@ func (q *Queries) ListAuthProviders(ctx context.Context) ([]AuthProvider, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.EnvKey,
+			&i.FieldGroups,
+			&i.AdminGroup,
 		); err != nil {
 			return nil, err
 		}
@@ -195,6 +204,7 @@ UPDATE auth_providers SET
     field_username = ?, field_email = ?,
     field_display_name = ?, field_email_verified = ?,
     trust_email = ?, enabled = ?, position = ?,
+    field_groups = ?, admin_group = ?,
     updated_at = ?
 WHERE id = ?
 `
@@ -216,6 +226,8 @@ type UpdateAuthProviderParams struct {
 	TrustEmail         bool   `json:"trust_email"`
 	Enabled            bool   `json:"enabled"`
 	Position           int64  `json:"position"`
+	FieldGroups        string `json:"field_groups"`
+	AdminGroup         string `json:"admin_group"`
 	Now                int64  `json:"now"`
 	ID                 int64  `json:"id"`
 }
@@ -238,6 +250,8 @@ func (q *Queries) UpdateAuthProvider(ctx context.Context, arg UpdateAuthProvider
 		arg.TrustEmail,
 		arg.Enabled,
 		arg.Position,
+		arg.FieldGroups,
+		arg.AdminGroup,
 		arg.Now,
 		arg.ID,
 	)

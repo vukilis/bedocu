@@ -27,6 +27,10 @@ func (a mariadbQuerier) AddUserRole(ctx context.Context, arg gen.AddUserRolePara
 	return a.q.AddUserRole(ctx, mariadb.AddUserRoleParams(arg))
 }
 
+func (a mariadbQuerier) AddUserRoleFromSource(ctx context.Context, arg gen.AddUserRoleFromSourceParams) error {
+	return a.q.AddUserRoleFromSource(ctx, mariadb.AddUserRoleFromSourceParams(arg))
+}
+
 func (a mariadbQuerier) AdminStatsCounts(ctx context.Context, now int64) (gen.AdminStatsCountsRow, error) {
 	r, err := a.q.AdminStatsCounts(ctx, now)
 	return gen.AdminStatsCountsRow(r), err
@@ -46,6 +50,10 @@ func (a mariadbQuerier) AdminStatsFolders(ctx context.Context) ([]gen.AdminStats
 
 func (a mariadbQuerier) ArchiveDocument(ctx context.Context, arg gen.ArchiveDocumentParams) (int64, error) {
 	return a.q.ArchiveDocument(ctx, mariadb.ArchiveDocumentParams(arg))
+}
+
+func (a mariadbQuerier) BlacklistFlagExists(ctx context.Context, id int64) (bool, error) {
+	return a.q.BlacklistFlagExists(ctx, id)
 }
 
 func (a mariadbQuerier) CollectionNameTaken(ctx context.Context, arg gen.CollectionNameTakenParams) (bool, error) {
@@ -104,6 +112,10 @@ func (a mariadbQuerier) CountProjectTemplates(ctx context.Context, projectID *in
 	return a.q.CountProjectTemplates(ctx, projectID)
 }
 
+func (a mariadbQuerier) CountTOTPRecoveryCodesLeft(ctx context.Context, userID int64) (int64, error) {
+	return a.q.CountTOTPRecoveryCodesLeft(ctx, userID)
+}
+
 func (a mariadbQuerier) CountUnreadNotifications(ctx context.Context, arg gen.CountUnreadNotificationsParams) (gen.CountUnreadNotificationsRow, error) {
 	r, err := a.q.CountUnreadNotifications(ctx, mariadb.CountUnreadNotificationsParams(arg))
 	return gen.CountUnreadNotificationsRow(r), err
@@ -119,6 +131,14 @@ func (a mariadbQuerier) CountUsers(ctx context.Context) (int64, error) {
 
 func (a mariadbQuerier) CreateAuthToken(ctx context.Context, arg gen.CreateAuthTokenParams) error {
 	return a.q.CreateAuthToken(ctx, mariadb.CreateAuthTokenParams(arg))
+}
+
+func (a mariadbQuerier) CreateBlacklistFlag(ctx context.Context, arg gen.CreateBlacklistFlagParams) (int64, error) {
+	return a.q.CreateBlacklistFlag(ctx, mariadb.CreateBlacklistFlagParams(arg))
+}
+
+func (a mariadbQuerier) CreateBlacklistRule(ctx context.Context, arg gen.CreateBlacklistRuleParams) (int64, error) {
+	return a.q.CreateBlacklistRule(ctx, mariadb.CreateBlacklistRuleParams(arg))
 }
 
 func (a mariadbQuerier) CreateChangeNotifications(ctx context.Context, arg gen.CreateChangeNotificationsParams) error {
@@ -137,6 +157,14 @@ func (a mariadbQuerier) CreateEmailSignup(ctx context.Context, arg gen.CreateEma
 	return a.q.CreateEmailSignup(ctx, mariadb.CreateEmailSignupParams(arg))
 }
 
+func (a mariadbQuerier) CreateFlagNotifications(ctx context.Context, arg gen.CreateFlagNotificationsParams) error {
+	return a.q.CreateFlagNotifications(ctx, mariadb.CreateFlagNotificationsParams(arg))
+}
+
+func (a mariadbQuerier) CreateGroup(ctx context.Context, arg gen.CreateGroupParams) error {
+	return a.q.CreateGroup(ctx, mariadb.CreateGroupParams(arg))
+}
+
 func (a mariadbQuerier) CreateMentionNotification(ctx context.Context, arg gen.CreateMentionNotificationParams) (int64, error) {
 	return a.q.CreateMentionNotification(ctx, mariadb.CreateMentionNotificationParams(arg))
 }
@@ -149,12 +177,20 @@ func (a mariadbQuerier) CreateSession(ctx context.Context, arg gen.CreateSession
 	return a.q.CreateSession(ctx, mariadb.CreateSessionParams(arg))
 }
 
+func (a mariadbQuerier) CreateTOTPRecoveryCode(ctx context.Context, arg gen.CreateTOTPRecoveryCodeParams) error {
+	return a.q.CreateTOTPRecoveryCode(ctx, mariadb.CreateTOTPRecoveryCodeParams(arg))
+}
+
 func (a mariadbQuerier) CreateTemplate(ctx context.Context, arg gen.CreateTemplateParams) (int64, error) {
 	return a.q.CreateTemplate(ctx, mariadb.CreateTemplateParams(arg))
 }
 
 func (a mariadbQuerier) CreateUserIdentity(ctx context.Context, arg gen.CreateUserIdentityParams) error {
 	return a.q.CreateUserIdentity(ctx, mariadb.CreateUserIdentityParams(arg))
+}
+
+func (a mariadbQuerier) CreateUserTOTP(ctx context.Context, arg gen.CreateUserTOTPParams) error {
+	return a.q.CreateUserTOTP(ctx, mariadb.CreateUserTOTPParams(arg))
 }
 
 func (a mariadbQuerier) CurrentDocumentPath(ctx context.Context, path string) (string, error) {
@@ -177,8 +213,20 @@ func (a mariadbQuerier) DeleteAuthProvider(ctx context.Context, id int64) (int64
 	return a.q.DeleteAuthProvider(ctx, id)
 }
 
+func (a mariadbQuerier) DeleteBlacklistRule(ctx context.Context, id int64) (int64, error) {
+	return a.q.DeleteBlacklistRule(ctx, id)
+}
+
 func (a mariadbQuerier) DeleteCollection(ctx context.Context, id int64) error {
 	return a.q.DeleteCollection(ctx, id)
+}
+
+func (a mariadbQuerier) DeleteCollectionACL(ctx context.Context, collectionID int64) error {
+	return a.q.DeleteCollectionACL(ctx, collectionID)
+}
+
+func (a mariadbQuerier) DeleteCollectionGroupACL(ctx context.Context, arg gen.DeleteCollectionGroupACLParams) (int64, error) {
+	return a.q.DeleteCollectionGroupACL(ctx, mariadb.DeleteCollectionGroupACLParams(arg))
 }
 
 func (a mariadbQuerier) DeleteCollectionPermission(ctx context.Context, arg gen.DeleteCollectionPermissionParams) (int64, error) {
@@ -187,6 +235,10 @@ func (a mariadbQuerier) DeleteCollectionPermission(ctx context.Context, arg gen.
 
 func (a mariadbQuerier) DeleteCollectionPermissions(ctx context.Context, collectionID int64) error {
 	return a.q.DeleteCollectionPermissions(ctx, collectionID)
+}
+
+func (a mariadbQuerier) DeleteCollectionUserACL(ctx context.Context, arg gen.DeleteCollectionUserACLParams) (int64, error) {
+	return a.q.DeleteCollectionUserACL(ctx, mariadb.DeleteCollectionUserACLParams(arg))
 }
 
 func (a mariadbQuerier) DeleteCustomEmoji(ctx context.Context, id int64) error {
@@ -213,6 +265,18 @@ func (a mariadbQuerier) DeleteExpiredSessions(ctx context.Context, arg gen.Delet
 	return a.q.DeleteExpiredSessions(ctx, mariadb.DeleteExpiredSessionsParams(arg))
 }
 
+func (a mariadbQuerier) DeleteGroup(ctx context.Context, id int64) (int64, error) {
+	return a.q.DeleteGroup(ctx, id)
+}
+
+func (a mariadbQuerier) DeleteGroupCollectionACLInProject(ctx context.Context, arg gen.DeleteGroupCollectionACLInProjectParams) error {
+	return a.q.DeleteGroupCollectionACLInProject(ctx, mariadb.DeleteGroupCollectionACLInProjectParams(arg))
+}
+
+func (a mariadbQuerier) DeleteGroupMember(ctx context.Context, arg gen.DeleteGroupMemberParams) (int64, error) {
+	return a.q.DeleteGroupMember(ctx, mariadb.DeleteGroupMemberParams(arg))
+}
+
 func (a mariadbQuerier) DeleteLinksInRange(ctx context.Context, arg gen.DeleteLinksInRangeParams) error {
 	return a.q.DeleteLinksInRange(ctx, mariadb.DeleteLinksInRangeParams(arg))
 }
@@ -237,8 +301,16 @@ func (a mariadbQuerier) DeleteProject(ctx context.Context, id int64) error {
 	return a.q.DeleteProject(ctx, id)
 }
 
+func (a mariadbQuerier) DeleteProjectGroupACL(ctx context.Context, arg gen.DeleteProjectGroupACLParams) (int64, error) {
+	return a.q.DeleteProjectGroupACL(ctx, mariadb.DeleteProjectGroupACLParams(arg))
+}
+
 func (a mariadbQuerier) DeleteProjectPermission(ctx context.Context, arg gen.DeleteProjectPermissionParams) (int64, error) {
 	return a.q.DeleteProjectPermission(ctx, mariadb.DeleteProjectPermissionParams(arg))
+}
+
+func (a mariadbQuerier) DeleteProjectUserACL(ctx context.Context, arg gen.DeleteProjectUserACLParams) (int64, error) {
+	return a.q.DeleteProjectUserACL(ctx, mariadb.DeleteProjectUserACLParams(arg))
 }
 
 func (a mariadbQuerier) DeleteRole(ctx context.Context, id int64) (int64, error) {
@@ -257,6 +329,10 @@ func (a mariadbQuerier) DeleteStaleChangeNotifications(ctx context.Context, docu
 	return a.q.DeleteStaleChangeNotifications(ctx, documentID)
 }
 
+func (a mariadbQuerier) DeleteTOTPRecoveryCodes(ctx context.Context, userID int64) error {
+	return a.q.DeleteTOTPRecoveryCodes(ctx, userID)
+}
+
 func (a mariadbQuerier) DeleteTemplate(ctx context.Context, id int64) error {
 	return a.q.DeleteTemplate(ctx, id)
 }
@@ -269,12 +345,20 @@ func (a mariadbQuerier) DeleteUser(ctx context.Context, id int64) (int64, error)
 	return a.q.DeleteUser(ctx, id)
 }
 
+func (a mariadbQuerier) DeleteUserCollectionACLInProject(ctx context.Context, arg gen.DeleteUserCollectionACLInProjectParams) error {
+	return a.q.DeleteUserCollectionACLInProject(ctx, mariadb.DeleteUserCollectionACLInProjectParams(arg))
+}
+
 func (a mariadbQuerier) DeleteUserIdentitiesByProvider(ctx context.Context, provider string) (int64, error) {
 	return a.q.DeleteUserIdentitiesByProvider(ctx, provider)
 }
 
 func (a mariadbQuerier) DeleteUserIdentity(ctx context.Context, arg gen.DeleteUserIdentityParams) (int64, error) {
 	return a.q.DeleteUserIdentity(ctx, mariadb.DeleteUserIdentityParams(arg))
+}
+
+func (a mariadbQuerier) DeleteUserRoleFromSource(ctx context.Context, arg gen.DeleteUserRoleFromSourceParams) (int64, error) {
+	return a.q.DeleteUserRoleFromSource(ctx, mariadb.DeleteUserRoleFromSourceParams(arg))
 }
 
 func (a mariadbQuerier) DeleteUserRoles(ctx context.Context, userID int64) error {
@@ -291,6 +375,10 @@ func (a mariadbQuerier) DeleteUserSessions(ctx context.Context, userID int64) (i
 
 func (a mariadbQuerier) DeleteUserSessionsExcept(ctx context.Context, arg gen.DeleteUserSessionsExceptParams) (int64, error) {
 	return a.q.DeleteUserSessionsExcept(ctx, mariadb.DeleteUserSessionsExceptParams(arg))
+}
+
+func (a mariadbQuerier) DeleteUserTOTP(ctx context.Context, userID int64) (int64, error) {
+	return a.q.DeleteUserTOTP(ctx, userID)
 }
 
 func (a mariadbQuerier) DisableUser(ctx context.Context, arg gen.DisableUserParams) (int64, error) {
@@ -316,6 +404,10 @@ func (a mariadbQuerier) EmailTakenByOther(ctx context.Context, arg gen.EmailTake
 
 func (a mariadbQuerier) EnableUser(ctx context.Context, arg gen.EnableUserParams) error {
 	return a.q.EnableUser(ctx, mariadb.EnableUserParams(arg))
+}
+
+func (a mariadbQuerier) EnableUserTOTP(ctx context.Context, arg gen.EnableUserTOTPParams) (int64, error) {
+	return a.q.EnableUserTOTP(ctx, mariadb.EnableUserTOTPParams(arg))
 }
 
 func (a mariadbQuerier) EvictOldSessions(ctx context.Context, arg gen.EvictOldSessionsParams) (int64, error) {
@@ -355,6 +447,11 @@ func (a mariadbQuerier) GetAuthTokenByHash(ctx context.Context, arg gen.GetAuthT
 	return gen.AuthToken(r), err
 }
 
+func (a mariadbQuerier) GetBlacklistRule(ctx context.Context, id int64) (gen.BlacklistRule, error) {
+	r, err := a.q.GetBlacklistRule(ctx, id)
+	return gen.BlacklistRule(r), err
+}
+
 func (a mariadbQuerier) GetCollection(ctx context.Context, id int64) (gen.Collection, error) {
 	r, err := a.q.GetCollection(ctx, id)
 	return gen.Collection(r), err
@@ -370,9 +467,19 @@ func (a mariadbQuerier) GetCollectionBySlug(ctx context.Context, arg gen.GetColl
 	return gen.Collection(r), err
 }
 
+func (a mariadbQuerier) GetCollectionGroupACL(ctx context.Context, arg gen.GetCollectionGroupACLParams) (gen.GetCollectionGroupACLRow, error) {
+	r, err := a.q.GetCollectionGroupACL(ctx, mariadb.GetCollectionGroupACLParams(arg))
+	return gen.GetCollectionGroupACLRow(r), err
+}
+
 func (a mariadbQuerier) GetCollectionPermission(ctx context.Context, arg gen.GetCollectionPermissionParams) (gen.CollectionPermission, error) {
 	r, err := a.q.GetCollectionPermission(ctx, mariadb.GetCollectionPermissionParams(arg))
 	return gen.CollectionPermission(r), err
+}
+
+func (a mariadbQuerier) GetCollectionUserACL(ctx context.Context, arg gen.GetCollectionUserACLParams) (gen.GetCollectionUserACLRow, error) {
+	r, err := a.q.GetCollectionUserACL(ctx, mariadb.GetCollectionUserACLParams(arg))
+	return gen.GetCollectionUserACLRow(r), err
 }
 
 func (a mariadbQuerier) GetCustomEmoji(ctx context.Context, id int64) (gen.CustomEmoji, error) {
@@ -398,6 +505,20 @@ func (a mariadbQuerier) GetDocumentShare(ctx context.Context, id int64) (gen.Doc
 func (a mariadbQuerier) GetDocumentVersion(ctx context.Context, arg gen.GetDocumentVersionParams) (gen.GetDocumentVersionRow, error) {
 	r, err := a.q.GetDocumentVersion(ctx, mariadb.GetDocumentVersionParams(arg))
 	return gen.GetDocumentVersionRow(r), err
+}
+
+func (a mariadbQuerier) GetGroup(ctx context.Context, id int64) (gen.Group, error) {
+	r, err := a.q.GetGroup(ctx, id)
+	return gen.Group(r), err
+}
+
+func (a mariadbQuerier) GetGroupByName(ctx context.Context, name string) (gen.Group, error) {
+	r, err := a.q.GetGroupByName(ctx, name)
+	return gen.Group(r), err
+}
+
+func (a mariadbQuerier) GetGroupMember(ctx context.Context, arg gen.GetGroupMemberParams) (string, error) {
+	return a.q.GetGroupMember(ctx, mariadb.GetGroupMemberParams(arg))
 }
 
 func (a mariadbQuerier) GetLiveAuthToken(ctx context.Context, arg gen.GetLiveAuthTokenParams) (gen.AuthToken, error) {
@@ -430,9 +551,19 @@ func (a mariadbQuerier) GetProject(ctx context.Context, id int64) (gen.Project, 
 	return gen.Project(r), err
 }
 
+func (a mariadbQuerier) GetProjectGroupACL(ctx context.Context, arg gen.GetProjectGroupACLParams) (gen.GetProjectGroupACLRow, error) {
+	r, err := a.q.GetProjectGroupACL(ctx, mariadb.GetProjectGroupACLParams(arg))
+	return gen.GetProjectGroupACLRow(r), err
+}
+
 func (a mariadbQuerier) GetProjectPermission(ctx context.Context, arg gen.GetProjectPermissionParams) (gen.ProjectPermission, error) {
 	r, err := a.q.GetProjectPermission(ctx, mariadb.GetProjectPermissionParams(arg))
 	return gen.ProjectPermission(r), err
+}
+
+func (a mariadbQuerier) GetProjectUserACL(ctx context.Context, arg gen.GetProjectUserACLParams) (gen.GetProjectUserACLRow, error) {
+	r, err := a.q.GetProjectUserACL(ctx, mariadb.GetProjectUserACLParams(arg))
+	return gen.GetProjectUserACLRow(r), err
 }
 
 func (a mariadbQuerier) GetRole(ctx context.Context, id int64) (gen.Role, error) {
@@ -478,6 +609,19 @@ func (a mariadbQuerier) GetUserIdentityBySubject(ctx context.Context, arg gen.Ge
 func (a mariadbQuerier) GetUserPreferences(ctx context.Context, userID int64) (gen.UserPreference, error) {
 	r, err := a.q.GetUserPreferences(ctx, userID)
 	return gen.UserPreference(r), err
+}
+
+func (a mariadbQuerier) GetUserRoleSource(ctx context.Context, arg gen.GetUserRoleSourceParams) (string, error) {
+	return a.q.GetUserRoleSource(ctx, mariadb.GetUserRoleSourceParams(arg))
+}
+
+func (a mariadbQuerier) GetUserTOTP(ctx context.Context, userID int64) (gen.UserTotp, error) {
+	r, err := a.q.GetUserTOTP(ctx, userID)
+	return gen.UserTotp(r), err
+}
+
+func (a mariadbQuerier) GroupNameTaken(ctx context.Context, arg gen.GroupNameTakenParams) (bool, error) {
+	return a.q.GroupNameTaken(ctx, mariadb.GroupNameTakenParams(arg))
 }
 
 func (a mariadbQuerier) InsertAuditLog(ctx context.Context, arg gen.InsertAuditLogParams) error {
@@ -601,6 +745,30 @@ func (a mariadbQuerier) ListBindableRoles(ctx context.Context) ([]gen.ListBindab
 	return out, err
 }
 
+func (a mariadbQuerier) ListBlacklistFlags(ctx context.Context, arg gen.ListBlacklistFlagsParams) ([]gen.ListBlacklistFlagsRow, error) {
+	r, err := a.q.ListBlacklistFlags(ctx, mariadb.ListBlacklistFlagsParams(arg))
+	var out []gen.ListBlacklistFlagsRow
+	if r != nil {
+		out = make([]gen.ListBlacklistFlagsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListBlacklistFlagsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListBlacklistRules(ctx context.Context) ([]gen.ListBlacklistRulesRow, error) {
+	r, err := a.q.ListBlacklistRules(ctx)
+	var out []gen.ListBlacklistRulesRow
+	if r != nil {
+		out = make([]gen.ListBlacklistRulesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListBlacklistRulesRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListCollectionAccess(ctx context.Context, arg gen.ListCollectionAccessParams) ([]gen.ListCollectionAccessRow, error) {
 	r, err := a.q.ListCollectionAccess(ctx, mariadb.ListCollectionAccessParams(arg))
 	var out []gen.ListCollectionAccessRow
@@ -625,6 +793,18 @@ func (a mariadbQuerier) ListCollectionDocuments(ctx context.Context, collectionI
 	return out, err
 }
 
+func (a mariadbQuerier) ListCollectionGroupACL(ctx context.Context, collectionID int64) ([]gen.ListCollectionGroupACLRow, error) {
+	r, err := a.q.ListCollectionGroupACL(ctx, collectionID)
+	var out []gen.ListCollectionGroupACLRow
+	if r != nil {
+		out = make([]gen.ListCollectionGroupACLRow, len(r))
+		for i := range r {
+			out[i] = gen.ListCollectionGroupACLRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListCollectionOverrides(ctx context.Context, collectionID int64) ([]gen.ListCollectionOverridesRow, error) {
 	r, err := a.q.ListCollectionOverrides(ctx, collectionID)
 	var out []gen.ListCollectionOverridesRow
@@ -632,6 +812,18 @@ func (a mariadbQuerier) ListCollectionOverrides(ctx context.Context, collectionI
 		out = make([]gen.ListCollectionOverridesRow, len(r))
 		for i := range r {
 			out[i] = gen.ListCollectionOverridesRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListCollectionUserACL(ctx context.Context, collectionID int64) ([]gen.ListCollectionUserACLRow, error) {
+	r, err := a.q.ListCollectionUserACL(ctx, collectionID)
+	var out []gen.ListCollectionUserACLRow
+	if r != nil {
+		out = make([]gen.ListCollectionUserACLRow, len(r))
+		for i := range r {
+			out[i] = gen.ListCollectionUserACLRow(r[i])
 		}
 	}
 	return out, err
@@ -679,6 +871,30 @@ func (a mariadbQuerier) ListDocumentViewers(ctx context.Context, arg gen.ListDoc
 
 func (a mariadbQuerier) ListExpiredArchivedDocuments(ctx context.Context, arg gen.ListExpiredArchivedDocumentsParams) ([]int64, error) {
 	return a.q.ListExpiredArchivedDocuments(ctx, mariadb.ListExpiredArchivedDocumentsParams(arg))
+}
+
+func (a mariadbQuerier) ListGroupMembers(ctx context.Context, groupID int64) ([]gen.ListGroupMembersRow, error) {
+	r, err := a.q.ListGroupMembers(ctx, groupID)
+	var out []gen.ListGroupMembersRow
+	if r != nil {
+		out = make([]gen.ListGroupMembersRow, len(r))
+		for i := range r {
+			out[i] = gen.ListGroupMembersRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListGroups(ctx context.Context) ([]gen.ListGroupsRow, error) {
+	r, err := a.q.ListGroups(ctx)
+	var out []gen.ListGroupsRow
+	if r != nil {
+		out = make([]gen.ListGroupsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListGroupsRow(r[i])
+		}
+	}
+	return out, err
 }
 
 func (a mariadbQuerier) ListLinkSources(ctx context.Context, arg gen.ListLinkSourcesParams) ([]gen.ListLinkSourcesRow, error) {
@@ -805,6 +1021,18 @@ func (a mariadbQuerier) ListProjectDocuments(ctx context.Context, arg gen.ListPr
 	return out, err
 }
 
+func (a mariadbQuerier) ListProjectGroupACL(ctx context.Context, projectID int64) ([]gen.ListProjectGroupACLRow, error) {
+	r, err := a.q.ListProjectGroupACL(ctx, projectID)
+	var out []gen.ListProjectGroupACLRow
+	if r != nil {
+		out = make([]gen.ListProjectGroupACLRow, len(r))
+		for i := range r {
+			out[i] = gen.ListProjectGroupACLRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListProjectReaders(ctx context.Context, arg gen.ListProjectReadersParams) ([]gen.ListProjectReadersRow, error) {
 	r, err := a.q.ListProjectReaders(ctx, mariadb.ListProjectReadersParams(arg))
 	var out []gen.ListProjectReadersRow
@@ -812,6 +1040,18 @@ func (a mariadbQuerier) ListProjectReaders(ctx context.Context, arg gen.ListProj
 		out = make([]gen.ListProjectReadersRow, len(r))
 		for i := range r {
 			out[i] = gen.ListProjectReadersRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListProjectUserACL(ctx context.Context, projectID int64) ([]gen.ListProjectUserACLRow, error) {
+	r, err := a.q.ListProjectUserACL(ctx, projectID)
+	var out []gen.ListProjectUserACLRow
+	if r != nil {
+		out = make([]gen.ListProjectUserACLRow, len(r))
+		for i := range r {
+			out[i] = gen.ListProjectUserACLRow(r[i])
 		}
 	}
 	return out, err
@@ -893,6 +1133,10 @@ func (a mariadbQuerier) ListRolesWithUserCount(ctx context.Context) ([]gen.ListR
 	return out, err
 }
 
+func (a mariadbQuerier) ListTOTPEnabledUserIDs(ctx context.Context) ([]int64, error) {
+	return a.q.ListTOTPEnabledUserIDs(ctx)
+}
+
 func (a mariadbQuerier) ListTemplates(ctx context.Context, arg gen.ListTemplatesParams) ([]gen.ListTemplatesRow, error) {
 	r, err := a.q.ListTemplates(ctx, mariadb.ListTemplatesParams(arg))
 	var out []gen.ListTemplatesRow
@@ -919,6 +1163,18 @@ func (a mariadbQuerier) ListUserAuditLogs(ctx context.Context, arg gen.ListUserA
 
 func (a mariadbQuerier) ListUserBrandLogos(ctx context.Context) ([]*string, error) {
 	return a.q.ListUserBrandLogos(ctx)
+}
+
+func (a mariadbQuerier) ListUserGroupMemberships(ctx context.Context, userID int64) ([]gen.ListUserGroupMembershipsRow, error) {
+	r, err := a.q.ListUserGroupMemberships(ctx, userID)
+	var out []gen.ListUserGroupMembershipsRow
+	if r != nil {
+		out = make([]gen.ListUserGroupMembershipsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListUserGroupMembershipsRow(r[i])
+		}
+	}
+	return out, err
 }
 
 func (a mariadbQuerier) ListUserIdentities(ctx context.Context, userID int64) ([]gen.UserIdentity, error) {
@@ -1046,6 +1302,10 @@ func (a mariadbQuerier) RenameFolder(ctx context.Context, arg gen.RenameFolderPa
 	return a.q.RenameFolder(ctx, mariadb.RenameFolderParams(arg))
 }
 
+func (a mariadbQuerier) RenameGroup(ctx context.Context, arg gen.RenameGroupParams) (int64, error) {
+	return a.q.RenameGroup(ctx, mariadb.RenameGroupParams(arg))
+}
+
 func (a mariadbQuerier) RenamePasskey(ctx context.Context, arg gen.RenamePasskeyParams) (int64, error) {
 	return a.q.RenamePasskey(ctx, mariadb.RenamePasskeyParams(arg))
 }
@@ -1090,6 +1350,10 @@ func (a mariadbQuerier) ResetUserPreferences(ctx context.Context, arg gen.ResetU
 	return a.q.ResetUserPreferences(ctx, mariadb.ResetUserPreferencesParams(arg))
 }
 
+func (a mariadbQuerier) ResolveBlacklistFlag(ctx context.Context, arg gen.ResolveBlacklistFlagParams) (int64, error) {
+	return a.q.ResolveBlacklistFlag(ctx, mariadb.ResolveBlacklistFlagParams(arg))
+}
+
 func (a mariadbQuerier) ResolveDocumentPath(ctx context.Context, path string) (gen.ResolveDocumentPathRow, error) {
 	r, err := a.q.ResolveDocumentPath(ctx, path)
 	return gen.ResolveDocumentPathRow(r), err
@@ -1121,6 +1385,30 @@ func (a mariadbQuerier) RevokeEmailSignups(ctx context.Context, arg gen.RevokeEm
 
 func (a mariadbQuerier) RoleNameTaken(ctx context.Context, arg gen.RoleNameTakenParams) (bool, error) {
 	return a.q.RoleNameTaken(ctx, mariadb.RoleNameTakenParams(arg))
+}
+
+func (a mariadbQuerier) SearchDirectoryGroups(ctx context.Context, arg gen.SearchDirectoryGroupsParams) ([]gen.SearchDirectoryGroupsRow, error) {
+	r, err := a.q.SearchDirectoryGroups(ctx, mariadb.SearchDirectoryGroupsParams(arg))
+	var out []gen.SearchDirectoryGroupsRow
+	if r != nil {
+		out = make([]gen.SearchDirectoryGroupsRow, len(r))
+		for i := range r {
+			out[i] = gen.SearchDirectoryGroupsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) SearchDirectoryUsers(ctx context.Context, arg gen.SearchDirectoryUsersParams) ([]gen.SearchDirectoryUsersRow, error) {
+	r, err := a.q.SearchDirectoryUsers(ctx, mariadb.SearchDirectoryUsersParams(arg))
+	var out []gen.SearchDirectoryUsersRow
+	if r != nil {
+		out = make([]gen.SearchDirectoryUsersRow, len(r))
+		for i := range r {
+			out[i] = gen.SearchDirectoryUsersRow(r[i])
+		}
+	}
+	return out, err
 }
 
 func (a mariadbQuerier) SetCollectionAppearance(ctx context.Context, arg gen.SetCollectionAppearanceParams) error {
@@ -1179,6 +1467,10 @@ func (a mariadbQuerier) SetUserPreferenceBrandLogo(ctx context.Context, arg gen.
 	return a.q.SetUserPreferenceBrandLogo(ctx, mariadb.SetUserPreferenceBrandLogoParams(arg))
 }
 
+func (a mariadbQuerier) SetUserTOTPStep(ctx context.Context, arg gen.SetUserTOTPStepParams) (int64, error) {
+	return a.q.SetUserTOTPStep(ctx, mariadb.SetUserTOTPStepParams(arg))
+}
+
 func (a mariadbQuerier) SubscribeDocument(ctx context.Context, arg gen.SubscribeDocumentParams) error {
 	return a.q.SubscribeDocument(ctx, mariadb.SubscribeDocumentParams(arg))
 }
@@ -1211,6 +1503,10 @@ func (a mariadbQuerier) UpdateAuthProvider(ctx context.Context, arg gen.UpdateAu
 	return a.q.UpdateAuthProvider(ctx, mariadb.UpdateAuthProviderParams(arg))
 }
 
+func (a mariadbQuerier) UpdateBlacklistRule(ctx context.Context, arg gen.UpdateBlacklistRuleParams) (int64, error) {
+	return a.q.UpdateBlacklistRule(ctx, mariadb.UpdateBlacklistRuleParams(arg))
+}
+
 func (a mariadbQuerier) UpdateDocument(ctx context.Context, arg gen.UpdateDocumentParams) (int64, error) {
 	return a.q.UpdateDocument(ctx, mariadb.UpdateDocumentParams(arg))
 }
@@ -1231,12 +1527,32 @@ func (a mariadbQuerier) UpdateUserProfile(ctx context.Context, arg gen.UpdateUse
 	return a.q.UpdateUserProfile(ctx, mariadb.UpdateUserProfileParams(arg))
 }
 
+func (a mariadbQuerier) UpsertCollectionGroupACL(ctx context.Context, arg gen.UpsertCollectionGroupACLParams) error {
+	return a.q.UpsertCollectionGroupACL(ctx, mariadb.UpsertCollectionGroupACLParams(arg))
+}
+
 func (a mariadbQuerier) UpsertCollectionPermission(ctx context.Context, arg gen.UpsertCollectionPermissionParams) error {
 	return a.q.UpsertCollectionPermission(ctx, mariadb.UpsertCollectionPermissionParams(arg))
 }
 
+func (a mariadbQuerier) UpsertCollectionUserACL(ctx context.Context, arg gen.UpsertCollectionUserACLParams) error {
+	return a.q.UpsertCollectionUserACL(ctx, mariadb.UpsertCollectionUserACLParams(arg))
+}
+
+func (a mariadbQuerier) UpsertGroupMember(ctx context.Context, arg gen.UpsertGroupMemberParams) error {
+	return a.q.UpsertGroupMember(ctx, mariadb.UpsertGroupMemberParams(arg))
+}
+
+func (a mariadbQuerier) UpsertProjectGroupACL(ctx context.Context, arg gen.UpsertProjectGroupACLParams) error {
+	return a.q.UpsertProjectGroupACL(ctx, mariadb.UpsertProjectGroupACLParams(arg))
+}
+
 func (a mariadbQuerier) UpsertProjectPermission(ctx context.Context, arg gen.UpsertProjectPermissionParams) error {
 	return a.q.UpsertProjectPermission(ctx, mariadb.UpsertProjectPermissionParams(arg))
+}
+
+func (a mariadbQuerier) UpsertProjectUserACL(ctx context.Context, arg gen.UpsertProjectUserACLParams) error {
+	return a.q.UpsertProjectUserACL(ctx, mariadb.UpsertProjectUserACLParams(arg))
 }
 
 func (a mariadbQuerier) UseAuthToken(ctx context.Context, arg gen.UseAuthTokenParams) (int64, error) {
@@ -1245,6 +1561,10 @@ func (a mariadbQuerier) UseAuthToken(ctx context.Context, arg gen.UseAuthTokenPa
 
 func (a mariadbQuerier) UseEmailSignup(ctx context.Context, arg gen.UseEmailSignupParams) (int64, error) {
 	return a.q.UseEmailSignup(ctx, mariadb.UseEmailSignupParams(arg))
+}
+
+func (a mariadbQuerier) UseTOTPRecoveryCode(ctx context.Context, arg gen.UseTOTPRecoveryCodeParams) (int64, error) {
+	return a.q.UseTOTPRecoveryCode(ctx, mariadb.UseTOTPRecoveryCodeParams(arg))
 }
 
 func (a mariadbQuerier) UsernameTaken(ctx context.Context, username string) (bool, error) {

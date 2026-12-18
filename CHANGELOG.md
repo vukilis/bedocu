@@ -8,6 +8,96 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v5.1.0]
+
+### Added
+
+- **Two-factor authentication.** Turn it on in Settings → Security with any
+  authenticator app: scan the QR code, confirm with a code and save your ten
+  recovery codes. After that, signing in with a password, an email code or an
+  email link also asks for the 6-digit code from the app (or a recovery code).
+  You can make new recovery codes or turn two-factor off with a current code.
+  Admins can reset it for a user who lost their device.
+- **Sign in with a QR code.** When your administrator enables it, the login
+  page shows a QR code. Scan it with a phone or computer where you are already
+  signed in, check which device is asking, and approve: the browser signs in
+  without typing anything. Codes expire after 2 minutes and work once.
+- **Database on the admin dashboard.** Admin → Dashboard shows which database
+  the instance runs on (SQLite, PostgreSQL or MariaDB) and its version.
+- **Attachments per user.** Admin → Users has an Attachments column with how
+  many files each user uploaded and how much space they take.
+- **Selection count in the editor.** While text is selected, the editor footer
+  shows how many words and characters are selected (all selections together
+  when you use several cursors). Works in the note and template editors.
+- **Groups.** Admins create groups of users in Admin → Groups (create,
+  rename, delete, add and remove members).
+- **Access for single users and groups.** A project's or collection's
+  Settings → Permissions now gives access to single users and to groups, next
+  to roles. Besides View, Read and Write there is **Manage**: the person (or
+  group) may also change that place's permissions, icon and colour. Renaming
+  and deleting a project stays with its owner and admins. A collection entry
+  changes the access the same user or group has on the project.
+- **Groups from your SSO provider.** An SSO provider can send each user's
+  groups: on every sign-in the user joins or leaves the bedocu groups with the
+  same names. Optionally, members of one provider group become admins.
+- **Blacklist.** In Admin → Blacklist, admins block self sign-up by email
+  address or domain, username or IP address (also ranges), and list words or
+  patterns that notes may not contain. A content rule either rejects the save
+  (the editor shows which text is not allowed) or lets it through and flags
+  the note: admins get a notification and see it under Flagged notes until
+  they resolve it.
+
+### Changed
+
+- **Fullscreen editing hides the top bar.** In fullscreen the note and
+  template editors also hide the app's top navigation bar; it comes back when
+  you leave fullscreen.
+
+### Technical details
+
+- New sign-in method `qr` for `BEDOCU_AUTH_METHODS` (off by default).
+- Two-factor needs `BEDOCU_SECRET_KEY`; authenticator keys are stored
+  encrypted with it.
+- Migration SQLite `00032_totp`, PostgreSQL/MariaDB `00012_totp` (tables
+  `user_totp`, `totp_recovery_codes`).
+- API: `/api/v1/me/totp` (status, `setup`, `enable`, `disable`,
+  `recovery-codes`), `POST /api/v1/auth/totp` (second sign-in step; first
+  factors answer `{"totp_required": true}`), `DELETE
+  /api/v1/admin/users/{id}/totp`, `/api/v1/auth/qr/start`, `/poll`,
+  `/api/v1/auth/qr/{id}` (`approve`, `deny`).
+- Activity log: `settings/totp_enable`, `totp_disable`,
+  `totp_recovery_regenerate`, `admin/user_totp_reset`, `auth/qr_approve`,
+  `auth/qr_deny`; `auth/login` gets meta `mfa` and method `qr`.
+- New dependency `rsc.io/qr` (QR codes drawn on the server as SVG; no
+  frontend library).
+- API: `GET /api/v1/admin/stats` answers `database: {engine, version}`
+  (`engine` = `sqlite` | `postgres` | `mariadb`); admin user rows carry
+  `attachments_count` and `attachments_bytes`.
+- Migrations SQLite `00033_groups_acl`, `00034_blacklists`, PostgreSQL/MariaDB
+  `00013_groups_acl`, `00014_blacklists` (tables `groups`, `group_members`,
+  `project_acl`, `collection_acl`, `blacklist_rules`, `blacklist_flags`; views
+  `acl_project_grants`, `acl_collection_grants`; notification kind
+  `flagged`; columns `user_roles.source`, `auth_providers.field_groups`,
+  `auth_providers.admin_group`).
+- API: `/api/v1/admin/groups` (+ `/{id}/members/{user_id}`),
+  `GET /api/v1/directory`, `PUT/DELETE
+  /api/v1/{projects|collections}/{id}/permissions/users/{user_id}` and
+  `.../groups/{group_id}` (access `view|read|write|manage`); permission
+  answers carry user and group entries; project rows carry `can_rename`
+  (`can_manage` now means manage at the root), collection rows `can_manage`.
+  `/api/v1/admin/blacklist/rules`, `/api/v1/admin/blacklist/flags`
+  (`/{id}/resolve`). New errors `409 group_name_taken`, `400
+  subject_not_bound`, `400 invalid_pattern`, `403 signup_blocked`, `422
+  content_blocked`; `/login/done` error `signup_blocked`.
+- SSO providers take `field_groups` and `admin_group` (GUI, or env
+  `BEDOCU_SSO_<K>_FIELD_GROUPS`, `BEDOCU_SSO_<K>_ADMIN_GROUP`).
+- Activity log: `admin/group_create`, `group_rename`, `group_delete`,
+  `group_member_add`, `group_member_remove`, `blacklist_rule_create`,
+  `blacklist_rule_update`, `blacklist_rule_delete`, `blacklist_flag_resolve`,
+  `auth/sso_group_sync`, `auth/signup_blocked`, `document/content_blocked`,
+  `document/content_flagged`; `project/permission_set` and
+  `permission_delete` get meta `subject`.
+
 ## [v5.0.0]
 
 ### Added
@@ -845,6 +935,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v5.1.0]: https://github.com/vukilis/bedocu/compare/v5.0.0...v5.1.0
 [v5.0.0]: https://github.com/vukilis/bedocu/compare/v4.1.0...v5.0.0
 [v4.1.0]: https://github.com/vukilis/bedocu/compare/v4.0.0...v4.1.0
 [v4.0.0]: https://github.com/vukilis/bedocu/compare/v3.1.0...v4.0.0

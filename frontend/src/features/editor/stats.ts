@@ -109,3 +109,25 @@ export function documentStats(markdown: string): DocStats {
     minutes: words === 0 ? 0 : Math.max(1, Math.round(words / WORDS_PER_MINUTE)),
   };
 }
+
+export interface SelectionStats {
+  words: number;
+  /** Unicode code points, spaces and line breaks included. */
+  characters: number;
+}
+
+/**
+ * Word and character count of the selected text (one string per selection,
+ * multi-cursor included): words are runs of non-whitespace, characters are
+ * code points. Unlike documentStats it counts the raw text, syntax included.
+ */
+export function selectionStats(texts: readonly string[]): SelectionStats {
+  let words = 0;
+  let characters = 0;
+  for (const t of texts) {
+    if (t === "") continue;
+    words += t.match(/[^\s]+/gu)?.length ?? 0;
+    characters += countChars(t);
+  }
+  return { words, characters };
+}

@@ -12,6 +12,9 @@ type Querier interface {
 	AddAuthTokenAttempt(ctx context.Context, id int64) error
 	AddEmailSignupAttempt(ctx context.Context, id int64) error
 	AddUserRole(ctx context.Context, arg AddUserRoleParams) error
+	// The SSO group sync grants a role with source 'sso:<provider id>'; a role
+	// the user already has keeps its source.
+	AddUserRoleFromSource(ctx context.Context, arg AddUserRoleFromSourceParams) error
 	// Instance-wide counts for the admin dashboard (GET /api/v1/admin/stats).
 	// Folders are implicit, so they are counted in Go from AdminStatsFolders.
 	AdminStatsCounts(ctx context.Context, now int64) (AdminStatsCountsRow, error)
@@ -19,6 +22,7 @@ type Querier interface {
 	// of nested paths are added in Go.
 	AdminStatsFolders(ctx context.Context) ([]AdminStatsFoldersRow, error)
 	ArchiveDocument(ctx context.Context, arg ArchiveDocumentParams) (int64, error)
+	BlacklistFlagExists(ctx context.Context, id int64) (bool, error)
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.
 	CollectionNameTaken(ctx context.Context, arg CollectionNameTakenParams) (bool, error)
 	// Whether any note (active or archived) has a path below prefix.
@@ -47,6 +51,7 @@ type Querier interface {
 	// x carries id so the parameter is bound once (sqlc mysql).
 	CountProjectContent(ctx context.Context, id int64) (int64, error)
 	CountProjectTemplates(ctx context.Context, projectID *int64) (int64, error)
+	CountTOTPRecoveryCodesLeft(ctx context.Context, userID int64) (int64, error)
 	// Unread ones, and unseen ones (arrived since the panel was last opened,
 	// read or not: opening the note does not clear the bell's badge).
 	CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (CountUnreadNotificationsRow, error)
@@ -64,6 +69,10 @@ type Querier interface {
 	// One-time email codes, magic links and email verification codes
 	// (v5.0.0, migration email_auth). Only hashes are stored.
 	CreateAuthToken(ctx context.Context, arg CreateAuthTokenParams) error
+	// Records that a save of document_id matched rule_id (action flag), unless
+	// the note already has an open flag for the rule (runs under the single writer).
+	CreateBlacklistFlag(ctx context.Context, arg CreateBlacklistFlagParams) (int64, error)
+	CreateBlacklistRule(ctx context.Context, arg CreateBlacklistRuleParams) (int64, error)
 	// Notifies the subscribers of document_id (except the actor) who are active
 	// and can read the note that actor_id changed it. A subscriber keeps one
 	// unread change notification per note: the new row replaces the old one
@@ -89,6 +98,10 @@ type Querier interface {
 	// are relative to it); dir is relative to the project ([<collection>/][<folder>]).
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) error
 	CreateEmailSignup(ctx context.Context, arg CreateEmailSignupParams) error
+	// Tells every active admin except actor_id that document_id was flagged; an
+	// admin keeps one unread flagged notification per note.
+	CreateFlagNotifications(ctx context.Context, arg CreateFlagNotificationsParams) error
+	CreateGroup(ctx context.Context, arg CreateGroupParams) error
 	// In-app notifications (migration 00011). A notification is shown only while
 	// its note is active and the user can still read it (at its location, permissions.sql).
 	// Notifies user_id that actor_id mentioned them in document_id, if the user
@@ -108,6 +121,7 @@ type Querier interface {
 	CreateRoleExec(ctx context.Context, arg CreateRoleExecParams) (int64, error)
 	// Server-side sessions. Only the SHA-256 hash of the cookie token is stored.
 	CreateSession(ctx context.Context, arg CreateSessionParams) (int64, error)
+	CreateTOTPRecoveryCode(ctx context.Context, arg CreateTOTPRecoveryCodeParams) error
 	CreateTemplate(ctx context.Context, arg CreateTemplateParams) (int64, error)
 	// MariaDB has no RETURNING here: the adapter's CreateUser reads the row back
 	// with GetUserByID.
@@ -115,6 +129,7 @@ type Querier interface {
 	// Linked sign-in identities (v5.0.0, migration identities) and email
 	// sign-up codes. email_signups.email is stored lowercased.
 	CreateUserIdentity(ctx context.Context, arg CreateUserIdentityParams) error
+	CreateUserTOTP(ctx context.Context, arg CreateUserTOTPParams) error
 	// Where the note a link path names lives now: the active note at path, else
 	// the last one that left it (document_paths), like ResolveDocumentPath.
 	// x carries path so the parameter is bound once (sqlc mysql).
@@ -127,10 +142,15 @@ type Querier interface {
 	// so the write lock is held only briefly).
 	DeleteAuditLogsBefore(ctx context.Context, arg DeleteAuditLogsBeforeParams) (int64, error)
 	DeleteAuthProvider(ctx context.Context, id int64) (int64, error)
+	DeleteBlacklistRule(ctx context.Context, id int64) (int64, error)
 	DeleteCollection(ctx context.Context, id int64) error
+	// Every user and group entry of a collection (it moved to another project).
+	DeleteCollectionACL(ctx context.Context, collectionID int64) error
+	DeleteCollectionGroupACL(ctx context.Context, arg DeleteCollectionGroupACLParams) (int64, error)
 	DeleteCollectionPermission(ctx context.Context, arg DeleteCollectionPermissionParams) (int64, error)
 	// Every override of a collection (it moved to another project).
 	DeleteCollectionPermissions(ctx context.Context, collectionID int64) error
+	DeleteCollectionUserACL(ctx context.Context, arg DeleteCollectionUserACLParams) (int64, error)
 	DeleteCustomEmoji(ctx context.Context, id int64) error
 	// Links between notes and @mentions (migration 00011). Written by
 	// internal/notes (refs.go) in the transaction that saves a note.
@@ -143,6 +163,9 @@ type Querier interface {
 	DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error)
 	// Absolute TTL passed, or idle for longer than the idle timeout.
 	DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) (int64, error)
+	DeleteGroup(ctx context.Context, id int64) (int64, error)
+	DeleteGroupCollectionACLInProject(ctx context.Context, arg DeleteGroupCollectionACLInProjectParams) error
+	DeleteGroupMember(ctx context.Context, arg DeleteGroupMemberParams) (int64, error)
 	DeleteLinksInRange(ctx context.Context, arg DeleteLinksInRangeParams) error
 	// The user dismissed one notification from the panel.
 	DeleteNotification(ctx context.Context, arg DeleteNotificationParams) (int64, error)
@@ -150,7 +173,9 @@ type Querier interface {
 	DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error)
 	DeletePendingRef(ctx context.Context, documentID int64) error
 	DeleteProject(ctx context.Context, id int64) error
+	DeleteProjectGroupACL(ctx context.Context, arg DeleteProjectGroupACLParams) (int64, error)
 	DeleteProjectPermission(ctx context.Context, arg DeleteProjectPermissionParams) (int64, error)
+	DeleteProjectUserACL(ctx context.Context, arg DeleteProjectUserACLParams) (int64, error)
 	DeleteRole(ctx context.Context, id int64) (int64, error)
 	// A role's project binding went: its overrides on that project's collections
 	// go with it (they only count through the binding).
@@ -158,6 +183,7 @@ type Querier interface {
 	DeleteSession(ctx context.Context, id int64) error
 	// Keeps only the newest unread change notification per user for document_id.
 	DeleteStaleChangeNotifications(ctx context.Context, documentID int64) error
+	DeleteTOTPRecoveryCodes(ctx context.Context, userID int64) error
 	DeleteTemplate(ctx context.Context, id int64) error
 	// The mention was removed before the user saw it (e.g. "@vu" while typing "@vuk").
 	DeleteUnreadMentionNotifications(ctx context.Context, arg DeleteUnreadMentionNotificationsParams) error
@@ -165,14 +191,19 @@ type Querier interface {
 	// action); documents, versions, attachments and logs keep their rows with
 	// the user reference set to NULL ("deleted user").
 	DeleteUser(ctx context.Context, id int64) (int64, error)
+	// A user's project entry went: its collection entries in that project go too.
+	DeleteUserCollectionACLInProject(ctx context.Context, arg DeleteUserCollectionACLInProjectParams) error
 	// A deleted provider takes its linked identities along (same transaction).
 	DeleteUserIdentitiesByProvider(ctx context.Context, provider string) (int64, error)
 	DeleteUserIdentity(ctx context.Context, arg DeleteUserIdentityParams) (int64, error)
+	// Removes a role only when the given source granted it.
+	DeleteUserRoleFromSource(ctx context.Context, arg DeleteUserRoleFromSourceParams) (int64, error)
 	DeleteUserRoles(ctx context.Context, userID int64) error
 	DeleteUserSession(ctx context.Context, arg DeleteUserSessionParams) (int64, error)
 	DeleteUserSessions(ctx context.Context, userID int64) (int64, error)
 	// Revoke every session of a user except keep_id (0 = revoke all).
 	DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) (int64, error)
+	DeleteUserTOTP(ctx context.Context, userID int64) (int64, error)
 	DisableUser(ctx context.Context, arg DisableUserParams) (int64, error)
 	DocumentPathTaken(ctx context.Context, path string) (bool, error)
 	// collection_key: the collection id, 0 = the project root (index documents_location_slug).
@@ -185,6 +216,8 @@ type Querier interface {
 	// Emails are unique case-insensitively (id 0 = check against everyone).
 	EmailTakenByOther(ctx context.Context, arg EmailTakenByOtherParams) (bool, error)
 	EnableUser(ctx context.Context, arg EnableUserParams) error
+	// Confirms a setup with its first code (step = the matched time step).
+	EnableUserTOTP(ctx context.Context, arg EnableUserTOTPParams) (int64, error)
 	// Keep only the newest max_sessions sessions of a user.
 	EvictOldSessions(ctx context.Context, arg EvictOldSessionsParams) (int64, error)
 	// Sweep: links past their expiry become revoked (at the expiry time), so
@@ -202,6 +235,7 @@ type Querier interface {
 	GetAuthProvider(ctx context.Context, id int64) (AuthProvider, error)
 	// An unused, unexpired token by its hash (magic links).
 	GetAuthTokenByHash(ctx context.Context, arg GetAuthTokenByHashParams) (AuthToken, error)
+	GetBlacklistRule(ctx context.Context, id int64) (BlacklistRule, error)
 	// Collections: rows inside a project (migration 00016). A collection is the
 	// directory notes/<project>/<collection>/; folders live inside it.
 	// Access control is the project's (internal/rbac).
@@ -211,7 +245,9 @@ type Querier interface {
 	// UNIQUE (project_id, name) index).
 	GetCollectionByName(ctx context.Context, arg GetCollectionByNameParams) (Collection, error)
 	GetCollectionBySlug(ctx context.Context, arg GetCollectionBySlugParams) (Collection, error)
+	GetCollectionGroupACL(ctx context.Context, arg GetCollectionGroupACLParams) (GetCollectionGroupACLRow, error)
 	GetCollectionPermission(ctx context.Context, arg GetCollectionPermissionParams) (CollectionPermission, error)
+	GetCollectionUserACL(ctx context.Context, arg GetCollectionUserACLParams) (GetCollectionUserACLRow, error)
 	GetCustomEmoji(ctx context.Context, id int64) (CustomEmoji, error)
 	GetCustomEmojiByName(ctx context.Context, name string) (CustomEmoji, error)
 	// Documents: metadata of the Markdown files under notes/ and their versions.
@@ -221,6 +257,10 @@ type Querier interface {
 	// project_id/dir are NULL for versions written before migration 00009; dir is
 	// relative to the project ([<collection>/][<folder>]).
 	GetDocumentVersion(ctx context.Context, arg GetDocumentVersionParams) (GetDocumentVersionRow, error)
+	GetGroup(ctx context.Context, id int64) (Group, error)
+	// name uses a case-insensitive collation.
+	GetGroupByName(ctx context.Context, name string) (Group, error)
+	GetGroupMember(ctx context.Context, arg GetGroupMemberParams) (string, error)
 	// The user's newest unused, unexpired token of a purpose (codes).
 	GetLiveAuthToken(ctx context.Context, arg GetLiveAuthTokenParams) (AuthToken, error)
 	GetLiveEmailSignup(ctx context.Context, arg GetLiveEmailSignupParams) (EmailSignup, error)
@@ -229,7 +269,9 @@ type Querier interface {
 	GetPasskey(ctx context.Context, arg GetPasskeyParams) (Passkey, error)
 	GetPasskeyByCredentialID(ctx context.Context, credentialID []byte) (Passkey, error)
 	GetProject(ctx context.Context, id int64) (Project, error)
+	GetProjectGroupACL(ctx context.Context, arg GetProjectGroupACLParams) (GetProjectGroupACLRow, error)
 	GetProjectPermission(ctx context.Context, arg GetProjectPermissionParams) (ProjectPermission, error)
+	GetProjectUserACL(ctx context.Context, arg GetProjectUserACLParams) (GetProjectUserACLRow, error)
 	// ---------------------------------------------------------------- Phase 6:
 	// role management (admin only). Built-in roles (admin=1, user=2) can't be
 	// renamed or deleted; the builtin = 0 guards make that hold even if a caller
@@ -254,6 +296,10 @@ type Querier interface {
 	// User preferences. One row per user; NULL columns mean "use the server
 	// default" (config.Defaults).
 	GetUserPreferences(ctx context.Context, userID int64) (UserPreference, error)
+	GetUserRoleSource(ctx context.Context, arg GetUserRoleSourceParams) (string, error)
+	// TOTP second factor (v5.1.0, migration totp).
+	GetUserTOTP(ctx context.Context, userID int64) (UserTotp, error)
+	GroupNameTaken(ctx context.Context, arg GroupNameTakenParams) (bool, error)
 	// Audit log (User Logs). Writes come in batches from internal/audit's
 	// buffered writer; reads are keyset-paginated by (created_at, id) descending.
 	// user_id goes through a lookup so an entry for a user deleted before the
@@ -296,15 +342,24 @@ type Querier interface {
 	// Roles that may be bound to a project: every role but the built-in admin
 	// (which already has full access), by name.
 	ListBindableRoles(ctx context.Context) ([]ListBindableRolesRow, error)
+	// One page of open (open = 1) or resolved (open = 0) flags, newest first
+	// (before_id = 0: first page).
+	ListBlacklistFlags(ctx context.Context, arg ListBlacklistFlagsParams) ([]ListBlacklistFlagsRow, error)
+	// Blacklists (migration 00014): sign-up and content rules, content flags.
+	// Every rule, by kind, then oldest first (the in-memory cache and the admin list).
+	ListBlacklistRules(ctx context.Context) ([]ListBlacklistRulesRow, error)
 	// A project's collections (display order) with the user's effective level
-	// in each (admin or owner: 3).
+	// in each (admin or owner: 4).
 	ListCollectionAccess(ctx context.Context, arg ListCollectionAccessParams) ([]ListCollectionAccessRow, error)
 	// Every note of a collection, archived ones included (a move rewrites their
 	// links and copies their attachments).
 	ListCollectionDocuments(ctx context.Context, collectionID *int64) ([]ListCollectionDocumentsRow, error)
+	ListCollectionGroupACL(ctx context.Context, collectionID int64) ([]ListCollectionGroupACLRow, error)
 	// The overrides of one collection (index collection_permissions_collection_id),
 	// by role name.
 	ListCollectionOverrides(ctx context.Context, collectionID int64) ([]ListCollectionOverridesRow, error)
+	// ---------------------------------------------------------------- collection ACL
+	ListCollectionUserACL(ctx context.Context, collectionID int64) ([]ListCollectionUserACLRow, error)
 	// Custom emojis (migration 00020). Images live in data/emojis/<file>.
 	ListCustomEmojis(ctx context.Context) ([]CustomEmoji, error)
 	ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error)
@@ -322,6 +377,11 @@ type Querier interface {
 	// Archived documents archived before the cutoff, oldest first (index
 	// documents_archived), for the archive retention job.
 	ListExpiredArchivedDocuments(ctx context.Context, arg ListExpiredArchivedDocumentsParams) ([]int64, error)
+	ListGroupMembers(ctx context.Context, groupID int64) ([]ListGroupMembersRow, error)
+	// Groups and ACL entries for users and groups (v5.1.0, migration 00013); same as the SQLite queries/acl.sql.
+	// Go callers go through internal/rbac.
+	// Every group with its member count, by name (NOCASE column collation).
+	ListGroups(ctx context.Context) ([]ListGroupsRow, error)
 	// Active notes with a present file that link into [lo, hi).
 	ListLinkSources(ctx context.Context, arg ListLinkSourcesParams) ([]ListLinkSourcesRow, error)
 	// Live links of one document, newest first.
@@ -348,10 +408,13 @@ type Querier interface {
 	// utf8mb4_uca1400_as_ci (the SQLite set sorts it COLLATE NOCASE).
 	// after_id = 0 means the first page.
 	ListProjectDocuments(ctx context.Context, arg ListProjectDocumentsParams) ([]ListProjectDocumentsRow, error)
+	ListProjectGroupACL(ctx context.Context, projectID int64) ([]ListProjectGroupACLRow, error)
 	// Active users who can read in the project (the @mention autocomplete).
 	// at_location = 1: at one location (collection_id, 0 = the project root);
 	// at_location = 0: at any location (the root or any collection).
 	ListProjectReaders(ctx context.Context, arg ListProjectReadersParams) ([]ListProjectReadersRow, error)
+	// ---------------------------------------------------------------- project ACL
+	ListProjectUserACL(ctx context.Context, projectID int64) ([]ListProjectUserACLRow, error)
 	ListProjects(ctx context.Context) ([]Project, error)
 	// Ids of the projects where the user can read at least one location
 	// (ANY >= 2): the candidate set of search; the per-note rule is applied by
@@ -371,6 +434,7 @@ type Querier interface {
 	ListRoleBindings(ctx context.Context, roleID int64) ([]ListRoleBindingsRow, error)
 	ListRoles(ctx context.Context) ([]Role, error)
 	ListRolesWithUserCount(ctx context.Context) ([]ListRolesWithUserCountRow, error)
+	ListTOTPEnabledUserIDs(ctx context.Context) ([]int64, error)
 	// Workspace templates plus the templates of the projects user_id can read
 	// (owned, admin, or a role with can_read), workspace ones first, then by
 	// project name and template name. only_project (0 = all) narrows it to one
@@ -381,6 +445,8 @@ type Querier interface {
 	// Every stored personal logo file name (unused files in <data>/branding are
 	// removed at startup).
 	ListUserBrandLogos(ctx context.Context) ([]*string, error)
+	// The groups of one user (index group_members_user_id), for the SSO group sync.
+	ListUserGroupMemberships(ctx context.Context, userID int64) ([]ListUserGroupMembershipsRow, error)
 	ListUserIdentities(ctx context.Context, userID int64) ([]UserIdentity, error)
 	ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error)
 	ListUserRoleNames(ctx context.Context, userID int64) ([]string, error)
@@ -390,9 +456,10 @@ type Querier interface {
 	// user management (admin panel).
 	// Users for the admin panel, keyset-paginated by id (after_id = 0: first
 	// page). only_id (0 = all) restricts it to one user. roles is
-	// "<id>\x1e<name>" pairs joined with \x1f.
+	// "<id>\x1e<name>" pairs joined with \x1f. attachments_* = files the user
+	// uploaded (one scan of attachments per page, grouped by uploader).
 	ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) ([]ListUsersAdminRow, error)
-	// The visible set (owned + any role binding; admin: all) with the role
+	// The visible set (owned + any grant; admin: all) with the
 	// levels at the root (lvl) and anywhere in the project (any_lvl). only_id
 	// (0 = all) restricts it to one project. Sorted owned first, then by name
 	// (NOCASE column collation).
@@ -429,26 +496,32 @@ type Querier interface {
 	// permission-filtered uses one of them, for a user U with admin flag A.
 	//
 	// Levels: 0 none, 1 view (the project and its document titles), 2 read
-	// (content), 3 write. A project_permissions row is itself the view grant:
-	// can_read = 0 with can_write = 0 is a view-only binding.
+	// (content), 3 write, 4 manage (write + the location's permissions and
+	// appearance). A binding or ACL row is itself the view grant.
+	//
+	// Subjects (v5.1.0, migration 00033 / 00013): a user's roles, the user
+	// itself and the user's groups. The views acl_project_grants and
+	// acl_collection_grants hold one row per (user, location, subject kind,
+	// subject id) with its level; role rows never reach 4.
 	//
 	// Effective level at a location (project P, collection C; C NULL = the
-	// project root) - v2.4.0, migration 00021:
+	// project root):
 	//
-	//   A OR P.owner_id = U  => 3
+	//   A OR P.owner_id = U  => 4 (and Go adds owner-only rights)
 	//   otherwise LVL(U, P, C) =
-	//     max over the roles R of U with a binding pp(R, P) of
-	//     (override cp(R, C) if C is set and it exists, else pp)
+	//     max over the subjects S of U with a project grant pg(S, P) of
+	//     (collection grant cg(S, C) if C is set and it exists, else pg)
 	//
-	// An override counts only through the project binding of its role (a role bound
-	// only to a collection gives nothing). Folders inherit their collection.
-	// ANY(U, P) is the highest role level at any location of P (root or any
-	// collection), used where the rule says "at any location" (attachments, the
-	// project candidate set of search and backup).
+	// A collection grant counts only through the project grant of the same
+	// subject (a subject granted only on a collection gets nothing). Folders
+	// inherit their collection. ANY(U, P) is the highest level at any location
+	// of P (root or any collection), used where the rule says "at any location"
+	// (attachments, the project candidate set of search and backup).
 	//
 	// The lvl and any_lvl columns of ProjectAccess below are the canonical SQL
 	// of LVL and ANY; every query that needs them repeats that fragment verbatim
-	// (sqlc has no includes; internal/notes/search.go has the Go copy).
+	// (sqlc has no includes; internal/notes/search.go has the Go copy). Levels
+	// >= 3 mean write, >= 2 read.
 	//
 	// Visibility stays project-level: visible = A OR owner OR LVL(U, P, NULL) >= 1.
 	//
@@ -479,6 +552,7 @@ type Querier interface {
 	// version, so an open editor's stale save conflicts instead of moving the
 	// note back. Archived documents keep their folder for restore.
 	RenameFolder(ctx context.Context, arg RenameFolderParams) (int64, error)
+	RenameGroup(ctx context.Context, arg RenameGroupParams) (int64, error)
 	RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (int64, error)
 	RenameProject(ctx context.Context, arg RenameProjectParams) error
 	// After a collection directory rename: rewrite the paths of its notes under
@@ -503,6 +577,7 @@ type Querier interface {
 	// Settings -> Preferences "Reset to defaults": every preference back to its
 	// default, except shortcuts (reset on their own page) and the logo file.
 	ResetUserPreferences(ctx context.Context, arg ResetUserPreferencesParams) error
+	ResolveBlacklistFlag(ctx context.Context, arg ResolveBlacklistFlagParams) (int64, error)
 	// Readable /docs/... links: where a notes/-relative path points now.
 	// The active document at path: the one there now wins, else the last one that
 	// left it (document_paths, filled by the documents_path_history trigger).
@@ -525,6 +600,9 @@ type Querier interface {
 	RevokeEmailSignups(ctx context.Context, arg RevokeEmailSignupsParams) error
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.
 	RoleNameTaken(ctx context.Context, arg RoleNameTakenParams) (bool, error)
+	SearchDirectoryGroups(ctx context.Context, arg SearchDirectoryGroupsParams) ([]SearchDirectoryGroupsRow, error)
+	// Active users whose username or display name contains q (case-insensitive).
+	SearchDirectoryUsers(ctx context.Context, arg SearchDirectoryUsersParams) ([]SearchDirectoryUsersRow, error)
 	SetCollectionAppearance(ctx context.Context, arg SetCollectionAppearanceParams) error
 	// The file was edited outside bedocu: new hash, bump version so open editors
 	// see a conflict instead of overwriting the outside edit.
@@ -554,6 +632,8 @@ type Querier interface {
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	// The user's personal logo (file name in <data>/branding; NULL = none).
 	SetUserPreferenceBrandLogo(ctx context.Context, arg SetUserPreferenceBrandLogoParams) error
+	// Accepts a code once: 0 rows = the step (or a later one) was used already.
+	SetUserTOTPStep(ctx context.Context, arg SetUserTOTPStepParams) (int64, error)
 	// Note subscriptions (migration 00013).
 	SubscribeDocument(ctx context.Context, arg SubscribeDocumentParams) error
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.
@@ -567,6 +647,7 @@ type Querier interface {
 	TouchUserIdentity(ctx context.Context, arg TouchUserIdentityParams) error
 	UnsubscribeDocument(ctx context.Context, arg UnsubscribeDocumentParams) error
 	UpdateAuthProvider(ctx context.Context, arg UpdateAuthProviderParams) (int64, error)
+	UpdateBlacklistRule(ctx context.Context, arg UpdateBlacklistRuleParams) (int64, error)
 	// Optimistic concurrency: only applies when the row is still at expected_version.
 	UpdateDocument(ctx context.Context, arg UpdateDocumentParams) (int64, error)
 	UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, error)
@@ -579,13 +660,20 @@ type Querier interface {
 	// A changed address (case-insensitively) is no longer verified. MariaDB
 	// evaluates SET left to right, so email_verified_at comes before email.
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
+	UpsertCollectionGroupACL(ctx context.Context, arg UpsertCollectionGroupACLParams) error
 	// The row itself is view; can_read = can_write = 0 is a view-only override.
 	UpsertCollectionPermission(ctx context.Context, arg UpsertCollectionPermissionParams) error
+	UpsertCollectionUserACL(ctx context.Context, arg UpsertCollectionUserACLParams) error
+	// An admin add: a membership the SSO sync made becomes manual (source '').
+	UpsertGroupMember(ctx context.Context, arg UpsertGroupMemberParams) error
+	UpsertProjectGroupACL(ctx context.Context, arg UpsertProjectGroupACLParams) error
 	// The row itself grants view; can_read = can_write = 0 is view-only.
 	UpsertProjectPermission(ctx context.Context, arg UpsertProjectPermissionParams) error
+	UpsertProjectUserACL(ctx context.Context, arg UpsertProjectUserACLParams) error
 	// Marks a token used; 0 rows = someone else used it first.
 	UseAuthToken(ctx context.Context, arg UseAuthTokenParams) (int64, error)
 	UseEmailSignup(ctx context.Context, arg UseEmailSignupParams) (int64, error)
+	UseTOTPRecoveryCode(ctx context.Context, arg UseTOTPRecoveryCodeParams) (int64, error)
 	UsernameTaken(ctx context.Context, username string) (bool, error)
 	UsernameTakenByOther(ctx context.Context, arg UsernameTakenByOtherParams) (bool, error)
 }

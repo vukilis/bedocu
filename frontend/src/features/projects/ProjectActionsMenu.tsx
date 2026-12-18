@@ -61,7 +61,7 @@ export function ProjectActionsMenu({
   // Set by Rename / New collection: the row shows its input after the menu
   // closes (an input focused while the menu still traps focus would lose it).
   const pending = useRef<(() => void) | null>(null);
-  if (!project.can_manage && !project.can_write) return null;
+  if (!project.can_rename && !project.can_manage && !project.can_write) return null;
 
   return (
     <>
@@ -115,23 +115,27 @@ export function ProjectActionsMenu({
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
-          {project.can_write && project.can_manage && <DropdownMenuSeparator />}
-          {project.can_manage && (
-            <>
-              <DropdownMenuItem
-                onSelect={() => {
-                  pending.current = onRename;
-                }}
-              >
-                <PencilIcon /> Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setDialog("settings")}>
-                <SettingsIcon /> Settings…
-              </DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
-                <Trash2Icon /> Delete
-              </DropdownMenuItem>
-            </>
+          {project.can_write && (project.can_manage || project.can_rename) && (
+            <DropdownMenuSeparator />
+          )}
+          {project.can_rename && (
+            <DropdownMenuItem
+              onSelect={() => {
+                pending.current = onRename;
+              }}
+            >
+              <PencilIcon /> Rename
+            </DropdownMenuItem>
+          )}
+          {(project.can_manage || project.can_rename) && (
+            <DropdownMenuItem onSelect={() => setDialog("settings")}>
+              <SettingsIcon /> Settings…
+            </DropdownMenuItem>
+          )}
+          {project.can_rename && (
+            <DropdownMenuItem variant="destructive" onSelect={() => setDialog("delete")}>
+              <Trash2Icon /> Delete
+            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

@@ -30,10 +30,12 @@ export const ADMIN_SECTIONS = [
   { value: "dashboard", label: "Dashboard" },
   { value: "users", label: "Users" },
   { value: "roles", label: "Roles" },
+  { value: "groups", label: "Groups" },
   { value: "projects", label: "Projects" },
   { value: "shares", label: "Public links" },
   { value: "emojis", label: "Emojis" },
   { value: "authentication", label: "Authentication" },
+  { value: "blacklist", label: "Blacklist" },
 ] as const satisfies readonly Section[];
 
 export type SettingsTab = (typeof SETTINGS_SECTIONS)[number]["value"];

@@ -14,11 +14,12 @@ SELECT d.id, d.project_id, d.collection_id, d.folder,
        CAST(COALESCE(u.username, '') AS TEXT) AS updated_by_username,
        c.name AS project_name,
        CAST(c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = c.id), 0) >= 3 AS INTEGER) AS can_write
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 3 AS INTEGER) AS can_write
 FROM documents d
 JOIN projects c ON c.id = d.project_id
 LEFT JOIN collections co ON co.id = d.collection_id
@@ -26,11 +27,12 @@ LEFT JOIN users u ON u.id = d.updated_by
 WHERE d.archived_at IS NOT NULL
   AND (0 = CAST(sqlc.arg(project_id) AS INTEGER) OR d.project_id = sqlc.arg(project_id))
   AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
-            (SELECT CASE WHEN ov.can_write = 1 THEN 3 WHEN ov.can_read = 1 THEN 2 ELSE 1 END
-             FROM collection_permissions ov WHERE ov.role_id = pp.role_id AND ov.collection_id = d.collection_id),
-            CASE WHEN pp.can_write = 1 THEN 3 WHEN pp.can_read = 1 THEN 2 ELSE 1 END))
-          FROM project_permissions pp JOIN user_roles ur ON ur.role_id = pp.role_id
-          WHERE ur.user_id = sqlc.arg(user_id) AND pp.project_id = c.id), 0) >= 2)
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2)
   AND (0 = CAST(sqlc.arg(before_id) AS INTEGER)
        OR d.archived_at < CAST(sqlc.arg(before_at) AS INTEGER)
        OR (d.archived_at = CAST(sqlc.arg(before_at) AS INTEGER) AND d.id < sqlc.arg(before_id)))

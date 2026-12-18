@@ -70,7 +70,7 @@ func TestBrandingAPI(t *testing.T) {
 		t.Fatalf("branding headers = %v", rec.Header())
 	}
 	if got, want := strings.TrimSpace(rec.Body.String()),
-		`{"name":"bedocu","color_theme":"neutral","accent_color":"","accent_text_color":"","version":"dev"}`; got != want {
+		`{"name":"BeDocu","color_theme":"neutral","accent_color":"","accent_text_color":"","version":"dev"}`; got != want {
 		t.Fatalf("branding = %s, want %s", got, want)
 	}
 
@@ -202,7 +202,7 @@ func TestPersonalBranding(t *testing.T) {
 
 	// Defaults: the built-in name, description and logo.
 	rec := e.as("alice", http.MethodGet, "/api/v1/me/preferences", "")
-	if !strings.Contains(rec.Body.String(), `"brand_name":"bedocu","brand_description":"`+prefs.DefaultBrandDescription+`","brand_logo_url":null`) {
+	if !strings.Contains(rec.Body.String(), `"brand_name":"`+prefs.DefaultBrandName+`","brand_description":"`+prefs.DefaultBrandDescription+`","brand_logo_url":null`) {
 		t.Fatalf("default prefs = %s", rec.Body)
 	}
 
@@ -299,9 +299,9 @@ func TestPersonalBranding(t *testing.T) {
 		}
 		got = append(got, s)
 	}
-	wantAudit := "settings/brand_update:brand_name=bedocu>Mine,settings/brand_update:brand_description=" + prefs.DefaultBrandDescription + ">Hello," +
-		"settings/brand_update:brand_name=Mine>bedocu,settings/brand_update:brand_description=Hello>" + prefs.DefaultBrandDescription + "," +
-		"settings/brand_update:brand_name=bedocu>Mine,settings/brand_logo_update,settings/brand_logo_update," +
+	wantAudit := "settings/brand_update:brand_name=" + prefs.DefaultBrandName + ">Mine,settings/brand_update:brand_description=" + prefs.DefaultBrandDescription + ">Hello," +
+		"settings/brand_update:brand_name=Mine>" + prefs.DefaultBrandName + ",settings/brand_update:brand_description=Hello>" + prefs.DefaultBrandDescription + "," +
+		"settings/brand_update:brand_name=" + prefs.DefaultBrandName + ">Mine,settings/brand_logo_update,settings/brand_logo_update," +
 		"settings/brand_logo_delete,settings/brand_logo_update"
 	if strings.Join(got, ",") != wantAudit {
 		t.Fatalf("audit =\n%s\nwant\n%s", strings.Join(got, ","), wantAudit)

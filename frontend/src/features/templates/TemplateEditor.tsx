@@ -42,6 +42,7 @@ import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { relativeFromDir, uploadMarkdown } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
 import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
+import { SelectionCount, useSelectionStore } from "@/features/editor/SelectionCount";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { useViewState } from "@/features/editor/view-state";
 import { useTheme } from "@/features/theme/theme-provider";
@@ -113,6 +114,7 @@ export function TemplateEditor({
   const scopeId = useId();
   const typeId = useId();
   const handle = useRef<EditorHandle | null>(null);
+  const selection = useSelectionStore();
   const fileInput = useRef<HTMLInputElement>(null);
   const config = useClientConfig().data;
   const view = useViewState();
@@ -433,6 +435,7 @@ export function TemplateEditor({
                 uploadFile={canUpload ? uploadFile : undefined}
                 onSave={save}
                 emojis={emojiList}
+                onSelectionStats={selection.set}
               />
             </Suspense>
           </div>
@@ -462,6 +465,7 @@ export function TemplateEditor({
           <span>New template · not saved yet</span>
         )}
         {readOnly && <span className="ml-auto">Read-only</span>}
+        <SelectionCount store={selection} className={readOnly ? undefined : "ml-auto"} />
       </div>
 
       <LeaveGuard

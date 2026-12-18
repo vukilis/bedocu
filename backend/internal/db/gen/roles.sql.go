@@ -24,6 +24,24 @@ func (q *Queries) AddUserRole(ctx context.Context, arg AddUserRoleParams) error 
 	return err
 }
 
+const addUserRoleFromSource = `-- name: AddUserRoleFromSource :exec
+INSERT INTO user_roles (user_id, role_id, source) VALUES (?1, ?2, ?3)
+ON CONFLICT DO NOTHING
+`
+
+type AddUserRoleFromSourceParams struct {
+	UserID int64  `json:"user_id"`
+	RoleID int64  `json:"role_id"`
+	Source string `json:"source"`
+}
+
+// The SSO group sync grants a role with source 'sso:<provider id>'; a role
+// the user already has keeps its source.
+func (q *Queries) AddUserRoleFromSource(ctx context.Context, arg AddUserRoleFromSourceParams) error {
+	_, err := q.db.ExecContext(ctx, addUserRoleFromSource, arg.UserID, arg.RoleID, arg.Source)
+	return err
+}
+
 const createRole = `-- name: CreateRole :one
 INSERT INTO roles (name, description, builtin, created_at)
 VALUES (?, ?, 0, ?)
@@ -123,6 +141,26 @@ func (q *Queries) DeleteRoleCollectionPermissions(ctx context.Context, arg Delet
 	return err
 }
 
+const deleteUserRoleFromSource = `-- name: DeleteUserRoleFromSource :execrows
+DELETE FROM user_roles
+WHERE user_id = ?1 AND role_id = ?2 AND source = ?3
+`
+
+type DeleteUserRoleFromSourceParams struct {
+	UserID int64  `json:"user_id"`
+	RoleID int64  `json:"role_id"`
+	Source string `json:"source"`
+}
+
+// Removes a role only when the given source granted it.
+func (q *Queries) DeleteUserRoleFromSource(ctx context.Context, arg DeleteUserRoleFromSourceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUserRoleFromSource, arg.UserID, arg.RoleID, arg.Source)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
 DELETE FROM user_roles WHERE user_id = ?
 `
@@ -214,6 +252,22 @@ func (q *Queries) GetRoleByName(ctx context.Context, name string) (Role, error) 
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getUserRoleSource = `-- name: GetUserRoleSource :one
+SELECT source FROM user_roles WHERE user_id = ?1 AND role_id = ?2
+`
+
+type GetUserRoleSourceParams struct {
+	UserID int64 `json:"user_id"`
+	RoleID int64 `json:"role_id"`
+}
+
+func (q *Queries) GetUserRoleSource(ctx context.Context, arg GetUserRoleSourceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserRoleSource, arg.UserID, arg.RoleID)
+	var source string
+	err := row.Scan(&source)
+	return source, err
 }
 
 const listBindableRoles = `-- name: ListBindableRoles :many
