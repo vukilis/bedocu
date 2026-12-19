@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
@@ -81,7 +82,7 @@ func TransferOwnedProjects(ctx context.Context, q gen.Querier, fromID, toID int6
 		return 0, fmt.Errorf("list owned projects: %w", err)
 	}
 	for _, c := range cats {
-		name, err := freeProjectName(ctx, q, toID, c.ID, c.Name, fromUsername)
+		name, err := freeProjectName(ctx, q, toID, c.ID, c.Name, fromUsername, nil)
 		if err != nil {
 			return 0, err
 		}
@@ -92,9 +93,40 @@ func TransferOwnedProjects(ctx context.Context, q gen.Querier, fromID, toID int6
 	return len(cats), nil
 }
 
+// TransferPlan is one project TransferOwnedProjects would move.
+type TransferPlan struct {
+	ID      int64
+	Name    string // its name now
+	NewName string // its name after the move (Name unless the new owner has it)
+}
+
+// PlanOwnedProjectsTransfer answers what TransferOwnedProjects(fromID →
+// toID) would do, without writing: the projects in the same order with the
+// names they would get (v6.0.0 delete preview).
+func PlanOwnedProjectsTransfer(ctx context.Context, q gen.Querier, fromID, toID int64, fromUsername string) ([]TransferPlan, error) {
+	cats, err := q.ListOwnedProjects(ctx, fromID)
+	if err != nil {
+		return nil, fmt.Errorf("list owned projects: %w", err)
+	}
+	// Names the simulated moves gave the new owner so far (the real
+	// transfer sees them in the table).
+	given := map[string]bool{}
+	out := make([]TransferPlan, len(cats))
+	for i, c := range cats {
+		name, err := freeProjectName(ctx, q, toID, c.ID, c.Name, fromUsername, given)
+		if err != nil {
+			return nil, err
+		}
+		given[strings.ToLower(name)] = true
+		out[i] = TransferPlan{ID: c.ID, Name: c.Name, NewName: name}
+	}
+	return out, nil
+}
+
 // freeProjectName returns name if ownerID has no other project with it,
-// else the first free "<name> (<tag>)", "<name> (<tag>) 2", ...
-func freeProjectName(ctx context.Context, q gen.Querier, ownerID, catID int64, name, tag string) (string, error) {
+// else the first free "<name> (<tag>)", "<name> (<tag>) 2", ... Names in
+// extra (lower case) count as taken too.
+func freeProjectName(ctx context.Context, q gen.Querier, ownerID, catID int64, name, tag string, extra map[string]bool) (string, error) {
 	for n := 0; n < maxSuffix; n++ {
 		cand := name
 		switch n {
@@ -103,6 +135,9 @@ func freeProjectName(ctx context.Context, q gen.Querier, ownerID, catID int64, n
 			cand = truncateName(name, " ("+tag+")")
 		default:
 			cand = truncateName(name, " ("+tag+") "+strconv.Itoa(n))
+		}
+		if extra[strings.ToLower(cand)] {
+			continue
 		}
 		taken, err := q.ProjectNameTaken(ctx, gen.ProjectNameTakenParams{OwnerID: ownerID, Name: cand, ExcludeID: catID})
 		if err != nil {

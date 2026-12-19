@@ -21,7 +21,7 @@ WHERE sessions.user_id = sqlc.arg(user_id)
 -- One round trip per authenticated request: session, user and role names
 -- (joined with the unit separator char(31)).
 SELECT s.id AS session_id, s.user_id, s.created_at, s.last_seen_at, s.expires_at,
-       u.username, u.email, u.email_verified_at, u.display_name, u.avatar_path, u.disabled_at,
+       u.username, u.email, u.email_verified_at, u.display_name, u.avatar_path, u.disabled_at, u.must_change_password,
        EXISTS (SELECT 1 FROM users p WHERE p.id = u.id AND p.password_hash <> '') AS has_password,
        CAST(COALESCE((SELECT string_agg(r.name, chr(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id

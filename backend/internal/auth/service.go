@@ -57,6 +57,9 @@ type User struct {
 	AvatarPath string
 	Roles      []string
 	SessionID  int64
+	// MustChangePassword: an admin asked for a new password and the
+	// account has one; the session may only change it (v6.0.0).
+	MustChangePassword bool
 }
 
 // IsAdmin reports whether the user has the built-in admin role.
@@ -261,6 +264,7 @@ func (s *Service) startSession(ctx context.Context, u gen.User, method string, i
 		User: &User{
 			ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerifiedAt != nil, HasPassword: u.PasswordHash != "",
 			DisplayName: u.DisplayName, AvatarPath: u.AvatarPath, Roles: roles, SessionID: sessionID,
+			MustChangePassword: u.MustChangePassword && u.PasswordHash != "",
 		},
 		Token:     token,
 		IssuedAt:  expires.Add(-s.opts.SessionTTL),
@@ -356,6 +360,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*User, error)
 		ID: row.UserID, Username: row.Username, Email: row.Email, EmailVerified: row.EmailVerifiedAt != nil, HasPassword: row.HasPassword,
 		DisplayName: row.DisplayName,
 		AvatarPath:  row.AvatarPath, Roles: roles, SessionID: row.SessionID,
+		MustChangePassword: row.MustChangePassword && row.HasPassword,
 	}, nil
 }
 

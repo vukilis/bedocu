@@ -82,6 +82,10 @@ type Rule struct {
 	CreatedByUsername string
 	CreatedAt         int64
 	UpdatedAt         int64
+	// HitCount: how often the rule blocked, rejected or flagged;
+	// LastHitAt the last time (nil = never). Written in batches (hits.go).
+	HitCount  int64
+	LastHitAt *int64
 }
 
 // Match is a rule that matched: its id, kind and action, and the matched
@@ -108,6 +112,8 @@ type Service struct {
 
 	mu    sync.RWMutex
 	rules []compiled // ordered like ListBlacklistRules
+
+	hits *hitWriter
 }
 
 // New loads the rules. now nil means time.Now.
@@ -115,7 +121,7 @@ func New(ctx context.Context, d *db.DB, now func() time.Time) (*Service, error) 
 	if now == nil {
 		now = time.Now
 	}
-	s := &Service{db: d, now: now}
+	s := &Service{db: d, now: now, hits: newHitWriter()}
 	if err := s.Reload(ctx); err != nil {
 		return nil, err
 	}
@@ -147,6 +153,7 @@ func ruleFromRow(r gen.ListBlacklistRulesRow) Rule {
 	return Rule{
 		ID: r.ID, Kind: r.Kind, Pattern: r.Pattern, IsRegex: r.IsRegex, Action: r.Action, Note: r.Note,
 		CreatedBy: r.CreatedBy, CreatedByUsername: r.CreatedByUsername, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		HitCount: r.HitCount, LastHitAt: r.LastHitAt,
 	}
 }
 

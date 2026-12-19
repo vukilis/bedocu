@@ -9,6 +9,31 @@ import (
 	"context"
 )
 
+const addBlacklistRuleHits = `-- name: AddBlacklistRuleHits :exec
+UPDATE blacklist_rules SET
+    hit_count = hit_count + CAST(? AS SIGNED),
+    last_hit_at = CASE WHEN last_hit_at IS NULL OR last_hit_at < CAST(? AS SIGNED)
+                       THEN CAST(? AS SIGNED) ELSE last_hit_at END
+WHERE id = ?
+`
+
+type AddBlacklistRuleHitsParams struct {
+	N  int64 `json:"n"`
+	At int64 `json:"at"`
+	ID int64 `json:"id"`
+}
+
+// Batched hit counter (internal/blacklist): n more hits, the last at at.
+func (q *Queries) AddBlacklistRuleHits(ctx context.Context, arg AddBlacklistRuleHitsParams) error {
+	_, err := q.db.ExecContext(ctx, addBlacklistRuleHits,
+		arg.N,
+		arg.At,
+		arg.At,
+		arg.ID,
+	)
+	return err
+}
+
 const blacklistFlagExists = `-- name: BlacklistFlagExists :one
 SELECT EXISTS (SELECT 1 FROM blacklist_flags WHERE id = ?) AS found
 `
@@ -133,7 +158,7 @@ func (q *Queries) DeleteBlacklistRule(ctx context.Context, id int64) (int64, err
 }
 
 const getBlacklistRule = `-- name: GetBlacklistRule :one
-SELECT id, kind, pattern, is_regex, action, note, created_by, created_at, updated_at FROM blacklist_rules WHERE id = ?
+SELECT id, kind, pattern, is_regex, action, note, created_by, created_at, updated_at, hit_count, last_hit_at FROM blacklist_rules WHERE id = ?
 `
 
 func (q *Queries) GetBlacklistRule(ctx context.Context, id int64) (BlacklistRule, error) {
@@ -149,6 +174,8 @@ func (q *Queries) GetBlacklistRule(ctx context.Context, id int64) (BlacklistRule
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HitCount,
+		&i.LastHitAt,
 	)
 	return i, err
 }
@@ -248,7 +275,8 @@ func (q *Queries) ListBlacklistFlags(ctx context.Context, arg ListBlacklistFlags
 const listBlacklistRules = `-- name: ListBlacklistRules :many
 
 SELECT r.id, r.kind, r.pattern, r.is_regex, r.action, r.note, r.created_by,
-       COALESCE(u.username, '') AS created_by_username, r.created_at, r.updated_at
+       COALESCE(u.username, '') AS created_by_username, r.created_at, r.updated_at,
+       r.hit_count, r.last_hit_at
 FROM blacklist_rules r
 LEFT JOIN users u ON u.id = r.created_by
 ORDER BY r.kind, r.created_at, r.id
@@ -265,6 +293,8 @@ type ListBlacklistRulesRow struct {
 	CreatedByUsername string `json:"created_by_username"`
 	CreatedAt         int64  `json:"created_at"`
 	UpdatedAt         int64  `json:"updated_at"`
+	HitCount          int64  `json:"hit_count"`
+	LastHitAt         *int64 `json:"last_hit_at"`
 }
 
 // Blacklists (migration 00014): sign-up and content rules, content flags.
@@ -289,6 +319,8 @@ func (q *Queries) ListBlacklistRules(ctx context.Context) ([]ListBlacklistRulesR
 			&i.CreatedByUsername,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.HitCount,
+			&i.LastHitAt,
 		); err != nil {
 			return nil, err
 		}

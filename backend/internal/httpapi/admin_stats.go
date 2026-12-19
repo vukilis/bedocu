@@ -25,6 +25,24 @@ type AdminStatsResponse struct {
 	Attachments   int64              `json:"attachments"` // all, linked or not
 	Archived      int64              `json:"archived"`    // archived documents
 	Database      AdminStatsDatabase `json:"database"`
+	// v6.0.0 (admin_dashboard.go): live sessions and edit locks, the
+	// activity of the last 30 UTC days (oldest first) and the warnings.
+	SessionsActive int64              `json:"sessions_active"`
+	LocksActive    int64              `json:"locks_active"`
+	Activity       []AdminActivityDay `json:"activity"`
+	Warnings       []AdminWarning     `json:"warnings"`
+	// Storage is the disk use in bytes (cached up to a minute); nil when
+	// disk usage is not wired (minimal tests).
+	Storage *AdminStatsStorage `json:"storage"`
+}
+
+// AdminStatsStorage is the disk use in bytes; the parts don't overlap.
+type AdminStatsStorage struct {
+	Notes       int64 `json:"notes"`       // notes/ without .archive and the projects' _attachments
+	Attachments int64 `json:"attachments"` // notes/<project>/_attachments
+	Archive     int64 `json:"archive"`     // notes/.archive
+	Database    int64 `json:"database"`    // SQLite file + WAL, or the server's size
+	Data        int64 `json:"data"`        // data/ without the database
 }
 
 // AdminStatsDatabase is the database engine the instance runs on and its
@@ -114,12 +132,28 @@ func handleAdminStats(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "admin stats", err)
 			return
 		}
+		x, err := loadDashboardExtras(ctx, d, time.Now())
+		if err != nil {
+			internalError(w, r, d, "admin stats", err)
+			return
+		}
+		var storage *AdminStatsStorage
+		if d.DiskUsage != nil {
+			u, err := d.DiskUsage.Get(ctx)
+			if err != nil {
+				internalError(w, r, d, "admin stats storage", err)
+				return
+			}
+			storage = &AdminStatsStorage{Notes: u.Notes, Attachments: u.Attachments, Archive: u.Archive, Database: u.Database, Data: u.Data}
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, AdminStatsResponse{
 			Users: c.Users, UsersDisabled: c.UsersDisabled, Roles: c.Roles,
 			Projects: c.Projects, Collections: c.Collections, Folders: countFolders(fs),
 			Documents: c.Documents, Shares: c.Shares, Attachments: c.Attachments, Archived: c.Archived,
-			Database: AdminStatsDatabase{Engine: string(d.DB.Engine()), Version: ver},
+			Database:       AdminStatsDatabase{Engine: string(d.DB.Engine()), Version: ver},
+			Storage:        storage,
+			SessionsActive: x.SessionsActive, LocksActive: x.LocksActive, Activity: x.Activity, Warnings: x.Warnings,
 		})
 	}
 }

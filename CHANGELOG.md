@@ -8,6 +8,108 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v6.0.0]
+
+### Added
+
+- **Find users faster.** Admin → Users has a search field and filters for
+  status, role, group, two-factor and last sign-in.
+- **Act on many users at once.** Select users to disable or enable them, add
+  or remove a role or group, or sign them out everywhere. You see the result
+  for each user.
+- **User details.** Click a user to see their roles, groups, projects,
+  sign-in methods, sessions and recent activity in a side panel. The row menu
+  also has **Sign out everywhere**.
+- **Require a new password.** When you create a user, reset a password or
+  edit a user, you can require a password change at the next sign-in. Until
+  the user picks a new password, bedocu shows only the change-password
+  screen.
+- **Invite by email.** Send a user an invitation with a link to set their
+  password. The link is valid for 24 hours.
+- **Safer user deletion.** Before you delete a user, you see which projects
+  move to which admin and what they will be called.
+- Admins can mark a user's email as verified or unverified.
+- **Admin → Logs.** The full activity log has its own Admin page, with
+  filters for user, dates, level, area and action, and an **Export CSV**
+  button. Settings → Logs now shows only your own activity, and you can filter
+  it by action too.
+- **A richer dashboard.** The admin dashboard shows disk use (notes,
+  attachments, archive, database and other data), signed-in sessions, notes
+  open in an editor, and a chart of sign-ins, created and edited notes for the
+  last 7 or 30 days. Warnings at the top point out what needs attention:
+  a broken SSO provider, a missing secret key, failing mail, flagged notes,
+  missing note files, or only one admin. Each warning links to the place where
+  you fix it.
+- **Check access.** Pick a user and a project to see what that user may do at
+  the project and in each collection, and which role, entry, group, ownership
+  or admin right gives it.
+- **Admin → Projects.** Search and filter by owner, sharing and content, and
+  see each project's size, notes, archived notes, last change and who it is
+  shared with. Admins can rename and delete any project and open its settings
+  panel from there. Deleting tells you what still keeps a project from being
+  deleted.
+- **Admin → Groups** shows the projects each group can reach, and whether a
+  member was added by an admin or by sign-in through an SSO provider.
+- **Admin → Public links** filters links by status (live, expired, revoked),
+  project and creator, revokes several at once and changes a link's expiry.
+- **Admin → Authentication** shows how many accounts use two-factor and which
+  have no way to sign in, and can send you a test email. Each SSO provider
+  shows its linked accounts and last sign-in, and a **Test** button checks its
+  endpoints and credentials.
+- **Blacklist** rules count their hits. You can try a pattern before saving
+  it, and export or import the rule list.
+- **Admin → Emojis** shows how often each emoji is used, renames emojis and
+  imports many at once from a zip file. Notes keep the old `:name:` text, so
+  a renamed emoji no longer shows there until you change it to the new name.
+
+### Changed
+
+- Settings → Archive, Attachments, Projects, Collections and Templates, and
+  Admin → Roles now sit in a card with a title, like the other pages.
+
+**Technical details:**
+
+- Migrations SQLite `00035_admin_users`, `00036_blacklist_hits`,
+  `00037_audit_action_index`, PostgreSQL/MariaDB `00015_admin_users`,
+  `00016_blacklist_hits`, `00017_audit_action_index`
+  (`users.must_change_password`, `auth_tokens` purpose `invite`,
+  `blacklist_rules.hit_count`, `last_hit_at`, index
+  `audit_logs(category, action, created_at)` for the activity chart and the log
+  filters).
+- New error `403 password_change_required`: while a password change is
+  required, a session may use only the session probe, `GET /api/v1/me`,
+  `PUT /api/v1/me/password` and logout.
+- API users: `GET /api/v1/admin/users` takes `q`, `status`, `role_id`,
+  `group_id`, `totp`, `last_login=never` or `inactive_days=N`; rows carry
+  `has_password`, `must_change_password`. New `POST /api/v1/admin/users/bulk`,
+  `GET /api/v1/admin/users/{id}/detail`, `.../delete-preview`,
+  `POST .../invite`, `POST /api/v1/auth/invite`; create, PATCH and password
+  reset take `must_change_password`, PATCH takes `email_verified`. The invite
+  needs working mail and the `password` method.
+- API logs: `action=` filter on `/api/v1/me/logs` and `/api/v1/admin/logs`;
+  `GET /api/v1/admin/logs/export` streams CSV with the same filters.
+- API dashboard: `GET /api/v1/admin/stats` adds `storage` (bytes, measured at
+  most once a minute), `sessions_active`, `locks_active`, `activity` (30 UTC
+  days) and `warnings`.
+- API access and projects: `GET /api/v1/admin/access?user_id=&project_id=`;
+  admin project rows add `size_bytes`, `collections_count`, `archived_count`,
+  `attachments_count`, `last_change_at`, `shared_with`; group rows add
+  `projects`, member rows `source_name`.
+- API links: `GET /api/v1/admin/shares?status=&project_id=&created_by=`,
+  `PATCH /api/v1/admin/shares/{id}`, `POST /api/v1/admin/shares/revoke`.
+- API authentication: `POST /api/v1/admin/auth/providers/{id}/test`,
+  `POST /api/v1/admin/auth/mail/test`; `GET /api/v1/admin/auth` adds
+  `overview`, provider rows `identities_count`, `last_used_at`.
+- API blacklist and emojis: `POST /api/v1/admin/blacklist/test`,
+  `GET .../export`, `POST .../import`; `GET /api/v1/admin/emojis` (with
+  `usage_count`), `PATCH /api/v1/admin/emojis/{id}`,
+  `POST /api/v1/admin/emojis/import`.
+- Activity log: `admin/user_invite`, `admin/user_email_verify`,
+  `auth/invite_accept`, `admin/logs_export`, `admin/share_update`,
+  `admin/auth_provider_test`, `admin/mail_test`, `admin/blacklist_import`,
+  `admin/emoji_rename`, `admin/emoji_import`.
+- No new dependencies; the activity chart is plain SVG.
+
 ## [v5.2.0]
 
 ### Changed
@@ -944,6 +1046,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v6.0.0]: https://github.com/vukilis/bedocu/compare/v5.2.0...v6.0.0
 [v5.2.0]: https://github.com/vukilis/bedocu/compare/v5.1.0...v5.2.0
 [v5.1.0]: https://github.com/vukilis/bedocu/compare/v5.0.0...v5.1.0
 [v5.0.0]: https://github.com/vukilis/bedocu/compare/v4.1.0...v5.0.0

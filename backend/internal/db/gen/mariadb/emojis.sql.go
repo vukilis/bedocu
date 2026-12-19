@@ -113,3 +113,20 @@ func (q *Queries) ListCustomEmojis(ctx context.Context) ([]CustomEmoji, error) {
 	}
 	return items, nil
 }
+
+const renameCustomEmoji = `-- name: RenameCustomEmoji :execrows
+UPDATE custom_emojis SET name = ? WHERE id = ?
+`
+
+type RenameCustomEmojiParams struct {
+	Name string `json:"name"`
+	ID   int64  `json:"id"`
+}
+
+func (q *Queries) RenameCustomEmoji(ctx context.Context, arg RenameCustomEmojiParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameCustomEmoji, arg.Name, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

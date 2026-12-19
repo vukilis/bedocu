@@ -13,7 +13,7 @@ VALUES ((SELECT u.id FROM users u WHERE u.id = sqlc.narg(user_id)), sqlc.arg(cre
 -- name: ListAuditLogs :many
 -- Every user's entries (admin view), newest first. Uses audit_logs_created_at.
 -- Entries strictly before (before_at, before_id) and at or after from_at;
--- level / category '' = any.
+-- level / category / action '' = any.
 SELECT l.id, l.user_id, l.created_at, l.level, l.category, l.action, l.target_type, l.target_id, l.ip, l.meta_json,
        CAST(COALESCE(u.username, '') AS TEXT) AS username
 FROM audit_logs l
@@ -23,6 +23,7 @@ WHERE l.created_at <= sqlc.arg(before_at)
   AND l.created_at >= sqlc.arg(from_at)
   AND (CAST(sqlc.arg(level) AS TEXT) = '' OR l.level = sqlc.arg(level))
   AND (CAST(sqlc.arg(category) AS TEXT) = '' OR l.category = sqlc.arg(category))
+  AND (CAST(sqlc.arg(action) AS TEXT) = '' OR l.action = sqlc.arg(action))
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT sqlc.arg(lim)::bigint;
 
@@ -38,6 +39,7 @@ WHERE l.user_id = sqlc.arg(user_id)
   AND l.created_at >= sqlc.arg(from_at)
   AND (CAST(sqlc.arg(level) AS TEXT) = '' OR l.level = sqlc.arg(level))
   AND (CAST(sqlc.arg(category) AS TEXT) = '' OR l.category = sqlc.arg(category))
+  AND (CAST(sqlc.arg(action) AS TEXT) = '' OR l.action = sqlc.arg(action))
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT sqlc.arg(lim)::bigint;
 

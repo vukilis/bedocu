@@ -758,6 +758,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	}
 	doc, err := s.loadDocument(ctx, s.db.Write, id)
 	doc.Flagged = flagged
+	s.recordHits(flagged...)
 	return doc, err
 }
 
@@ -1011,6 +1012,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		version: newVersion, now: now, fi: fi,
 	})
 	doc.Flagged = flagged
+	s.recordHits(flagged...)
 	return doc, err
 }
 

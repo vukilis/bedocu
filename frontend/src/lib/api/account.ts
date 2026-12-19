@@ -214,16 +214,31 @@ export function useRevokeOtherSessions() {
   return useSessionMutation(() => api.delete<{ revoked: number }>("me/sessions"));
 }
 
-/** The query string of a log request (exported for tests). */
-export function logQuery(filter: LogFilter, cursor: string | null, limit = 50): string {
-  const qs = new URLSearchParams({ limit: String(limit) });
+/** The filter part of a log query string. */
+function logFilterParams(filter: LogFilter, qs = new URLSearchParams()): URLSearchParams {
   if (filter.from !== undefined) qs.set("from", String(filter.from));
   if (filter.to !== undefined) qs.set("to", String(filter.to));
   if (filter.level) qs.set("level", filter.level);
   if (filter.category) qs.set("category", filter.category);
+  if (filter.action) qs.set("action", filter.action);
   if (filter.user_id !== undefined) qs.set("user_id", String(filter.user_id));
+  return qs;
+}
+
+/** The query string of a log request (exported for tests). */
+export function logQuery(filter: LogFilter, cursor: string | null, limit = 50): string {
+  const qs = logFilterParams(filter, new URLSearchParams({ limit: String(limit) }));
   if (cursor) qs.set("cursor", cursor);
   return qs.toString();
+}
+
+/**
+ * Admin → Logs CSV download of every entry matching filter (v6.0.0). A plain
+ * link: the browser streams the file itself (GET needs no CSRF header).
+ */
+export function logExportUrl(filter: LogFilter): string {
+  const qs = logFilterParams(filter).toString();
+  return `/api/v1/admin/logs/export${qs ? `?${qs}` : ""}`;
 }
 
 export function logsQueryOptions(scope: "me" | "admin", filter: LogFilter) {

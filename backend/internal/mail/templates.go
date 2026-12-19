@@ -16,9 +16,10 @@ const (
 	KindLoginCode   = "login_code"
 	KindMagicLink   = "magic_link"
 	KindVerifyEmail = "verify_email"
+	KindInvite      = "invite"
 )
 
-var kinds = []string{KindLoginCode, KindMagicLink, KindVerifyEmail}
+var kinds = []string{KindLoginCode, KindMagicLink, KindVerifyEmail, KindInvite}
 
 //go:embed templates/*
 var templateFS embed.FS
@@ -27,8 +28,10 @@ var templateFS embed.FS
 type TemplateData struct {
 	AppName    string
 	Code       string // login_code, verify_email
-	URL        string // magic_link
+	URL        string // magic_link, invite
 	TTLMinutes int
+	TTLHours   int    // invite
+	Username   string // invite
 }
 
 type compiled struct {
@@ -105,4 +108,11 @@ func MagicLink(to, appName, url string, ttl time.Duration) (Message, error) {
 // VerifyEmail is the mail with an address verification code.
 func VerifyEmail(to, appName, code string, ttl time.Duration) (Message, error) {
 	return build(KindVerifyEmail, to, TemplateData{AppName: appName, Code: code, TTLMinutes: minutes(ttl)})
+}
+
+// Invite is the mail with an admin's one-time link to set a password
+// (v6.0.0); the TTL is shown in hours.
+func Invite(to, appName, url, username string, ttl time.Duration) (Message, error) {
+	hours := max(int((ttl+time.Hour-1)/time.Hour), 1)
+	return build(KindInvite, to, TemplateData{AppName: appName, URL: url, Username: username, TTLMinutes: minutes(ttl), TTLHours: hours})
 }

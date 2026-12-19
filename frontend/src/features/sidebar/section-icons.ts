@@ -14,6 +14,7 @@ import {
   type LucideIcon,
   MonitorSmartphoneIcon,
   PaperclipIcon,
+  ScrollTextIcon,
   ShieldBanIcon,
   ShieldCheckIcon,
   ShieldIcon,
@@ -53,4 +54,5 @@ export const ADMIN_ICONS: Record<AdminTab, LucideIcon> = {
   emojis: SmileIcon,
   authentication: KeyRoundIcon,
   blacklist: ShieldBanIcon,
+  logs: ScrollTextIcon,
 };

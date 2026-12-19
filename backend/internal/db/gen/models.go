@@ -106,6 +106,8 @@ type BlacklistRule struct {
 	CreatedBy *int64 `json:"created_by"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
+	HitCount  int64  `json:"hit_count"`
+	LastHitAt *int64 `json:"last_hit_at"`
 }
 
 type Collection struct {
@@ -351,18 +353,19 @@ type TotpRecoveryCode struct {
 }
 
 type User struct {
-	ID                int64  `json:"id"`
-	Username          string `json:"username"`
-	Email             string `json:"email"`
-	DisplayName       string `json:"display_name"`
-	PasswordHash      string `json:"password_hash"`
-	AvatarPath        string `json:"avatar_path"`
-	DisabledAt        *int64 `json:"disabled_at"`
-	CreatedAt         int64  `json:"created_at"`
-	UpdatedAt         int64  `json:"updated_at"`
-	PasswordChangedAt int64  `json:"password_changed_at"`
-	EmailVerifiedAt   *int64 `json:"email_verified_at"`
-	LastLoginAt       *int64 `json:"last_login_at"`
+	ID                 int64  `json:"id"`
+	Username           string `json:"username"`
+	Email              string `json:"email"`
+	DisplayName        string `json:"display_name"`
+	PasswordHash       string `json:"password_hash"`
+	AvatarPath         string `json:"avatar_path"`
+	DisabledAt         *int64 `json:"disabled_at"`
+	CreatedAt          int64  `json:"created_at"`
+	UpdatedAt          int64  `json:"updated_at"`
+	PasswordChangedAt  int64  `json:"password_changed_at"`
+	EmailVerifiedAt    *int64 `json:"email_verified_at"`
+	LastLoginAt        *int64 `json:"last_login_at"`
+	MustChangePassword bool   `json:"must_change_password"`
 }
 
 type UserIdentity struct {

@@ -224,11 +224,11 @@ func TestResetPasswordAndSessions(t *testing.T) {
 		t.Fatalf("after revoke: %d sessions", len(list))
 	}
 
-	if err := e.svc.ResetPassword(ctx, alice.ID, "short", 0); err == nil {
+	if err := e.svc.ResetPassword(ctx, alice.ID, "short", 0, false); err == nil {
 		t.Fatal("short password accepted")
 	}
 	const newPw = "a brand new temporary pw"
-	if err := e.svc.ResetPassword(ctx, alice.ID, newPw, 0); err != nil {
+	if err := e.svc.ResetPassword(ctx, alice.ID, newPw, 0, false); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ = e.svc.Sessions(ctx, alice.ID); len(list) != 0 {
@@ -310,7 +310,7 @@ func TestList(t *testing.T) {
 	var names []string
 	cursor := ""
 	for {
-		page, next, err := e.svc.List(ctx, cursor, 2)
+		page, next, err := e.svc.List(ctx, cursor, 2, ListFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +325,7 @@ func TestList(t *testing.T) {
 	if len(names) != 4 || names[0] != "admin" || names[3] != "u3" {
 		t.Fatalf("names = %v", names)
 	}
-	if _, _, err := e.svc.List(ctx, "x", 10); err == nil {
+	if _, _, err := e.svc.List(ctx, "x", 10, ListFilter{}); err == nil {
 		t.Fatal("bad cursor accepted")
 	}
 }

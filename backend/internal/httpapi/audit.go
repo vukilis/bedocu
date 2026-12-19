@@ -60,44 +60,59 @@ type LogEntryResponse struct {
 func registerLogRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/me/logs", handleListLogs(d, false))
 	api.Handle("GET /api/v1/admin/logs", auth.RequireAdmin(handleListLogs(d, true)))
+	api.Handle("GET /api/v1/admin/logs/export", auth.RequireAdmin(handleExportLogs(d)))
 }
 
-// GET /api/v1/me/logs and /api/v1/admin/logs
-// ?from=&to= (unix ms, inclusive) &level=&category=&cursor=&limit=
+// parseLogFilter reads the log filters of r: ?from=&to= (unix ms, inclusive)
+// &level=&category=&action=&cursor=&limit=, and for admins &user_id= (else
+// the caller's own entries). On a bad value it answers 400 and returns false.
+func parseLogFilter(w http.ResponseWriter, r *http.Request, admin bool) (audit.Filter, bool) {
+	q := r.URL.Query()
+	f := audit.Filter{
+		Level: audit.Level(q.Get("level")), Category: audit.Category(q.Get("category")),
+		Action: q.Get("action"), Cursor: q.Get("cursor"), Limit: audit.MaxPageSize,
+	}
+	num := func(name string, dst *int64) bool {
+		s := q.Get(name)
+		if s == "" {
+			return true
+		}
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || n < 0 {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, name+" must be a non-negative integer")
+			return false
+		}
+		*dst = n
+		return true
+	}
+	var limit int64
+	if !num("from", &f.From) || !num("to", &f.To) || !num("limit", &limit) {
+		return f, false
+	}
+	if limit > 0 {
+		f.Limit = int(min(limit, audit.MaxPageSize))
+	}
+	if admin {
+		if !num("user_id", &f.UserID) {
+			return f, false
+		}
+	} else {
+		f.UserID = auth.UserFromContext(r.Context()).ID
+	}
+	if audit.ValidateFilter(f) != nil {
+		WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid filter")
+		return f, false
+	}
+	return f, true
+}
+
+// GET /api/v1/me/logs and /api/v1/admin/logs (filters: parseLogFilter).
 // The admin variant lists every user, or one with ?user_id=.
 func handleListLogs(d Deps, admin bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		f := audit.Filter{
-			Level: audit.Level(q.Get("level")), Category: audit.Category(q.Get("category")),
-			Cursor: q.Get("cursor"), Limit: audit.MaxPageSize,
-		}
-		num := func(name string, dst *int64) bool {
-			s := q.Get(name)
-			if s == "" {
-				return true
-			}
-			n, err := strconv.ParseInt(s, 10, 64)
-			if err != nil || n < 0 {
-				WriteError(w, http.StatusBadRequest, CodeBadRequest, name+" must be a non-negative integer")
-				return false
-			}
-			*dst = n
-			return true
-		}
-		var limit int64
-		if !num("from", &f.From) || !num("to", &f.To) || !num("limit", &limit) {
+		f, ok := parseLogFilter(w, r, admin)
+		if !ok {
 			return
-		}
-		if limit > 0 {
-			f.Limit = int(min(limit, audit.MaxPageSize))
-		}
-		if admin {
-			if !num("user_id", &f.UserID) {
-				return
-			}
-		} else {
-			f.UserID = auth.UserFromContext(r.Context()).ID
 		}
 		list, next, err := d.Audit.List(r.Context(), f)
 		if err != nil {

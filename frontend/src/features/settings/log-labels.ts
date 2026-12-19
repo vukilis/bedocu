@@ -1,4 +1,4 @@
-import type { LogEntry } from "@/lib/api/types";
+import { LOG_CATEGORIES, type LogCategory, type LogEntry } from "@/lib/api/types";
 
 // Human-readable text for audit log entries. Unknown actions fall back to
 // the raw action name, so a newer backend never breaks the table.
@@ -15,6 +15,7 @@ const LABELS: Record<string, string> = {
   "auth/reset_admin_create": "Admin created from the command line",
   "auth/signup_blocked": "Sign-up blocked by the blacklist",
   "auth/sso_group_sync": "Groups synced from an SSO provider",
+  "auth/invite_accept": "Accepted an invite and set a password",
   "document/create": "Created a document",
   "document/update": "Saved a document",
   "document/archive": "Archived a document",
@@ -65,6 +66,8 @@ const LABELS: Record<string, string> = {
   "admin/user_disable": "Disabled a user",
   "admin/user_enable": "Enabled a user",
   "admin/user_password_reset": "Reset a user's password",
+  "admin/user_invite": "Sent an invite",
+  "admin/user_email_verify": "Changed a user's email verification",
   "admin/user_delete": "Deleted a user",
   "admin/session_revoke": "Revoked a user's session",
   "admin/sessions_revoke_all": "Revoked all sessions of a user",
@@ -87,7 +90,35 @@ const LABELS: Record<string, string> = {
   "admin/blacklist_rule_delete": "Deleted a blacklist rule",
   "admin/blacklist_flag_resolve": "Resolved a flagged note",
   "admin/migrate_db": "Database copied from SQLite (command line)",
+  "admin/logs_export": "Exported the log",
 };
+
+/** An action the log filter offers; value is "category/action". */
+export interface LogActionOption {
+  value: string;
+  category: LogCategory;
+  action: string;
+  label: string;
+}
+
+/**
+ * The known actions for the log's Action filter (v6.0.0): those of one area,
+ * or of every area (in area order, then by label).
+ */
+export function logActions(category?: LogCategory): LogActionOption[] {
+  const out: LogActionOption[] = [];
+  for (const [value, label] of Object.entries(LABELS)) {
+    const [cat, action] = value.split("/") as [LogCategory, string];
+    if (category && cat !== category) continue;
+    if (!LOG_CATEGORIES.includes(cat)) continue;
+    out.push({ value, category: cat, action, label });
+  }
+  return out.sort(
+    (a, b) =>
+      LOG_CATEGORIES.indexOf(a.category) - LOG_CATEGORIES.indexOf(b.category) ||
+      a.label.localeCompare(b.label),
+  );
+}
 
 /** "Signed in", "Saved a document", ...; unknown actions are de-snake-cased. */
 export function logLabel(e: Pick<LogEntry, "category" | "action">): string {
@@ -116,6 +147,17 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     }
     return false;
   };
+
+  if (e.category === "admin" && e.action === "logs_export") {
+    // 120 rows · auth, login, warn · user #3 · date range
+    if (typeof m.rows === "number") parts.push(plural(m.rows, "row"));
+    const filters = [str(m.category), str(m.action), str(m.level)].filter((x): x is string => !!x);
+    if (filters.length > 0) parts.push(filters.join(", ").replaceAll("_", " "));
+    if (str(m.user_id)) parts.push(`user #${str(m.user_id)}`);
+    if (m.from !== undefined || m.to !== undefined) parts.push("date range");
+    if (typeof m.error === "string") parts.push(m.error);
+    return parts.join(" · ");
+  }
 
   const isCollection = e.category === "project" && e.action.startsWith("collection_");
   // Project and collection names; older entries and some actions carry only ids.

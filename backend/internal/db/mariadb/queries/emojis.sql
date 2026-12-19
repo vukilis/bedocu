@@ -17,3 +17,6 @@ VALUES (sqlc.arg(name), sqlc.arg(file), sqlc.narg(created_by), sqlc.arg(now));
 
 -- name: DeleteCustomEmoji :exec
 DELETE FROM custom_emojis WHERE id = ?;
+
+-- name: RenameCustomEmoji :execrows
+UPDATE custom_emojis SET name = sqlc.arg(name) WHERE id = sqlc.arg(id);

@@ -1,14 +1,24 @@
-import { MailIcon, RefreshCwIcon } from "lucide-react";
+import { MailIcon, RefreshCwIcon, SendIcon, UsersIcon } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAdminAuth } from "@/lib/api/admin";
+import { useSendTestMail } from "@/lib/api/admin-auth";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type {
   AdminAuthMail,
   AdminAuthMethod,
   AdminAuthMethodStatus,
+  AdminAuthOverview,
   AdminAuthSetting,
 } from "@/lib/api/types";
 import { SSOProvidersCard } from "./SSOProvidersCard";
@@ -55,24 +65,26 @@ export function AuthenticationPanel() {
 
   return (
     <section className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">Authentication</h2>
-          <p className="text-muted-foreground text-sm">
+      <Card>
+        <CardHeader>
+          <CardTitle>Authentication</CardTitle>
+          <CardDescription>
             Sign-in methods and mail are configured with <code>BEDOCU_*</code> environment
             variables. To change them, edit <code>.env</code> and restart bedocu.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => auth.refetch()}
-          disabled={auth.isFetching}
-        >
-          <RefreshCwIcon className={auth.isFetching ? "animate-spin" : undefined} aria-hidden />
-          {auth.isFetching ? "Checking…" : "Check again"}
-        </Button>
-      </div>
+          </CardDescription>
+          <CardAction>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => auth.refetch()}
+              disabled={auth.isFetching}
+            >
+              <RefreshCwIcon className={auth.isFetching ? "animate-spin" : undefined} aria-hidden />
+              {auth.isFetching ? "Checking…" : "Check again"}
+            </Button>
+          </CardAction>
+        </CardHeader>
+      </Card>
 
       {auth.isPending ? (
         <div className="flex flex-col gap-3" aria-busy="true">
@@ -97,6 +109,8 @@ export function AuthenticationPanel() {
               ))}
             </div>
           </div>
+
+          <OverviewCard overview={auth.data.overview} />
 
           <SSOProvidersCard />
 
@@ -179,7 +193,55 @@ function MethodCard({ method }: { method: AdminAuthMethod }) {
   );
 }
 
+function OverviewCard({ overview: o }: { overview: AdminAuthOverview }) {
+  return (
+    <Card className="gap-3 py-4">
+      <CardHeader className="px-4">
+        <CardTitle className="flex items-center gap-2">
+          <UsersIcon className="size-4 text-muted-foreground" aria-hidden />
+          Accounts
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 px-4">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-muted-foreground">Active accounts</dt>
+          <dd>
+            {o.users} ({o.admins} {o.admins === 1 ? "admin" : "admins"})
+          </dd>
+          <dt className="text-muted-foreground">With two-factor (TOTP)</dt>
+          <dd>
+            {o.users_with_totp} of {o.users}
+          </dd>
+          <dt className="text-muted-foreground">Admins with two-factor</dt>
+          <dd className={o.admins_with_totp < o.admins ? "text-amber-700 dark:text-amber-400" : ""}>
+            {o.admins_with_totp} of {o.admins}
+          </dd>
+          <dt className="text-muted-foreground">Without a usable sign-in method</dt>
+          <dd className={o.users_without_method > 0 ? "text-destructive" : ""}>
+            {o.users_without_method}
+          </dd>
+        </dl>
+        {o.users_without_method > 0 && (
+          <div className="flex flex-col gap-1 text-sm">
+            <p className="text-muted-foreground text-xs">
+              None of the methods the login page offers works for these accounts (no password, no
+              verified email for an email method, no passkey, no linked SSO account). Set a password
+              or an email for them in Users.
+            </p>
+            <p className="break-words">
+              {o.without_method.map((u) => u.username).join(", ")}
+              {o.users_without_method > o.without_method.length &&
+                ` and ${o.users_without_method - o.without_method.length} more`}
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function MailCard({ mail }: { mail: AdminAuthMail }) {
+  const send = useSendTestMail();
   return (
     <Card className="gap-3 py-4">
       <CardHeader className="px-4">
@@ -204,6 +266,31 @@ function MailCard({ mail }: { mail: AdminAuthMail }) {
         <p className="text-muted-foreground text-xs">
           Email code and magic link sign-in need working mail.
         </p>
+        {mail.mode !== "off" && (
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={send.isPending}
+              onClick={() =>
+                send.mutate(undefined, {
+                  onSuccess: (r) =>
+                    toast.success(
+                      r.dev ? "Test email written to the server log" : `Test email sent to ${r.to}`,
+                      { description: r.dev ? `Dev mode: addressed to ${r.to}.` : undefined },
+                    ),
+                  onError: (err) =>
+                    toast.error(apiErrorMessage(err, "Could not send the test email.")),
+                })
+              }
+            >
+              <SendIcon aria-hidden /> {send.isPending ? "Sending…" : "Send test email"}
+            </Button>
+            <p className="mt-1 text-muted-foreground text-xs">
+              Goes to your own account's address.
+            </p>
+          </div>
+        )}
         <SettingsList settings={mail.settings} />
       </CardContent>
     </Card>

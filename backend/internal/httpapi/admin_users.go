@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/vukilis/bedocu/internal/audit"
@@ -41,6 +42,10 @@ type AdminUserResponse struct {
 	AttachmentsCount int64             `json:"attachments_count"` // uploaded by the user (v5.1.0)
 	AttachmentsBytes int64             `json:"attachments_bytes"`
 	TOTPEnabled      bool              `json:"totp_enabled"` // two-factor authentication on (v5.1.0)
+	HasPassword      bool              `json:"has_password"` // v6.0.0
+	// MustChangePassword: the user must set a new password at the next
+	// request (only while the account has one; v6.0.0).
+	MustChangePassword bool `json:"must_change_password"`
 }
 
 // AdminUpdateUserRequest is the body of PATCH /admin/users/{id}; absent =
@@ -48,6 +53,11 @@ type AdminUserResponse struct {
 type AdminUpdateUserRequest struct {
 	Email       *string `json:"email"`
 	DisplayName *string `json:"display_name"`
+	// EmailVerified marks the address verified (or not) by hand (v6.0.0).
+	EmailVerified *bool `json:"email_verified"`
+	// MustChangePassword asks for a new password at the next request
+	// (v6.0.0; true needs an account with a password).
+	MustChangePassword *bool `json:"must_change_password"`
 }
 
 // AdminCreateUserRequest is the body of POST /admin/users.
@@ -57,6 +67,9 @@ type AdminCreateUserRequest struct {
 	DisplayName string  `json:"display_name"`
 	Password    string  `json:"password"`
 	RoleIDs     []int64 `json:"role_ids"`
+	// MustChangePassword makes the user replace the password at the first
+	// sign-in (v6.0.0).
+	MustChangePassword bool `json:"must_change_password"`
 }
 
 func adminUserResponse(u users.User) AdminUserResponse {
@@ -73,6 +86,7 @@ func adminUserResponse(u users.User) AdminUserResponse {
 		IsAdmin: u.IsAdmin(), Disabled: u.DisabledAt != nil, DisabledAt: u.DisabledAt, CreatedAt: u.CreatedAt,
 		LastLoginAt: lastLogin, SessionCount: u.SessionCount, ProjectCount: u.ProjectCount,
 		AttachmentsCount: u.AttachmentCount, AttachmentsBytes: u.AttachmentBytes,
+		HasPassword: u.HasPassword, MustChangePassword: u.MustChangePassword && u.HasPassword,
 	}
 }
 
@@ -91,6 +105,7 @@ func registerAdminRoutes(api *http.ServeMux, d Deps) {
 	h("GET /api/v1/admin/users/{id}/sessions", handleAdminListSessions(d))
 	h("DELETE /api/v1/admin/users/{id}/sessions", handleAdminRevokeSessions(d))
 	h("DELETE /api/v1/admin/users/{id}/sessions/{sid}", handleAdminRevokeSession(d))
+	registerAdminUserManageRoutes(h, d)
 
 	h("GET /api/v1/admin/roles", handleAdminListRoles(d))
 	h("POST /api/v1/admin/roles", handleAdminCreateRole(d))
@@ -169,7 +184,9 @@ func writeAdminUser(w http.ResponseWriter, r *http.Request, d Deps, status int, 
 	WriteJSON(w, status, res)
 }
 
-// GET /api/v1/admin/users?cursor=&limit=
+// GET /api/v1/admin/users?cursor=&limit= plus the filters of
+// adminUserFilter (v6.0.0). The answer also says whether invites can be
+// sent (invite_available).
 func handleAdminListUsers(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := users.MaxPageSize
@@ -181,7 +198,11 @@ func handleAdminListUsers(d Deps) http.HandlerFunc {
 			}
 			limit = min(n, users.MaxPageSize)
 		}
-		list, next, err := d.Users.List(r.Context(), r.URL.Query().Get("cursor"), limit)
+		f, ok := adminUserFilter(w, r)
+		if !ok {
+			return
+		}
+		list, next, err := d.Users.List(r.Context(), r.URL.Query().Get("cursor"), limit, f)
 		if err != nil {
 			writeAdminError(w, r, d, "list users", err)
 			return
@@ -197,7 +218,7 @@ func handleAdminListUsers(d Deps) http.HandlerFunc {
 			nextCursor = &next
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor, "invite_available": inviteAvailable(d)})
 	}
 }
 
@@ -210,13 +231,15 @@ func handleAdminCreateUser(d Deps) http.HandlerFunc {
 		}
 		u, err := d.Users.Create(r.Context(), users.CreateInput{
 			Username: req.Username, Email: req.Email, DisplayName: req.DisplayName,
-			Password: req.Password, RoleIDs: req.RoleIDs,
+			Password: req.Password, RoleIDs: req.RoleIDs, MustChangePassword: req.MustChangePassword,
 		})
 		if err != nil {
 			writeAdminError(w, r, d, "create user", err)
 			return
 		}
-		logAdmin(d, r, "user_create", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
+		logAdmin(d, r, "user_create", "user", u.ID, map[string]any{
+			"username": u.Username, "roles": roleNames(u.Roles), "must_change_password": req.MustChangePassword,
+		})
 		writeAdminUser(w, r, d, http.StatusCreated, u)
 	}
 }
@@ -237,10 +260,19 @@ func handleAdminUpdateUser(d Deps) http.HandlerFunc {
 			writeAdminError(w, r, d, "update user", err)
 			return
 		}
-		u, changed, err := d.Users.AdminUpdate(r.Context(), id, users.AdminUpdateInput{Email: req.Email, DisplayName: req.DisplayName})
+		u, changed, err := d.Users.AdminUpdate(r.Context(), id, users.AdminUpdateInput{
+			Email: req.Email, DisplayName: req.DisplayName, EmailVerified: req.EmailVerified, MustChangePassword: req.MustChangePassword,
+		})
 		if err != nil {
 			writeAdminError(w, r, d, "update user", err)
 			return
+		}
+		// A hand-made verification change has its own action (v6.0.0).
+		if slices.Contains(changed, "email_verified") {
+			logAdmin(d, r, "user_email_verify", "user", u.ID, map[string]any{
+				"username": u.Username, "email": u.Email, "verified": u.EmailVerifiedAt != nil,
+			})
+			changed = slices.DeleteFunc(changed, func(f string) bool { return f == "email_verified" })
 		}
 		if len(changed) > 0 {
 			meta := map[string]any{"username": u.Username, "changed": changed}
@@ -250,6 +282,8 @@ func handleAdminUpdateUser(d Deps) http.HandlerFunc {
 					meta["old_email"], meta["new_email"] = before.Email, u.Email
 				case "display_name":
 					meta["old_display_name"], meta["new_display_name"] = before.DisplayName, u.DisplayName
+				case "must_change_password":
+					meta["must_change_password"] = u.MustChangePassword
 				}
 			}
 			logAdmin(d, r, "user_update", "user", u.ID, meta)
@@ -330,6 +364,8 @@ func handleAdminResetPassword(d Deps) http.HandlerFunc {
 		}
 		var req struct {
 			Password string `json:"password"`
+			// MustChangePassword: the user must replace it (v6.0.0).
+			MustChangePassword bool `json:"must_change_password"`
 		}
 		if !decodeJSON(w, r, 4<<10, &req) {
 			return
@@ -339,11 +375,11 @@ func handleAdminResetPassword(d Deps) http.HandlerFunc {
 		if actor.ID == id {
 			keep = actor.SessionID
 		}
-		if err := d.Users.ResetPassword(r.Context(), id, req.Password, keep); err != nil {
+		if err := d.Users.ResetPassword(r.Context(), id, req.Password, keep, req.MustChangePassword); err != nil {
 			writeAdminError(w, r, d, "reset password", err)
 			return
 		}
-		logAdmin(d, r, "user_password_reset", "user", id, nil)
+		logAdmin(d, r, "user_password_reset", "user", id, map[string]any{"must_change_password": req.MustChangePassword})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

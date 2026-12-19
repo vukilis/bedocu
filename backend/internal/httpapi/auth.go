@@ -35,6 +35,10 @@ type UserResponse struct {
 	// AvatarURL is the uploaded avatar (versioned, cacheable forever); null =
 	// show the generated initials avatar.
 	AvatarURL *string `json:"avatar_url"`
+	// MustChangePassword: an admin asked for a new password; until
+	// PUT /me/password succeeds every other API call answers 403
+	// password_change_required (v6.0.0).
+	MustChangePassword bool `json:"must_change_password"`
 }
 
 func userResponse(u *auth.User) UserResponse {
@@ -46,6 +50,7 @@ func userResponse(u *auth.User) UserResponse {
 		ID: u.ID, Username: u.Username, Email: u.Email, EmailVerified: u.EmailVerified, HasPassword: u.HasPassword,
 		DisplayName: u.DisplayName,
 		Roles:       roles, IsAdmin: u.IsAdmin(), AvatarURL: avatarURL(u.ID, u.AvatarPath),
+		MustChangePassword: u.MustChangePassword,
 	}
 }
 
@@ -82,6 +87,7 @@ func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
 	registerAuthMethodRoutes(root, d)
 	registerEmailAuthRoutes(root, api, d)
 	registerSignupRoutes(root, d)
+	registerInviteRoutes(root, d)
 	registerSSORoutes(root, d)
 	registerIdentityRoutes(api, d)
 	registerPasskeyRoutes(root, api, d)
@@ -115,7 +121,7 @@ func protectAPI(api http.Handler, d Deps) http.Handler {
 	if d.Auth == nil {
 		return api
 	}
-	return auth.CSRF(d.Auth.Options().BaseURL)(d.Auth.LoadSession(auth.RequireUser(api)))
+	return auth.CSRF(d.Auth.Options().BaseURL)(d.Auth.LoadSession(auth.RequireUser(auth.RequirePasswordChanged(api))))
 }
 
 func handleLogin(d Deps) http.HandlerFunc {

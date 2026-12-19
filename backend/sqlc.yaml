@@ -50,6 +50,8 @@ sql:
             go_type: bool
           - column: blacklist_rules.is_regex
             go_type: bool
+          - column: users.must_change_password
+            go_type: bool
           - column: user_preferences.autosave
             go_type:
               type: bool

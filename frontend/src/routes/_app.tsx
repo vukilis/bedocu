@@ -20,6 +20,10 @@ export const Route = createFileRoute("/_app")({
     if (!user) {
       throw redirect({ to: "/login", search: { redirect: location.href } });
     }
+    // An admin asked for a new password: nothing else works until it is set.
+    if (user.must_change_password) {
+      throw redirect({ to: "/change-password", search: { redirect: location.href } });
+    }
     // The start view applies only when `/` is the first app page of a page
     // load; landing anywhere else uses it up (see routes/_app/index.tsx).
     if (!preload && location.pathname !== "/") takeFirstLanding();
@@ -45,7 +49,9 @@ function AppLayout() {
           <AppSidebar />
           <div className="flex min-w-0 flex-1 flex-col">
             <TopNav user={user} />
-            <main className="min-h-0 flex-1 overflow-y-auto">
+            {/* relative: absolutely positioned content (e.g. sr-only tables)
+                stays inside this scroller instead of growing the page. */}
+            <main className="relative min-h-0 flex-1 overflow-y-auto">
               <Outlet />
             </main>
           </div>

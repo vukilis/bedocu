@@ -14,6 +14,7 @@ import (
 	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
+	"github.com/vukilis/bedocu/internal/diskusage"
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
@@ -100,6 +101,9 @@ type Deps struct {
 	// checks and /api/v1/admin/blacklist off (content checks are wired into
 	// Notes separately).
 	Blacklist *blacklist.Service
+	// DiskUsage measures notes/, data/ and the database (cached); nil
+	// leaves storage out of the admin dashboard and project sizes at 0.
+	DiskUsage *diskusage.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -190,6 +194,7 @@ func NewRouter(d Deps) http.Handler {
 	registerAboutRoutes(api, d)
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
+		registerAdminAccessRoutes(api, d)
 	}
 	if d.Blacklist != nil {
 		registerAdminBlacklistRoutes(api, d)

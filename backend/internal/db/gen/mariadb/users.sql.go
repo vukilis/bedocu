@@ -167,7 +167,7 @@ func (q *Queries) FirstAdminIDExcept(ctx context.Context, excludeID int64) (int6
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at FROM users WHERE id = ?
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at, must_change_password FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -186,12 +186,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
 		&i.LastLoginAt,
+		&i.MustChangePassword,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at FROM users WHERE username = ?
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at, must_change_password FROM users WHERE username = ?
 `
 
 // username is COLLATE NOCASE, so the lookup is case-insensitive.
@@ -211,12 +212,13 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
 		&i.LastLoginAt,
+		&i.MustChangePassword,
 	)
 	return i, err
 }
 
 const getUserByVerifiedEmail = `-- name: GetUserByVerifiedEmail :one
-SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at FROM users
+SELECT id, username, email, display_name, password_hash, avatar_path, disabled_at, created_at, updated_at, password_changed_at, email_verified_at, last_login_at, must_change_password FROM users
 WHERE email <> '' AND lower(email) = lower(?) AND email_verified_at IS NOT NULL
 `
 
@@ -236,6 +238,7 @@ func (q *Queries) GetUserByVerifiedEmail(ctx context.Context, email string) (Use
 		&i.PasswordChangedAt,
 		&i.EmailVerifiedAt,
 		&i.LastLoginAt,
+		&i.MustChangePassword,
 	)
 	return i, err
 }
@@ -258,6 +261,8 @@ func (q *Queries) IsActiveAdmin(ctx context.Context, id int64) (bool, error) {
 const listUsersAdmin = `-- name: ListUsersAdmin :many
 
 SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disabled_at, u.created_at,
+       u.must_change_password,
+       EXISTS (SELECT 1 FROM users p WHERE p.id = u.id AND p.password_hash <> '') AS has_password,
        CONCAT('', (SELECT COALESCE(SUBSTRING(GROUP_CONCAT(CONCAT(CHAR(31 USING utf8mb4), r.id, CHAR(30 USING utf8mb4), r.name) SEPARATOR ''), 2), '')
         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
         WHERE ur.user_id = u.id)) AS roles,
@@ -272,43 +277,82 @@ LEFT JOIN (SELECT uploaded_by, COUNT(*) AS n, SUM(size_bytes) AS bytes
            GROUP BY uploaded_by) a ON a.uploaded_by = u.id
 WHERE u.id > ?
   AND (0 = CAST(? AS SIGNED) OR u.id = ?)
+  AND (CAST(? AS CHAR) = ''
+       OR LOCATE(lower(?), lower(u.username)) > 0
+       OR LOCATE(lower(?), lower(u.display_name)) > 0
+       OR LOCATE(lower(?), lower(u.email)) > 0)
+  AND (lower(?) = ''
+       OR (lower(?) = 'active' AND u.disabled_at IS NULL)
+       OR (lower(?) = 'disabled' AND u.disabled_at IS NOT NULL))
+  AND (0 = CAST(? AS SIGNED)
+       OR EXISTS (SELECT 1 FROM user_roles fr WHERE fr.user_id = u.id AND fr.role_id = ?))
+  AND (0 = CAST(? AS SIGNED)
+       OR EXISTS (SELECT 1 FROM group_members fg WHERE fg.user_id = u.id AND fg.group_id = ?))
+  AND (lower(?) = ''
+       OR (lower(?) = 'on') = EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL))
+  AND (lower(?) = ''
+       OR (lower(?) = 'never' AND u.last_login_at IS NULL)
+       OR (lower(?) = 'before' AND u.last_login_at < CAST(? AS SIGNED)))
 ORDER BY u.id
 LIMIT ?
 `
 
 type ListUsersAdminParams struct {
-	AfterID int64 `json:"after_id"`
-	OnlyID  int64 `json:"only_id"`
-	Lim     int64 `json:"limit"`
+	AfterID     int64  `json:"after_id"`
+	OnlyID      int64  `json:"only_id"`
+	Q           string `json:"q"`
+	Status      string `json:"status"`
+	RoleID      int64  `json:"role_id"`
+	GroupID     int64  `json:"group_id"`
+	Totp        string `json:"totp"`
+	LastLogin   string `json:"last_login"`
+	LoginBefore int64  `json:"login_before"`
+	Lim         int64  `json:"limit"`
 }
 
 type ListUsersAdminRow struct {
-	ID               int64  `json:"id"`
-	Username         string `json:"username"`
-	Email            string `json:"email"`
-	EmailVerifiedAt  *int64 `json:"email_verified_at"`
-	DisplayName      string `json:"display_name"`
-	DisabledAt       *int64 `json:"disabled_at"`
-	CreatedAt        int64  `json:"created_at"`
-	Roles            string `json:"roles"`
-	LastLoginAt      int64  `json:"last_login_at"`
-	SessionCount     int64  `json:"session_count"`
-	ProjectCount     int64  `json:"project_count"`
-	AttachmentsCount int64  `json:"attachments_count"`
-	AttachmentsBytes int64  `json:"attachments_bytes"`
+	ID                 int64  `json:"id"`
+	Username           string `json:"username"`
+	Email              string `json:"email"`
+	EmailVerifiedAt    *int64 `json:"email_verified_at"`
+	DisplayName        string `json:"display_name"`
+	DisabledAt         *int64 `json:"disabled_at"`
+	CreatedAt          int64  `json:"created_at"`
+	MustChangePassword bool   `json:"must_change_password"`
+	HasPassword        bool   `json:"has_password"`
+	Roles              string `json:"roles"`
+	LastLoginAt        int64  `json:"last_login_at"`
+	SessionCount       int64  `json:"session_count"`
+	ProjectCount       int64  `json:"project_count"`
+	AttachmentsCount   int64  `json:"attachments_count"`
+	AttachmentsBytes   int64  `json:"attachments_bytes"`
 }
 
 // ---------------------------------------------------------------- Phase 6:
 // user management (admin panel).
-// Users for the admin panel, keyset-paginated by id (after_id = 0: first
-// page). only_id (0 = all) restricts it to one user. roles is
-// "<id>\x1e<name>" pairs joined with \x1f. attachments_* = files the user
-// uploaded (one scan of attachments per page, grouped by uploader).
+// Users for the admin panel; see the SQLite query for the parameters.
 func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) ([]ListUsersAdminRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUsersAdmin,
 		arg.AfterID,
 		arg.OnlyID,
 		arg.OnlyID,
+		arg.Q,
+		arg.Q,
+		arg.Q,
+		arg.Q,
+		arg.Status,
+		arg.Status,
+		arg.Status,
+		arg.RoleID,
+		arg.RoleID,
+		arg.GroupID,
+		arg.GroupID,
+		arg.Totp,
+		arg.Totp,
+		arg.LastLogin,
+		arg.LastLogin,
+		arg.LastLogin,
+		arg.LoginBefore,
 		arg.Lim,
 	)
 	if err != nil {
@@ -326,6 +370,8 @@ func (q *Queries) ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) 
 			&i.DisplayName,
 			&i.DisabledAt,
 			&i.CreatedAt,
+			&i.MustChangePassword,
+			&i.HasPassword,
 			&i.Roles,
 			&i.LastLoginAt,
 			&i.SessionCount,
@@ -448,6 +494,24 @@ type SetUserLastLoginParams struct {
 // Last sign-in time, set with every new session (kept after logout).
 func (q *Queries) SetUserLastLogin(ctx context.Context, arg SetUserLastLoginParams) error {
 	_, err := q.db.ExecContext(ctx, setUserLastLogin, arg.Now, arg.ID)
+	return err
+}
+
+const setUserMustChangePassword = `-- name: SetUserMustChangePassword :exec
+
+UPDATE users SET must_change_password = ?, updated_at = ? WHERE id = ?
+`
+
+type SetUserMustChangePasswordParams struct {
+	MustChangePassword bool  `json:"must_change_password"`
+	Now                int64 `json:"now"`
+	ID                 int64 `json:"id"`
+}
+
+// ---------------------------------------------------------------- v6.0.0:
+// admin user management.
+func (q *Queries) SetUserMustChangePassword(ctx context.Context, arg SetUserMustChangePasswordParams) error {
+	_, err := q.db.ExecContext(ctx, setUserMustChangePassword, arg.MustChangePassword, arg.Now, arg.ID)
 	return err
 }
 

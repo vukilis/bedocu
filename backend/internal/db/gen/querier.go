@@ -10,11 +10,37 @@ import (
 
 type Querier interface {
 	AddAuthTokenAttempt(ctx context.Context, id int64) error
+	// Batched hit counter (internal/blacklist): n more hits, the last at at.
+	AddBlacklistRuleHits(ctx context.Context, arg AddBlacklistRuleHitsParams) error
 	AddEmailSignupAttempt(ctx context.Context, id int64) error
 	AddUserRole(ctx context.Context, arg AddUserRoleParams) error
 	// The SSO group sync grants a role with source 'sso:<provider id>'; a role
 	// the user already has keeps its source.
 	AddUserRoleFromSource(ctx context.Context, arg AddUserRoleFromSourceParams) error
+	// The grants of one user on the collections of a project, one row per
+	// (collection, subject). They count only through the project grant of
+	// the same subject (resolved in Go).
+	AdminAccessCollectionGrants(ctx context.Context, arg AdminAccessCollectionGrantsParams) ([]AdminAccessCollectionGrantsRow, error)
+	// The grants of one user on a project root, one row per subject (role, the user,
+	// a group): kind r|u|g, level 1 view .. 4 manage.
+	AdminAccessProjectGrants(ctx context.Context, arg AdminAccessProjectGrantsParams) ([]AdminAccessProjectGrantsRow, error)
+	// Admin dashboard extras (GET /api/v1/admin/stats, v6.0.0): live sessions
+	// and the counts behind the dashboard warnings. The activity chart is
+	// hand-written SQL (internal/httpapi/admin_dashboard.go).
+	// sessions_active: sessions of enabled accounts that are neither past their
+	// absolute expiry nor idle (last_seen_at after idle_after; pass -1 when the
+	// idle timeout is off). admins_active: enabled accounts with the admin role.
+	AdminDashboardCounts(ctx context.Context, arg AdminDashboardCountsParams) (AdminDashboardCountsRow, error)
+	// Every group entry on a project root with the project name (admin
+	// project and group lists).
+	AdminListProjectGroupACL(ctx context.Context) ([]AdminListProjectGroupACLRow, error)
+	// Every user entry on a project root, for the admin project list.
+	AdminListProjectUserACL(ctx context.Context) ([]AdminListProjectUserACLRow, error)
+	// Admin > Projects, Groups and the effective access check (v6.0.0).
+	// Go callers go through internal/httpapi (admin only) and internal/rbac.
+	// Per project: collections, archived notes, attachments and the last change
+	// (the newest note save, active or archived, or the update of the project itself).
+	AdminProjectStats(ctx context.Context) ([]AdminProjectStatsRow, error)
 	// Instance-wide counts for the admin dashboard (GET /api/v1/admin/stats).
 	// Folders are implicit, so they are counted in Go from AdminStatsFolders.
 	AdminStatsCounts(ctx context.Context, now int64) (AdminStatsCountsRow, error)
@@ -292,6 +318,15 @@ type Querier interface {
 	IsActiveAdmin(ctx context.Context, id int64) (bool, error)
 	IsSubscribed(ctx context.Context, arg IsSubscribedParams) (bool, error)
 	LatestDocumentVersion(ctx context.Context, documentID int64) (LatestDocumentVersionRow, error)
+	// Admin, Authentication overview: per active user, what a sign-in method
+	// could use (password, verified email, passkey) and whether TOTP is on.
+	ListActiveUserSignInFacts(ctx context.Context) ([]ListActiveUserSignInFactsRow, error)
+	// Admin view: links in one state, newest first, keyset-paginated by
+	// (created_at, id) descending. before_id = 0 means the first page.
+	// status: 1 live, 2 expired (expiry passed; the sweep revokes at
+	// expires_at, so revoked_at >= expires_at), 3 revoked (by hand or by
+	// archiving before the expiry). project_id / created_by 0 = any.
+	ListAdminShares(ctx context.Context, arg ListAdminSharesParams) ([]ListAdminSharesRow, error)
 	// Every template with its file location (reconcile).
 	ListAllTemplates(ctx context.Context) ([]ListAllTemplatesRow, error)
 	// Archive: archived documents (notes/.archive/...), restore and permanent delete.
@@ -308,7 +343,7 @@ type Querier interface {
 	ListAttachments(ctx context.Context, arg ListAttachmentsParams) ([]ListAttachmentsRow, error)
 	// Every user's entries (admin view), newest first. Uses audit_logs_created_at.
 	// Entries strictly before (before_at, before_id) and at or after from_at;
-	// level / category '' = any.
+	// level / category / action '' = any.
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error)
 	// SSO providers added in the GUI (v5.0.0, migration auth_providers).
 	// client_secret is sealed (internal/secretbox); never select it into an API
@@ -358,13 +393,16 @@ type Querier interface {
 	// Go callers go through internal/rbac.
 	// Every group with its member count, by name (NOCASE column collation).
 	ListGroups(ctx context.Context) ([]ListGroupsRow, error)
+	// Admin, Authentication overview: which active users have an identity of
+	// which provider.
+	ListIdentityProviderUsers(ctx context.Context) ([]ListIdentityProviderUsersRow, error)
+	// Admin, Authentication: linked identities per provider key and when one
+	// was last used (0 = never).
+	ListIdentityStatsByProvider(ctx context.Context) ([]ListIdentityStatsByProviderRow, error)
 	// Active notes with a present file that link into [lo, hi).
 	ListLinkSources(ctx context.Context, arg ListLinkSourcesParams) ([]ListLinkSourcesRow, error)
 	// Live links of one document, newest first.
 	ListLiveDocumentShares(ctx context.Context, arg ListLiveDocumentSharesParams) ([]ListLiveDocumentSharesRow, error)
-	// Admin view: every live link, newest first, keyset-paginated by
-	// (created_at, id) descending. before_id = 0 means the first page.
-	ListLiveShares(ctx context.Context, arg ListLiveSharesParams) ([]ListLiveSharesRow, error)
 	// One page of a user's notifications, newest first (before_id = 0: first page).
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
 	// Project ownership (Phase 6): admin transfer and the transfer of a deleted
@@ -433,6 +471,10 @@ type Querier interface {
 	// page). only_id (0 = all) restricts it to one user. roles is
 	// "<id>\x1e<name>" pairs joined with \x1f. attachments_* = files the user
 	// uploaded (one scan of attachments per page, grouped by uploader).
+	// Filters (v6.0.0, '' / 0 = any): q matches username, display name or email
+	// (case-insensitive substring); status 'active' | 'disabled'; role_id,
+	// group_id; totp 'on' | 'off'; last_login 'never' | 'before' (signed in
+	// before login_before).
 	ListUsersAdmin(ctx context.Context, arg ListUsersAdminParams) ([]ListUsersAdminRow, error)
 	// The visible set (owned + any grant; admin: all) with the
 	// levels at the root (lvl) and anywhere in the project (any_lvl). only_id
@@ -521,6 +563,7 @@ type Querier interface {
 	// Transparent upgrade of the hash parameters on login; not a password change.
 	RehashUserPassword(ctx context.Context, arg RehashUserPasswordParams) error
 	RenameCollection(ctx context.Context, arg RenameCollectionParams) error
+	RenameCustomEmoji(ctx context.Context, arg RenameCustomEmojiParams) (int64, error)
 	// After a folder directory rename: move the active documents of a collection
 	// in old_folder and below it to new_folder (same depth), rewrite their paths
 	// (old_prefix/new_prefix: "<project>/<collection>/<folder>/") and bump their
@@ -602,6 +645,9 @@ type Querier interface {
 	SetUserEmail(ctx context.Context, arg SetUserEmailParams) error
 	// Last sign-in time, set with every new session (kept after logout).
 	SetUserLastLogin(ctx context.Context, arg SetUserLastLoginParams) error
+	// ---------------------------------------------------------------- v6.0.0:
+	// admin user management.
+	SetUserMustChangePassword(ctx context.Context, arg SetUserMustChangePasswordParams) error
 	// A real password change (reset-admin, settings): bumps password_changed_at.
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	// The user's personal logo (file name in <data>/branding; NULL = none).
@@ -624,6 +670,8 @@ type Querier interface {
 	UpdateBlacklistRule(ctx context.Context, arg UpdateBlacklistRuleParams) (int64, error)
 	// Optimistic concurrency: only applies when the row is still at expected_version.
 	UpdateDocument(ctx context.Context, arg UpdateDocumentParams) (int64, error)
+	// Admin: change the expiry of a live link (expires_at NULL = never).
+	UpdateDocumentShareExpiry(ctx context.Context, arg UpdateDocumentShareExpiryParams) (int64, error)
 	UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, error)
 	// project_id NULL = workspace (a scope change moves the template).
 	UpdateTemplate(ctx context.Context, arg UpdateTemplateParams) error

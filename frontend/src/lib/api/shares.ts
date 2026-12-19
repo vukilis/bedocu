@@ -1,7 +1,15 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import { queryKeys } from "./keys";
-import type { AdminShare, Page, PublicDocument, Share, ShareExpiryDays } from "./types";
+import type {
+  AdminShare,
+  AdminShareFilter,
+  Page,
+  PublicDocument,
+  Share,
+  ShareBulkResult,
+  ShareExpiryDays,
+} from "./types";
 
 // Public read-only links. Managing a note's links needs write access to its
 // project; the server answers 404 for everything when public sharing is off.
@@ -39,11 +47,16 @@ export function useRevokeShare(docId: number) {
   });
 }
 
-async function fetchAllShares(signal?: AbortSignal): Promise<AdminShare[]> {
+async function fetchAllShares(
+  filter: AdminShareFilter,
+  signal?: AbortSignal,
+): Promise<AdminShare[]> {
   const out: AdminShare[] = [];
   let cursor: string | null = null;
   do {
-    const qs = new URLSearchParams({ limit: "100" });
+    const qs = new URLSearchParams({ limit: "100", status: filter.status });
+    if (filter.project_id) qs.set("project_id", String(filter.project_id));
+    if (filter.created_by) qs.set("created_by", String(filter.created_by));
     if (cursor) qs.set("cursor", cursor);
     const page: Page<AdminShare> = await api.get<Page<AdminShare>>(`admin/shares?${qs}`, {
       signal,
@@ -54,11 +67,14 @@ async function fetchAllShares(signal?: AbortSignal): Promise<AdminShare[]> {
   return out;
 }
 
-/** Admin: every live public link, newest first. */
-export function useAdminShares(opts?: { enabled?: boolean }) {
+/** Admin: every public link in one state (live by default), newest first. */
+export function useAdminShares(
+  filter: AdminShareFilter = { status: "live" },
+  opts?: { enabled?: boolean },
+) {
   return useQuery({
-    queryKey: queryKeys.adminShares,
-    queryFn: ({ signal }) => fetchAllShares(signal),
+    queryKey: [...queryKeys.adminShares, filter] as const,
+    queryFn: ({ signal }) => fetchAllShares(filter, signal),
     enabled: opts?.enabled ?? true,
   });
 }
@@ -68,6 +84,39 @@ export function useAdminRevokeShare() {
   return useMutation({
     mutationFn: (share: AdminShare) => api.delete<void>(`admin/shares/${share.id}`),
     onSettled: (_data, _err, share) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.adminShares });
+      void qc.invalidateQueries({ queryKey: queryKeys.shares(share.document_id) });
+    },
+  });
+}
+
+/** Admin: revoke several links; each is handled on its own. */
+export function useAdminBulkRevokeShares() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (shares: readonly AdminShare[]) =>
+      (
+        await api.post<{ items: ShareBulkResult[] }>("admin/shares/revoke", {
+          ids: shares.map((s) => s.id),
+        })
+      ).items,
+    onSettled: (_data, _err, shares) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.adminShares });
+      for (const s of shares)
+        void qc.invalidateQueries({ queryKey: queryKeys.shares(s.document_id) });
+    },
+  });
+}
+
+/** Admin: change when a live link expires (null = never). */
+export function useAdminUpdateShareExpiry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ share, expiresAt }: { share: AdminShare; expiresAt: number | null }) =>
+      api.patch<{ id: number; expires_at: number | null }>(`admin/shares/${share.id}`, {
+        expires_at: expiresAt,
+      }),
+    onSettled: (_data, _err, { share }) => {
       void qc.invalidateQueries({ queryKey: queryKeys.adminShares });
       void qc.invalidateQueries({ queryKey: queryKeys.shares(share.document_id) });
     },

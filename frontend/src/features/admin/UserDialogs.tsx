@@ -41,6 +41,28 @@ function FormError({ error, fallback }: { error: unknown; fallback: string }) {
   );
 }
 
+/** "Ask for a new password" checkbox (v6.0.0). */
+function MustChangeField({
+  checked,
+  onChange,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  hint: string;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(c) => onChange(c === true)} />
+      <Label htmlFor={id} className="flex flex-col items-start gap-0.5 font-normal">
+        <span className="font-medium">Require a new password</span>
+        <span className="text-muted-foreground text-xs">{hint}</span>
+      </Label>
+    </div>
+  );
+}
+
 /** Checkbox list of every role. */
 function RolePicker({
   value,
@@ -147,6 +169,7 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState(() => generatePassword());
   const [roleIds, setRoleIds] = useState<number[]>([USER_ROLE_ID]);
+  const [mustChange, setMustChange] = useState(true);
   const create = useCreateUser();
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -158,6 +181,7 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
         display_name: displayName.trim(),
         password,
         role_ids: roleIds,
+        must_change_password: mustChange,
       },
       {
         onSuccess: (u) => {
@@ -173,7 +197,8 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
       <DialogHeader>
         <DialogTitle>New user</DialogTitle>
         <DialogDescription>
-          Give the user their temporary password; they can change it in Settings.
+          Give the user their temporary password, or create the account and send an invite by email
+          from its menu.
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
@@ -212,6 +237,11 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
         <Label htmlFor={`${id}-p`}>Temporary password</Label>
         <TempPasswordField id={`${id}-p`} value={password} onChange={setPassword} />
       </div>
+      <MustChangeField
+        checked={mustChange}
+        onChange={setMustChange}
+        hint="They must replace the temporary password before they can use bedocu."
+      />
       <RolePicker value={roleIds} onChange={setRoleIds} />
       <FormError error={create.error} fallback="Could not create the user." />
       <DialogFooter>
@@ -302,11 +332,18 @@ function EditUserForm({
   const id = useId();
   const [email, setEmail] = useState(user.email);
   const [displayName, setDisplayName] = useState(user.display_name);
+  const [verified, setVerified] = useState(user.email_verified);
+  const [mustChange, setMustChange] = useState(user.must_change_password);
   const update = useUpdateUser();
   // An admin-set email counts as verified, so saving an unverified address
   // unchanged verifies it (e.g. addresses kept from before v5.0.0).
   const emailChanged = email.trim() !== user.email || (email.trim() !== "" && !user.email_verified);
   const nameChanged = displayName.trim() !== user.display_name;
+  // Verification by hand applies to the stored address; a changed address
+  // is verified by saving it.
+  const verifiedChanged = !emailChanged && user.email !== "" && verified !== user.email_verified;
+  const mustChangeChanged = user.has_password && mustChange !== user.must_change_password;
+  const dirty = emailChanged || nameChanged || verifiedChanged || mustChangeChanged;
   const emailTaken = isApiError(update.error) && update.error.code === "email_taken";
 
   return (
@@ -320,6 +357,8 @@ function EditUserForm({
             // Only what changed (or an unverified email, to verify it).
             ...(emailChanged && { email: email.trim() }),
             ...(nameChanged && { display_name: displayName.trim() }),
+            ...(verifiedChanged && { email_verified: verified }),
+            ...(mustChangeChanged && { must_change_password: mustChange }),
           },
           {
             onSuccess: () => {
@@ -358,6 +397,18 @@ function EditUserForm({
             Another account already uses this email.
           </p>
         )}
+        {user.email !== "" && email.trim() === user.email && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={`${id}-v`}
+              checked={verified}
+              onCheckedChange={(c) => setVerified(c === true)}
+            />
+            <Label htmlFor={`${id}-v`} className="font-normal">
+              Email verified
+            </Label>
+          </div>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor={`${id}-d`}>Display name</Label>
@@ -382,9 +433,16 @@ function EditUserForm({
           </Button>
         )}
       </div>
+      {user.has_password && (
+        <MustChangeField
+          checked={mustChange}
+          onChange={setMustChange}
+          hint="Until they set a new password they can only change it or sign out."
+        />
+      )}
       {!emailTaken && <FormError error={update.error} fallback="Could not update the user." />}
       <DialogFooter>
-        <Button type="submit" disabled={(!emailChanged && !nameChanged) || update.isPending}>
+        <Button type="submit" disabled={!dirty || update.isPending}>
           {update.isPending ? "Saving…" : "Save"}
         </Button>
       </DialogFooter>
@@ -420,6 +478,7 @@ function ResetPasswordForm({
 }) {
   const id = useId();
   const [password, setPassword] = useState(() => generatePassword());
+  const [mustChange, setMustChange] = useState(!isSelf);
   const reset = useResetUserPassword();
   return (
     <form
@@ -427,7 +486,7 @@ function ResetPasswordForm({
       onSubmit={(e) => {
         e.preventDefault();
         reset.mutate(
-          { id: user.id, password },
+          { id: user.id, password, mustChangePassword: mustChange },
           {
             onSuccess: () => {
               toast.success(`Password of ${user.username} reset`);
@@ -449,6 +508,11 @@ function ResetPasswordForm({
         <Label htmlFor={id}>New temporary password</Label>
         <TempPasswordField id={id} value={password} onChange={setPassword} />
       </div>
+      <MustChangeField
+        checked={mustChange}
+        onChange={setMustChange}
+        hint="They must replace this password before they can use bedocu."
+      />
       <FormError error={reset.error} fallback="Could not reset the password." />
       <DialogFooter>
         <Button type="submit" disabled={!password || reset.isPending}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LogEntry } from "@/lib/api/types";
-import { formatBytes, logDetails, logLabel } from "./log-labels";
+import { formatBytes, logActions, logDetails, logLabel } from "./log-labels";
 
 const entry = (
   category: LogEntry["category"],
@@ -196,5 +196,28 @@ describe("log labels", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(25 * 1024 * 1024)).toBe("25 MB");
+  });
+});
+
+describe("log actions", () => {
+  it("lists one area's known actions", () => {
+    const auth = logActions("auth");
+    expect(auth.length).toBeGreaterThan(0);
+    expect(auth.every((a) => a.category === "auth" && a.value === `auth/${a.action}`)).toBe(true);
+    expect(auth.map((a) => a.value)).toContain("auth/login");
+  });
+
+  it("orders every area by area, then label", () => {
+    const all = logActions();
+    expect(all[0]?.category).toBe("auth");
+    expect(all.map((a) => a.value)).toContain("admin/logs_export");
+  });
+
+  it("describes a log export", () => {
+    expect(
+      logDetails(
+        entry("admin", "logs_export", { rows: 12, category: "auth", action: "login", from: 1 }),
+      ),
+    ).toBe("12 rows · auth, login · date range");
   });
 });

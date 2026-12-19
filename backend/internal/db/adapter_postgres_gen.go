@@ -19,6 +19,10 @@ func (a postgresQuerier) AddAuthTokenAttempt(ctx context.Context, id int64) erro
 	return a.q.AddAuthTokenAttempt(ctx, id)
 }
 
+func (a postgresQuerier) AddBlacklistRuleHits(ctx context.Context, arg gen.AddBlacklistRuleHitsParams) error {
+	return a.q.AddBlacklistRuleHits(ctx, postgres.AddBlacklistRuleHitsParams(arg))
+}
+
 func (a postgresQuerier) AddEmailSignupAttempt(ctx context.Context, id int64) error {
 	return a.q.AddEmailSignupAttempt(ctx, id)
 }
@@ -29,6 +33,71 @@ func (a postgresQuerier) AddUserRole(ctx context.Context, arg gen.AddUserRolePar
 
 func (a postgresQuerier) AddUserRoleFromSource(ctx context.Context, arg gen.AddUserRoleFromSourceParams) error {
 	return a.q.AddUserRoleFromSource(ctx, postgres.AddUserRoleFromSourceParams(arg))
+}
+
+func (a postgresQuerier) AdminAccessCollectionGrants(ctx context.Context, arg gen.AdminAccessCollectionGrantsParams) ([]gen.AdminAccessCollectionGrantsRow, error) {
+	r, err := a.q.AdminAccessCollectionGrants(ctx, postgres.AdminAccessCollectionGrantsParams(arg))
+	var out []gen.AdminAccessCollectionGrantsRow
+	if r != nil {
+		out = make([]gen.AdminAccessCollectionGrantsRow, len(r))
+		for i := range r {
+			out[i] = gen.AdminAccessCollectionGrantsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) AdminAccessProjectGrants(ctx context.Context, arg gen.AdminAccessProjectGrantsParams) ([]gen.AdminAccessProjectGrantsRow, error) {
+	r, err := a.q.AdminAccessProjectGrants(ctx, postgres.AdminAccessProjectGrantsParams(arg))
+	var out []gen.AdminAccessProjectGrantsRow
+	if r != nil {
+		out = make([]gen.AdminAccessProjectGrantsRow, len(r))
+		for i := range r {
+			out[i] = gen.AdminAccessProjectGrantsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) AdminDashboardCounts(ctx context.Context, arg gen.AdminDashboardCountsParams) (gen.AdminDashboardCountsRow, error) {
+	r, err := a.q.AdminDashboardCounts(ctx, postgres.AdminDashboardCountsParams(arg))
+	return gen.AdminDashboardCountsRow(r), err
+}
+
+func (a postgresQuerier) AdminListProjectGroupACL(ctx context.Context) ([]gen.AdminListProjectGroupACLRow, error) {
+	r, err := a.q.AdminListProjectGroupACL(ctx)
+	var out []gen.AdminListProjectGroupACLRow
+	if r != nil {
+		out = make([]gen.AdminListProjectGroupACLRow, len(r))
+		for i := range r {
+			out[i] = gen.AdminListProjectGroupACLRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) AdminListProjectUserACL(ctx context.Context) ([]gen.AdminListProjectUserACLRow, error) {
+	r, err := a.q.AdminListProjectUserACL(ctx)
+	var out []gen.AdminListProjectUserACLRow
+	if r != nil {
+		out = make([]gen.AdminListProjectUserACLRow, len(r))
+		for i := range r {
+			out[i] = gen.AdminListProjectUserACLRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) AdminProjectStats(ctx context.Context) ([]gen.AdminProjectStatsRow, error) {
+	r, err := a.q.AdminProjectStats(ctx)
+	var out []gen.AdminProjectStatsRow
+	if r != nil {
+		out = make([]gen.AdminProjectStatsRow, len(r))
+		for i := range r {
+			out[i] = gen.AdminProjectStatsRow(r[i])
+		}
+	}
+	return out, err
 }
 
 func (a postgresQuerier) AdminStatsCounts(ctx context.Context, now int64) (gen.AdminStatsCountsRow, error) {
@@ -701,6 +770,30 @@ func (a postgresQuerier) LatestDocumentVersion(ctx context.Context, documentID i
 	return gen.LatestDocumentVersionRow(r), err
 }
 
+func (a postgresQuerier) ListActiveUserSignInFacts(ctx context.Context) ([]gen.ListActiveUserSignInFactsRow, error) {
+	r, err := a.q.ListActiveUserSignInFacts(ctx)
+	var out []gen.ListActiveUserSignInFactsRow
+	if r != nil {
+		out = make([]gen.ListActiveUserSignInFactsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListActiveUserSignInFactsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListAdminShares(ctx context.Context, arg gen.ListAdminSharesParams) ([]gen.ListAdminSharesRow, error) {
+	r, err := a.q.ListAdminShares(ctx, postgres.ListAdminSharesParams(arg))
+	var out []gen.ListAdminSharesRow
+	if r != nil {
+		out = make([]gen.ListAdminSharesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListAdminSharesRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListAllTemplates(ctx context.Context) ([]gen.ListAllTemplatesRow, error) {
 	r, err := a.q.ListAllTemplates(ctx)
 	var out []gen.ListAllTemplatesRow
@@ -949,6 +1042,30 @@ func (a postgresQuerier) ListGroups(ctx context.Context) ([]gen.ListGroupsRow, e
 	return out, err
 }
 
+func (a postgresQuerier) ListIdentityProviderUsers(ctx context.Context) ([]gen.ListIdentityProviderUsersRow, error) {
+	r, err := a.q.ListIdentityProviderUsers(ctx)
+	var out []gen.ListIdentityProviderUsersRow
+	if r != nil {
+		out = make([]gen.ListIdentityProviderUsersRow, len(r))
+		for i := range r {
+			out[i] = gen.ListIdentityProviderUsersRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListIdentityStatsByProvider(ctx context.Context) ([]gen.ListIdentityStatsByProviderRow, error) {
+	r, err := a.q.ListIdentityStatsByProvider(ctx)
+	var out []gen.ListIdentityStatsByProviderRow
+	if r != nil {
+		out = make([]gen.ListIdentityStatsByProviderRow, len(r))
+		for i := range r {
+			out[i] = gen.ListIdentityStatsByProviderRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListLinkSources(ctx context.Context, arg gen.ListLinkSourcesParams) ([]gen.ListLinkSourcesRow, error) {
 	r, err := a.q.ListLinkSources(ctx, postgres.ListLinkSourcesParams(arg))
 	var out []gen.ListLinkSourcesRow
@@ -968,18 +1085,6 @@ func (a postgresQuerier) ListLiveDocumentShares(ctx context.Context, arg gen.Lis
 		out = make([]gen.ListLiveDocumentSharesRow, len(r))
 		for i := range r {
 			out[i] = gen.ListLiveDocumentSharesRow(r[i])
-		}
-	}
-	return out, err
-}
-
-func (a postgresQuerier) ListLiveShares(ctx context.Context, arg gen.ListLiveSharesParams) ([]gen.ListLiveSharesRow, error) {
-	r, err := a.q.ListLiveShares(ctx, postgres.ListLiveSharesParams(arg))
-	var out []gen.ListLiveSharesRow
-	if r != nil {
-		out = make([]gen.ListLiveSharesRow, len(r))
-		for i := range r {
-			out[i] = gen.ListLiveSharesRow(r[i])
 		}
 	}
 	return out, err
@@ -1350,6 +1455,10 @@ func (a postgresQuerier) RenameCollection(ctx context.Context, arg gen.RenameCol
 	return a.q.RenameCollection(ctx, postgres.RenameCollectionParams(arg))
 }
 
+func (a postgresQuerier) RenameCustomEmoji(ctx context.Context, arg gen.RenameCustomEmojiParams) (int64, error) {
+	return a.q.RenameCustomEmoji(ctx, postgres.RenameCustomEmojiParams(arg))
+}
+
 func (a postgresQuerier) RenameFolder(ctx context.Context, arg gen.RenameFolderParams) (int64, error) {
 	return a.q.RenameFolder(ctx, postgres.RenameFolderParams(arg))
 }
@@ -1511,6 +1620,10 @@ func (a postgresQuerier) SetUserLastLogin(ctx context.Context, arg gen.SetUserLa
 	return a.q.SetUserLastLogin(ctx, postgres.SetUserLastLoginParams(arg))
 }
 
+func (a postgresQuerier) SetUserMustChangePassword(ctx context.Context, arg gen.SetUserMustChangePasswordParams) error {
+	return a.q.SetUserMustChangePassword(ctx, postgres.SetUserMustChangePasswordParams(arg))
+}
+
 func (a postgresQuerier) SetUserPassword(ctx context.Context, arg gen.SetUserPasswordParams) error {
 	return a.q.SetUserPassword(ctx, postgres.SetUserPasswordParams(arg))
 }
@@ -1561,6 +1674,10 @@ func (a postgresQuerier) UpdateBlacklistRule(ctx context.Context, arg gen.Update
 
 func (a postgresQuerier) UpdateDocument(ctx context.Context, arg gen.UpdateDocumentParams) (int64, error) {
 	return a.q.UpdateDocument(ctx, postgres.UpdateDocumentParams(arg))
+}
+
+func (a postgresQuerier) UpdateDocumentShareExpiry(ctx context.Context, arg gen.UpdateDocumentShareExpiryParams) (int64, error) {
+	return a.q.UpdateDocumentShareExpiry(ctx, postgres.UpdateDocumentShareExpiryParams(arg))
 }
 
 func (a postgresQuerier) UpdateRole(ctx context.Context, arg gen.UpdateRoleParams) (int64, error) {

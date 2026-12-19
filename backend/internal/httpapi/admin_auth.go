@@ -59,6 +59,8 @@ type AdminAuthResponse struct {
 	LinkTTLSeconds int64    `json:"link_ttl_seconds"`
 	// TOTPAvailable: users can turn on TOTP (BEDOCU_SECRET_KEY is set).
 	TOTPAvailable bool `json:"totp_available"`
+	// Overview counts the active accounts by what they can sign in with.
+	Overview AdminAuthOverview `json:"overview"`
 }
 
 // mailCheckTimeout bounds the SMTP check of the status page.
@@ -66,6 +68,7 @@ const mailCheckTimeout = 10 * time.Second
 
 func registerAdminAuthRoutes(api *http.ServeMux, d Deps) {
 	api.Handle("GET /api/v1/admin/auth", auth.RequireAdmin(handleAdminAuth(d)))
+	api.Handle("POST /api/v1/admin/auth/mail/test", auth.RequireAdmin(handleAdminMailTest(d)))
 	registerAdminSSORoutes(api, d)
 }
 
@@ -150,6 +153,12 @@ func handleAdminAuth(d Deps) http.HandlerFunc {
 			}
 			res.Methods = append(res.Methods, mt)
 		}
+		ov, err := authOverview(r.Context(), d)
+		if err != nil {
+			internalError(w, r, d, "auth overview", err)
+			return
+		}
+		res.Overview = ov
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, res)
 	}

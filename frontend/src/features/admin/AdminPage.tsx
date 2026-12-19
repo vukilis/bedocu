@@ -15,11 +15,13 @@ const BlacklistPanel = lazy(() =>
   import("./BlacklistPanel").then((m) => ({ default: m.BlacklistPanel })),
 );
 const GroupsPanel = lazy(() => import("./GroupsPanel").then((m) => ({ default: m.GroupsPanel })));
+const LogsPanel = lazy(() => import("./LogsPanel").then((m) => ({ default: m.LogsPanel })));
 const EmojisPanel = lazy(() => import("./EmojisPanel").then((m) => ({ default: m.EmojisPanel })));
 
 /**
  * Admin panel: dashboard (counts), users, roles (with project bindings), all projects, public
- * links, custom emojis and the sign-in methods (read-only). The sidebar lists the sections (SectionNav); the
+ * links, custom emojis, the sign-in methods (read-only), the blacklist and everyone's
+ * activity log. The sidebar lists the sections (SectionNav); the
  * page shows only the current one.
  */
 export function AdminPage({ tab }: { tab: AdminTab }) {
@@ -68,6 +70,12 @@ function AdminPanel({ tab }: { tab: AdminTab }) {
       return (
         <Suspense fallback={<Skeleton className="h-24" />}>
           <BlacklistPanel />
+        </Suspense>
+      );
+    case "logs":
+      return (
+        <Suspense fallback={<Skeleton className="h-24" />}>
+          <LogsPanel />
         </Suspense>
       );
   }

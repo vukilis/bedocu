@@ -3,7 +3,8 @@
 -- name: ListBlacklistRules :many
 -- Every rule, by kind, then oldest first (the in-memory cache and the admin list).
 SELECT r.id, r.kind, r.pattern, r.is_regex, r.action, r.note, r.created_by,
-       CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username, r.created_at, r.updated_at
+       CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username, r.created_at, r.updated_at,
+       r.hit_count, r.last_hit_at
 FROM blacklist_rules r
 LEFT JOIN users u ON u.id = r.created_by
 ORDER BY r.kind, r.created_at, r.id;
@@ -25,6 +26,14 @@ WHERE id = sqlc.arg(id);
 
 -- name: DeleteBlacklistRule :execrows
 DELETE FROM blacklist_rules WHERE id = sqlc.arg(id);
+
+-- name: AddBlacklistRuleHits :exec
+-- Batched hit counter (internal/blacklist): n more hits, the last at at.
+UPDATE blacklist_rules SET
+    hit_count = hit_count + CAST(sqlc.arg(n) AS BIGINT),
+    last_hit_at = CASE WHEN last_hit_at IS NULL OR last_hit_at < CAST(sqlc.arg(at) AS BIGINT)
+                       THEN CAST(sqlc.arg(at) AS BIGINT) ELSE last_hit_at END
+WHERE id = sqlc.arg(id);
 
 -- name: CreateBlacklistFlag :execrows
 -- Records that a save of document_id matched rule_id (action flag), unless

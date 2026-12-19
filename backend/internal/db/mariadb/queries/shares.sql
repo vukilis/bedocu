@@ -41,24 +41,40 @@ WHERE s.token = sqlc.arg(token) AND s.revoked_at IS NULL
   AND (s.expires_at IS NULL OR s.expires_at > CAST(sqlc.arg(now) AS SIGNED))
   AND d.archived_at IS NULL;
 
--- name: ListLiveShares :many
--- Admin view: every live link, newest first, keyset-paginated by
+-- name: ListAdminShares :many
+-- Admin view: links in one state, newest first, keyset-paginated by
 -- (created_at, id) descending. before_id = 0 means the first page.
-SELECT s.id, s.document_id, s.token, s.created_by, s.created_at, s.expires_at,
+-- status: 1 live, 2 expired (expiry passed; the sweep revokes at
+-- expires_at, so revoked_at >= expires_at), 3 revoked (by hand or by
+-- archiving before the expiry). project_id / created_by 0 = any.
+SELECT s.id, s.document_id, s.token, s.created_by, s.created_at, s.expires_at, s.revoked_at,
        COALESCE(u.username, '') AS created_by_username,
        d.title AS document_title, d.project_id, c.name AS project_name
 FROM document_shares s
 JOIN documents d ON d.id = s.document_id
 JOIN projects c ON c.id = d.project_id
 LEFT JOIN users u ON u.id = s.created_by
-WHERE s.revoked_at IS NULL
-  AND (s.expires_at IS NULL OR s.expires_at > CAST(sqlc.arg(now) AS SIGNED))
-  AND d.archived_at IS NULL
+WHERE ((CAST(sqlc.arg(status) AS SIGNED) = 1 AND s.revoked_at IS NULL
+        AND (s.expires_at IS NULL OR s.expires_at > CAST(sqlc.arg(now) AS SIGNED))
+        AND d.archived_at IS NULL)
+    OR (CAST(sqlc.arg(status) AS SIGNED) = 2 AND s.expires_at IS NOT NULL
+        AND s.expires_at <= CAST(sqlc.arg(now) AS SIGNED)
+        AND (s.revoked_at IS NULL OR s.revoked_at >= s.expires_at))
+    OR (CAST(sqlc.arg(status) AS SIGNED) = 3 AND s.revoked_at IS NOT NULL
+        AND (s.expires_at IS NULL OR s.revoked_at < s.expires_at)))
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = CAST(sqlc.arg(project_id) AS SIGNED))
+  AND (0 = CAST(sqlc.arg(created_by) AS SIGNED) OR s.created_by = CAST(sqlc.arg(created_by) AS SIGNED))
   AND (0 = CAST(sqlc.arg(before_id) AS SIGNED)
        OR s.created_at < CAST(sqlc.arg(before_at) AS SIGNED)
        OR (s.created_at = CAST(sqlc.arg(before_at) AS SIGNED) AND s.id < sqlc.arg(before_id)))
 ORDER BY s.created_at DESC, s.id DESC
 LIMIT ?;
+
+-- name: UpdateDocumentShareExpiry :execrows
+-- Admin: change the expiry of a live link (expires_at NULL = never).
+UPDATE document_shares SET expires_at = sqlc.narg(expires_at)
+WHERE id = sqlc.arg(id) AND revoked_at IS NULL
+  AND (expires_at IS NULL OR expires_at > CAST(sqlc.arg(now) AS SIGNED));
 
 -- MariaDB has no UPDATE ... RETURNING: the adapter's ExpireDueShares runs
 -- ListDueShares and then ExpireDueSharesExec with the same now on the single

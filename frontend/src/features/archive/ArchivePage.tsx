@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -61,142 +62,147 @@ export function ArchivePage() {
 
   return (
     <>
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <p className="max-w-prose text-muted-foreground text-sm">
-            Archived documents are hidden from the sidebar and search. Restore one to put it back
-            where it was, or delete it for good together with its version history.
-            {retentionDays > 0 &&
-              ` Documents are deleted automatically ${retentionDays} ${retentionDays === 1 ? "day" : "days"} after they were archived.`}
-          </p>
-          <div className="flex w-full flex-col gap-1.5 sm:w-auto">
-            <Label htmlFor={`${id}-project`} className="text-xs">
-              Project
-            </Label>
-            <ProjectFilter id={`${id}-project`} value={projectId} onChange={setProjectId} />
-          </div>
-        </div>
-
-        {archive.isPending ? (
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-10" />
-            <Skeleton className="h-10" />
-            <Skeleton className="h-10" />
-          </div>
-        ) : archive.isError ? (
-          <p className="text-destructive text-sm" role="alert">
-            {apiErrorMessage(archive.error, "Could not load the archive.")}
-          </p>
-        ) : rows.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-              <ArchiveIcon className="size-6 text-muted-foreground" aria-hidden="true" />
+      <Card>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">Archive</h2>
+              <p className="max-w-prose text-muted-foreground text-sm">
+                Archived documents are hidden from the sidebar and search. Restore one to put it
+                back where it was, or delete it for good together with its version history.
+                {retentionDays > 0 &&
+                  ` Documents are deleted automatically ${retentionDays} ${retentionDays === 1 ? "day" : "days"} after they were archived.`}
+              </p>
             </div>
-            <p className="text-muted-foreground text-sm">
-              {projectId ? "No archived documents in this project." : "The archive is empty."}
-            </p>
+            <div className="flex w-full flex-col gap-1.5 sm:w-auto">
+              <Label htmlFor={`${id}-project`} className="text-xs">
+                Project
+              </Label>
+              <ProjectFilter id={`${id}-project`} value={projectId} onChange={setProjectId} />
+            </div>
           </div>
-        ) : (
-          <>
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Document</TableHead>
-                    <TableHead className="hidden md:table-cell">Archived</TableHead>
-                    <TableHead className="w-0">
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((doc) => (
-                    <TableRow key={doc.id}>
-                      <TableCell className="whitespace-normal">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="flex items-center gap-1.5 font-medium">
-                            <DocTypeIcon type={doc.type} className="text-muted-foreground" />
-                            {doc.title}
-                          </span>
-                          <span className="break-words text-muted-foreground text-xs">
-                            {locationLabel({
-                              projectName: doc.project_name,
-                              collectionName: doc.collection_name,
-                              folder: doc.folder,
-                            })}
-                            <span className="md:hidden">
-                              {" · "}
-                              {formatDateTime(doc.archived_at, prefs)}
-                              {retentionDays > 0 &&
-                                ` · ${expiryLabel(doc.archived_at, retentionDays)}`}
+
+          {archive.isPending ? (
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-10" />
+              <Skeleton className="h-10" />
+              <Skeleton className="h-10" />
+            </div>
+          ) : archive.isError ? (
+            <p className="text-destructive text-sm" role="alert">
+              {apiErrorMessage(archive.error, "Could not load the archive.")}
+            </p>
+          ) : rows.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-16 text-center">
+              <div className="flex size-12 items-center justify-center rounded-full bg-muted">
+                <ArchiveIcon className="size-6 text-muted-foreground" aria-hidden="true" />
+              </div>
+              <p className="text-muted-foreground text-sm">
+                {projectId ? "No archived documents in this project." : "The archive is empty."}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Document</TableHead>
+                      <TableHead className="hidden md:table-cell">Archived</TableHead>
+                      <TableHead className="w-0">
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((doc) => (
+                      <TableRow key={doc.id}>
+                        <TableCell className="whitespace-normal">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="flex items-center gap-1.5 font-medium">
+                              <DocTypeIcon type={doc.type} className="text-muted-foreground" />
+                              {doc.title}
                             </span>
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="tabular-nums">
-                            {formatDateTime(doc.archived_at, prefs)}
-                          </span>
-                          <span className="text-xs">
-                            by {doc.archived_by?.username ?? "deleted user"}
-                          </span>
-                          {retentionDays > 0 && (
+                            <span className="break-words text-muted-foreground text-xs">
+                              {locationLabel({
+                                projectName: doc.project_name,
+                                collectionName: doc.collection_name,
+                                folder: doc.folder,
+                              })}
+                              <span className="md:hidden">
+                                {" · "}
+                                {formatDateTime(doc.archived_at, prefs)}
+                                {retentionDays > 0 &&
+                                  ` · ${expiryLabel(doc.archived_at, retentionDays)}`}
+                              </span>
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="tabular-nums">
+                              {formatDateTime(doc.archived_at, prefs)}
+                            </span>
                             <span className="text-xs">
-                              {expiryLabel(doc.archived_at, retentionDays)}
+                              by {doc.archived_by?.username ?? "deleted user"}
+                            </span>
+                            {retentionDays > 0 && (
+                              <span className="text-xs">
+                                {expiryLabel(doc.archived_at, retentionDays)}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {doc.can_write ? (
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={restore.isPending && restore.variables === doc.id}
+                                onClick={() => onRestore(doc)}
+                              >
+                                <ArchiveRestoreIcon /> Restore
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-destructive hover:text-destructive"
+                                aria-label={`Delete “${doc.title}” permanently`}
+                                title="Delete permanently"
+                                onClick={() => {
+                                  setPurging(doc);
+                                  setPurgeOpen(true);
+                                }}
+                              >
+                                <Trash2Icon />
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="block text-right text-muted-foreground text-xs">
+                              Read only
                             </span>
                           )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {doc.can_write ? (
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={restore.isPending && restore.variables === doc.id}
-                              onClick={() => onRestore(doc)}
-                            >
-                              <ArchiveRestoreIcon /> Restore
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="text-destructive hover:text-destructive"
-                              aria-label={`Delete “${doc.title}” permanently`}
-                              title="Delete permanently"
-                              onClick={() => {
-                                setPurging(doc);
-                                setPurgeOpen(true);
-                              }}
-                            >
-                              <Trash2Icon />
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="block text-right text-muted-foreground text-xs">
-                            Read only
-                          </span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            {archive.hasNextPage && (
-              <Button
-                variant="outline"
-                className="self-center"
-                disabled={archive.isFetchingNextPage}
-                onClick={() => void archive.fetchNextPage()}
-              >
-                {archive.isFetchingNextPage ? "Loading…" : "Load more"}
-              </Button>
-            )}
-          </>
-        )}
-      </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              {archive.hasNextPage && (
+                <Button
+                  variant="outline"
+                  className="self-center"
+                  disabled={archive.isFetchingNextPage}
+                  onClick={() => void archive.fetchNextPage()}
+                >
+                  {archive.isFetchingNextPage ? "Loading…" : "Load more"}
+                </Button>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
       <PurgeDialog doc={purging} open={purgeOpen} onOpenChange={setPurgeOpen} />
     </>
   );

@@ -59,7 +59,10 @@ export type ErrorCode =
   | "totp_not_set_up"
   | "mfa_expired"
   | "group_name_taken"
-  | "subject_not_bound";
+  | "subject_not_bound"
+  | "password_change_required"
+  | "no_email"
+  | "mail_failed";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -91,6 +94,11 @@ export interface User {
   avatar_url: string | null;
   /** The account has a password (false for accounts made by email code or SSO sign-up). */
   has_password: boolean;
+  /**
+   * An admin asked for a new password (v6.0.0): until PUT /me/password
+   * succeeds every other API call answers 403 password_change_required.
+   */
+  must_change_password: boolean;
 }
 
 /** GET /api/v1/auth/session (Go: httpapi.AuthSessionResponse): the session probe. */
@@ -730,11 +738,32 @@ export interface Share {
   created_by: UserRef | null;
 }
 
+/** State of a public link in Admin → Public links. */
+export type AdminShareStatus = "live" | "expired" | "revoked";
+
 /** GET /api/v1/admin/shares item (Go: httpapi.AdminShareResponse). */
 export interface AdminShare extends Share {
   document_title: string;
   project_id: number;
   project_name: string;
+  /** null = not revoked (an expired link carries the sweep's time = its expiry). */
+  revoked_at: number | null;
+  status: AdminShareStatus;
+}
+
+/** GET /api/v1/admin/shares filters (0 / absent = any). */
+export interface AdminShareFilter {
+  status: AdminShareStatus;
+  project_id?: number;
+  created_by?: number;
+}
+
+/** POST /api/v1/admin/shares/revoke answer item (Go: httpapi.ShareBulkResult). */
+export interface ShareBulkResult {
+  id: number;
+  ok: boolean;
+  /** Error code when !ok (not_found: unknown or no longer live). */
+  error?: string;
 }
 
 /** Expiry choices of a public link, in days (0 = never). */
@@ -855,6 +884,8 @@ export interface LogFilter {
   to?: number;
   level?: LogLevel;
   category?: LogCategory;
+  /** One action name (snake_case, e.g. "login"), usually with its category (v6.0.0). */
+  action?: string;
   /** Admin view only: one user. */
   user_id?: number;
 }
@@ -890,6 +921,74 @@ export interface AdminUser {
   attachments_count: number;
   /** Their total size in bytes. */
   attachments_bytes: number;
+  /** The account has a password (v6.0.0). */
+  has_password: boolean;
+  /** The user must set a new password at the next request (v6.0.0). */
+  must_change_password: boolean;
+}
+
+/** GET /api/v1/admin/users page (v6.0.0 adds invite_available). */
+export interface AdminUserPage extends Page<AdminUser> {
+  /** Invites can be mailed: mail works and password sign-in is on. */
+  invite_available: boolean;
+}
+
+/** Filters of GET /api/v1/admin/users (v6.0.0); absent = any. */
+export interface AdminUserFilter {
+  /** Part of the username, display name or email. */
+  q?: string;
+  status?: "active" | "disabled";
+  role_id?: number;
+  group_id?: number;
+  totp?: "on" | "off";
+  /** "never" = never signed in; "30" / "90" = not in that many days (signed in before). */
+  last_login?: "never" | "30" | "90";
+}
+
+/** POST /api/v1/admin/users/bulk action. */
+export type AdminBulkAction =
+  | "disable"
+  | "enable"
+  | "add_role"
+  | "remove_role"
+  | "add_group"
+  | "revoke_sessions";
+
+/** POST /api/v1/admin/users/bulk body (Go: httpapi.AdminBulkRequest). */
+export interface AdminBulkRequest {
+  ids: number[];
+  action: AdminBulkAction;
+  role_id?: number;
+  group_id?: number;
+}
+
+/** One user's outcome of a bulk action (Go: httpapi.AdminBulkResult). */
+export interface AdminBulkResult {
+  id: number;
+  ok: boolean;
+  /** Error code; null when ok. */
+  error: ErrorCode | null;
+  message: string | null;
+}
+
+/** GET /api/v1/admin/users/{id}/detail (Go: httpapi.AdminUserDetail). */
+export interface AdminUserDetail {
+  groups: {
+    id: number;
+    name: string /** "" = added by an admin, "sso:<id>" = SSO sync. */;
+    source: string;
+  }[];
+  /** Owned projects. */
+  projects: { id: number; name: string; slug: string }[];
+  passkeys: number;
+  identities: Identity[];
+}
+
+/** GET /api/v1/admin/users/{id}/delete-preview (Go: httpapi.AdminDeletePreview). */
+export interface AdminDeletePreview {
+  /** Who gets the projects; null when none move. */
+  new_owner: UserRef | null;
+  projects: { id: number; name: string; new_name: string }[];
 }
 
 /** POST /api/v1/admin/users body (Go: httpapi.AdminCreateUserRequest). */
@@ -901,6 +1000,8 @@ export interface AdminCreateUserRequest {
   password: string;
   /** Empty: the built-in "user" role. */
   role_ids: number[];
+  /** Ask for a new password at the first sign-in (v6.0.0). */
+  must_change_password?: boolean;
 }
 
 /** PATCH /api/v1/admin/users/{id} body (Go: httpapi.AdminUpdateUserRequest). Absent = keep. */
@@ -908,6 +1009,10 @@ export interface AdminUpdateUserRequest {
   /** Counts as verified; "" removes it. */
   email?: string;
   display_name?: string;
+  /** Mark the email verified or not by hand (v6.0.0). */
+  email_verified?: boolean;
+  /** Ask for a new password at the next request; needs a password (v6.0.0). */
+  must_change_password?: boolean;
 }
 
 /** DELETE /api/v1/admin/users/{id} response. */
@@ -929,6 +1034,110 @@ export interface AdminStats {
   archived: number;
   /** The database engine and its server version (v5.1.0). */
   database: AdminStatsDatabase;
+  /** Signed-in sessions that are neither expired nor idle (v6.0.0). */
+  sessions_active: number;
+  /** Notes open in an editor right now (edit locks). */
+  locks_active: number;
+  /** The last 30 UTC days, oldest first, today last. */
+  activity: AdminActivityDay[];
+  /** What needs an admin's attention, most urgent first. */
+  warnings: AdminWarning[];
+  /** Disk use in bytes (v6.0.0, cached up to a minute); null when not measured. */
+  storage: AdminStatsStorage | null;
+}
+
+/** Go: httpapi.AdminStatsStorage. Bytes; the parts don't overlap. */
+export interface AdminStatsStorage {
+  /** notes/ without the archive and the projects' attachments. */
+  notes: number;
+  attachments: number;
+  archive: number;
+  /** SQLite file + WAL, or the database server's own size. */
+  database: number;
+  /** data/ without the database (avatars, emojis, logos, ...). */
+  data: number;
+}
+
+/** A role binding, user entry or group entry on a project root (Go: httpapi.ProjectShareEntry). */
+export interface ProjectShareEntry {
+  kind: "role" | "user" | "group";
+  id: number;
+  name: string;
+  access: "view" | "read" | "write" | "manage";
+}
+
+/** GET /api/v1/admin/projects item (Go: httpapi.AdminProjectResponse, v6.0.0). */
+export interface AdminProject extends Project {
+  /** Notes, attachments and archive on disk (cached up to a minute). */
+  size_bytes: number;
+  collections_count: number;
+  archived_count: number;
+  attachments_count: number;
+  /** Newest note save (active or archived) or project change, unix ms. */
+  last_change_at: number;
+  /** Roles, then users, then groups. */
+  shared_with: ProjectShareEntry[];
+}
+
+/** A resolved access level (Go: rbac.EffectiveLevel); full = admin or owner. */
+export type EffectiveLevel = "none" | "view" | "read" | "write" | "manage" | "full";
+
+/** Why a user has a level (Go: httpapi.AccessSourceResponse). */
+export interface AccessSource {
+  kind: "admin" | "owner" | "role" | "user" | "group";
+  /** The role, user or group; absent for admin and owner. */
+  id?: number;
+  name: string;
+  level: EffectiveLevel;
+  /** A collection entry replacing the same subject's project entry. */
+  override: boolean;
+}
+
+/** The level at one location and its sources. */
+export interface LocationAccess {
+  level: EffectiveLevel;
+  sources: AccessSource[];
+}
+
+/** GET /api/v1/admin/access?user_id=&project_id= (Go: httpapi.AdminAccessResponse, v6.0.0). */
+export interface EffectiveAccess {
+  user: {
+    id: number;
+    username: string;
+    display_name: string;
+    is_admin: boolean;
+    disabled: boolean;
+  };
+  project: { id: number; name: string; owner_id: number; owner_username: string };
+  root: LocationAccess;
+  collections: (LocationAccess & { id: number; name: string })[];
+}
+
+/** One UTC day of the dashboard activity chart (Go: httpapi.AdminActivityDay). */
+export interface AdminActivityDay {
+  /** YYYY-MM-DD (UTC). */
+  day: string;
+  sign_ins: number;
+  /** Notes created. */
+  created: number;
+  /** Distinct notes saved. */
+  edited: number;
+}
+
+export type AdminWarningCode =
+  | "sso_provider_error"
+  | "secret_key_missing"
+  | "mail_unavailable"
+  | "blacklist_flags_open"
+  | "documents_missing"
+  | "single_admin";
+
+/** A dashboard warning (Go: httpapi.AdminWarning). */
+export interface AdminWarning {
+  code: AdminWarningCode;
+  message: string;
+  /** How many things it is about, when that is countable. */
+  count?: number;
 }
 
 /** Go: httpapi.AdminStatsDatabase. */
@@ -982,6 +1191,41 @@ export interface AdminAuthResponse {
   link_ttl_seconds: number;
   /** Users may turn on two-factor (BEDOCU_SECRET_KEY is set). */
   totp_available: boolean;
+  overview: AdminAuthOverview;
+}
+
+/** Active accounts by their sign-in options (Go: httpapi.AdminAuthOverview). */
+export interface AdminAuthOverview {
+  users: number;
+  admins: number;
+  users_with_totp: number;
+  admins_with_totp: number;
+  /** Accounts none of the offered methods works for (QR never counts). */
+  users_without_method: number;
+  /** The first 50 of them, by id. */
+  without_method: UserRef[];
+}
+
+/** POST /api/v1/admin/auth/mail/test answer. */
+export interface MailTestResult {
+  to: string;
+  /** BEDOCU_MAIL_DEV: written to the server log, not sent. */
+  dev: boolean;
+}
+
+/** One check of a provider connection test (Go: ssoproviders.Check). */
+export interface ProviderTestCheck {
+  /** discovery | authorization_endpoint | userinfo_endpoint | client_credentials */
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** POST /api/v1/admin/auth/providers/{id}/test answer. */
+export interface ProviderTestResult {
+  /** Every check passed. */
+  ok: boolean;
+  checks: ProviderTestCheck[];
 }
 
 export type AdminSSOProviderStatus = "ok" | "off" | "error";
@@ -1031,6 +1275,10 @@ export interface AdminSSOProvider {
   error?: string;
   created_at: number;
   updated_at: number;
+  /** Accounts linked through this provider. */
+  identities_count: number;
+  /** Last sign-in through one of them; null = never. */
+  last_used_at: number | null;
 }
 
 /** GET /api/v1/admin/auth/providers. */
@@ -1157,6 +1405,15 @@ export interface Group {
   member_count: number;
   created_at: number;
   updated_at: number;
+  /** Projects the group has an entry on (v6.0.0), by name. */
+  projects: GroupProjectRef[];
+}
+
+/** One project a group has an entry on (Go: httpapi.GroupProjectRef). */
+export interface GroupProjectRef {
+  project_id: number;
+  project_name: string;
+  access: "view" | "read" | "write" | "manage";
 }
 
 /** GET /api/v1/admin/groups/{id}/members item (Go: httpapi.GroupMember). */
@@ -1166,6 +1423,8 @@ export interface GroupMember {
   display_name: string;
   /** "" = added by an admin, "sso:<id>" = synced from an SSO provider. */
   source: string;
+  /** The SSO provider's name for an "sso:<id>" source; "" otherwise or when it is gone. */
+  source_name: string;
   created_at: number;
 }
 
@@ -1307,6 +1566,22 @@ export interface CustomEmoji {
   created_by: number | null;
 }
 
+/** GET /api/v1/admin/emojis item (Go: httpapi.AdminEmojiResponse). */
+export interface AdminEmoji extends CustomEmoji {
+  /** Active notes whose text contains :name:. */
+  usage_count: number;
+}
+
+/** POST /api/v1/admin/emojis/import answer (Go: emojis.ImportResult). */
+export interface EmojiImportResult {
+  /** Names of the new emojis. */
+  created: string[];
+  /** Images whose name an emoji already has. */
+  skipped: { file: string; name: string }[];
+  /** Files that could not be used. */
+  issues: { file: string; error: string }[];
+}
+
 // ---------------------------------------------------------------- blacklist
 
 /** What a blacklist rule checks (Go: blacklist rule kind). */
@@ -1328,6 +1603,39 @@ export interface BlacklistRule {
   created_by: UserRef | null;
   created_at: number;
   updated_at: number;
+  /** How often the rule blocked, rejected or flagged (written about a second late). */
+  hit_count: number;
+  /** null = never. */
+  last_hit_at: number | null;
+}
+
+/** POST /api/v1/admin/blacklist/test body: a pattern tried without saving. */
+export interface BlacklistTestInput {
+  kind: BlacklistKind;
+  pattern: string;
+  is_regex: boolean;
+  input: string;
+}
+
+/** POST /api/v1/admin/blacklist/test answer: what matched ("" = no match). */
+export interface BlacklistTestResult {
+  match: boolean;
+  text: string;
+}
+
+/** GET /api/v1/admin/blacklist/export, also the import body (Go: httpapi.BlacklistExport). */
+export interface BlacklistExport {
+  version: 1;
+  rules: Pick<BlacklistRule, "kind" | "pattern" | "is_regex" | "action" | "note">[];
+}
+
+/** POST /api/v1/admin/blacklist/import answer (Go: blacklist.ImportResult). */
+export interface BlacklistImportResult {
+  created: number;
+  /** Same kind, pattern and is_regex as an existing rule. */
+  skipped: number;
+  /** index: position in rules, from 0. */
+  issues: { index: number; pattern: string; error: string }[];
 }
 
 /** POST /api/v1/admin/blacklist/rules (PATCH takes the same fields, partial; kind is fixed). */

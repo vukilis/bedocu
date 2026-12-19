@@ -1,0 +1,4 @@
+{{define "content"}}<p style="margin:0 0 16px;font-size:14px;">An administrator invited you to {{.AppName}}. Your username is <strong>{{.Username}}</strong>.</p>
+<p style="margin:0 0 16px;font-size:14px;">Click the button to set your password and sign in. The link expires in {{.TTLHours}} hours and works once.</p>
+<p style="margin:0 0 16px;"><a href="{{.URL}}" style="display:inline-block;padding:10px 18px;background:#18181b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">Set your password</a></p>
+<p style="margin:0;font-size:12px;color:#71717a;word-break:break-all;">Or paste this link into your browser:<br>{{.URL}}</p>{{end}}

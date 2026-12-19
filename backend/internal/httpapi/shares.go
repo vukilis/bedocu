@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"mime"
 	"net/http"
@@ -41,7 +42,31 @@ type AdminShareResponse struct {
 	DocumentTitle string `json:"document_title"`
 	ProjectID     int64  `json:"project_id"`
 	ProjectName   string `json:"project_name"`
+	RevokedAt     *int64 `json:"revoked_at"` // null = not revoked (expired links carry the sweep's time)
+	Status        string `json:"status"`     // live | expired | revoked
 }
+
+// BulkRevokeSharesRequest is the body of POST /api/v1/admin/shares/revoke.
+type BulkRevokeSharesRequest struct {
+	IDs []int64 `json:"ids"`
+}
+
+// ShareBulkResult is one item of the bulk revoke answer.
+// Keep in sync with ShareBulkResult in frontend/src/lib/api/types.ts.
+type ShareBulkResult struct {
+	ID    int64  `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"` // error code when !ok
+}
+
+// UpdateShareRequest is the body of PATCH /api/v1/admin/shares/{sid}.
+// expires_at: unix ms in the future, or null = never.
+type UpdateShareRequest struct {
+	ExpiresAt *int64 `json:"expires_at"`
+}
+
+// maxBulkShares caps one bulk revoke.
+const maxBulkShares = 500
 
 // CreateShareRequest is the body of POST /api/v1/documents/{id}/shares.
 type CreateShareRequest struct {
@@ -78,6 +103,8 @@ func registerShareRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("DELETE /api/v1/documents/{id}/shares/{sid}", handleRevokeShare(d))
 	api.Handle("GET /api/v1/admin/shares", auth.RequireAdmin(handleAdminListShares(d)))
 	api.Handle("DELETE /api/v1/admin/shares/{sid}", auth.RequireAdmin(handleAdminRevokeShare(d)))
+	api.Handle("PATCH /api/v1/admin/shares/{sid}", auth.RequireAdmin(handleAdminUpdateShare(d)))
+	api.Handle("POST /api/v1/admin/shares/revoke", auth.RequireAdmin(handleAdminBulkRevokeShares(d)))
 }
 
 func writeShareError(w http.ResponseWriter, r *http.Request, d Deps, what string, err error) {
@@ -186,10 +213,30 @@ func handleRevokeShare(d Deps) http.HandlerFunc {
 	}
 }
 
-// GET /api/v1/admin/shares?cursor=&limit=: every live link, newest first.
+// GET /api/v1/admin/shares?status=live|expired|revoked&project_id=&created_by=&cursor=&limit=:
+// links in one state (default live), newest first.
 func handleAdminListShares(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		status, ok := shares.ParseStatus(q.Get("status"))
+		if !ok {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "status must be live, expired or revoked")
+			return
+		}
+		f := shares.Filter{Status: status}
+		for _, p := range []struct {
+			name string
+			dst  *int64
+		}{{"project_id", &f.ProjectID}, {"created_by", &f.CreatedBy}} {
+			if v := q.Get(p.name); v != "" {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil || n < 1 {
+					WriteError(w, http.StatusBadRequest, CodeBadRequest, p.name+" must be a positive integer")
+					return
+				}
+				*p.dst = n
+			}
+		}
 		limit := shares.MaxPageSize
 		if s := q.Get("limit"); s != "" {
 			n, err := strconv.Atoi(s)
@@ -199,7 +246,7 @@ func handleAdminListShares(d Deps) http.HandlerFunc {
 			}
 			limit = min(n, shares.MaxPageSize)
 		}
-		rows, next, err := d.Shares.ListAll(r.Context(), q.Get("cursor"), limit)
+		rows, next, err := d.Shares.ListAll(r.Context(), f, q.Get("cursor"), limit)
 		if err != nil {
 			writeShareError(w, r, d, "list all shares", err)
 			return
@@ -212,6 +259,7 @@ func handleAdminListShares(d Deps) http.HandlerFunc {
 					CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, CreatedBy: userRef(s.CreatedBy, s.CreatedByUsername),
 				},
 				DocumentTitle: s.DocumentTitle, ProjectID: s.ProjectID, ProjectName: s.ProjectName,
+				RevokedAt: s.RevokedAt, Status: statusName(status),
 			}
 		}
 		var nextCursor *string
@@ -240,6 +288,79 @@ func handleAdminRevokeShare(d Deps) http.HandlerFunc {
 		}
 		logAdmin(d, r, "share_revoke", "document", s.DocumentID, map[string]any{"share_id": sid})
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func statusName(s shares.Status) string {
+	switch s {
+	case shares.StatusExpired:
+		return "expired"
+	case shares.StatusRevoked:
+		return "revoked"
+	}
+	return "live"
+}
+
+// POST /api/v1/admin/shares/revoke {ids}: revokes each live link on its
+// own; the answer lists {id, ok, error} per id (error not_found when the
+// link is unknown or no longer live). One audit entry per revoked link.
+func handleAdminBulkRevokeShares(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req BulkRevokeSharesRequest
+		if !decodeJSON(w, r, 64<<10, &req) {
+			return
+		}
+		if len(req.IDs) == 0 || len(req.IDs) > maxBulkShares {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, fmt.Sprintf("ids must hold 1 to %d links", maxBulkShares))
+			return
+		}
+		items := make([]ShareBulkResult, 0, len(req.IDs))
+		seen := make(map[int64]bool, len(req.IDs))
+		for _, sid := range req.IDs {
+			if seen[sid] {
+				continue
+			}
+			seen[sid] = true
+			s, err := d.Shares.Get(r.Context(), sid)
+			if err == nil {
+				err = d.Shares.Revoke(r.Context(), sid)
+			}
+			switch {
+			case err == nil:
+				logAdmin(d, r, "share_revoke", "document", s.DocumentID, map[string]any{"share_id": sid, "bulk": true})
+				items = append(items, ShareBulkResult{ID: sid, OK: true})
+			case errors.Is(err, shares.ErrNotFound):
+				items = append(items, ShareBulkResult{ID: sid, Error: CodeNotFound})
+			default:
+				internalError(w, r, d, "admin bulk revoke shares", err)
+				return
+			}
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+	}
+}
+
+// PATCH /api/v1/admin/shares/{sid} {expires_at}: changes when a live link
+// expires (null = never; a time in the past is 400). Answers {id, expires_at}.
+func handleAdminUpdateShare(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sid, ok := shareID(w, r)
+		if !ok {
+			return
+		}
+		var req UpdateShareRequest
+		if !decodeJSON(w, r, 4<<10, &req) {
+			return
+		}
+		old, err := d.Shares.SetExpiry(r.Context(), sid, req.ExpiresAt)
+		if err != nil {
+			writeShareError(w, r, d, "admin update share", err)
+			return
+		}
+		logAdmin(d, r, "share_update", "document", old.DocumentID, map[string]any{
+			"share_id": sid, "old_expires_at": old.ExpiresAt, "expires_at": req.ExpiresAt,
+		})
+		WriteJSON(w, http.StatusOK, map[string]any{"id": sid, "expires_at": req.ExpiresAt})
 	}
 }
 

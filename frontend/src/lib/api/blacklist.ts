@@ -1,7 +1,16 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import { queryKeys } from "./keys";
-import type { BlacklistFlag, BlacklistRule, BlacklistRuleInput, Page } from "./types";
+import type {
+  BlacklistExport,
+  BlacklistFlag,
+  BlacklistImportResult,
+  BlacklistRule,
+  BlacklistRuleInput,
+  BlacklistTestInput,
+  BlacklistTestResult,
+  Page,
+} from "./types";
 
 // Admin → Blacklist (/api/v1/admin/blacklist/...). Admin only.
 
@@ -65,4 +74,22 @@ export function useResolveBlacklistFlag() {
         qc.invalidateQueries({ queryKey: queryKeys.adminBlacklistFlags("resolved") }),
       ]),
   });
+}
+
+/** Tries a pattern against a sample without saving it. */
+export function useTestBlacklistPattern() {
+  return useMutation({
+    mutationFn: (body: BlacklistTestInput) =>
+      api.post<BlacklistTestResult>("admin/blacklist/test", body),
+  });
+}
+
+/** Download URL of every rule as JSON (GET, so a plain link works). */
+export const BLACKLIST_EXPORT_URL = "/api/v1/admin/blacklist/export";
+
+/** Imports an export; rules that exist (kind, pattern, regex) are skipped. */
+export function useImportBlacklist() {
+  return useRuleMutation((body: BlacklistExport) =>
+    api.post<BlacklistImportResult>("admin/blacklist/import", body),
+  );
 }

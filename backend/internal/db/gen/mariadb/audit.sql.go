@@ -80,6 +80,7 @@ WHERE l.created_at <= ?
   AND l.created_at >= ?
   AND (SUBSTRING(?, 1) = '' OR l.level = ?)
   AND (SUBSTRING(?, 1) = '' OR l.category = ?)
+  AND (SUBSTRING(?, 1) = '' OR l.action = ?)
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT ?
 `
@@ -90,6 +91,7 @@ type ListAuditLogsParams struct {
 	FromAt   int64  `json:"from_at"`
 	Level    string `json:"level"`
 	Category string `json:"category"`
+	Action   string `json:"action"`
 	Lim      int64  `json:"limit"`
 }
 
@@ -109,7 +111,7 @@ type ListAuditLogsRow struct {
 
 // Every user's entries (admin view), newest first. Uses audit_logs_created_at.
 // Entries strictly before (before_at, before_id) and at or after from_at;
-// level / category ” = any.
+// level / category / action ” = any.
 func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAuditLogs,
 		arg.BeforeAt,
@@ -120,6 +122,8 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 		arg.Level,
 		arg.Category,
 		arg.Category,
+		arg.Action,
+		arg.Action,
 		arg.Lim,
 	)
 	if err != nil {
@@ -166,6 +170,7 @@ WHERE l.user_id = ?
   AND l.created_at >= ?
   AND (SUBSTRING(?, 1) = '' OR l.level = ?)
   AND (SUBSTRING(?, 1) = '' OR l.category = ?)
+  AND (SUBSTRING(?, 1) = '' OR l.action = ?)
 ORDER BY l.created_at DESC, l.id DESC
 LIMIT ?
 `
@@ -177,6 +182,7 @@ type ListUserAuditLogsParams struct {
 	FromAt   int64  `json:"from_at"`
 	Level    string `json:"level"`
 	Category string `json:"category"`
+	Action   string `json:"action"`
 	Lim      int64  `json:"limit"`
 }
 
@@ -206,6 +212,8 @@ func (q *Queries) ListUserAuditLogs(ctx context.Context, arg ListUserAuditLogsPa
 		arg.Level,
 		arg.Category,
 		arg.Category,
+		arg.Action,
+		arg.Action,
 		arg.Lim,
 	)
 	if err != nil {

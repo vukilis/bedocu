@@ -14,6 +14,11 @@ const queryClient = createQueryClient({
     queryClient.setQueryData(queryKeys.me, null);
     void router.invalidate();
   },
+  // An admin asked for a new password while this tab was open: refresh /me
+  // and let the route guard send the user to /change-password.
+  onPasswordChangeRequired: () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.me }).then(() => router.invalidate());
+  },
 });
 
 const router = createRouter({

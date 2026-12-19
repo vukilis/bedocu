@@ -151,6 +151,10 @@ type AdminAuthProvider struct {
 	Error     string `json:"error,omitempty"`
 	CreatedAt int64  `json:"created_at"`
 	UpdatedAt int64  `json:"updated_at"`
+	// IdentitiesCount: accounts linked to the provider; LastUsedAt: the
+	// last sign-in through one of them (null = never).
+	IdentitiesCount int64  `json:"identities_count"`
+	LastUsedAt      *int64 `json:"last_used_at"`
 }
 
 // AdminAuthProvidersResponse is GET /api/v1/admin/auth/providers.
@@ -254,6 +258,7 @@ func registerAdminSSORoutes(api *http.ServeMux, d Deps) {
 	api.Handle("PATCH /api/v1/admin/auth/providers/{id}", auth.RequireAdmin(handleUpdateProvider(d)))
 	api.Handle("DELETE /api/v1/admin/auth/providers/{id}", auth.RequireAdmin(handleDeleteProvider(d)))
 	api.Handle("POST /api/v1/admin/auth/providers/discover", auth.RequireAdmin(handleDiscoverProvider(d)))
+	api.Handle("POST /api/v1/admin/auth/providers/{id}/test", auth.RequireAdmin(handleTestProvider(d)))
 }
 
 // writeProviderError answers a provider service error.
@@ -285,9 +290,14 @@ func handleListProviders(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "list sso providers", err)
 			return
 		}
+		stats, err := identityStats(r.Context(), d)
+		if err != nil {
+			internalError(w, r, d, "identity stats", err)
+			return
+		}
 		res := AdminAuthProvidersResponse{Items: make([]AdminAuthProvider, len(list)), SecretKeyConfigured: d.SSO.KeyConfigured(), Templates: ssoTemplates()}
 		for i, p := range list {
-			res.Items[i] = adminProvider(p)
+			res.Items[i] = withIdentityStats(adminProvider(p), stats)
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, res)
@@ -334,8 +344,12 @@ func handleUpdateProvider(d Deps) http.HandlerFunc {
 				"name": p.Name, "template": p.Template, "changed": changed,
 			})
 		}
+		res := adminProvider(p)
+		if stats, err := identityStats(r.Context(), d); err == nil {
+			res = withIdentityStats(res, stats)
+		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, adminProvider(p))
+		WriteJSON(w, http.StatusOK, res)
 	}
 }
 

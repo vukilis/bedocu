@@ -26,8 +26,9 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v5.0.0**: sign-in methods from env (email code, magic link, passkeys, self sign-up), SSO providers from the GUI and `.env` (GitHub, GitLab, Google, OIDC, custom; encrypted secrets), Settings → Security (verified email, linked accounts), Admin → Authentication, last login in Admin → Users, PostgreSQL/MariaDB files in `data/` (compose).
 - **v5.1.0**: groups and per-user/per-group access (with Manage) on projects and collections, SSO group mapping, sign-up and content blacklists, two-factor (TOTP), QR sign-in, database on the dashboard, attachments per user, editor selection count, fullscreen hides the top bar.
 - **v5.2.0**: QR sign-in approval page shows the account being signed in, with **Use another account**.
+- **v6.0.0**: admin tools: user search, filters, bulk actions, details, forced password change, invites; Admin → Logs with CSV export; dashboard storage, activity and warnings; effective access check; richer Projects, Groups, Public links, Authentication tests, Blacklist hits/import/export, Emoji rename/import/usage.
 
-## v6.0.0 — Track 5: Live collaboration
+## v7.0.0 — Track 5: Live collaboration
 
 - [ ] Decide: SSE or WebSocket — recommend SSE + existing REST calls (no dependency)
 - [ ] `GET /api/v1/events`: per-user stream of events for notes the user can view; heartbeat, reconnect with `Last-Event-ID`, no write timeout on this route
@@ -36,7 +37,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - [ ] Load test with many open streams; record memory per connection here
 - [ ] Decide what the side-panel calendar shows (notes by date, followed changes, dated items), then build it honouring `first_day_of_week` (also use it in any custom date picker, e.g. the log filter)
 
-## v7.0.0 — Track 6: Developer platform & integrations
+## v8.0.0 — Track 6: Developer platform & integrations
 
 - [ ] Personal API keys: name, scopes (read/write per resource), expiry, shown once, stored hashed, last used, revoke
 - [ ] `Authorization: Bearer` key auth skips the CSRF headers, keeps RBAC and rate limits; audit-log key use
@@ -46,15 +47,15 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - [ ] Integrations → Embeds: allow-listed providers, install flow, preview rendering; CSP `frame-src` only for enabled ones
 - [ ] Decide: plugin model — recommend out-of-process plugins over HTTP (webhooks + API keys + embeds); Go plugins need cgo, WASM breaks the CSP; then implement and document it
 
-## v8.0.0 — Track 7: AI
+## v9.0.0 — Track 7: AI
 
 - [ ] AI settings: workspace switch (off by default), provider/model, API key, projects AI may read
-- [ ] MCP server (toggle in AI settings): search, read, create, update documents; v7 API keys + user RBAC; audit-logged
+- [ ] MCP server (toggle in AI settings): search, read, create, update documents; v8 API keys + user RBAC; audit-logged
 - [ ] AI Answers in search from content the user can read, linking the source notes
 - [ ] Decide: AI Answers license model (key format, offline verification, expiry) and retrieval — recommend FTS-based retrieval before embeddings
 - [ ] Never send content from projects the user can't read; document what leaves the server
 
-## v9.0.0 — Track 8: Internationalization & documentation
+## v10.0.0 — Track 8: Internationalization & documentation
 
 - [ ] Decide: i18n library (small, ICU plurals, lazy per-language chunks) and translation workflow (files in repo, contribution guide)
 - [ ] Extract every UI string; server error codes stay codes, the client translates them
@@ -98,7 +99,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - [ ] Sidebar: keep a dragged folder's expanded state where it lands (the Move dialog already does)
 - [ ] Sidebar **New** menus: create a note of a given type directly (today only the editor's Type select or `/new?type=`)
 - [ ] Breadcrumb popover tree: arrow-key navigation; consider a breadcrumb in the editor header
-- [ ] Edit locks: sidebar sees new locks only on list refetch; add a cheap poll if the 423 toast is common (or solve with v6 events)
+- [ ] Edit locks: sidebar sees new locks only on list refetch; add a cheap poll if the 423 toast is common (or solve with v7 events)
 - [ ] Version history preview: render an old version with its own type (store `type` in `document_versions`), not the note's current one
 - [ ] Reconcile: files changed outside the app keep the old `updated_by`; show an "edited outside bedocu" marker
 - [ ] Note links: a rename rewrites linking files without a version bump (invisible in their history); skip inline code spans too, not only fences

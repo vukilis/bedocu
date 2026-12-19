@@ -178,6 +178,134 @@ func (q *Queries) GetUserIdentityBySubject(ctx context.Context, arg GetUserIdent
 	return i, err
 }
 
+const listActiveUserSignInFacts = `-- name: ListActiveUserSignInFacts :many
+SELECT u.id, u.username,
+       CAST(CASE WHEN u.password_hash <> '' THEN 1 ELSE 0 END AS INTEGER) AS has_password,
+       CAST(CASE WHEN u.email <> '' AND u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS INTEGER) AS has_verified_email,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) THEN 1 ELSE 0 END AS INTEGER) AS has_passkey,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL) THEN 1 ELSE 0 END AS INTEGER) AS has_totp,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1) THEN 1 ELSE 0 END AS INTEGER) AS is_admin
+FROM users u
+WHERE u.disabled_at IS NULL
+ORDER BY u.id
+`
+
+type ListActiveUserSignInFactsRow struct {
+	ID               int64  `json:"id"`
+	Username         string `json:"username"`
+	HasPassword      int64  `json:"has_password"`
+	HasVerifiedEmail int64  `json:"has_verified_email"`
+	HasPasskey       int64  `json:"has_passkey"`
+	HasTotp          int64  `json:"has_totp"`
+	IsAdmin          int64  `json:"is_admin"`
+}
+
+// Admin, Authentication overview: per active user, what a sign-in method
+// could use (password, verified email, passkey) and whether TOTP is on.
+func (q *Queries) ListActiveUserSignInFacts(ctx context.Context) ([]ListActiveUserSignInFactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveUserSignInFacts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveUserSignInFactsRow{}
+	for rows.Next() {
+		var i ListActiveUserSignInFactsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.HasPassword,
+			&i.HasVerifiedEmail,
+			&i.HasPasskey,
+			&i.HasTotp,
+			&i.IsAdmin,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIdentityProviderUsers = `-- name: ListIdentityProviderUsers :many
+SELECT DISTINCT i.user_id, i.provider FROM user_identities i
+JOIN users u ON u.id = i.user_id
+WHERE u.disabled_at IS NULL
+`
+
+type ListIdentityProviderUsersRow struct {
+	UserID   int64  `json:"user_id"`
+	Provider string `json:"provider"`
+}
+
+// Admin, Authentication overview: which active users have an identity of
+// which provider.
+func (q *Queries) ListIdentityProviderUsers(ctx context.Context) ([]ListIdentityProviderUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIdentityProviderUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdentityProviderUsersRow{}
+	for rows.Next() {
+		var i ListIdentityProviderUsersRow
+		if err := rows.Scan(&i.UserID, &i.Provider); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIdentityStatsByProvider = `-- name: ListIdentityStatsByProvider :many
+SELECT provider, COUNT(*) AS identities,
+       CAST(COALESCE(MAX(last_used_at), 0) AS INTEGER) AS last_used_at
+FROM user_identities GROUP BY provider
+`
+
+type ListIdentityStatsByProviderRow struct {
+	Provider   string `json:"provider"`
+	Identities int64  `json:"identities"`
+	LastUsedAt int64  `json:"last_used_at"`
+}
+
+// Admin, Authentication: linked identities per provider key and when one
+// was last used (0 = never).
+func (q *Queries) ListIdentityStatsByProvider(ctx context.Context) ([]ListIdentityStatsByProviderRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIdentityStatsByProvider)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdentityStatsByProviderRow{}
+	for rows.Next() {
+		var i ListIdentityStatsByProviderRow
+		if err := rows.Scan(&i.Provider, &i.Identities, &i.LastUsedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserIdentities = `-- name: ListUserIdentities :many
 SELECT id, user_id, provider, subject, email, created_at, last_used_at FROM user_identities WHERE user_id = ?1 ORDER BY created_at, id
 `

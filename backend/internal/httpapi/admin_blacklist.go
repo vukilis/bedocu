@@ -26,6 +26,10 @@ type BlacklistRuleResponse struct {
 	CreatedBy *UserRef `json:"created_by"`
 	CreatedAt int64    `json:"created_at"`
 	UpdatedAt int64    `json:"updated_at"`
+	// HitCount: how often the rule blocked, rejected or flagged (written
+	// in batches, so up to a second late); LastHitAt null = never.
+	HitCount  int64  `json:"hit_count"`
+	LastHitAt *int64 `json:"last_hit_at"`
 }
 
 // BlacklistRuleRequest creates a rule (POST) or changes one (PATCH: absent
@@ -81,12 +85,16 @@ func registerAdminBlacklistRoutes(api *http.ServeMux, d Deps) {
 	h("DELETE /api/v1/admin/blacklist/rules/{id}", handleDeleteBlacklistRule(d))
 	h("GET /api/v1/admin/blacklist/flags", handleListBlacklistFlags(d))
 	h("POST /api/v1/admin/blacklist/flags/{id}/resolve", handleResolveBlacklistFlag(d))
+	h("POST /api/v1/admin/blacklist/test", handleTestBlacklistRule(d))
+	h("GET /api/v1/admin/blacklist/export", handleExportBlacklist(d))
+	h("POST /api/v1/admin/blacklist/import", handleImportBlacklist(d))
 }
 
 func blacklistRuleResponse(r blacklist.Rule) BlacklistRuleResponse {
 	return BlacklistRuleResponse{
 		ID: r.ID, Kind: r.Kind, Pattern: r.Pattern, IsRegex: r.IsRegex, Action: r.Action, Note: r.Note,
 		CreatedBy: userRef(r.CreatedBy, r.CreatedByUsername), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		HitCount: r.HitCount, LastHitAt: r.LastHitAt,
 	}
 }
 
@@ -287,6 +295,7 @@ func signupBlocked(r *http.Request, d Deps, path, email, username string) bool {
 	if m == nil {
 		return false
 	}
+	d.Blacklist.RecordHit(m.RuleID)
 	record(d, r, audit.Entry{
 		UserID: audit.Anonymous, Level: audit.Warn, Category: audit.CatAuth, Action: audit.ActionSignupBlocked,
 		Meta: map[string]any{"path": path, "kind": m.Kind, "rule_id": m.RuleID},
@@ -314,4 +323,109 @@ func writeContentBlocked(w http.ResponseWriter, r *http.Request, d Deps, e *note
 	})
 	WriteError(w, http.StatusUnprocessableEntity, CodeContentBlocked,
 		fmt.Sprintf("the note contains text that is not allowed here: %q", e.Match.Text))
+}
+
+// BlacklistTestRequest is POST /api/v1/admin/blacklist/test.
+type BlacklistTestRequest struct {
+	Kind    string `json:"kind"`
+	Pattern string `json:"pattern"`
+	IsRegex bool   `json:"is_regex"`
+	Input   string `json:"input"`
+}
+
+// BlacklistTestResponse: whether the pattern matches the input and what
+// matched ("" when it doesn't).
+type BlacklistTestResponse struct {
+	Match bool   `json:"match"`
+	Text  string `json:"text"`
+}
+
+// POST /api/v1/admin/blacklist/test {kind, pattern, is_regex, input}:
+// matches input like a saved rule would, without saving. Read-only, not
+// audit-logged.
+func handleTestBlacklistRule(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req BlacklistTestRequest
+		if !decodeJSON(w, r, 256<<10, &req) {
+			return
+		}
+		match, text, err := blacklist.Test(req.Kind, req.Pattern, req.IsRegex, req.Input)
+		if err != nil {
+			writeBlacklistError(w, r, d, "test blacklist rule", err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, BlacklistTestResponse{Match: match, Text: text})
+	}
+}
+
+// BlacklistExportRule is one rule of an export (no ids, creators or
+// counters: they belong to the instance).
+type BlacklistExportRule struct {
+	Kind    string `json:"kind"`
+	Pattern string `json:"pattern"`
+	IsRegex bool   `json:"is_regex"`
+	Action  string `json:"action"`
+	Note    string `json:"note"`
+}
+
+// BlacklistExport is the export and import format.
+// Keep in sync with BlacklistExport in frontend/src/lib/api/types.ts.
+type BlacklistExport struct {
+	Version int                   `json:"version"` // 1
+	Rules   []BlacklistExportRule `json:"rules"`
+}
+
+// maxBlacklistImport bounds an import body.
+const maxBlacklistImport = 2 << 20
+
+// GET /api/v1/admin/blacklist/export: every rule as JSON (a download).
+func handleExportBlacklist(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rules, err := d.Blacklist.List(r.Context())
+		if err != nil {
+			internalError(w, r, d, "export blacklist", err)
+			return
+		}
+		out := BlacklistExport{Version: blacklist.ExportVersion, Rules: make([]BlacklistExportRule, len(rules))}
+		for i, rule := range rules {
+			out.Rules[i] = BlacklistExportRule{
+				Kind: rule.Kind, Pattern: rule.Pattern, IsRegex: rule.IsRegex, Action: rule.Action, Note: rule.Note,
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Disposition", `attachment; filename="bedocu-blacklist.json"`)
+		WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// POST /api/v1/admin/blacklist/import {version: 1, rules}: creates the
+// rules that don't exist yet (same kind, pattern and is_regex = skipped),
+// reports invalid ones, answers {created, skipped, issues}.
+func handleImportBlacklist(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req BlacklistExport
+		if !decodeJSON(w, r, maxBlacklistImport, &req) {
+			return
+		}
+		if req.Version != blacklist.ExportVersion {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, fmt.Sprintf("unsupported export version %d (want %d)", req.Version, blacklist.ExportVersion))
+			return
+		}
+		in := make([]blacklist.Input, len(req.Rules))
+		for i, x := range req.Rules {
+			in[i] = blacklist.Input{Kind: x.Kind, Pattern: x.Pattern, IsRegex: x.IsRegex, Action: x.Action, Note: x.Note}
+		}
+		res, err := d.Blacklist.Import(r.Context(), in, auth.UserFromContext(r.Context()).ID)
+		if err != nil {
+			writeBlacklistError(w, r, d, "import blacklist", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatAdmin, Action: "blacklist_import",
+			Meta: map[string]any{"created": res.Created, "skipped": res.Skipped, "issues": len(res.Issues)},
+		})
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, res)
+	}
 }

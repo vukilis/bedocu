@@ -78,7 +78,11 @@ const (
 
 	CodeSignupBlocked  = "signup_blocked"  // 403: a sign-up blacklist rule matched (also a /login/done error)
 	CodeContentBlocked = "content_blocked" // 422: a content blacklist rule (reject) matched; the message names the text
-	CodeInvalidPattern = "invalid_pattern" // 400: blacklist rule pattern doesn't parse (regex, IP/CIDR, email)
+
+	// 403: an admin asked the user for a new password; only GET /me and
+	// PUT /me/password work until then (v6.0.0; written by auth.RequirePasswordChanged).
+	CodePasswordChangeRequired = "password_change_required"
+	CodeInvalidPattern         = "invalid_pattern" // 400: blacklist rule pattern doesn't parse (regex, IP/CIDR, email)
 )
 
 // ErrorBody is the JSON error envelope: {"error":{"code":"...","message":"..."}}.

@@ -27,7 +27,12 @@ const (
 	PurposeLoginCode   = "login_code"
 	PurposeMagicLink   = "magic_link"
 	PurposeVerifyEmail = "verify_email"
+	// PurposeInvite: an admin's set-password link (v6.0.0).
+	PurposeInvite = "invite"
 )
+
+// InviteTTL is how long an invite link works (decided 2026-12-18: 24 hours).
+const InviteTTL = 24 * time.Hour
 
 const (
 	// CodeDigits is the length of an email code.
@@ -64,6 +69,12 @@ func tokenHash(userID int64, purpose, secret string) []byte {
 // linkHash is the hash of a magic-link token (looked up without a user).
 func linkHash(token string) []byte {
 	h := sha256.Sum256([]byte("magic_link\x00" + token))
+	return h[:]
+}
+
+// inviteHash is the hash of an invite token (looked up without a user).
+func inviteHash(token string) []byte {
+	h := sha256.Sum256([]byte("invite\x00" + token))
 	return h[:]
 }
 
@@ -198,6 +209,44 @@ func (s *Service) IssueLink(ctx context.Context, userID int64, email string, bro
 		return "", err
 	}
 	return token, nil
+}
+
+// IssueInvite creates an invite token for a user, mailed to email; it
+// revokes the user's earlier invites. Errors: ErrTooManyTokens.
+func (s *Service) IssueInvite(ctx context.Context, userID int64, email string) (string, error) {
+	token, _, err := NewToken()
+	if err != nil {
+		return "", err
+	}
+	if err := s.issue(ctx, userID, PurposeInvite, email, inviteHash(token), nil, InviteTTL); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// UseInvite consumes an invite token and returns its user and the address
+// it was sent to. Errors: ErrInvalidCode (unknown, used or expired).
+func (s *Service) UseInvite(ctx context.Context, token string) (userID int64, email string, err error) {
+	now := s.now().UnixMilli()
+	err = s.db.WithTx(ctx, func(q gen.Querier) error {
+		t, err := q.GetAuthTokenByHash(ctx, gen.GetAuthTokenByHashParams{TokenHash: inviteHash(token), Purpose: PurposeInvite, Now: now})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInvalidCode
+		}
+		if err != nil {
+			return fmt.Errorf("get invite: %w", err)
+		}
+		n, err := q.UseAuthToken(ctx, gen.UseAuthTokenParams{Now: &now, ID: t.ID})
+		if err != nil {
+			return fmt.Errorf("use invite: %w", err)
+		}
+		if n == 0 {
+			return ErrInvalidCode
+		}
+		userID, email = t.UserID, t.Email
+		return nil
+	})
+	return userID, email, err
 }
 
 // LinkResult is a consumed (or checked) magic link.

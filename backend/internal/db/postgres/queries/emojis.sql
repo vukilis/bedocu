@@ -16,3 +16,6 @@ RETURNING *;
 
 -- name: DeleteCustomEmoji :exec
 DELETE FROM custom_emojis WHERE id = $1;
+
+-- name: RenameCustomEmoji :execrows
+UPDATE custom_emojis SET name = sqlc.arg(name) WHERE id = sqlc.arg(id);

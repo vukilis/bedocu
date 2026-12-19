@@ -71,3 +71,25 @@ func RequireAdmin(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	}))
 }
+
+// passwordChangeAllowed are the protected API routes a session that must
+// change its password may still use (the session probe and logout live on
+// the root mux and are never blocked).
+var passwordChangeAllowed = map[string]bool{
+	http.MethodGet + " /api/v1/me":          true,
+	http.MethodPut + " /api/v1/me/password": true,
+}
+
+// RequirePasswordChanged answers 403 password_change_required for a user
+// who must change their password (an admin's request, v6.0.0), except on
+// GET /api/v1/me and PUT /api/v1/me/password.
+func RequirePasswordChanged(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u := UserFromContext(r.Context()); u != nil && u.MustChangePassword &&
+			!passwordChangeAllowed[r.Method+" "+r.URL.Path] {
+			writeError(w, http.StatusForbidden, "password_change_required", "set a new password first")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

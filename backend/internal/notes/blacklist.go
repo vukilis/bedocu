@@ -36,9 +36,25 @@ func (s *Service) checkBlacklist(title, content string) ([]blacklist.Match, erro
 	}
 	reject, flags := s.opts.Content.CheckContent(title, content)
 	if reject != nil {
+		s.recordHits(*reject)
 		return nil, &ContentBlockedError{Title: title, Match: *reject}
 	}
 	return flags, nil
+}
+
+// hitRecorder counts rule hits (*blacklist.Service; v6.0.0).
+type hitRecorder interface{ RecordHit(ruleID int64) }
+
+// recordHits counts a rejection or the new flags of a committed save as hits
+// of their rules (queued, never waits on the database).
+func (s *Service) recordHits(ms ...blacklist.Match) {
+	h, ok := s.opts.Content.(hitRecorder)
+	if !ok {
+		return
+	}
+	for _, m := range ms {
+		h.RecordHit(m.RuleID)
+	}
 }
 
 // recordFlags stores the flags of a save in its transaction (see

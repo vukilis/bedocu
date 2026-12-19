@@ -135,6 +135,20 @@ func (m *Manager) Get(docID int64) (Lock, bool) {
 	return m.live(docID, now)
 }
 
+// Count is how many documents have a live lock right now (admin dashboard).
+func (m *Manager) Count() int {
+	now := m.now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, l := range m.held {
+		if now.Before(l.Expires) {
+			n++
+		}
+	}
+	return n
+}
+
 // Check reports whether o may change docID, and renews o's own lock.
 //
 // With a token (a save from the editor), only the editor holding the lock

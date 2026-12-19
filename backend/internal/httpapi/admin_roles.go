@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
@@ -200,25 +199,6 @@ func handleAdminDeleteBinding(d Deps) http.HandlerFunc {
 		}
 		logAdmin(d, r, "binding_delete", "role", roleID, map[string]any{"project_id": projID})
 		writeRole(w, r, d, http.StatusOK, roleID)
-	}
-}
-
-// GET /api/v1/admin/projects: every project with its owner. Uses the
-// same readable-set query as the sidebar (an admin's readable set is all
-// projects).
-func handleAdminListProjects(d Deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		list, err := d.RBAC.Visible(r.Context(), auth.UserFromContext(r.Context()))
-		if err != nil {
-			internalError(w, r, d, "list projects", err)
-			return
-		}
-		items := make([]ProjectResponse, len(list))
-		for i, c := range list {
-			items[i] = projectResponse(c)
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 	}
 }
 

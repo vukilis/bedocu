@@ -39,11 +39,10 @@ UPDATE users SET disabled_at = NULL, updated_at = sqlc.arg(now) WHERE id = sqlc.
 -- user management (admin panel).
 
 -- name: ListUsersAdmin :many
--- Users for the admin panel, keyset-paginated by id (after_id = 0: first
--- page). only_id (0 = all) restricts it to one user. roles is
--- "<id>\x1e<name>" pairs joined with \x1f. attachments_* = files the user
--- uploaded (one scan of attachments per page, grouped by uploader).
+-- Users for the admin panel; see the SQLite query for the parameters.
 SELECT u.id, u.username, u.email, u.email_verified_at, u.display_name, u.disabled_at, u.created_at,
+       u.must_change_password,
+       EXISTS (SELECT 1 FROM users p WHERE p.id = u.id AND p.password_hash <> '') AS has_password,
        CONCAT('', (SELECT COALESCE(SUBSTRING(GROUP_CONCAT(CONCAT(CHAR(31 USING utf8mb4), r.id, CHAR(30 USING utf8mb4), r.name) SEPARATOR ''), 2), '')
         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
         WHERE ur.user_id = u.id)) AS roles,
@@ -58,6 +57,22 @@ LEFT JOIN (SELECT uploaded_by, COUNT(*) AS n, SUM(size_bytes) AS bytes
            GROUP BY uploaded_by) a ON a.uploaded_by = u.id
 WHERE u.id > sqlc.arg(after_id)
   AND (0 = CAST(sqlc.arg(only_id) AS SIGNED) OR u.id = sqlc.arg(only_id))
+  AND (CAST(sqlc.arg(q) AS CHAR) = ''
+       OR LOCATE(lower(sqlc.arg(q)), lower(u.username)) > 0
+       OR LOCATE(lower(sqlc.arg(q)), lower(u.display_name)) > 0
+       OR LOCATE(lower(sqlc.arg(q)), lower(u.email)) > 0)
+  AND (lower(sqlc.arg(status)) = ''
+       OR (lower(sqlc.arg(status)) = 'active' AND u.disabled_at IS NULL)
+       OR (lower(sqlc.arg(status)) = 'disabled' AND u.disabled_at IS NOT NULL))
+  AND (0 = CAST(sqlc.arg(role_id) AS SIGNED)
+       OR EXISTS (SELECT 1 FROM user_roles fr WHERE fr.user_id = u.id AND fr.role_id = sqlc.arg(role_id)))
+  AND (0 = CAST(sqlc.arg(group_id) AS SIGNED)
+       OR EXISTS (SELECT 1 FROM group_members fg WHERE fg.user_id = u.id AND fg.group_id = sqlc.arg(group_id)))
+  AND (lower(sqlc.arg(totp)) = ''
+       OR (lower(sqlc.arg(totp)) = 'on') = EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL))
+  AND (lower(sqlc.arg(last_login)) = ''
+       OR (lower(sqlc.arg(last_login)) = 'never' AND u.last_login_at IS NULL)
+       OR (lower(sqlc.arg(last_login)) = 'before' AND u.last_login_at < CAST(sqlc.arg(login_before) AS SIGNED)))
 ORDER BY u.id
 LIMIT ?;
 
@@ -144,3 +159,9 @@ WHERE email <> '' AND lower(email) = lower(sqlc.arg(email)) AND email_verified_a
 SELECT COUNT(*) FROM users u
 JOIN user_roles ur ON ur.user_id = u.id AND ur.role_id = 1
 WHERE u.disabled_at IS NULL AND u.email <> '' AND u.email_verified_at IS NOT NULL;
+
+-- ---------------------------------------------------------------- v6.0.0:
+-- admin user management.
+
+-- name: SetUserMustChangePassword :exec
+UPDATE users SET must_change_password = sqlc.arg(must_change_password), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id);

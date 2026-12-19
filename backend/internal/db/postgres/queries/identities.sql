@@ -50,3 +50,30 @@ UPDATE email_signups SET used_at = sqlc.arg(now) WHERE id = sqlc.arg(id) AND use
 
 -- name: DeleteExpiredEmailSignups :execrows
 DELETE FROM email_signups WHERE expires_at < sqlc.arg(before);
+
+-- name: ListIdentityStatsByProvider :many
+-- Admin, Authentication: linked identities per provider key and when one
+-- was last used (0 = never).
+SELECT provider, COUNT(*) AS identities,
+       CAST(COALESCE(MAX(last_used_at), 0) AS BIGINT) AS last_used_at
+FROM user_identities GROUP BY provider;
+
+-- name: ListIdentityProviderUsers :many
+-- Admin, Authentication overview: which active users have an identity of
+-- which provider.
+SELECT DISTINCT i.user_id, i.provider FROM user_identities i
+JOIN users u ON u.id = i.user_id
+WHERE u.disabled_at IS NULL;
+
+-- name: ListActiveUserSignInFacts :many
+-- Admin, Authentication overview: per active user, what a sign-in method
+-- could use (password, verified email, passkey) and whether TOTP is on.
+SELECT u.id, u.username,
+       CAST(CASE WHEN u.password_hash <> '' THEN 1 ELSE 0 END AS BIGINT) AS has_password,
+       CAST(CASE WHEN u.email <> '' AND u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS BIGINT) AS has_verified_email,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) THEN 1 ELSE 0 END AS BIGINT) AS has_passkey,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL) THEN 1 ELSE 0 END AS BIGINT) AS has_totp,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = 1) THEN 1 ELSE 0 END AS BIGINT) AS is_admin
+FROM users u
+WHERE u.disabled_at IS NULL
+ORDER BY u.id;

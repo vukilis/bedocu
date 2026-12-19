@@ -1,10 +1,16 @@
 // Custom emojis (v2.3.0): admins upload images that :name: renders as in
 // notes. Everyone logged in can list them.
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "./client";
 import { queryKeys } from "./keys";
-import type { CustomEmoji } from "./types";
+import type { AdminEmoji, CustomEmoji, EmojiImportResult } from "./types";
 
 /** A valid emoji name (Go: the same pattern in the emoji handler). */
 /** Emoji names as on the server: [a-z0-9_+-]{1,32}, not only digits. */
@@ -45,7 +51,7 @@ export function useUploadEmoji() {
       form.append("file", file);
       return api.post<CustomEmoji>(`admin/emojis?name=${encodeURIComponent(name)}`, form);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.emojis }),
+    onSuccess: () => invalidateEmojis(qc),
   });
 }
 
@@ -53,6 +59,41 @@ export function useDeleteEmoji() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api.delete<void>(`admin/emojis/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.emojis }),
+    onSuccess: () => invalidateEmojis(qc),
+  });
+}
+
+function invalidateEmojis(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.emojis }),
+    qc.invalidateQueries({ queryKey: queryKeys.adminEmojis }),
+  ]);
+}
+
+/** Admin: every emoji with the number of notes that use it. */
+export function useAdminEmojis() {
+  return useQuery({
+    queryKey: queryKeys.adminEmojis,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ items: AdminEmoji[] }>("admin/emojis", { signal })).items,
+  });
+}
+
+/** Admin: rename an emoji (notes keep the old :name: text). */
+export function useRenameEmoji() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) =>
+      api.patch<CustomEmoji>(`admin/emojis/${id}`, { name }),
+    onSuccess: () => invalidateEmojis(qc),
+  });
+}
+
+/** Admin: import every image of a zip as an emoji named after its file. */
+export function useImportEmojis() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (zip: File) => api.post<EmojiImportResult>("admin/emojis/import", zip),
+    onSuccess: () => invalidateEmojis(qc),
   });
 }

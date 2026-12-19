@@ -42,6 +42,8 @@ var (
 	ErrNameTaken = errors.New("emoji name taken")
 	// ErrNotFound: no such emoji.
 	ErrNotFound = errors.New("emoji not found")
+	// ErrInvalidZip: an import body is not a zip file.
+	ErrInvalidZip = errors.New("not a zip file")
 	// ErrTooLarge, ErrType, ErrInvalidImage: see package imaging.
 	ErrTooLarge     = imaging.ErrTooLarge
 	ErrType         = imaging.ErrType

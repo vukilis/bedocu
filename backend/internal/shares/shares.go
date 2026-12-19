@@ -209,13 +209,49 @@ func decodeCursor(c string) (at, id int64, err error) {
 	return at, id, nil
 }
 
-// ListAll returns one page of every live link (admin view), newest first,
-// and the next cursor ("" = last page).
-func (s *Service) ListAll(ctx context.Context, cursor string, limit int) ([]gen.ListLiveSharesRow, string, error) {
+// Status selects the links ListAll returns.
+type Status int64
+
+// Link states (values of the ListAdminShares status argument).
+const (
+	StatusLive    Status = 1
+	StatusExpired Status = 2
+	StatusRevoked Status = 3
+)
+
+// ParseStatus maps "live" (also ""), "expired" and "revoked" to a Status.
+func ParseStatus(s string) (Status, bool) {
+	switch s {
+	case "", "live":
+		return StatusLive, true
+	case "expired":
+		return StatusExpired, true
+	case "revoked":
+		return StatusRevoked, true
+	}
+	return 0, false
+}
+
+// Filter narrows ListAll. Zero ProjectID / CreatedBy = any.
+type Filter struct {
+	Status    Status // 0 = StatusLive
+	ProjectID int64
+	CreatedBy int64
+}
+
+// ListAll returns one page of the links matching f (admin view), newest
+// first, and the next cursor ("" = last page).
+func (s *Service) ListAll(ctx context.Context, f Filter, cursor string, limit int) ([]gen.ListAdminSharesRow, string, error) {
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
 	}
-	p := gen.ListLiveSharesParams{Now: s.now().UnixMilli(), Lim: int64(limit) + 1}
+	if f.Status == 0 {
+		f.Status = StatusLive
+	}
+	p := gen.ListAdminSharesParams{
+		Status: int64(f.Status), Now: s.now().UnixMilli(), ProjectID: f.ProjectID, CreatedBy: f.CreatedBy,
+		Lim: int64(limit) + 1,
+	}
 	if cursor != "" {
 		at, id, err := decodeCursor(cursor)
 		if err != nil {
@@ -223,7 +259,7 @@ func (s *Service) ListAll(ctx context.Context, cursor string, limit int) ([]gen.
 		}
 		p.BeforeAt, p.BeforeID = at, id
 	}
-	rows, err := s.db.Read.ListLiveShares(ctx, p)
+	rows, err := s.db.Read.ListAdminShares(ctx, p)
 	if err != nil {
 		return nil, "", fmt.Errorf("shares: list all: %w", err)
 	}
@@ -234,6 +270,30 @@ func (s *Service) ListAll(ctx context.Context, cursor string, limit int) ([]gen.
 		next = encodeCursor(last.CreatedAt, last.ID)
 	}
 	return rows, next, nil
+}
+
+// SetExpiry changes when live link id expires (nil = never). The new time
+// must lie in the future. ErrNotFound when the link is not live; returns
+// the link as it was before.
+func (s *Service) SetExpiry(ctx context.Context, id int64, expiresAt *int64) (gen.DocumentShare, error) {
+	now := s.now().UnixMilli()
+	if expiresAt != nil && *expiresAt <= now {
+		return gen.DocumentShare{}, fmt.Errorf("%w: expires_at must be in the future", ErrInvalid)
+	}
+	sh, err := s.Get(ctx, id)
+	if err != nil {
+		return sh, err
+	}
+	n, err := s.db.Write.UpdateDocumentShareExpiry(ctx, gen.UpdateDocumentShareExpiryParams{
+		ExpiresAt: expiresAt, ID: id, Now: now,
+	})
+	if err != nil {
+		return sh, fmt.Errorf("shares: set expiry: %w", err)
+	}
+	if n == 0 {
+		return sh, ErrNotFound
+	}
+	return sh, nil
 }
 
 // PublicDocument is what a public link shows.

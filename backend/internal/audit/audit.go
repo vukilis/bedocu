@@ -110,6 +110,11 @@ const (
 	ActionContentFlagged       = "content_flagged"
 )
 
+// ActionLogsExport (v6.0.0, area CatAdmin): an admin downloaded the log as
+// CSV (meta: the filters that were set, rows, error when interrupted). Keep
+// the labels in frontend/src/features/settings/log-labels.ts in sync.
+const ActionLogsExport = "logs_export"
+
 // Tuning.
 const (
 	BatchSize     = 100
@@ -400,8 +405,10 @@ type Filter struct {
 	From, To int64
 	Level    Level    // "" = any
 	Category Category // "" = any
-	Cursor   string
-	Limit    int // <= 0 or > MaxPageSize: MaxPageSize
+	// Action is one action name (snake_case, e.g. "login"); "" = any.
+	Action string
+	Cursor string
+	Limit  int // <= 0 or > MaxPageSize: MaxPageSize
 }
 
 // Record is one stored entry.
@@ -442,16 +449,73 @@ func decodeCursor(c string) (at, id int64, err error) {
 	return at, id, nil
 }
 
+// validAction reports whether a is a plausible action name: 1–64 of
+// [a-z0-9_]. Unknown names are fine (they just match nothing).
+func validAction(a string) bool {
+	if len(a) == 0 || len(a) > 64 {
+		return false
+	}
+	for _, c := range []byte(a) {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateFilter checks f's level, category, action and range (not the
+// cursor); it returns ErrInvalidFilter when one is malformed.
+func ValidateFilter(f Filter) error {
+	if (f.Level != "" && !ValidLevel(f.Level)) || (f.Category != "" && !ValidCategory(f.Category)) ||
+		(f.Action != "" && !validAction(f.Action)) ||
+		f.From < 0 || f.To < 0 || (f.To > 0 && f.From > f.To) {
+		return ErrInvalidFilter
+	}
+	return nil
+}
+
 // List returns up to f.Limit entries, newest first, and the cursor of the
 // next page ("" = last page).
 func (s *Service) List(ctx context.Context, f Filter) ([]Record, string, error) {
-	if (f.Level != "" && !ValidLevel(f.Level)) || (f.Category != "" && !ValidCategory(f.Category)) ||
-		f.From < 0 || f.To < 0 || (f.To > 0 && f.From > f.To) {
-		return nil, "", ErrInvalidFilter
-	}
 	limit := f.Limit
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
+	}
+	return s.list(ctx, f, limit)
+}
+
+// exportBatch is how many entries Each reads per query.
+const exportBatch = 500
+
+// Each calls fn for every entry matching f (f.Limit is ignored), newest
+// first, reading exportBatch entries per query so a large log is never held
+// in memory; batch is called before each batch (e.g. to extend a write
+// deadline). It stops at the first error of fn.
+func (s *Service) Each(ctx context.Context, f Filter, batch func(), fn func(Record) error) error {
+	for {
+		if batch != nil {
+			batch()
+		}
+		list, next, err := s.list(ctx, f, exportBatch)
+		if err != nil {
+			return err
+		}
+		for _, r := range list {
+			if err := fn(r); err != nil {
+				return err
+			}
+		}
+		if next == "" {
+			return nil
+		}
+		f.Cursor = next
+	}
+}
+
+// list is List with any limit > 0.
+func (s *Service) list(ctx context.Context, f Filter, limit int) ([]Record, string, error) {
+	if err := ValidateFilter(f); err != nil {
+		return nil, "", err
 	}
 	beforeAt, beforeID := int64(math.MaxInt64), int64(math.MaxInt64)
 	if f.To > 0 {
@@ -473,7 +537,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Record, string, error) 
 		uid := f.UserID
 		rows, err := s.db.Read.ListUserAuditLogs(ctx, gen.ListUserAuditLogsParams{
 			UserID: &uid, BeforeAt: beforeAt, BeforeID: beforeID, FromAt: f.From,
-			Level: string(f.Level), Category: string(f.Category), Lim: lim,
+			Level: string(f.Level), Category: string(f.Category), Action: f.Action, Lim: lim,
 		})
 		if err != nil {
 			return nil, "", fmt.Errorf("audit: list: %w", err)
@@ -485,7 +549,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Record, string, error) 
 	} else {
 		rows, err := s.db.Read.ListAuditLogs(ctx, gen.ListAuditLogsParams{
 			BeforeAt: beforeAt, BeforeID: beforeID, FromAt: f.From,
-			Level: string(f.Level), Category: string(f.Category), Lim: lim,
+			Level: string(f.Level), Category: string(f.Category), Action: f.Action, Lim: lim,
 		})
 		if err != nil {
 			return nil, "", fmt.Errorf("audit: list: %w", err)

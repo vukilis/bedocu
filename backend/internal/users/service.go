@@ -83,6 +83,11 @@ type User struct {
 	ProjectCount    int64 // owned projects
 	AttachmentCount int64 // attachments the user uploaded
 	AttachmentBytes int64 // their total size
+	// HasPassword: the account has a password (v6.0.0).
+	HasPassword bool
+	// MustChangePassword: an admin asked for a new password (stored flag;
+	// it only applies while HasPassword).
+	MustChangePassword bool
 }
 
 // IsAdmin reports whether the user has the built-in admin role.
@@ -147,6 +152,7 @@ func toUser(r gen.ListUsersAdminRow) User {
 		DisabledAt: r.DisabledAt, CreatedAt: r.CreatedAt, LastLoginAt: r.LastLoginAt,
 		SessionCount: r.SessionCount, ProjectCount: r.ProjectCount, Roles: []RoleRef{},
 		AttachmentCount: r.AttachmentsCount, AttachmentBytes: r.AttachmentsBytes,
+		HasPassword: r.HasPassword, MustChangePassword: r.MustChangePassword,
 	}
 	if r.Roles != "" {
 		for p := range strings.SplitSeq(r.Roles, "\x1f") {
@@ -162,9 +168,44 @@ func toUser(r gen.ListUsersAdminRow) User {
 	return u
 }
 
-// List returns up to limit users with id > afterID, ordered by id, and the
-// cursor of the next page ("" = last page).
-func (s *Service) List(ctx context.Context, cursor string, limit int) ([]User, string, error) {
+// ListFilter narrows the admin user list (v6.0.0); zero values = any.
+type ListFilter struct {
+	Q         string // substring of username, display name or email (case-insensitive)
+	Status    string // "" | "active" | "disabled"
+	RoleID    int64
+	GroupID   int64
+	TOTP      string // "" | "on" | "off"
+	LastLogin string // "" | "never" | "before" (signed in before LoginBefore)
+	// LoginBefore is a unix-ms time, used with LastLogin "before".
+	LoginBefore int64
+}
+
+// Validate checks the enumerated fields. Errors: *InvalidError.
+func (f ListFilter) Validate() error {
+	switch {
+	case !slices.Contains([]string{"", "active", "disabled"}, f.Status):
+		return invalid("status must be active or disabled")
+	case !slices.Contains([]string{"", "on", "off"}, f.TOTP):
+		return invalid("totp must be on or off")
+	case !slices.Contains([]string{"", "never", "before"}, f.LastLogin):
+		return invalid("last_login must be never or before")
+	case f.LastLogin == "before" && f.LoginBefore <= 0:
+		return invalid("login_before is required with last_login=before")
+	case utf8.RuneCountInString(f.Q) > MaxEmailLen:
+		return invalid("q is too long")
+	case f.RoleID < 0 || f.GroupID < 0:
+		return invalid("role_id and group_id must be positive")
+	}
+	return nil
+}
+
+// List returns up to limit users with id > afterID matching f, ordered by
+// id, and the cursor of the next page ("" = last page).
+func (s *Service) List(ctx context.Context, cursor string, limit int, f ListFilter) ([]User, string, error) {
+	f.Q = strings.TrimSpace(f.Q)
+	if err := f.Validate(); err != nil {
+		return nil, "", err
+	}
 	var afterID int64
 	if cursor != "" {
 		n, err := strconv.ParseInt(cursor, 10, 64)
@@ -174,7 +215,10 @@ func (s *Service) List(ctx context.Context, cursor string, limit int) ([]User, s
 		afterID = n
 	}
 	limit = min(max(limit, 1), MaxPageSize)
-	rows, err := s.db.Read.ListUsersAdmin(ctx, gen.ListUsersAdminParams{AfterID: afterID, Lim: int64(limit) + 1})
+	rows, err := s.db.Read.ListUsersAdmin(ctx, gen.ListUsersAdminParams{
+		AfterID: afterID, Lim: int64(limit) + 1, Q: f.Q, Status: f.Status, RoleID: f.RoleID, GroupID: f.GroupID,
+		Totp: f.TOTP, LastLogin: f.LastLogin, LoginBefore: f.LoginBefore,
+	})
 	if err != nil {
 		return nil, "", fmt.Errorf("users: list: %w", err)
 	}
@@ -223,6 +267,9 @@ type CreateInput struct {
 	// Identity, when set, is linked to the new account in the same
 	// transaction.
 	Identity *IdentityInput
+	// MustChangePassword makes the user replace the temporary password at
+	// the first sign-in (ignored with NoPassword).
+	MustChangePassword bool
 }
 
 // IdentityInput is an external account to link to a new user.
@@ -332,6 +379,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
 				return fmt.Errorf("verify email: %w", err)
 			}
 		}
+		if in.MustChangePassword && !in.NoPassword {
+			if err := q.SetUserMustChangePassword(ctx, gen.SetUserMustChangePasswordParams{MustChangePassword: true, Now: now, ID: id}); err != nil {
+				return fmt.Errorf("must change password: %w", err)
+			}
+		}
 		if in.Identity != nil {
 			err := q.CreateUserIdentity(ctx, gen.CreateUserIdentityParams{
 				UserID: id, Provider: in.Identity.Provider, Subject: in.Identity.Subject, Email: in.Identity.Email, Now: now,
@@ -372,10 +424,17 @@ func checkEmailFree(ctx context.Context, q gen.Querier, email string, id int64) 
 type AdminUpdateInput struct {
 	Email       *string
 	DisplayName *string // "" = the username
+	// EmailVerified marks the address verified or not by hand (v6.0.0);
+	// applied after Email.
+	EmailVerified *bool
+	// MustChangePassword sets or clears the flag; true needs a password.
+	MustChangePassword *bool
 }
 
-// AdminUpdate sets a user's email and/or display name. An email set by an
-// admin counts as verified; "" removes it. Returns the changed field names.
+// AdminUpdate sets a user's email, display name, email verification and
+// must-change-password flag. An email set by an admin counts as verified;
+// "" removes it. Returns the changed field names ("email", "display_name",
+// "email_verified", "must_change_password").
 // Errors: *InvalidError, ErrEmailTaken, ErrNotFound.
 func (s *Service) AdminUpdate(ctx context.Context, id int64, in AdminUpdateInput) (User, []string, error) {
 	var changed []string
@@ -404,7 +463,33 @@ func (s *Service) AdminUpdate(ctx context.Context, id int64, in AdminUpdateInput
 				if email != u.Email {
 					changed = append(changed, "email")
 				}
+				u.Email = email
+				u.EmailVerifiedAt = verified
 			}
+		}
+		if in.EmailVerified != nil && *in.EmailVerified != (u.EmailVerifiedAt != nil) {
+			if u.Email == "" {
+				return invalid("the user has no email to verify")
+			}
+			var verified *int64
+			if *in.EmailVerified {
+				verified = &now
+			}
+			if err := q.SetUserEmail(ctx, gen.SetUserEmailParams{Email: u.Email, VerifiedAt: verified, Now: now, ID: id}); err != nil {
+				return fmt.Errorf("set email verification: %w", err)
+			}
+			changed = append(changed, "email_verified")
+		}
+		if in.MustChangePassword != nil && *in.MustChangePassword && u.PasswordHash == "" {
+			return invalid("the user has no password to change")
+		}
+		if in.MustChangePassword != nil && *in.MustChangePassword != u.MustChangePassword {
+			if err := q.SetUserMustChangePassword(ctx, gen.SetUserMustChangePasswordParams{
+				MustChangePassword: *in.MustChangePassword, Now: now, ID: id,
+			}); err != nil {
+				return fmt.Errorf("set must change password: %w", err)
+			}
+			changed = append(changed, "must_change_password")
 		}
 		if in.DisplayName != nil {
 			display := strings.TrimSpace(*in.DisplayName)
@@ -540,10 +625,13 @@ func (s *Service) SetDisabled(ctx context.Context, actorID, id int64, disabled b
 	return s.Get(ctx, id)
 }
 
-// ResetPassword sets a new (temporary) password and revokes the user's
-// sessions, except keepSessionID (the admin's own session when resetting
-// their own password; 0 = revoke all). Errors: *InvalidError, ErrNotFound.
-func (s *Service) ResetPassword(ctx context.Context, id int64, password string, keepSessionID int64) error {
+// ResetPassword sets a new password and revokes the user's sessions,
+// except keepSessionID (the admin's own session when resetting their own
+// password, or the user's current one on a self-service change; 0 = revoke
+// all). mustChange sets users.must_change_password (an admin's temporary
+// password) or clears it (the user's own change). Errors: *InvalidError,
+// ErrNotFound.
+func (s *Service) ResetPassword(ctx context.Context, id int64, password string, keepSessionID int64, mustChange bool) error {
 	if err := s.validatePassword(password); err != nil {
 		return err
 	}
@@ -561,6 +649,9 @@ func (s *Service) ResetPassword(ctx context.Context, id int64, password string, 
 		}
 		if err := q.SetUserPassword(ctx, gen.SetUserPasswordParams{PasswordHash: hash, Now: now, ID: id}); err != nil {
 			return fmt.Errorf("set password: %w", err)
+		}
+		if err := q.SetUserMustChangePassword(ctx, gen.SetUserMustChangePasswordParams{MustChangePassword: mustChange, Now: now, ID: id}); err != nil {
+			return fmt.Errorf("must change password: %w", err)
 		}
 		if _, err := q.DeleteUserSessionsExcept(ctx, gen.DeleteUserSessionsExceptParams{UserID: id, KeepID: keepSessionID}); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)

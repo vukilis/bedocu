@@ -36,6 +36,7 @@ export const ADMIN_SECTIONS = [
   { value: "emojis", label: "Emojis" },
   { value: "authentication", label: "Authentication" },
   { value: "blacklist", label: "Blacklist" },
+  { value: "logs", label: "Logs" },
 ] as const satisfies readonly Section[];
 
 export type SettingsTab = (typeof SETTINGS_SECTIONS)[number]["value"];

@@ -2,24 +2,36 @@ import { Link, type LinkProps } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   BriefcaseIcon,
+  ChevronRightIcon,
   DatabaseIcon,
   FileTextIcon,
   FolderIcon,
   GlobeIcon,
+  HardDriveIcon,
   LayersIcon,
   type LucideIcon,
+  MonitorSmartphoneIcon,
   PaperclipIcon,
+  PencilLineIcon,
   ShieldIcon,
+  TriangleAlertIcon,
   UsersIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatBytes } from "@/features/settings/log-labels";
 import { useAdminStats } from "@/lib/api/admin";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { AdminStats } from "@/lib/api/types";
+import type { AdminStats, AdminStatsStorage, AdminWarning } from "@/lib/api/types";
+import { ActivityChart } from "./ActivityChart";
+import { WARNING_TABS } from "./activity-chart";
+import { storageParts } from "./projects-admin";
 
 /** The numeric counts of the stats answer. */
-type CountKey = Exclude<keyof AdminStats, "database">;
+type CountKey = {
+  [K in keyof AdminStats]: AdminStats[K] extends number ? K : never;
+}[keyof AdminStats];
 
 interface Tile {
   key: CountKey;
@@ -109,6 +121,26 @@ const GROUPS: readonly { label: string; tiles: readonly Tile[] }[] = [
       },
     ],
   },
+  {
+    label: "Activity",
+    tiles: [
+      {
+        key: "sessions_active",
+        label: "Sessions",
+        icon: MonitorSmartphoneIcon,
+        tone: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+        link: { to: "/admin", search: { tab: "users" } },
+        note: () => "signed in, not expired",
+      },
+      {
+        key: "locks_active",
+        label: "Being edited",
+        icon: PencilLineIcon,
+        tone: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400",
+        note: () => "notes open in an editor",
+      },
+    ],
+  },
 ];
 
 const ENGINE_LABELS: Record<AdminStats["database"]["engine"], string> = {
@@ -126,10 +158,13 @@ export function DashboardPanel() {
 
   return (
     <section className="flex flex-col gap-6">
-      <div>
-        <h2 className="font-semibold">Dashboard</h2>
-        <p className="text-muted-foreground text-sm">Everything on this instance, at a glance.</p>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Dashboard</CardTitle>
+          <CardDescription>Everything on this instance, at a glance.</CardDescription>
+        </CardHeader>
+      </Card>
+      {stats.data && stats.data.warnings.length > 0 && <Warnings warnings={stats.data.warnings} />}
       {stats.isError ? (
         <div className="flex flex-col items-center gap-3 py-6 text-center text-sm">
           <p className="text-destructive">{apiErrorMessage(stats.error)}</p>
@@ -155,6 +190,11 @@ export function DashboardPanel() {
           </div>
         ))
       )}
+      {stats.isError ? null : stats.data ? (
+        <ActivityChart days={stats.data.activity} />
+      ) : (
+        <Skeleton className="h-48 rounded-xl" />
+      )}
       {stats.isError ? null : (
         <div className="flex flex-col gap-2">
           <h3 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
@@ -165,6 +205,11 @@ export function DashboardPanel() {
               <DatabaseTile db={stats.data.database} />
             ) : (
               <Skeleton className="h-[6.5rem] rounded-xl" />
+            )}
+            {stats.data ? (
+              stats.data.storage && <StorageTile storage={stats.data.storage} />
+            ) : (
+              <Skeleton className="h-[6.5rem] rounded-xl sm:col-span-2 lg:col-span-3" />
             )}
           </div>
         </div>
@@ -219,5 +264,95 @@ function DatabaseTile({ db }: { db: AdminStats["database"] }) {
         {db.version ? `version ${db.version}` : null}
       </div>
     </div>
+  );
+}
+
+const STORAGE_TONES: Record<keyof AdminStatsStorage, string> = {
+  notes: "bg-emerald-500",
+  attachments: "bg-teal-500",
+  archive: "bg-rose-500",
+  database: "bg-slate-500",
+  data: "bg-sky-500",
+};
+
+/** Disk use (cached up to a minute on the server): one stacked bar and its legend. */
+function StorageTile({ storage }: { storage: AdminStatsStorage }) {
+  const { total, parts } = storageParts(storage);
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:col-span-2 lg:col-span-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-muted-foreground text-sm">Storage</span>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+          <HardDriveIcon className="size-4" aria-hidden />
+        </span>
+      </div>
+      <div className="font-semibold text-2xl tabular-nums leading-none">{formatBytes(total)}</div>
+      <div
+        className="flex h-2 overflow-hidden rounded-full bg-muted"
+        role="img"
+        aria-label={parts.map((p) => `${p.label} ${formatBytes(p.bytes)}`).join(", ")}
+      >
+        {parts.map((p) =>
+          p.percent > 0 ? (
+            <div
+              key={p.key}
+              className={STORAGE_TONES[p.key]}
+              style={{ width: `${Math.max(p.percent, 1)}%` }}
+              title={`${p.label}: ${formatBytes(p.bytes)}`}
+            />
+          ) : null,
+        )}
+      </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-xs">
+        {parts.map((p) => (
+          <li key={p.key} className="flex items-center gap-1.5">
+            <span className={`size-2 rounded-full ${STORAGE_TONES[p.key]}`} aria-hidden />
+            {p.label} <span className="text-foreground tabular-nums">{formatBytes(p.bytes)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** What needs attention, as a list of alerts linking to where it is fixed (v6.0.0). */
+function Warnings({ warnings }: { warnings: readonly AdminWarning[] }) {
+  return (
+    <section aria-label="Needs attention" className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2">
+        {warnings.map((w) => {
+          const tab = WARNING_TABS[w.code];
+          const body = (
+            <>
+              <TriangleAlertIcon
+                className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden
+              />
+              <span className="flex-1">{w.message}</span>
+              {tab && (
+                <ChevronRightIcon className="mt-0.5 size-4 shrink-0 opacity-60" aria-hidden />
+              )}
+            </>
+          );
+          const cls =
+            "flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm";
+          return (
+            <li key={w.code}>
+              {tab ? (
+                <Link
+                  to="/admin"
+                  search={{ tab }}
+                  className={`${cls} transition-colors hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className={cls}>{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

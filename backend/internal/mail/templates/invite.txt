@@ -1,0 +1,9 @@
+{{define "subject"}}You're invited to {{.AppName}}{{end}}An administrator invited you to {{.AppName}}. Your username is {{.Username}}.
+
+Open this link to set your password and sign in:
+
+{{.URL}}
+
+It expires in {{.TTLHours}} hours and works once.
+
+If you did not expect this, you can ignore this email.

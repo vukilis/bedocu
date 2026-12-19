@@ -8,10 +8,12 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/diskusage"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/users"
@@ -45,8 +47,9 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	ns := notes.NewService(d, store, notes.Options{Logger: logger})
 	h := NewRouter(Deps{
 		Logger: logger, DB: d, Auth: svc, Notes: ns, RBAC: rbac.New(d),
-		Users: users.NewService(users.Config{DB: d, Hasher: hasher, Notes: ns, PasswordMinLength: 12}),
-		Roles: rbac.NewManager(d),
+		Users:     users.NewService(users.Config{DB: d, Hasher: hasher, Notes: ns, PasswordMinLength: 12}),
+		Roles:     rbac.NewManager(d),
+		DiskUsage: diskusage.New(diskusage.Options{NotesDir: filepath.Join(dir, "notes"), DataDir: filepath.Join(dir, "data"), DB: d, TTL: time.Nanosecond}),
 	})
 	e := &adminEnv{authEnv: &authEnv{h: h, db: d, svc: svc}, cookies: map[string]string{}}
 	e.login(t, "admin", testPassword)
@@ -84,6 +87,7 @@ func TestAdminAPIRequiresAdmin(t *testing.T) {
 		{http.MethodDelete, "/api/v1/admin/users/1", ""},
 		{http.MethodGet, "/api/v1/admin/users/1/sessions", ""},
 		{http.MethodGet, "/api/v1/admin/stats", ""},
+		{http.MethodGet, "/api/v1/admin/access?user_id=1&project_id=1", ""},
 	} {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			wantStatus(t, e.as("alice", rt.method, rt.path, rt.body), http.StatusForbidden, CodeForbidden)

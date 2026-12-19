@@ -142,3 +142,25 @@ func TestValidToken(t *testing.T) {
 		}
 	}
 }
+
+func TestCount(t *testing.T) {
+	m, c := newTest()
+	if n := m.Count(); n != 0 {
+		t.Fatalf("empty: %d", n)
+	}
+	m.Acquire(1, ana1, false)
+	c.t = c.t.Add(time.Minute)
+	m.Acquire(2, bob, false)
+	if n := m.Count(); n != 2 {
+		t.Fatalf("two locks: %d", n)
+	}
+	// The first lapses, the second is still live.
+	c.t = c.t.Add(TTL - 30*time.Second)
+	if n := m.Count(); n != 1 {
+		t.Fatalf("after one lapsed: %d", n)
+	}
+	m.Release(2, bob)
+	if n := m.Count(); n != 0 {
+		t.Fatalf("after release: %d", n)
+	}
+}

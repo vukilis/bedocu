@@ -403,13 +403,13 @@ func TestMigrationRenameCategoryToProject(t *testing.T) {
 }
 
 // TestSchemaHasNoCategory: after all migrations only audit_logs (whose
-// category column is the log area) still says "category" anywhere in the
-// schema: tables, columns, indexes, triggers.
+// category column is the log area) and its indexes still say "category"
+// anywhere in the schema: tables, columns, indexes, triggers.
 func TestSchemaHasNoCategory(t *testing.T) {
 	d, _ := openTest(t)
 	rows, err := d.read.QueryContext(t.Context(),
 		`SELECT type, name FROM sqlite_schema
-		 WHERE (lower(name) LIKE '%categor%' OR lower(coalesce(sql, '')) LIKE '%categor%') AND name <> 'audit_logs'`)
+		 WHERE (lower(name) LIKE '%categor%' OR lower(coalesce(sql, '')) LIKE '%categor%') AND tbl_name <> 'audit_logs'`)
 	if err != nil {
 		t.Fatal(err)
 	}

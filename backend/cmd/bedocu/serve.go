@@ -19,6 +19,7 @@ import (
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/diskusage"
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/httpapi"
 	"github.com/vukilis/bedocu/internal/insights"
@@ -122,6 +123,14 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
+	// Rule hits are written in batches by their own worker (v6.0.0).
+	go blacklistSvc.RunHits(context.WithoutCancel(ctx))
+	hooks = append(hooks, shutdownHook{name: "blacklist hits", fn: blacklistSvc.Close})
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		_ = blacklistSvc.Close(cctx)
+	}()
 	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, blacklistSvc, logger)
 	if err != nil {
 		return err
@@ -219,7 +228,10 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		QRLogin:     qrlogin.New(nil),
 		TOTP:        totpSvc,
 		Blacklist:   blacklistSvc,
-		Build:       httpapi.BuildInfo{Version: version, BuildDate: buildDate},
+		DiskUsage: diskusage.New(diskusage.Options{
+			NotesDir: cfg.Paths.Notes, DataDir: cfg.Paths.Data, SQLitePath: cfg.DBPath(), DB: database,
+		}),
+		Build: httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
 	addr := cfg.Server.Addr()

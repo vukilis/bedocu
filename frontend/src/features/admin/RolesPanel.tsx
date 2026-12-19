@@ -72,48 +72,50 @@ export function RolesPanel() {
   const [deleting, setDeleting] = useState<Role | null>(null);
 
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-semibold">Roles</h2>
-          <p className="text-muted-foreground text-sm">
-            Bind a role to projects to share them with everyone who has the role.
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-semibold">Roles</h2>
+            <p className="text-muted-foreground text-sm">
+              Bind a role to projects to share them with everyone who has the role.
+            </p>
+          </div>
+          <Button onClick={() => setEditing("new")}>
+            <PlusIcon /> New role
+          </Button>
+        </div>
+
+        {roles.isPending ? (
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-32" />
+            <Skeleton className="h-32" />
+          </div>
+        ) : roles.isError ? (
+          <p className="text-destructive text-sm" role="alert">
+            {apiErrorMessage(roles.error, "Could not load roles.")}
           </p>
-        </div>
-        <Button onClick={() => setEditing("new")}>
-          <PlusIcon /> New role
-        </Button>
-      </div>
+        ) : (
+          roles.data.map((r) => (
+            <RoleCard
+              key={r.id}
+              role={r}
+              onEdit={() => setEditing(r)}
+              onDelete={() => setDeleting(r)}
+            />
+          ))
+        )}
 
-      {roles.isPending ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
-        </div>
-      ) : roles.isError ? (
-        <p className="text-destructive text-sm" role="alert">
-          {apiErrorMessage(roles.error, "Could not load roles.")}
-        </p>
-      ) : (
-        roles.data.map((r) => (
-          <RoleCard
-            key={r.id}
-            role={r}
-            onEdit={() => setEditing(r)}
-            onDelete={() => setDeleting(r)}
-          />
-        ))
-      )}
-
-      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="sm:max-w-sm">
-          {editing !== null && (
-            <RoleForm role={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
-          )}
-        </DialogContent>
-      </Dialog>
-      <DeleteRoleDialog role={deleting} onClose={() => setDeleting(null)} />
-    </section>
+        <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+          <DialogContent className="sm:max-w-sm">
+            {editing !== null && (
+              <RoleForm role={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+            )}
+          </DialogContent>
+        </Dialog>
+        <DeleteRoleDialog role={deleting} onClose={() => setDeleting(null)} />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -127,7 +129,7 @@ function RoleCard({
   onDelete: () => void;
 }) {
   return (
-    <Card className="gap-4 py-4">
+    <Card className="gap-4 py-4 shadow-none">
       <CardHeader className="sm:px-4">
         <CardTitle className="flex items-center gap-2">
           {role.name}

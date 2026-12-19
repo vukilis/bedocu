@@ -1,4 +1,9 @@
-import type { BlacklistAction, BlacklistKind, BlacklistRule } from "@/lib/api/types";
+import type {
+  BlacklistAction,
+  BlacklistExport,
+  BlacklistKind,
+  BlacklistRule,
+} from "@/lib/api/types";
 
 /** Kinds in display order (sign-up rules first, then content). */
 export const BLACKLIST_KINDS: readonly BlacklistKind[] = ["email", "username", "ip", "content"];
@@ -68,4 +73,41 @@ export function patternProblem(kind: BlacklistKind, pattern: string, isRegex: bo
     return "Use an IP address or a CIDR range (e.g. 203.0.113.0/24).";
   }
   return "";
+}
+
+/**
+ * Reads an export file for import: the export object, or a message when the
+ * file is not one. Rule fields are checked by the server; only the shape is
+ * checked here.
+ */
+export function parseBlacklistExport(text: string): BlacklistExport | string {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return "The file is not JSON.";
+  }
+  if (typeof v !== "object" || v === null || !("rules" in v) || !Array.isArray(v.rules)) {
+    return "The file is not a blacklist export (no rules list).";
+  }
+  if (!("version" in v) || v.version !== 1) return "Unsupported export version.";
+  const rules: BlacklistExport["rules"] = [];
+  for (const r of v.rules as unknown[]) {
+    if (typeof r !== "object" || r === null) return "A rule in the file is not an object.";
+    const o = r as Record<string, unknown>;
+    rules.push({
+      kind: String(o.kind ?? "") as BlacklistKind,
+      pattern: String(o.pattern ?? ""),
+      is_regex: o.is_regex === true,
+      action: String(o.action ?? "") as BlacklistAction,
+      note: typeof o.note === "string" ? o.note : "",
+    });
+  }
+  return { version: 1, rules };
+}
+
+/** "3 hits", "1 hit", "No hits". */
+export function hitLabel(n: number): string {
+  if (n === 0) return "No hits";
+  return n === 1 ? "1 hit" : `${n} hits`;
 }

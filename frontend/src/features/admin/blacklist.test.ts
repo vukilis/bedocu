@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { BlacklistRule } from "@/lib/api/types";
-import { defaultAction, groupRules, patternProblem } from "./blacklist";
+import {
+  defaultAction,
+  groupRules,
+  hitLabel,
+  parseBlacklistExport,
+  patternProblem,
+} from "./blacklist";
 
 const rule = (id: number, kind: BlacklistRule["kind"], pattern: string): BlacklistRule => ({
   id,
@@ -12,6 +18,8 @@ const rule = (id: number, kind: BlacklistRule["kind"], pattern: string): Blackli
   created_by: null,
   created_at: 0,
   updated_at: 0,
+  hit_count: 0,
+  last_hit_at: null,
 });
 
 describe("groupRules", () => {
@@ -49,4 +57,33 @@ describe("patternProblem", () => {
   ] as const)("%s %j regex=%s → problem=%s", (kind, pattern, isRegex, bad) => {
     expect(patternProblem(kind, pattern, isRegex) !== "").toBe(bad);
   });
+});
+
+describe("parseBlacklistExport", () => {
+  it("reads an export", () => {
+    expect(
+      parseBlacklistExport(
+        '{"version":1,"rules":[{"kind":"ip","pattern":"10.0.0.0/8","is_regex":false,"action":"block"}]}',
+      ),
+    ).toEqual({
+      version: 1,
+      rules: [{ kind: "ip", pattern: "10.0.0.0/8", is_regex: false, action: "block", note: "" }],
+    });
+  });
+  it.each([
+    ["nope", "The file is not JSON."],
+    ['{"items":[]}', "The file is not a blacklist export (no rules list)."],
+    ['{"version":2,"rules":[]}', "Unsupported export version."],
+    ['{"version":1,"rules":[3]}', "A rule in the file is not an object."],
+  ])("refuses %s", (text, msg) => {
+    expect(parseBlacklistExport(text)).toBe(msg);
+  });
+});
+
+describe("hitLabel", () => {
+  it.each([
+    [0, "No hits"],
+    [1, "1 hit"],
+    [12, "12 hits"],
+  ])("%d", (n, want) => expect(hitLabel(n)).toBe(want));
 });

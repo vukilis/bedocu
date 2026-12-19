@@ -4,13 +4,16 @@
 // are read-only here: a "from .env" badge and their env var prefix instead of
 // Edit; one removed from .env can only be deleted.
 import {
+  CheckIcon,
   FileCogIcon,
   KeyRoundIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PlugZapIcon,
   PlusIcon,
   Trash2Icon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
@@ -45,8 +48,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ProviderIcon } from "@/features/auth/provider-icons";
 import { useAdminSSOProviders, useDeleteSSOProvider, useUpdateSSOProvider } from "@/lib/api/admin";
+import { useTestSSOProvider } from "@/lib/api/admin-auth";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { AdminSSOProvider, AdminSSOProviderStatus, SSOTemplateInfo } from "@/lib/api/types";
+import type {
+  AdminSSOProvider,
+  AdminSSOProviderStatus,
+  ProviderTestResult,
+  SSOTemplateInfo,
+} from "@/lib/api/types";
+import { formatRelative } from "@/lib/datetime";
 import { RedirectUrl } from "./redirect-url";
 import { envVarPrefix, templateDef } from "./sso-templates";
 
@@ -62,6 +72,14 @@ const STATUS: Record<AdminSSOProviderStatus, { label: string; cls: string }> = {
 };
 
 const ENV_BADGE = "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400";
+
+/** Labels of the connection test's checks (Go: ssoproviders.Test). */
+const CHECK_LABELS: Record<string, string> = {
+  discovery: "OpenID discovery",
+  authorization_endpoint: "Authorization endpoint",
+  userinfo_endpoint: "Userinfo endpoint",
+  client_credentials: "Client ID and secret",
+};
 
 /** The dialog's state: closed, adding, or editing one provider. */
 type Editing = { provider: AdminSSOProvider | null } | null;
@@ -202,6 +220,8 @@ function ProviderRow({
   onDelete: () => void;
 }) {
   const update = useUpdateSSOProvider();
+  const test = useTestSSOProvider();
+  const [result, setResult] = useState<ProviderTestResult | null>(null);
   const status = STATUS[p.status] ?? STATUS.error;
   const fromEnv = p.source === "env";
   // An env provider no longer in BEDOCU_SSO_PROVIDERS: disabled, delete only.
@@ -229,6 +249,12 @@ function ProviderRow({
             {templateDef(templates, p.template).label}
             {p.client_id ? ` · ${p.client_id}` : ""}
           </span>
+          <span className="text-muted-foreground text-xs">
+            {p.identities_count === 1
+              ? "1 linked account"
+              : `${p.identities_count} linked accounts`}
+            {p.last_used_at !== null && ` · last sign-in ${formatRelative(p.last_used_at)}`}
+          </span>
         </div>
         {fromEnv && (
           <Badge
@@ -242,6 +268,22 @@ function ProviderRow({
         <Badge variant="outline" className={status.cls}>
           {status.label}
         </Badge>
+        {!removedFromEnv && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={test.isPending}
+            title="Check the endpoints and the client ID and secret (stores nothing)"
+            onClick={() =>
+              test.mutate(p.id, {
+                onSuccess: setResult,
+                onError: (err) => toast.error(apiErrorMessage(err, `Could not test ${p.name}.`)),
+              })
+            }
+          >
+            <PlugZapIcon aria-hidden /> {test.isPending ? "Testing…" : "Test"}
+          </Button>
+        )}
         {!removedFromEnv && (
           <Switch
             checked={p.enabled}
@@ -287,6 +329,7 @@ function ProviderRow({
           </p>
         )
       )}
+      {result && <TestResult result={result} onClose={() => setResult(null)} />}
       {fromEnv && !removedFromEnv && (
         <p className="text-muted-foreground text-xs">
           Configured in <code>.env</code> with <code>{envVarPrefix(p.env_key)}*</code>; change it
@@ -306,5 +349,42 @@ function ProviderRow({
       )}
       <RedirectUrl url={p.redirect_url} />
     </li>
+  );
+}
+
+function TestResult({ result, onClose }: { result: ProviderTestResult; onClose: () => void }) {
+  return (
+    <div
+      role="status"
+      className={`flex flex-col gap-1.5 rounded-md border px-3 py-2 text-sm ${
+        result.ok
+          ? "border-emerald-500/30 bg-emerald-500/5"
+          : "border-destructive/30 bg-destructive/5"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium">
+          {result.ok ? "Connection test passed" : "Connection test found problems"}
+        </span>
+        <Button variant="ghost" size="icon-sm" aria-label="Close the test result" onClick={onClose}>
+          <XIcon />
+        </Button>
+      </div>
+      <ul className="flex flex-col gap-1">
+        {result.checks.map((c) => (
+          <li key={c.name} className="flex items-start gap-2">
+            {c.ok ? (
+              <CheckIcon aria-label="passed" className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+            ) : (
+              <XIcon aria-label="failed" className="mt-0.5 size-4 shrink-0 text-destructive" />
+            )}
+            <span className="min-w-0 break-words">
+              <span className="font-medium">{CHECK_LABELS[c.name] ?? c.name}</span>
+              {c.detail && <span className="text-muted-foreground">: {c.detail}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

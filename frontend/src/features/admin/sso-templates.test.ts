@@ -204,6 +204,8 @@ describe("providerForm", () => {
       status: "ok",
       created_at: 0,
       updated_at: 0,
+      identities_count: 0,
+      last_used_at: null,
     };
     const f = providerForm(p);
     expect(f.client_secret).toBe("");

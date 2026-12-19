@@ -44,8 +44,9 @@ import {
   useRenameGroup,
 } from "@/lib/api/admin";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { Group } from "@/lib/api/types";
+import type { Group, GroupMember } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
+import { memberSource } from "./projects-admin";
 
 export function GroupsPanel() {
   const groups = useAdminGroups();
@@ -53,51 +54,56 @@ export function GroupsPanel() {
   const [deleting, setDeleting] = useState<Group | null>(null);
 
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-semibold">Groups</h2>
-          <p className="text-muted-foreground text-sm">
-            Sets of users. Give a group access to a project or collection in its Settings →
-            Permissions.
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-semibold">Groups</h2>
+            <p className="text-muted-foreground text-sm">
+              Sets of users. Give a group access to a project or collection in its Settings →
+              Permissions.
+            </p>
+          </div>
+          <Button onClick={() => setEditing("new")}>
+            <PlusIcon /> New group
+          </Button>
+        </div>
+
+        {groups.isPending ? (
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
+          </div>
+        ) : groups.isError ? (
+          <p className="text-destructive text-sm" role="alert">
+            {apiErrorMessage(groups.error, "Could not load groups.")}
           </p>
-        </div>
-        <Button onClick={() => setEditing("new")}>
-          <PlusIcon /> New group
-        </Button>
-      </div>
+        ) : groups.data.length === 0 ? (
+          <p className="py-6 text-center text-muted-foreground text-sm">No groups yet.</p>
+        ) : (
+          groups.data.map((g) => (
+            <GroupCard
+              key={g.id}
+              group={g}
+              onEdit={() => setEditing(g)}
+              onDelete={() => setDeleting(g)}
+            />
+          ))
+        )}
 
-      {groups.isPending ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-16" />
-          <Skeleton className="h-16" />
-        </div>
-      ) : groups.isError ? (
-        <p className="text-destructive text-sm" role="alert">
-          {apiErrorMessage(groups.error, "Could not load groups.")}
-        </p>
-      ) : groups.data.length === 0 ? (
-        <p className="py-6 text-center text-muted-foreground text-sm">No groups yet.</p>
-      ) : (
-        groups.data.map((g) => (
-          <GroupCard
-            key={g.id}
-            group={g}
-            onEdit={() => setEditing(g)}
-            onDelete={() => setDeleting(g)}
-          />
-        ))
-      )}
-
-      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="sm:max-w-sm">
-          {editing !== null && (
-            <GroupForm group={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
-          )}
-        </DialogContent>
-      </Dialog>
-      <DeleteGroupDialog group={deleting} onClose={() => setDeleting(null)} />
-    </section>
+        <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+          <DialogContent className="sm:max-w-sm">
+            {editing !== null && (
+              <GroupForm
+                group={editing === "new" ? null : editing}
+                onDone={() => setEditing(null)}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
+        <DeleteGroupDialog group={deleting} onClose={() => setDeleting(null)} />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -113,7 +119,7 @@ function GroupCard({
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
-    <Card className="gap-4 py-4">
+    <Card className="gap-4 py-4 shadow-none">
       <CardHeader className="sm:px-4">
         <CardTitle className="flex items-center gap-2">
           <button
@@ -151,6 +157,7 @@ function GroupCard({
             <Trash2Icon />
           </Button>
         </CardAction>
+        <GroupProjects group={group} />
       </CardHeader>
       {open && (
         <CardContent id={listId} className="sm:px-4">
@@ -158,6 +165,40 @@ function GroupCard({
         </CardContent>
       )}
     </Card>
+  );
+}
+
+/** The projects the group has an entry on, compact. */
+function GroupProjects({ group }: { group: Group }) {
+  if (group.projects.length === 0) {
+    return <p className="text-muted-foreground text-xs">No project entries.</p>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {group.projects.map((p) => (
+        <Badge
+          key={p.project_id}
+          variant="outline"
+          className="font-normal"
+          title={`${p.project_name}: ${p.access}`}
+        >
+          {p.project_name} · {p.access}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+function MemberSourceBadge({ member }: { member: GroupMember }) {
+  const { label, title } = memberSource(member);
+  return (
+    <Badge
+      variant={member.source.startsWith("sso:") ? "secondary" : "outline"}
+      className="font-normal"
+      title={title}
+    >
+      {label}
+    </Badge>
   );
 }
 
@@ -202,14 +243,7 @@ function Members({ group }: { group: Group }) {
                 <span className="truncate text-sm">{m.display_name || m.username}</span>
                 <span className="truncate text-muted-foreground text-xs">@{m.username}</span>
               </span>
-              {m.source.startsWith("sso:") && (
-                <Badge
-                  variant="secondary"
-                  title="Synced from an SSO provider: the next sign-in through it may add it again"
-                >
-                  SSO
-                </Badge>
-              )}
+              <MemberSourceBadge member={m} />
               <Button
                 variant="ghost"
                 size="icon-sm"

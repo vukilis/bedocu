@@ -73,6 +73,24 @@ type Sender struct {
 	done    chan struct{}
 	once    sync.Once
 	started atomic.Bool
+	// failure is the last message that could not be delivered after every
+	// retry; a later delivery clears it (admin dashboard warning).
+	failure atomic.Pointer[Failure]
+}
+
+// Failure is a message that could not be delivered.
+type Failure struct {
+	At  time.Time
+	Err string
+}
+
+// LastFailure is the last undelivered message's error, if no delivery has
+// worked since (nil = none).
+func (s *Sender) LastFailure() *Failure {
+	if s == nil {
+		return nil
+	}
+	return s.failure.Load()
 }
 
 // New creates a Sender. Start its worker with Run.
@@ -204,10 +222,12 @@ func (s *Sender) deliverRetry(ctx, dctx context.Context, m Message) {
 	for attempt := 0; ; attempt++ {
 		err := s.deliver(dctx, m)
 		if err == nil {
+			s.failure.Store(nil)
 			return
 		}
 		if stopping || attempt >= len(s.Backoff) || permanent(err) {
 			s.log.Error("mail: delivery failed", "to", m.To, "subject", m.Subject, "attempts", attempt+1, "err", err)
+			s.failure.Store(&Failure{At: s.Now(), Err: err.Error()})
 			return
 		}
 		s.log.Warn("mail: delivery failed, retrying", "to", m.To, "attempt", attempt+1, "err", err)
@@ -293,6 +313,21 @@ func (s *Sender) Check(ctx context.Context) error {
 		return fmt.Errorf("mail: QUIT: %w", err)
 	}
 	return nil
+}
+
+// SendNow validates m and delivers it at once, one attempt, bounded by
+// SendTimeout (dev mode logs it). For the admin's test mail, whose result
+// the admin waits for; everything else goes through Send.
+func (s *Sender) SendNow(ctx context.Context, m Message) error {
+	if !s.Enabled() {
+		return ErrDisabled
+	}
+	if err := validate(m); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, SendTimeout)
+	defer cancel()
+	return s.deliver(ctx, m)
 }
 
 // connect dials, says EHLO, sets up TLS and authenticates. The connection

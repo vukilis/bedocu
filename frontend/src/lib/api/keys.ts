@@ -44,6 +44,12 @@ export const queryKeys = {
   adminUsers: ["admin", "users"] as const,
   /** GET /admin/users/{id}/sessions. */
   adminUserSessions: (userId: number) => ["admin", "users", userId, "sessions"] as const,
+  /** GET /admin/users with filters (v6.0.0; all loaded pages). */
+  adminUsersFiltered: (filter: object) => ["admin", "users", "list", filter] as const,
+  /** GET /admin/users/{id}/detail. */
+  adminUserDetail: (userId: number) => ["admin", "users", userId, "detail"] as const,
+  /** GET /admin/users/{id}/delete-preview. */
+  adminUserDeletePreview: (userId: number) => ["admin", "users", userId, "delete-preview"] as const,
   /** GET /admin/roles. */
   adminRoles: ["admin", "roles"] as const,
   /** GET /admin/groups. */
@@ -54,6 +60,9 @@ export const queryKeys = {
   adminProjects: ["admin", "projects"] as const,
   /** GET /admin/stats. */
   adminStats: ["admin", "stats"] as const,
+  /** GET /admin/access?user_id=&project_id= (effective access check). */
+  adminAccess: (userId: number, projectId: number) =>
+    ["admin", "access", userId, projectId] as const,
   /** GET /admin/auth (sign-in methods and mail, read-only). */
   adminAuth: ["admin", "auth"] as const,
   /** GET /admin/auth/providers (SSO providers from the GUI). */
@@ -114,6 +123,8 @@ export const queryKeys = {
   template: (id: number) => ["templates", id] as const,
   /** GET /emojis (custom emojis). */
   emojis: ["emojis"] as const,
+  /** GET /admin/emojis (with usage counts). */
+  adminEmojis: ["admin", "emojis"] as const,
   /** GET /auth/methods (no session). */
   authMethods: ["authMethods"] as const,
   /** GET /branding (no session). */

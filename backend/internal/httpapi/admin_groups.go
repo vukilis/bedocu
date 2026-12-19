@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
@@ -32,6 +36,15 @@ type GroupResponse struct {
 	MemberCount int64  `json:"member_count"`
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
+	// Projects are the group's entries on project roots (v6.0.0).
+	Projects []GroupProjectRef `json:"projects"`
+}
+
+// GroupProjectRef is one project a group has an entry on.
+type GroupProjectRef struct {
+	ProjectID   int64  `json:"project_id"`
+	ProjectName string `json:"project_name"`
+	Access      string `json:"access"` // view | read | write | manage
 }
 
 // GroupList is the answer of GET /admin/groups.
@@ -51,7 +64,10 @@ type GroupMemberResponse struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 	Source      string `json:"source"` // "" = added by an admin, "sso:<id>" = SSO group sync
-	CreatedAt   int64  `json:"created_at"`
+	// SourceName is the SSO provider's name for an "sso:<id>" source ("" when
+	// added by an admin or the provider is gone).
+	SourceName string `json:"source_name"`
+	CreatedAt  int64  `json:"created_at"`
 }
 
 // GroupMemberList is the answer of GET /admin/groups/{id}/members.
@@ -79,8 +95,48 @@ type DirectoryResponse struct {
 	Groups []DirectoryGroup `json:"groups"`
 }
 
-func groupResponse(g rbac.Group) GroupResponse {
-	return GroupResponse{ID: g.ID, Name: g.Name, MemberCount: g.MemberCount, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
+func groupResponse(g rbac.Group, projects []GroupProjectRef) GroupResponse {
+	if projects == nil {
+		projects = []GroupProjectRef{}
+	}
+	return GroupResponse{ID: g.ID, Name: g.Name, MemberCount: g.MemberCount, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt, Projects: projects}
+}
+
+// groupProjects maps group id → the projects it has a root entry on, by
+// project name.
+func groupProjects(ctx context.Context, d Deps) (map[int64][]GroupProjectRef, error) {
+	rows, err := d.DB.Read.AdminListProjectGroupACL(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]GroupProjectRef{}
+	for _, a := range rows {
+		out[a.GroupID] = append(out[a.GroupID], GroupProjectRef{
+			ProjectID: a.ProjectID, ProjectName: a.ProjectName, Access: aclAccess(a.CanRead, a.CanWrite, a.CanManage),
+		})
+	}
+	for _, list := range out {
+		slices.SortFunc(list, func(a, b GroupProjectRef) int {
+			if c := strings.Compare(strings.ToLower(a.ProjectName), strings.ToLower(b.ProjectName)); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.ProjectID, b.ProjectID)
+		})
+	}
+	return out, nil
+}
+
+// providerNames maps "sso:<id>" → the provider's name.
+func providerNames(ctx context.Context, d Deps) (map[string]string, error) {
+	rows, err := d.DB.Read.ListAuthProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, p := range rows {
+		out["sso:"+strconv.FormatInt(p.ID, 10)] = p.Name
+	}
+	return out, nil
 }
 
 // writeGroupError maps the errors of the group routes.
@@ -106,9 +162,14 @@ func handleAdminListGroups(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "list groups", err)
 			return
 		}
+		projects, err := groupProjects(r.Context(), d)
+		if err != nil {
+			internalError(w, r, d, "list group projects", err)
+			return
+		}
 		items := make([]GroupResponse, len(list))
 		for i, g := range list {
-			items[i] = groupResponse(g)
+			items[i] = groupResponse(g, projects[g.ID])
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, GroupList{Items: items})
@@ -128,7 +189,7 @@ func handleAdminCreateGroup(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, audit.ActionGroupCreate, audit.TargetGroup, g.ID, map[string]any{"name": g.Name})
-		WriteJSON(w, http.StatusCreated, groupResponse(g))
+		WriteJSON(w, http.StatusCreated, groupResponse(g, nil))
 	}
 }
 
@@ -156,7 +217,12 @@ func handleAdminRenameGroup(d Deps) http.HandlerFunc {
 		if old != g.Name {
 			logAdmin(d, r, audit.ActionGroupRename, audit.TargetGroup, id, map[string]any{"old_name": old, "name": g.Name})
 		}
-		WriteJSON(w, http.StatusOK, groupResponse(g))
+		projects, err := groupProjects(r.Context(), d)
+		if err != nil {
+			internalError(w, r, d, "group projects", err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, groupResponse(g, projects[id]))
 	}
 }
 
@@ -189,9 +255,22 @@ func handleAdminListGroupMembers(d Deps) http.HandlerFunc {
 			writeGroupError(w, r, d, "list group members", err)
 			return
 		}
+		var names map[string]string
+		for _, m := range list {
+			if strings.HasPrefix(m.Source, "sso:") {
+				if names, err = providerNames(r.Context(), d); err != nil {
+					internalError(w, r, d, "group member sources", err)
+					return
+				}
+				break
+			}
+		}
 		items := make([]GroupMemberResponse, len(list))
 		for i, m := range list {
-			items[i] = GroupMemberResponse{UserID: m.UserID, Username: m.Username, DisplayName: m.DisplayName, Source: m.Source, CreatedAt: m.CreatedAt}
+			items[i] = GroupMemberResponse{
+				UserID: m.UserID, Username: m.Username, DisplayName: m.DisplayName,
+				Source: m.Source, SourceName: names[m.Source], CreatedAt: m.CreatedAt,
+			}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, GroupMemberList{Items: items})

@@ -479,3 +479,41 @@ func TestTemplates(t *testing.T) {
 		t.Errorf("subject has a line break: %q", m.Subject)
 	}
 }
+
+func TestLastFailure(t *testing.T) {
+	f := newFakeSMTP(t)
+	f.failMail = 3 // every attempt of the first message (1 + 2 retries)
+	s := startSender(t, f.cfg(), nil)
+	if s.LastFailure() != nil {
+		t.Fatal("failure before any mail")
+	}
+	if err := s.Send(Message{To: "bob@example.org", Subject: "Hi", Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.LastFailure() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the failed delivery was not recorded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if fl := s.LastFailure(); !strings.Contains(fl.Err, "451") || fl.At.IsZero() {
+		t.Fatalf("failure = %+v", fl)
+	}
+	// A delivery that works clears it.
+	if err := s.Send(Message{To: "bob@example.org", Subject: "Again", Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	waitData(t, f)
+	deadline = time.Now().Add(5 * time.Second)
+	for s.LastFailure() != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("failure not cleared")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	var nilSender *Sender
+	if nilSender.LastFailure() != nil {
+		t.Fatal("nil sender")
+	}
+}

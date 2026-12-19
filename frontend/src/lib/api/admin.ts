@@ -5,12 +5,14 @@ import type {
   AdminAuthResponse,
   AdminCreateUserRequest,
   AdminDeleteUserResult,
+  AdminProject,
   AdminSSOProvider,
   AdminSSOProviderInput,
   AdminSSOProvidersResponse,
   AdminStats,
   AdminUpdateUserRequest,
   AdminUser,
+  EffectiveAccess,
   Group,
   GroupMember,
   Page,
@@ -58,7 +60,7 @@ export function useAdminRoles() {
 export const adminProjectsQueryOptions = queryOptions({
   queryKey: queryKeys.adminProjects,
   queryFn: async ({ signal }) =>
-    (await api.get<{ items: Project[] }>("admin/projects", { signal })).items,
+    (await api.get<{ items: AdminProject[] }>("admin/projects", { signal })).items,
 });
 
 export function useAdminProjects() {
@@ -72,6 +74,18 @@ export const adminStatsQueryOptions = queryOptions({
 
 export function useAdminStats() {
   return useQuery(adminStatsQueryOptions);
+}
+
+/** Admin: what a user may do in a project and why (both ids needed). */
+export function useEffectiveAccess(userId: number | null, projectId: number | null) {
+  return useQuery({
+    queryKey: queryKeys.adminAccess(userId ?? 0, projectId ?? 0),
+    queryFn: ({ signal }) =>
+      api.get<EffectiveAccess>(`admin/access?user_id=${userId}&project_id=${projectId}`, {
+        signal,
+      }),
+    enabled: userId !== null && projectId !== null,
+  });
 }
 
 /**
@@ -194,9 +208,22 @@ export function useSetUserDisabled() {
   );
 }
 
+/** Sets a temporary password; mustChangePassword asks for a new one at the next request. */
 export function useResetUserPassword() {
-  return useAdminMutation(({ id, password }: { id: number; password: string }) =>
-    api.post<void>(`admin/users/${id}/password`, { password }),
+  return useAdminMutation(
+    ({
+      id,
+      password,
+      mustChangePassword,
+    }: {
+      id: number;
+      password: string;
+      mustChangePassword?: boolean;
+    }) =>
+      api.post<void>(`admin/users/${id}/password`, {
+        password,
+        must_change_password: mustChangePassword ?? false,
+      }),
   );
 }
 

@@ -45,6 +45,9 @@ func registerEmojiRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/emojis/{name}", handleGetEmoji(d))
 	api.Handle("POST /api/v1/admin/emojis", auth.RequireAdmin(handleCreateEmoji(d)))
 	api.Handle("DELETE /api/v1/admin/emojis/{id}", auth.RequireAdmin(handleDeleteEmoji(d)))
+	api.Handle("GET /api/v1/admin/emojis", auth.RequireAdmin(handleAdminListEmojis(d)))
+	api.Handle("PATCH /api/v1/admin/emojis/{id}", auth.RequireAdmin(handleRenameEmoji(d)))
+	api.Handle("POST /api/v1/admin/emojis/import", auth.RequireAdmin(handleImportEmojis(d)))
 }
 
 // GET /api/v1/emojis: every custom emoji, by name.
@@ -164,6 +167,8 @@ func writeEmojiError(w http.ResponseWriter, r *http.Request, d Deps, err error) 
 		WriteError(w, http.StatusUnsupportedMediaType, CodeUnsupportedType, "use a PNG, JPEG, GIF or WebP image")
 	case errors.Is(err, emojis.ErrInvalidImage):
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, "the image can't be read or is too large in pixels")
+	case errors.Is(err, emojis.ErrInvalidZip):
+		WriteError(w, http.StatusBadRequest, CodeBadRequest, "the upload is not a zip file")
 	default:
 		internalError(w, r, d, "emoji", err)
 	}

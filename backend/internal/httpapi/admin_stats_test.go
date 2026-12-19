@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -65,11 +66,19 @@ func TestAdminStats(t *testing.T) {
 		strings.ContainsAny(got.Database.Version, " -") {
 		t.Fatalf("database = %+v, want engine %q and a bare version", got.Database, e.db.Engine())
 	}
+	// Two active notes and one archived note on disk.
+	if st := got.Storage; st == nil || st.Notes <= 0 || st.Archive <= 0 || st.Attachments != 0 || st.Database < 0 {
+		t.Fatalf("storage = %+v", got.Storage)
+	}
+	if len(got.Activity) != activityDays || got.SessionsActive != 1 || got.Warnings == nil {
+		t.Fatalf("dashboard: %d days, %d sessions, warnings %v", len(got.Activity), got.SessionsActive, got.Warnings)
+	}
+	got.Activity, got.Warnings, got.SessionsActive = nil, nil, 0
 	want := AdminStatsResponse{
 		Users: 2, Roles: 3, Projects: 1, Collections: 1, Folders: 2, Documents: 2, Archived: 1,
-		Database: got.Database,
+		Database: got.Database, Storage: got.Storage,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stats = %+v, want %+v", got, want)
 	}
 }

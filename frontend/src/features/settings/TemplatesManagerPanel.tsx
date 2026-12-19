@@ -3,6 +3,7 @@ import { FolderInputIcon, PencilIcon, TextCursorInputIcon, Trash2Icon } from "lu
 import { type FormEvent, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -72,151 +73,155 @@ export function TemplatesManagerPanel() {
   const scopeProject = scopeProjectId(activeScope);
 
   return (
-    <section className="flex flex-col gap-4">
-      <ManagerHeader
-        title="Templates"
-        description="Reusable note bodies. Workspace templates are for everyone and managed by admins; project templates by anyone who can write the project."
-        filter={filter}
-        onFilterChange={setFilter}
-        filterLabel="Filter templates by name"
-        newLabel="New template"
-        onNew={() =>
-          navigate({
-            to: "/templates/new",
-            search: scopeProject === null ? {} : { project: scopeProject },
-          })
-        }
-      >
-        <label htmlFor={scopeId} className="sr-only">
-          Scope
-        </label>
-        <Select value={activeScope} onValueChange={setScope}>
-          <SelectTrigger id={scopeId} className="w-full sm:w-48">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {scopes.map((s) => (
-              <SelectItem key={s.value} value={s.value}>
-                {s.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </ManagerHeader>
-      <ManagerState
-        pending={templates.isPending}
-        error={templates.error}
-        errorText="Could not load templates."
-        empty={rows.length === 0}
-        emptyText={
-          filter || activeScope !== "all" ? "No template matches the filter." : "No templates yet."
-        }
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Template</TableHead>
-              <TableHead className="hidden md:table-cell">Type</TableHead>
-              <TableHead>Scope</TableHead>
-              <TableHead className="hidden sm:table-cell">Updated</TableHead>
-              <TableHead className="w-10">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((t) => (
-              <TableRow key={t.id}>
-                <TableCell className="whitespace-normal">
-                  <div className="flex items-center gap-2">
-                    <DocTypeIcon type={t.type} className="text-muted-foreground" />
-                    <span className="break-words font-medium">{t.name}</span>
-                  </div>
-                </TableCell>
-                <TableCell className="hidden text-muted-foreground md:table-cell">
-                  {docTypeInfo(t.type).label}
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  {t.project_id === null ? "Workspace" : t.project_name}
-                </TableCell>
-                <TableCell
-                  className="hidden text-muted-foreground tabular-nums sm:table-cell"
-                  title={`${formatDateTime(t.updated_at, prefs)}${t.updated_by ? ` by ${t.updated_by.username}` : ""}`}
-                >
-                  {formatDate(t.updated_at, prefs?.date_format ?? "DD.MM.YYYY")}
-                </TableCell>
-                <TableCell>
-                  <DropdownMenu>
-                    <RowMenuTrigger label={`Actions for template ${t.name}`} />
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          navigate({
-                            to: "/templates/$templateId",
-                            params: { templateId: String(t.id) },
-                          })
-                        }
-                      >
-                        <PencilIcon /> {t.can_manage ? "Edit" : "Open"}
-                      </DropdownMenuItem>
-                      {t.can_manage && (
-                        <>
-                          <DropdownMenuItem
-                            onSelect={() => setDialog({ kind: "rename", template: t })}
-                          >
-                            <TextCursorInputIcon /> Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onSelect={() => setDialog({ kind: "scope", template: t })}
-                          >
-                            <FolderInputIcon /> Change scope…
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => setDialog({ kind: "delete", template: t })}
-                          >
-                            <Trash2Icon /> Delete
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </TableCell>
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        <ManagerHeader
+          title="Templates"
+          description="Reusable note bodies. Workspace templates are for everyone and managed by admins; project templates by anyone who can write the project."
+          filter={filter}
+          onFilterChange={setFilter}
+          filterLabel="Filter templates by name"
+          newLabel="New template"
+          onNew={() =>
+            navigate({
+              to: "/templates/new",
+              search: scopeProject === null ? {} : { project: scopeProject },
+            })
+          }
+        >
+          <label htmlFor={scopeId} className="sr-only">
+            Scope
+          </label>
+          <Select value={activeScope} onValueChange={setScope}>
+            <SelectTrigger id={scopeId} className="w-full sm:w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {scopes.map((s) => (
+                <SelectItem key={s.value} value={s.value}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ManagerHeader>
+        <ManagerState
+          pending={templates.isPending}
+          error={templates.error}
+          errorText="Could not load templates."
+          empty={rows.length === 0}
+          emptyText={
+            filter || activeScope !== "all"
+              ? "No template matches the filter."
+              : "No templates yet."
+          }
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Template</TableHead>
+                <TableHead className="hidden md:table-cell">Type</TableHead>
+                <TableHead>Scope</TableHead>
+                <TableHead className="hidden sm:table-cell">Updated</TableHead>
+                <TableHead className="w-10">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </ManagerState>
+            </TableHeader>
+            <TableBody>
+              {rows.map((t) => (
+                <TableRow key={t.id}>
+                  <TableCell className="whitespace-normal">
+                    <div className="flex items-center gap-2">
+                      <DocTypeIcon type={t.type} className="text-muted-foreground" />
+                      <span className="break-words font-medium">{t.name}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                    {docTypeInfo(t.type).label}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    {t.project_id === null ? "Workspace" : t.project_name}
+                  </TableCell>
+                  <TableCell
+                    className="hidden text-muted-foreground tabular-nums sm:table-cell"
+                    title={`${formatDateTime(t.updated_at, prefs)}${t.updated_by ? ` by ${t.updated_by.username}` : ""}`}
+                  >
+                    {formatDate(t.updated_at, prefs?.date_format ?? "DD.MM.YYYY")}
+                  </TableCell>
+                  <TableCell>
+                    <DropdownMenu>
+                      <RowMenuTrigger label={`Actions for template ${t.name}`} />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            navigate({
+                              to: "/templates/$templateId",
+                              params: { templateId: String(t.id) },
+                            })
+                          }
+                        >
+                          <PencilIcon /> {t.can_manage ? "Edit" : "Open"}
+                        </DropdownMenuItem>
+                        {t.can_manage && (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => setDialog({ kind: "rename", template: t })}
+                            >
+                              <TextCursorInputIcon /> Rename
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => setDialog({ kind: "scope", template: t })}
+                            >
+                              <FolderInputIcon /> Change scope…
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => setDialog({ kind: "delete", template: t })}
+                            >
+                              <Trash2Icon /> Delete
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </ManagerState>
 
-      {target && (
-        <NameDialog
-          open={dialog?.kind === "rename"}
-          onOpenChange={close}
-          title={`Rename “${target.name}”`}
-          initial={target.name}
-          maxLength={200}
-          submitText="Rename"
-          pendingText="Renaming…"
-          errorText="Could not rename the template."
-          onSubmit={async (name) => {
-            await update.mutateAsync({ id: target.id, name });
-            setDialog(null);
-            toast.success(`Renamed to “${name}”`);
-          }}
-        />
-      )}
-      {target && dialog?.kind === "scope" && (
-        <ChangeScopeDialog template={target} open onOpenChange={close} />
-      )}
-      {target && (
-        <DeleteTemplateDialog
-          template={target}
-          open={dialog?.kind === "delete"}
-          onOpenChange={close}
-        />
-      )}
-    </section>
+        {target && (
+          <NameDialog
+            open={dialog?.kind === "rename"}
+            onOpenChange={close}
+            title={`Rename “${target.name}”`}
+            initial={target.name}
+            maxLength={200}
+            submitText="Rename"
+            pendingText="Renaming…"
+            errorText="Could not rename the template."
+            onSubmit={async (name) => {
+              await update.mutateAsync({ id: target.id, name });
+              setDialog(null);
+              toast.success(`Renamed to “${name}”`);
+            }}
+          />
+        )}
+        {target && dialog?.kind === "scope" && (
+          <ChangeScopeDialog template={target} open onOpenChange={close} />
+        )}
+        {target && (
+          <DeleteTemplateDialog
+            template={target}
+            open={dialog?.kind === "delete"}
+            onOpenChange={close}
+          />
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

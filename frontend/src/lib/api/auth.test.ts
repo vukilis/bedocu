@@ -36,6 +36,7 @@ describe("fetchMe", () => {
       is_admin: true,
       avatar_url: null,
       has_password: true,
+      must_change_password: false,
     };
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(200, { user }));
     vi.stubGlobal("fetch", fetchMock);

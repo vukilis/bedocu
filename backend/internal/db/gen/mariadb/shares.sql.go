@@ -121,6 +121,110 @@ func (q *Queries) GetLiveShareByToken(ctx context.Context, arg GetLiveShareByTok
 	return i, err
 }
 
+const listAdminShares = `-- name: ListAdminShares :many
+SELECT s.id, s.document_id, s.token, s.created_by, s.created_at, s.expires_at, s.revoked_at,
+       COALESCE(u.username, '') AS created_by_username,
+       d.title AS document_title, d.project_id, c.name AS project_name
+FROM document_shares s
+JOIN documents d ON d.id = s.document_id
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN users u ON u.id = s.created_by
+WHERE ((CAST(? AS SIGNED) = 1 AND s.revoked_at IS NULL
+        AND (s.expires_at IS NULL OR s.expires_at > CAST(? AS SIGNED))
+        AND d.archived_at IS NULL)
+    OR (CAST(? AS SIGNED) = 2 AND s.expires_at IS NOT NULL
+        AND s.expires_at <= CAST(? AS SIGNED)
+        AND (s.revoked_at IS NULL OR s.revoked_at >= s.expires_at))
+    OR (CAST(? AS SIGNED) = 3 AND s.revoked_at IS NOT NULL
+        AND (s.expires_at IS NULL OR s.revoked_at < s.expires_at)))
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = CAST(? AS SIGNED))
+  AND (0 = CAST(? AS SIGNED) OR s.created_by = CAST(? AS SIGNED))
+  AND (0 = CAST(? AS SIGNED)
+       OR s.created_at < CAST(? AS SIGNED)
+       OR (s.created_at = CAST(? AS SIGNED) AND s.id < ?))
+ORDER BY s.created_at DESC, s.id DESC
+LIMIT ?
+`
+
+type ListAdminSharesParams struct {
+	Status    int64 `json:"status"`
+	Now       int64 `json:"now"`
+	ProjectID int64 `json:"project_id"`
+	CreatedBy int64 `json:"created_by"`
+	BeforeID  int64 `json:"before_id"`
+	BeforeAt  int64 `json:"before_at"`
+	Lim       int64 `json:"limit"`
+}
+
+type ListAdminSharesRow struct {
+	ID                int64  `json:"id"`
+	DocumentID        int64  `json:"document_id"`
+	Token             string `json:"token"`
+	CreatedBy         *int64 `json:"created_by"`
+	CreatedAt         int64  `json:"created_at"`
+	ExpiresAt         *int64 `json:"expires_at"`
+	RevokedAt         *int64 `json:"revoked_at"`
+	CreatedByUsername string `json:"created_by_username"`
+	DocumentTitle     string `json:"document_title"`
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
+}
+
+// Admin view: links in one state, newest first, keyset-paginated by
+// (created_at, id) descending. before_id = 0 means the first page.
+// status: 1 live, 2 expired (expiry passed; the sweep revokes at
+// expires_at, so revoked_at >= expires_at), 3 revoked (by hand or by
+// archiving before the expiry). project_id / created_by 0 = any.
+func (q *Queries) ListAdminShares(ctx context.Context, arg ListAdminSharesParams) ([]ListAdminSharesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAdminShares,
+		arg.Status,
+		arg.Now,
+		arg.Status,
+		arg.Now,
+		arg.Status,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.CreatedBy,
+		arg.CreatedBy,
+		arg.BeforeID,
+		arg.BeforeAt,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAdminSharesRow{}
+	for rows.Next() {
+		var i ListAdminSharesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DocumentID,
+			&i.Token,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.CreatedByUsername,
+			&i.DocumentTitle,
+			&i.ProjectID,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueShares = `-- name: ListDueShares :many
 
 SELECT id, document_id, created_by, expires_at FROM document_shares
@@ -225,87 +329,6 @@ func (q *Queries) ListLiveDocumentShares(ctx context.Context, arg ListLiveDocume
 	return items, nil
 }
 
-const listLiveShares = `-- name: ListLiveShares :many
-SELECT s.id, s.document_id, s.token, s.created_by, s.created_at, s.expires_at,
-       COALESCE(u.username, '') AS created_by_username,
-       d.title AS document_title, d.project_id, c.name AS project_name
-FROM document_shares s
-JOIN documents d ON d.id = s.document_id
-JOIN projects c ON c.id = d.project_id
-LEFT JOIN users u ON u.id = s.created_by
-WHERE s.revoked_at IS NULL
-  AND (s.expires_at IS NULL OR s.expires_at > CAST(? AS SIGNED))
-  AND d.archived_at IS NULL
-  AND (0 = CAST(? AS SIGNED)
-       OR s.created_at < CAST(? AS SIGNED)
-       OR (s.created_at = CAST(? AS SIGNED) AND s.id < ?))
-ORDER BY s.created_at DESC, s.id DESC
-LIMIT ?
-`
-
-type ListLiveSharesParams struct {
-	Now      int64 `json:"now"`
-	BeforeID int64 `json:"before_id"`
-	BeforeAt int64 `json:"before_at"`
-	Lim      int64 `json:"limit"`
-}
-
-type ListLiveSharesRow struct {
-	ID                int64  `json:"id"`
-	DocumentID        int64  `json:"document_id"`
-	Token             string `json:"token"`
-	CreatedBy         *int64 `json:"created_by"`
-	CreatedAt         int64  `json:"created_at"`
-	ExpiresAt         *int64 `json:"expires_at"`
-	CreatedByUsername string `json:"created_by_username"`
-	DocumentTitle     string `json:"document_title"`
-	ProjectID         int64  `json:"project_id"`
-	ProjectName       string `json:"project_name"`
-}
-
-// Admin view: every live link, newest first, keyset-paginated by
-// (created_at, id) descending. before_id = 0 means the first page.
-func (q *Queries) ListLiveShares(ctx context.Context, arg ListLiveSharesParams) ([]ListLiveSharesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLiveShares,
-		arg.Now,
-		arg.BeforeID,
-		arg.BeforeAt,
-		arg.BeforeAt,
-		arg.BeforeID,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListLiveSharesRow{}
-	for rows.Next() {
-		var i ListLiveSharesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.DocumentID,
-			&i.Token,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.ExpiresAt,
-			&i.CreatedByUsername,
-			&i.DocumentTitle,
-			&i.ProjectID,
-			&i.ProjectName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const revokeAllDocumentShares = `-- name: RevokeAllDocumentShares :execrows
 UPDATE document_shares SET revoked_at = CAST(? AS SIGNED)
 WHERE document_id = ? AND revoked_at IS NULL
@@ -337,6 +360,27 @@ type RevokeDocumentShareParams struct {
 
 func (q *Queries) RevokeDocumentShare(ctx context.Context, arg RevokeDocumentShareParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, revokeDocumentShare, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateDocumentShareExpiry = `-- name: UpdateDocumentShareExpiry :execrows
+UPDATE document_shares SET expires_at = ?
+WHERE id = ? AND revoked_at IS NULL
+  AND (expires_at IS NULL OR expires_at > CAST(? AS SIGNED))
+`
+
+type UpdateDocumentShareExpiryParams struct {
+	ExpiresAt *int64 `json:"expires_at"`
+	ID        int64  `json:"id"`
+	Now       int64  `json:"now"`
+}
+
+// Admin: change the expiry of a live link (expires_at NULL = never).
+func (q *Queries) UpdateDocumentShareExpiry(ctx context.Context, arg UpdateDocumentShareExpiryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateDocumentShareExpiry, arg.ExpiresAt, arg.ID, arg.Now)
 	if err != nil {
 		return 0, err
 	}

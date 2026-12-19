@@ -1,6 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import {
+  CheckIcon,
+  DownloadIcon,
+  FlaskConicalIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "lucide-react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -44,24 +52,29 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  BLACKLIST_EXPORT_URL,
   useBlacklistFlags,
   useBlacklistRules,
   useCreateBlacklistRule,
   useDeleteBlacklistRule,
+  useImportBlacklist,
   useResolveBlacklistFlag,
+  useTestBlacklistPattern,
   useUpdateBlacklistRule,
 } from "@/lib/api/blacklist";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import type { BlacklistAction, BlacklistKind, BlacklistRule } from "@/lib/api/types";
-import { formatDateTime } from "@/lib/datetime";
+import { formatDateTime, formatRelative } from "@/lib/datetime";
 import { locationLabel } from "@/lib/location-label";
 import {
   ACTION_LABELS,
   BLACKLIST_KINDS,
   defaultAction,
   groupRules,
+  hitLabel,
   KIND_INFO,
+  parseBlacklistExport,
   patternProblem,
 } from "./blacklist";
 
@@ -69,13 +82,15 @@ import {
 export function BlacklistPanel() {
   return (
     <section className="flex flex-col gap-4">
-      <div>
-        <h2 className="font-semibold">Blacklist</h2>
-        <p className="text-muted-foreground text-sm">
-          Block sign-ups by email, username or IP, and reject or flag notes that contain certain
-          text. Regular expressions use Go syntax (RE2) and ignore case.
-        </p>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Blacklist</CardTitle>
+          <CardDescription>
+            Block sign-ups by email, username or IP, and reject or flag notes that contain certain
+            text. Regular expressions use Go syntax (RE2) and ignore case.
+          </CardDescription>
+        </CardHeader>
+      </Card>
       <RulesCard />
       <FlagsCard />
     </section>
@@ -96,7 +111,13 @@ function RulesCard() {
           Sign-up rules apply only to new self-service accounts; content rules apply to everyone,
           admins included.
         </CardDescription>
-        <CardAction>
+        <CardAction className="flex flex-wrap justify-end gap-2">
+          <Button size="sm" variant="outline" asChild>
+            <a href={BLACKLIST_EXPORT_URL} download="bedocu-blacklist.json">
+              <DownloadIcon /> Export
+            </a>
+          </Button>
+          <ImportButton />
           <Button size="sm" onClick={() => setEditing("email")}>
             <PlusIcon /> Add rule
           </Button>
@@ -204,6 +225,7 @@ function RuleRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const prefs = usePreferences().data;
   return (
     <li className="flex items-center gap-2 px-3 py-2">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -220,6 +242,19 @@ function RuleRow({
           <span className="break-words text-muted-foreground text-xs">{rule.note}</span>
         )}
       </div>
+      <span
+        className="shrink-0 text-right text-muted-foreground text-xs tabular-nums"
+        title={
+          rule.last_hit_at !== null
+            ? `Last hit ${formatDateTime(rule.last_hit_at, prefs)}`
+            : undefined
+        }
+      >
+        {hitLabel(rule.hit_count)}
+        {rule.last_hit_at !== null && (
+          <span className="block">last {formatRelative(rule.last_hit_at)}</span>
+        )}
+      </span>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -351,6 +386,7 @@ function RuleForm({
           </Select>
         </div>
       )}
+      <PatternTester kind={kind} pattern={pattern} isRegex={isRegex} />
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-note`}>Note (optional)</Label>
         <Textarea
@@ -375,6 +411,142 @@ function RuleForm({
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+const SAMPLE_PLACEHOLDER: Record<BlacklistKind, string> = {
+  email: "someone@example.com",
+  username: "newuser",
+  ip: "203.0.113.7",
+  content: "Text of a note",
+};
+
+/** Tries the pattern being edited against a sample, without saving it. */
+function PatternTester({
+  kind,
+  pattern,
+  isRegex,
+}: {
+  kind: BlacklistKind;
+  pattern: string;
+  isRegex: boolean;
+}) {
+  const id = useId();
+  const test = useTestBlacklistPattern();
+  const [input, setInput] = useState("");
+  const result = test.data;
+  const stale =
+    test.variables !== undefined &&
+    (test.variables.kind !== kind ||
+      test.variables.pattern !== pattern ||
+      test.variables.is_regex !== isRegex ||
+      test.variables.input !== input);
+
+  function run() {
+    if (pattern.trim() === "" || input.trim() === "") return;
+    test.mutate({ kind, pattern, is_regex: isRegex, input });
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border bg-muted/30 p-3">
+      <Label htmlFor={`${id}-sample`}>Test the pattern</Label>
+      <div className="flex gap-2">
+        <Input
+          id={`${id}-sample`}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              run();
+            }
+          }}
+          placeholder={SAMPLE_PLACEHOLDER[kind]}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={test.isPending || pattern.trim() === "" || input.trim() === ""}
+          onClick={run}
+        >
+          <FlaskConicalIcon /> Test
+        </Button>
+      </div>
+      {test.isError ? (
+        <p className="text-destructive text-xs" role="alert">
+          {apiErrorMessage(test.error, "Could not test the pattern.")}
+        </p>
+      ) : result && !stale ? (
+        <p
+          className={`text-xs ${result.match ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}
+          role="status"
+        >
+          {result.match ? (
+            <>
+              Matches: <code className="break-all">{result.text}</code>
+            </>
+          ) : (
+            "No match."
+          )}
+        </p>
+      ) : (
+        <p className="text-muted-foreground text-xs">Nothing is saved by a test.</p>
+      )}
+    </div>
+  );
+}
+
+/** Imports a blacklist export (JSON); existing rules are skipped. */
+function ImportButton() {
+  const input = useRef<HTMLInputElement>(null);
+  const imp = useImportBlacklist();
+
+  async function onFile(file: File) {
+    const parsed = parseBlacklistExport(await file.text());
+    if (typeof parsed === "string") {
+      toast.error(parsed);
+      return;
+    }
+    imp.mutate(parsed, {
+      onSuccess: (r) => {
+        const parts = [`${r.skipped} already existed`];
+        if (r.issues.length > 0) parts.push(`${r.issues.length} invalid`);
+        const first = r.issues
+          .slice(0, 3)
+          .map((i) => `#${i.index + 1} ${i.pattern}: ${i.error}`)
+          .join("; ");
+        toast.success(`${r.created} ${r.created === 1 ? "rule" : "rules"} imported`, {
+          description: [parts.join(", "), first].filter(Boolean).join(". "),
+        });
+      },
+      onError: (err) => toast.error(apiErrorMessage(err, "Could not import the rules.")),
+    });
+  }
+
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void onFile(f);
+        }}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={imp.isPending}
+        onClick={() => input.current?.click()}
+      >
+        <UploadIcon /> {imp.isPending ? "Importing…" : "Import"}
+      </Button>
+    </>
   );
 }
 

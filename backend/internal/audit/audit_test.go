@@ -216,8 +216,37 @@ func TestListFiltersAndPagination(t *testing.T) {
 		t.Errorf("range: %d, want 10", len(got))
 	}
 
+	// Action filter, alone and with a user.
+	if got := len(all(Filter{Action: "revoke"})); got != 1 {
+		t.Errorf("action revoke: %d, want 1", got)
+	}
+	if got := len(all(Filter{UserID: bob, Action: "login"})); got != 5 {
+		t.Errorf("bob login: %d, want 5", got)
+	}
+	if got := len(all(Filter{UserID: ana, Action: "login"})); got != 0 {
+		t.Errorf("ana login: %d, want 0", got)
+	}
+
+	// Each walks every matching entry across batches, newest first.
+	var each []Record
+	batches := 0
+	if err := s.Each(ctx, Filter{UserID: ana}, func() { batches++ }, func(r Record) error {
+		each = append(each, r)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(each) != len(anaAll) || each[0].ID != anaAll[0].ID || batches != 1 {
+		t.Errorf("Each: %d entries in %d batches, want %d in 1", len(each), batches, len(anaAll))
+	}
+	stop := errors.New("stop")
+	if err := s.Each(ctx, Filter{}, nil, func(Record) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("Each error = %v, want stop", err)
+	}
+
 	for _, f := range []Filter{
 		{Level: "fatal"}, {Category: "nope"}, {Cursor: "garbage"}, {Cursor: "1.0"}, {From: 10, To: 5}, {From: -1},
+		{Action: "Login"}, {Action: "a b"}, {Action: string(make([]byte, 65))},
 	} {
 		if _, _, err := s.List(ctx, f); !errors.Is(err, ErrInvalidFilter) {
 			t.Errorf("List(%+v) err = %v, want ErrInvalidFilter", f, err)

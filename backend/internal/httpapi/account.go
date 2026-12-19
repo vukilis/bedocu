@@ -137,7 +137,7 @@ func handleChangePassword(d Deps) http.HandlerFunc {
 		if !ok || (has && !checkPassword(w, r, d, req.CurrentPassword, "password_change")) {
 			return
 		}
-		if err := d.Users.ResetPassword(r.Context(), cur.ID, req.NewPassword, cur.SessionID); err != nil {
+		if err := d.Users.ResetPassword(r.Context(), cur.ID, req.NewPassword, cur.SessionID, false); err != nil {
 			writeAdminError(w, r, d, "change password", err)
 			return
 		}

@@ -150,7 +150,7 @@ func (q *Queries) EvictOldSessions(ctx context.Context, arg EvictOldSessionsPara
 
 const getSessionWithUser = `-- name: GetSessionWithUser :one
 SELECT s.id AS session_id, s.user_id, s.created_at, s.last_seen_at, s.expires_at,
-       u.username, u.email, u.email_verified_at, u.display_name, u.avatar_path, u.disabled_at,
+       u.username, u.email, u.email_verified_at, u.display_name, u.avatar_path, u.disabled_at, u.must_change_password,
        EXISTS (SELECT 1 FROM users p WHERE p.id = u.id AND p.password_hash <> '') AS has_password,
        CAST(COALESCE((SELECT string_agg(r.name, chr(31))
                       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
@@ -161,19 +161,20 @@ WHERE s.token_hash = $1
 `
 
 type GetSessionWithUserRow struct {
-	SessionID       int64  `json:"session_id"`
-	UserID          int64  `json:"user_id"`
-	CreatedAt       int64  `json:"created_at"`
-	LastSeenAt      int64  `json:"last_seen_at"`
-	ExpiresAt       int64  `json:"expires_at"`
-	Username        string `json:"username"`
-	Email           string `json:"email"`
-	EmailVerifiedAt *int64 `json:"email_verified_at"`
-	DisplayName     string `json:"display_name"`
-	AvatarPath      string `json:"avatar_path"`
-	DisabledAt      *int64 `json:"disabled_at"`
-	HasPassword     bool   `json:"has_password"`
-	RoleNames       string `json:"role_names"`
+	SessionID          int64  `json:"session_id"`
+	UserID             int64  `json:"user_id"`
+	CreatedAt          int64  `json:"created_at"`
+	LastSeenAt         int64  `json:"last_seen_at"`
+	ExpiresAt          int64  `json:"expires_at"`
+	Username           string `json:"username"`
+	Email              string `json:"email"`
+	EmailVerifiedAt    *int64 `json:"email_verified_at"`
+	DisplayName        string `json:"display_name"`
+	AvatarPath         string `json:"avatar_path"`
+	DisabledAt         *int64 `json:"disabled_at"`
+	MustChangePassword bool   `json:"must_change_password"`
+	HasPassword        bool   `json:"has_password"`
+	RoleNames          string `json:"role_names"`
 }
 
 // One round trip per authenticated request: session, user and role names
@@ -193,6 +194,7 @@ func (q *Queries) GetSessionWithUser(ctx context.Context, tokenHash []byte) (Get
 		&i.DisplayName,
 		&i.AvatarPath,
 		&i.DisabledAt,
+		&i.MustChangePassword,
 		&i.HasPassword,
 		&i.RoleNames,
 	)
