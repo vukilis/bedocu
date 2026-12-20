@@ -42,13 +42,15 @@ func registerSearchRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/search", handleSearch(d))
 }
 
-// GET /api/v1/search?q=&project=&collection=&type=&cursor=&limit=
+// GET /api/v1/search?q=&project=&collection=&type=&tag=&cursor=&limit=
 // Full-text search over the active documents the user can read (optionally
 // one project), best match first. Every word is a prefix ("api do" finds
 // "API documentation"); Serbian diacritics are optional (čćšžđ ↔ ccszd).
 // A hidden or unknown project gives an empty result, not an error; a
 // collection (?collection=) outside the readable projects is 404. ?type=
-// narrows the hits to one document type (an unknown one is 400 invalid_type).
+// narrows the hits to one document type (an unknown one is 400 invalid_type),
+// ?tag= to notes tagged with it or a tag nested under it (q is still
+// required).
 func handleSearch(d Deps) http.HandlerFunc {
 	maxLimit := notes.MaxPageSize
 	if d.Config != nil && d.Config.Search.MaxResults > 0 {
@@ -86,6 +88,10 @@ func handleSearch(d Deps) http.HandlerFunc {
 				return
 			}
 			typ = t
+		}
+		tag, ok := parseTagParam(w, q.Get("tag"), false)
+		if !ok {
+			return
 		}
 		var collection *int64
 		if s := q.Get("collection"); s != "" {
@@ -135,7 +141,7 @@ func handleSearch(d Deps) http.HandlerFunc {
 			readAs = u.ID
 		}
 		hits, next, err := d.Notes.Search(r.Context(), notes.SearchInput{
-			Query: query, ProjectIDs: ids, ReadAs: readAs, CollectionID: collection, Type: typ, Cursor: q.Get("cursor"), Limit: limit,
+			Query: query, ProjectIDs: ids, ReadAs: readAs, CollectionID: collection, Type: typ, Tag: tag, Cursor: q.Get("cursor"), Limit: limit,
 		})
 		if err != nil {
 			writeNotesError(w, r, d, "search", err)

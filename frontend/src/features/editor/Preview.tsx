@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
 import { applyHeadingIds } from "@/features/documents/toc";
+import { openTag } from "@/features/tags/store";
 import type { DocType } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { hasDiagrams, renderDiagrams, toggleDiagramSource } from "./diagrams";
@@ -53,6 +54,14 @@ export interface PreviewProps {
   docType?: DocType;
   /** Custom emojis (name → image URL): ":name:" renders as the image. */
   emojis?: ReadonlyMap<string, string>;
+  /**
+   * Clickable task checkboxes (read view, write access): called with the
+   * task's source line (0-based) on a click; false reverts the click. Unset =
+   * checkboxes stay disabled (editor preview, public page).
+   */
+  onTaskToggle?: (line: number) => boolean;
+  /** Task checkboxes are disabled while true (a toggle is being saved). */
+  tasksBusy?: boolean;
 }
 
 /** In-app links (notes) navigate inside the SPA instead of reloading the page. */
@@ -102,6 +111,8 @@ export default function Preview({
   me,
   docType,
   emojis,
+  onTaskToggle,
+  tasksBusy = false,
 }: PreviewProps) {
   const router = useRouter();
   const [html, setHtml] = useState("");
@@ -115,6 +126,9 @@ export default function Preview({
   const applied = useRef<number | null>(null);
   const sync = useRef({ onScrollSync, lineCount: 1 });
   sync.current.onScrollSync = onScrollSync;
+  const taskToggle = useRef(onTaskToggle);
+  taskToggle.current = onTaskToggle;
+  const tasksOn = onTaskToggle !== undefined;
   const hl = useRef<HighlightState>({
     h: null,
     theme: resolveTheme(syntaxTheme),
@@ -199,6 +213,21 @@ export default function Preview({
     const el = contentRef.current;
     if (!el) return;
     const onClick = (e: MouseEvent) => {
+      const box = e.target instanceof HTMLInputElement ? e.target : null;
+      if (box?.classList.contains("task-list-item-checkbox")) {
+        const toggle = taskToggle.current;
+        const line = Number(box.dataset.taskLine);
+        if (!toggle || box.disabled || !Number.isInteger(line) || !toggle(line)) {
+          e.preventDefault();
+        }
+        return;
+      }
+      // "#tag" chip: the sidebar shows the Tags panel, which opens /tags on that tag.
+      const chip = e.target instanceof Element ? e.target.closest("button.tag") : null;
+      if (chip instanceof HTMLButtonElement && chip.dataset.tag) {
+        openTag(chip.dataset.tag);
+        return;
+      }
       const copy = e.target instanceof Element ? e.target.closest("button.code-copy") : null;
       if (copy instanceof HTMLButtonElement) {
         copyCode(copy);
@@ -242,6 +271,16 @@ export default function Preview({
     applyHeadingIds(el);
     if (hasDiagrams(html)) renderDiagrams(el);
   }, [html, fontSize]);
+
+  // Task checkboxes render disabled; the read view of a writer enables them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger (new checkboxes)
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || !tasksOn) return;
+    for (const box of el.querySelectorAll<HTMLInputElement>("input.task-list-item-checkbox")) {
+      box.disabled = tasksBusy || box.dataset.taskLine === undefined;
+    }
+  }, [html, tasksOn, tasksBusy]);
 
   // New HTML, or a block changed size (an image loaded, the pane resized):
   // the measured block positions are stale.

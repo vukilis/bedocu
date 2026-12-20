@@ -17,6 +17,7 @@ export const SETTINGS_SECTIONS = [
   { value: "projects", label: "Projects" },
   { value: "collections", label: "Collections" },
   { value: "templates", label: "Templates" },
+  { value: "tags", label: "Tags" },
   { value: "sessions", label: "Sessions" },
   { value: "logs", label: "Logs" },
   { value: "account", label: "Account" },
@@ -52,7 +53,10 @@ export const SETTINGS_NAV: readonly { label: string; tabs: readonly SettingsTab[
     label: "Settings",
     tabs: ["profile", "security", "preferences", "shortcuts", "sessions", "logs", "account"],
   },
-  { label: "Content", tabs: ["projects", "collections", "templates", "archive", "attachments"] },
+  {
+    label: "Content",
+    tabs: ["projects", "collections", "templates", "tags", "archive", "attachments"],
+  },
 ];
 
 /** Shown below the groups, on its own. */

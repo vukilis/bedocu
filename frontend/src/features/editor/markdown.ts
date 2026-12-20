@@ -1,6 +1,7 @@
 // Markdown → HTML for the live preview. Raw HTML is disabled (markdown-it
 // escapes it); the caller still sanitizes the result with DOMPurify.
 import markdownit, { type Env, type MarkdownIt as MD } from "markdown-it";
+import { findTags } from "@/features/tags/parse";
 import { customEmojis } from "./emoji";
 import { DIAGRAM_LANGS, isStep, MERMAID, parseFenceInfo, SHELL_LANGS, shellLabel } from "./fences";
 import { noteHref, type RenderEnv, resolveAttachmentUrl } from "./links";
@@ -21,7 +22,11 @@ export function renderMarkdown(md: MD, src: string, env: RenderEnv): string {
 /** Highlights a fenced block; null = render it as plain escaped code. */
 export type Highlight = (code: string, info: string) => string | null;
 
-/** GitHub-style task lists: "- [ ] todo" / "- [x] done" become disabled checkboxes. */
+/**
+ * GitHub-style task lists: "- [ ] todo" / "- [x] done" become disabled
+ * checkboxes. Each carries its source line (0-based) as data-task-line, so
+ * the read view can enable them and toggle that line (features/documents/tasks.ts).
+ */
 function taskLists(md: MD) {
   md.core.ruler.after("inline", "task_lists", (state) => {
     const tokens = state.tokens;
@@ -39,7 +44,9 @@ function taskLists(md: MD) {
       if (!first || !m) continue;
       first.content = first.content.slice(m[0].length);
       const box = new state.Token("html_inline", "", 0);
-      box.content = `<input type="checkbox" class="task-list-item-checkbox" disabled${m[1] === " " ? "" : " checked"}> `;
+      const line = inline.map?.[0] ?? tokens[i - 2]?.map?.[0];
+      const lineAttr = line !== undefined ? ` data-task-line="${line}"` : "";
+      box.content = `<input type="checkbox" class="task-list-item-checkbox"${lineAttr} disabled${m[1] === " " ? "" : " checked"}> `;
       inline.children?.unshift(box);
       tokens[i - 2]?.attrJoin("class", "task-list-item");
     }
@@ -136,6 +143,56 @@ function mentions(md: MD) {
 }
 
 /**
+ * "#tag" becomes a chip: <button type="button" class="tag" data-tag="linux">#Linux</button>
+ * (the Preview opens the sidebar's Tags panel on a click). Same rules as
+ * the server (features/tags/parse.ts). Text inside links (and code, which is
+ * no text token) is left alone, and so is the public share page (no noteDir),
+ * where tags stay plain text.
+ */
+function tags(md: MD) {
+  md.core.ruler.push("tags", (state) => {
+    if (renderEnv(state.env)?.noteDir === undefined) return;
+    for (const block of state.tokens) {
+      if (block.type !== "inline" || !block.children || !block.content.includes("#")) continue;
+      const out: typeof block.children = [];
+      let inLink = 0;
+      for (const t of block.children) {
+        if (t.type === "link_open") inLink++;
+        else if (t.type === "link_close") inLink--;
+        const found = t.type === "text" && inLink === 0 ? findTags(t.content) : [];
+        if (found.length === 0) {
+          out.push(t);
+          continue;
+        }
+        let pos = 0;
+        for (const m of found) {
+          if (m.start > pos) {
+            const text = new state.Token("text", "", 0);
+            text.content = t.content.slice(pos, m.start);
+            out.push(text);
+          }
+          const open = new state.Token("tag_open", "button", 1);
+          open.attrSet("type", "button");
+          open.attrSet("class", "tag");
+          open.attrSet("data-tag", m.tag);
+          open.attrSet("title", `Show notes tagged #${m.tag}`);
+          const text = new state.Token("text", "", 0);
+          text.content = t.content.slice(m.start, m.end);
+          out.push(open, text, new state.Token("tag_close", "button", -1));
+          pos = m.end;
+        }
+        if (pos < t.content.length) {
+          const text = new state.Token("text", "", 0);
+          text.content = t.content.slice(pos);
+          out.push(text);
+        }
+      }
+      block.children = out;
+    }
+  });
+}
+
+/**
  * data-line="<first source line>" on every block that opens (headings,
  * paragraphs, list items, quotes, tables, rows, code blocks, rules), for the
  * editor's line-anchored synced scroll (see scroll-sync.ts). Highlighted
@@ -217,7 +274,7 @@ export function createMarkdown(highlight?: Highlight, opts: MarkdownOptions = {}
     typographer: false,
     highlight: highlight ? (code, lang) => highlight(code, lang) ?? "" : undefined,
   });
-  md.use(taskLists).use(rewriteUrls).use(mentions).use(customEmojis).use(codeFigures);
+  md.use(taskLists).use(rewriteUrls).use(mentions).use(tags).use(customEmojis).use(codeFigures);
   if (opts.sourceLines) md.use(sourceLines);
   return md;
 }

@@ -1,7 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { ChevronDownIcon, FolderPlusIcon, LayoutTemplateIcon, PlusIcon } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import {
+  ChevronDownIcon,
+  FolderPlusIcon,
+  HashIcon,
+  LayoutTemplateIcon,
+  PlusIcon,
+} from "lucide-react";
+import FoldersIcon from "lucide-react/icons/folders";
+import { lazy, type MouseEvent, type ReactNode, Suspense, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,15 +21,23 @@ import { BrandLogo } from "@/features/branding/branding";
 import { useMyBranding } from "@/features/branding/my-branding";
 import { useActiveDocumentId } from "@/features/documents/links";
 import { CreateProjectDialog } from "@/features/projects/CreateProjectDialog";
+import { onOpenTag, toggleSidebarMode, useSidebarMode } from "@/features/tags/store";
 import { NewFromTemplateDialog } from "@/features/templates/lazy";
 import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
+import { formatCombo } from "@/lib/shortcuts";
+import { useShortcuts } from "@/lib/use-shortcuts";
+import { cn } from "@/lib/utils";
+import { CalendarSection } from "./CalendarSection";
 import { useExpandedProjects } from "./expanded";
 import { ProjectTree } from "./ProjectTree";
+import { SectionHeading } from "./SectionHeading";
 import { SectionNav } from "./SectionNav";
 import { sectionAreaOf } from "./sections";
 import { SIDEBAR_ID, useSidebar } from "./sidebar-context";
 import { TemplatesSection } from "./TemplatesSection";
 import { TypeFilterMenu, useTypeFilter } from "./type-filter";
+
+const TagsPanel = lazy(() => import("./TagsPanel"));
 
 /**
  * Left sidebar. At/above `md` it is an inline column that collapses to
@@ -36,6 +51,11 @@ export function AppSidebar() {
   useEffect(
     () => router.subscribe("onBeforeNavigate", () => setMobileOpen(false)),
     [router, setMobileOpen],
+  );
+  // A "#tag" chip in a note opens the tag's page.
+  useEffect(
+    () => onOpenTag((tag) => void router.navigate({ to: "/tags", search: { tag } })),
+    [router],
   );
 
   if (isDesktop) {
@@ -112,11 +132,26 @@ function NotesSidebarBody() {
   const { expanded, toggle, expand, prune } = useExpandedProjects();
   useExpandActiveProject(expand);
   const [typeFilter, setTypeFilter] = useTypeFilter();
+  const mode = useSidebarMode();
+  const projectsHeadingId = useId();
+  const tagsCombo = useShortcuts().tags;
+  const tagsTitle = `Show tags${tagsCombo ? ` (${formatCombo(tagsCombo)})` : ""}`;
 
   return (
     <>
       <SidebarHeader>
         <TypeFilterMenu value={typeFilter} onChange={setTypeFilter} />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Show tags"
+          aria-pressed={mode === "tags"}
+          title={tagsTitle}
+          onClick={toggleSidebarMode}
+          className={cn(mode === "tags" && "bg-sidebar-accent text-sidebar-accent-foreground")}
+        >
+          <HashIcon />
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -129,15 +164,27 @@ function NotesSidebarBody() {
       </SidebarHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <nav aria-label="Projects">
-          <ProjectTree
-            expanded={expanded}
-            onToggle={toggle}
-            onPrune={prune}
-            onCreateProject={() => setCreateOpen(true)}
-            typeFilter={typeFilter}
-          />
-        </nav>
+        <CalendarSection />
+        {mode === "tags" ? (
+          <Suspense
+            fallback={<p className="px-4 py-2 text-muted-foreground text-sm">Loading tags…</p>}
+          >
+            <TagsPanel typeFilter={typeFilter} />
+          </Suspense>
+        ) : (
+          <nav aria-labelledby={projectsHeadingId} className="pt-2">
+            <div className="px-2">
+              <SectionHeading id={projectsHeadingId} icon={FoldersIcon} title="Projects" />
+            </div>
+            <ProjectTree
+              expanded={expanded}
+              onToggle={toggle}
+              onPrune={prune}
+              onCreateProject={() => setCreateOpen(true)}
+              typeFilter={typeFilter}
+            />
+          </nav>
+        )}
         <TemplatesSection />
       </div>
 

@@ -136,7 +136,7 @@ export function ProjectTree({
   return (
     <TypeFilterContext.Provider value={typeFilter}>
       <DocumentDndProvider>
-        <ul className="flex flex-col gap-0.5 p-2">
+        <ul className="flex flex-col gap-0.5 px-2 pt-0.5 pb-2">
           {projects.data.map((c) => (
             <ProjectItem
               key={c.id}

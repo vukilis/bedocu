@@ -35,11 +35,12 @@ on a Raspberry Pi, a NAS or the smallest VPS.
   Archived notes can be brought back, and edit locks stop two people from
   overwriting each other.
 - **Find anything.** Full-text search across titles and content, with highlighted
-  snippets. Diacritics don't matter (`dokumentacija` finds `Dokumentacija`,
-  `đak` finds `dak`).
+  snippets. Case and accents don't matter (`cafe` finds `Café`, `resume`
+  finds `résumé`).
 - **Private by default, shared on purpose.** Each user has their own private
-  projects. An admin shares a project with a role, at view, read or write
-  level, and nothing else is ever exposed.
+  projects. The owner or an admin shares a project or a single collection
+  with a role, a user or a group, at view, read, write or manage level, and
+  nothing else is ever exposed.
 - **Share with the outside world.** Publish a read-only link to a single note, with
   an optional expiry date, and revoke it at any time.
 - **Attachments.** Paste or drop images and files straight into the editor.

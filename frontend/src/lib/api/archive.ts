@@ -44,6 +44,7 @@ export function useRestoreDocument() {
       void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
       void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
       void qc.invalidateQueries({ queryKey: queryKeys.attachmentsAll }); // "archived" flag
+      void qc.invalidateQueries({ queryKey: queryKeys.tagsAll }); // its tags count again
     },
   });
 }

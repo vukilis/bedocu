@@ -322,6 +322,10 @@ func (a mariadbQuerier) DeleteDocumentMention(ctx context.Context, arg gen.Delet
 	return a.q.DeleteDocumentMention(ctx, mariadb.DeleteDocumentMentionParams(arg))
 }
 
+func (a mariadbQuerier) DeleteDocumentTag(ctx context.Context, arg gen.DeleteDocumentTagParams) error {
+	return a.q.DeleteDocumentTag(ctx, mariadb.DeleteDocumentTagParams(arg))
+}
+
 func (a mariadbQuerier) DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error) {
 	return a.q.DeleteExpiredAuthTokens(ctx, before)
 }
@@ -705,6 +709,10 @@ func (a mariadbQuerier) InsertDocumentMention(ctx context.Context, arg gen.Inser
 	return a.q.InsertDocumentMention(ctx, mariadb.InsertDocumentMentionParams(arg))
 }
 
+func (a mariadbQuerier) InsertDocumentTag(ctx context.Context, arg gen.InsertDocumentTagParams) error {
+	return a.q.InsertDocumentTag(ctx, mariadb.InsertDocumentTagParams(arg))
+}
+
 func (a mariadbQuerier) IsActiveAdmin(ctx context.Context, id int64) (bool, error) {
 	return a.q.IsActiveAdmin(ctx, id)
 }
@@ -934,8 +942,44 @@ func (a mariadbQuerier) ListCustomEmojis(ctx context.Context) ([]gen.CustomEmoji
 	return out, err
 }
 
+func (a mariadbQuerier) ListDocumentActivitySummary(ctx context.Context, arg gen.ListDocumentActivitySummaryParams) ([]gen.ListDocumentActivitySummaryRow, error) {
+	r, err := a.q.ListDocumentActivitySummary(ctx, mariadb.ListDocumentActivitySummaryParams(arg))
+	var out []gen.ListDocumentActivitySummaryRow
+	if r != nil {
+		out = make([]gen.ListDocumentActivitySummaryRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDocumentActivitySummaryRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListDocumentActivityTimes(ctx context.Context, arg gen.ListDocumentActivityTimesParams) ([]gen.ListDocumentActivityTimesRow, error) {
+	r, err := a.q.ListDocumentActivityTimes(ctx, mariadb.ListDocumentActivityTimesParams(arg))
+	var out []gen.ListDocumentActivityTimesRow
+	if r != nil {
+		out = make([]gen.ListDocumentActivityTimesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDocumentActivityTimesRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListDocumentCreatedTimes(ctx context.Context, arg gen.ListDocumentCreatedTimesParams) ([]int64, error) {
+	return a.q.ListDocumentCreatedTimes(ctx, mariadb.ListDocumentCreatedTimesParams(arg))
+}
+
 func (a mariadbQuerier) ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error) {
 	return a.q.ListDocumentMentions(ctx, documentID)
+}
+
+func (a mariadbQuerier) ListDocumentTags(ctx context.Context, documentID int64) ([]string, error) {
+	return a.q.ListDocumentTags(ctx, documentID)
+}
+
+func (a mariadbQuerier) ListDocumentUpdatedTimes(ctx context.Context, arg gen.ListDocumentUpdatedTimesParams) ([]int64, error) {
+	return a.q.ListDocumentUpdatedTimes(ctx, mariadb.ListDocumentUpdatedTimesParams(arg))
 }
 
 func (a mariadbQuerier) ListDocumentVersions(ctx context.Context, arg gen.ListDocumentVersionsParams) ([]gen.ListDocumentVersionsRow, error) {
@@ -1190,6 +1234,42 @@ func (a mariadbQuerier) ListRecentDocuments(ctx context.Context, arg gen.ListRec
 	return out, err
 }
 
+func (a mariadbQuerier) ListRecentDocumentsByActivity(ctx context.Context, arg gen.ListRecentDocumentsByActivityParams) ([]gen.ListRecentDocumentsByActivityRow, error) {
+	r, err := a.q.ListRecentDocumentsByActivity(ctx, mariadb.ListRecentDocumentsByActivityParams(arg))
+	var out []gen.ListRecentDocumentsByActivityRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsByActivityRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsByActivityRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListRecentDocumentsByCreated(ctx context.Context, arg gen.ListRecentDocumentsByCreatedParams) ([]gen.ListRecentDocumentsByCreatedRow, error) {
+	r, err := a.q.ListRecentDocumentsByCreated(ctx, mariadb.ListRecentDocumentsByCreatedParams(arg))
+	var out []gen.ListRecentDocumentsByCreatedRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsByCreatedRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsByCreatedRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListRecentDocumentsByUpdated(ctx context.Context, arg gen.ListRecentDocumentsByUpdatedParams) ([]gen.ListRecentDocumentsByUpdatedRow, error) {
+	r, err := a.q.ListRecentDocumentsByUpdated(ctx, mariadb.ListRecentDocumentsByUpdatedParams(arg))
+	var out []gen.ListRecentDocumentsByUpdatedRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsByUpdatedRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsByUpdatedRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListReconcileDocuments(ctx context.Context) ([]gen.ListReconcileDocumentsRow, error) {
 	r, err := a.q.ListReconcileDocuments(ctx)
 	var out []gen.ListReconcileDocumentsRow
@@ -1242,6 +1322,30 @@ func (a mariadbQuerier) ListTOTPEnabledUserIDs(ctx context.Context) ([]int64, er
 	return a.q.ListTOTPEnabledUserIDs(ctx)
 }
 
+func (a mariadbQuerier) ListTagDocuments(ctx context.Context, arg gen.ListTagDocumentsParams) ([]gen.ListTagDocumentsRow, error) {
+	r, err := a.q.ListTagDocuments(ctx, mariadb.ListTagDocumentsParams(arg))
+	var out []gen.ListTagDocumentsRow
+	if r != nil {
+		out = make([]gen.ListTagDocumentsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListTagDocumentsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListTags(ctx context.Context, arg gen.ListTagsParams) ([]gen.ListTagsRow, error) {
+	r, err := a.q.ListTags(ctx, mariadb.ListTagsParams(arg))
+	var out []gen.ListTagsRow
+	if r != nil {
+		out = make([]gen.ListTagsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListTagsRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListTemplates(ctx context.Context, arg gen.ListTemplatesParams) ([]gen.ListTemplatesRow, error) {
 	r, err := a.q.ListTemplates(ctx, mariadb.ListTemplatesParams(arg))
 	var out []gen.ListTemplatesRow
@@ -1252,6 +1356,10 @@ func (a mariadbQuerier) ListTemplates(ctx context.Context, arg gen.ListTemplates
 		}
 	}
 	return out, err
+}
+
+func (a mariadbQuerier) ListUnreadNotificationTimes(ctx context.Context, arg gen.ListUnreadNotificationTimesParams) ([]int64, error) {
+	return a.q.ListUnreadNotificationTimes(ctx, mariadb.ListUnreadNotificationTimesParams(arg))
 }
 
 func (a mariadbQuerier) ListUserAuditLogs(ctx context.Context, arg gen.ListUserAuditLogsParams) ([]gen.ListUserAuditLogsRow, error) {

@@ -31,6 +31,8 @@ const LABELS: Record<string, string> = {
   "document/share_expire": "A public link expired",
   "document/content_blocked": "Save refused: blacklisted content",
   "document/content_flagged": "Saved flagged content",
+  "document/tag_rename": "Renamed a tag",
+  "document/tag_remove": "Removed a tag",
   "document/template_create": "Created a template",
   "document/template_update": "Saved a template",
   "document/template_delete": "Deleted a template",

@@ -158,6 +158,7 @@ func NewRouter(d Deps) http.Handler {
 	if d.Notes != nil && d.RBAC != nil {
 		registerProjectRoutes(api, d)
 		registerDocumentRoutes(api, d)
+		registerTagRoutes(api, d)
 		registerCollectionRoutes(api, d)
 		registerVersionRoutes(api, d)
 		registerArchiveRoutes(api, d)

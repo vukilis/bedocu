@@ -19,8 +19,10 @@ import { Route as AppAboutRouteImport } from './routes/_app/about'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppArchiveRouteImport } from './routes/_app/archive'
 import { Route as AppAttachmentsRouteImport } from './routes/_app/attachments'
+import { Route as AppCalendarRouteImport } from './routes/_app/calendar'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as LoginDoneRouteImport } from './routes/login_.done'
 import { Route as LoginMagicRouteImport } from './routes/login_.magic'
 import { Route as QrIdRouteImport } from './routes/qr.$id'
@@ -79,6 +81,11 @@ const AppAttachmentsRoute = AppAttachmentsRouteImport.update({
   path: '/attachments',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCalendarRoute = AppCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppNewRoute = AppNewRouteImport.update({
   id: '/new',
   path: '/new',
@@ -87,6 +94,11 @@ const AppNewRoute = AppNewRouteImport.update({
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTagsRoute = AppTagsRouteImport.update({
+  id: '/tags',
+  path: '/tags',
   getParentRoute: () => AppRoute,
 } as any)
 const LoginDoneRoute = LoginDoneRouteImport.update({
@@ -140,8 +152,10 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AppAdminRoute
   '/archive': typeof AppArchiveRoute
   '/attachments': typeof AppAttachmentsRoute
+  '/calendar': typeof AppCalendarRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/tags': typeof AppTagsRoute
   '/login/done': typeof LoginDoneRoute
   '/login/magic': typeof LoginMagicRoute
   '/qr/$id': typeof QrIdRoute
@@ -160,8 +174,10 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminRoute
   '/archive': typeof AppArchiveRoute
   '/attachments': typeof AppAttachmentsRoute
+  '/calendar': typeof AppCalendarRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/tags': typeof AppTagsRoute
   '/login/done': typeof LoginDoneRoute
   '/login/magic': typeof LoginMagicRoute
   '/qr/$id': typeof QrIdRoute
@@ -183,8 +199,10 @@ export interface FileRoutesById {
   '/_app/admin': typeof AppAdminRoute
   '/_app/archive': typeof AppArchiveRoute
   '/_app/attachments': typeof AppAttachmentsRoute
+  '/_app/calendar': typeof AppCalendarRoute
   '/_app/new': typeof AppNewRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/tags': typeof AppTagsRoute
   '/login_/done': typeof LoginDoneRoute
   '/login_/magic': typeof LoginMagicRoute
   '/qr/$id': typeof QrIdRoute
@@ -207,8 +225,10 @@ export interface FileRouteTypes {
     | '/admin'
     | '/archive'
     | '/attachments'
+    | '/calendar'
     | '/new'
     | '/settings'
+    | '/tags'
     | '/login/done'
     | '/login/magic'
     | '/qr/$id'
@@ -227,8 +247,10 @@ export interface FileRouteTypes {
     | '/admin'
     | '/archive'
     | '/attachments'
+    | '/calendar'
     | '/new'
     | '/settings'
+    | '/tags'
     | '/login/done'
     | '/login/magic'
     | '/qr/$id'
@@ -249,8 +271,10 @@ export interface FileRouteTypes {
     | '/_app/admin'
     | '/_app/archive'
     | '/_app/attachments'
+    | '/_app/calendar'
     | '/_app/new'
     | '/_app/settings'
+    | '/_app/tags'
     | '/login_/done'
     | '/login_/magic'
     | '/qr/$id'
@@ -346,6 +370,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAttachmentsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/calendar': {
+      id: '/_app/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof AppCalendarRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/new': {
       id: '/_app/new'
       path: '/new'
@@ -358,6 +389,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tags': {
+      id: '/_app/tags'
+      path: '/tags'
+      fullPath: '/tags'
+      preLoaderRoute: typeof AppTagsRouteImport
       parentRoute: typeof AppRoute
     }
     '/login_/done': {
@@ -424,8 +462,10 @@ interface AppRouteChildren {
   AppAdminRoute: typeof AppAdminRoute
   AppArchiveRoute: typeof AppArchiveRoute
   AppAttachmentsRoute: typeof AppAttachmentsRoute
+  AppCalendarRoute: typeof AppCalendarRoute
   AppNewRoute: typeof AppNewRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppTagsRoute: typeof AppTagsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppDDocIdRoute: typeof AppDDocIdRoute
   AppDocsSplatRoute: typeof AppDocsSplatRoute
@@ -438,8 +478,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminRoute: AppAdminRoute,
   AppArchiveRoute: AppArchiveRoute,
   AppAttachmentsRoute: AppAttachmentsRoute,
+  AppCalendarRoute: AppCalendarRoute,
   AppNewRoute: AppNewRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppTagsRoute: AppTagsRoute,
   AppIndexRoute: AppIndexRoute,
   AppDDocIdRoute: AppDDocIdRoute,
   AppDocsSplatRoute: AppDocsSplatRoute,

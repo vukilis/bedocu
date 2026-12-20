@@ -175,11 +175,14 @@ SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
        COALESCE(co.name, '') AS collection_name, d.folder,
        CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
        d.slug, d.title, d.updated_at, d.updated_by,
-       COALESCE(u.username, '') AS updated_by_username
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username
 FROM documents d
 JOIN projects c ON c.id = d.project_id
 LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
 WHERE d.archived_at IS NULL AND d.missing_at IS NULL
   AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
   AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
@@ -188,3 +191,159 @@ WHERE d.archived_at IS NULL AND d.missing_at IS NULL
   ))
 ORDER BY d.updated_at DESC, d.id DESC
 LIMIT ?;
+
+-- name: ListRecentDocumentsByCreated :many
+-- The recent list in a date range (v7.0.0 calendar): like
+-- ListRecentDocuments, rows whose created_at is in [from_ts, to_ts), newest
+-- first, after the keyset cursor (before_ts, before_id); no cursor =
+-- before_ts to_ts, before_id 0 (index documents_created).
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND d.created_at >= sqlc.arg(from_ts) AND d.created_at < sqlc.arg(to_ts)
+  AND (d.created_at < sqlc.arg(before_ts) OR (d.created_at = sqlc.arg(before_ts) AND d.id < sqlc.arg(before_id)))
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT ?;
+
+-- name: ListRecentDocumentsByActivity :many
+-- The calendar's note list (v7.0.0): rows created or last modified in
+-- [from_ts, to_ts), newest activity first. The sort key is updated_at when it
+-- lies before to_ts, else created_at (created in the range, modified after
+-- it); keyset cursor (before_ts, before_id) on that key; no cursor =
+-- before_ts to_ts, before_id 0.
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username,
+       CAST(CASE WHEN d.updated_at < sqlc.arg(to_ts) THEN d.updated_at ELSE d.created_at END AS SIGNED) AS activity_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND ((d.created_at >= sqlc.arg(from_ts) AND d.created_at < sqlc.arg(to_ts))
+       OR (d.updated_at >= sqlc.arg(from_ts) AND d.updated_at < sqlc.arg(to_ts)))
+  AND ((CASE WHEN d.updated_at < sqlc.arg(to_ts) THEN d.updated_at ELSE d.created_at END) < sqlc.arg(before_ts)
+       OR ((CASE WHEN d.updated_at < sqlc.arg(to_ts) THEN d.updated_at ELSE d.created_at END) = sqlc.arg(before_ts) AND d.id < sqlc.arg(before_id)))
+ORDER BY activity_at DESC, d.id DESC
+LIMIT ?;
+
+-- name: ListDocumentActivitySummary :many
+-- The calendar's overview (v7.0.0): like ListDocumentActivityTimes, with the
+-- project and who created and last modified each note; Go counts them.
+SELECT d.project_id, c.name AS project_name, d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username,
+       d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND ((d.created_at >= sqlc.arg(from_ts) AND d.created_at < sqlc.arg(to_ts))
+       OR (d.updated_at >= sqlc.arg(from_ts) AND d.updated_at < sqlc.arg(to_ts)));
+
+-- name: ListDocumentActivityTimes :many
+-- Calendar counts (v7.0.0): created_at and updated_at of the active notes in
+-- the projects the user can view that were created or last modified in
+-- [from_ts, to_ts); Go counts a note once on each day it has activity.
+SELECT d.created_at, d.updated_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND ((d.created_at >= sqlc.arg(from_ts) AND d.created_at < sqlc.arg(to_ts))
+       OR (d.updated_at >= sqlc.arg(from_ts) AND d.updated_at < sqlc.arg(to_ts)));
+
+-- name: ListRecentDocumentsByUpdated :many
+-- The recent list in a date range (v7.0.0 calendar): like
+-- ListRecentDocuments, rows whose updated_at is in [from_ts, to_ts), newest
+-- first, after the keyset cursor (before_ts, before_id); no cursor =
+-- before_ts to_ts, before_id 0 (index documents_updated). edited_only = 1 keeps
+-- only notes changed after they were created (the calendar's Modified filter).
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND d.updated_at >= sqlc.arg(from_ts) AND d.updated_at < sqlc.arg(to_ts)
+  AND (0 = CAST(sqlc.arg(edited_only) AS SIGNED) OR d.updated_at > d.created_at)
+  AND (d.updated_at < sqlc.arg(before_ts) OR (d.updated_at = sqlc.arg(before_ts) AND d.id < sqlc.arg(before_id)))
+ORDER BY d.updated_at DESC, d.id DESC
+LIMIT ?;
+
+-- name: ListDocumentCreatedTimes :many
+-- Calendar counts (v7.0.0): created_at of the active notes in the projects the
+-- user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
+-- days in Go (index documents_created).
+SELECT d.created_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND d.created_at >= sqlc.arg(from_ts) AND d.created_at < sqlc.arg(to_ts);
+
+-- name: ListDocumentUpdatedTimes :many
+-- Calendar counts (v7.0.0): updated_at of the active notes in the projects the
+-- user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
+-- days in Go (index documents_updated).
+SELECT d.updated_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(sqlc.arg(project_id) AS SIGNED) OR d.project_id = sqlc.arg(project_id))
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
+  ))
+  AND d.updated_at >= sqlc.arg(from_ts) AND d.updated_at < sqlc.arg(to_ts);

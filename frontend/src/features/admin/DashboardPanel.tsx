@@ -8,6 +8,7 @@ import {
   FolderIcon,
   GlobeIcon,
   HardDriveIcon,
+  HashIcon,
   LayersIcon,
   type LucideIcon,
   MonitorSmartphoneIcon,
@@ -16,7 +17,9 @@ import {
   ShieldIcon,
   TriangleAlertIcon,
   UsersIcon,
+  XIcon,
 } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -102,6 +105,14 @@ const GROUPS: readonly { label: string; tiles: readonly Tile[] }[] = [
         icon: PaperclipIcon,
         tone: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
         link: { to: "/settings", search: { tab: "attachments" } },
+      },
+      {
+        key: "tags",
+        label: "Tags",
+        icon: HashIcon,
+        tone: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400",
+        link: { to: "/settings", search: { tab: "tags" } },
+        note: () => "used in active notes",
       },
       {
         key: "shares",
@@ -317,10 +328,24 @@ function StorageTile({ storage }: { storage: AdminStatsStorage }) {
 
 /** What needs attention, as a list of alerts linking to where it is fixed (v6.0.0). */
 function Warnings({ warnings }: { warnings: readonly AdminWarning[] }) {
+  const [dismissed, setDismissed] = useState(readDismissed);
+  const visible = warnings.filter((w) => !dismissed.includes(warningKey(w)));
+  if (visible.length === 0) return null;
+  const dismiss = (w: AdminWarning) => {
+    // Keep only keys of warnings that still exist, so the list can't grow forever.
+    const live = new Set(warnings.map(warningKey));
+    const next = [...dismissed.filter((k) => live.has(k)), warningKey(w)];
+    setDismissed(next);
+    try {
+      localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+    } catch {
+      // Storage full or blocked: dismissed for this page only.
+    }
+  };
   return (
     <section aria-label="Needs attention" className="flex flex-col gap-2">
       <ul className="flex flex-col gap-2">
-        {warnings.map((w) => {
+        {visible.map((w) => {
           const tab = WARNING_TABS[w.code];
           const body = (
             <>
@@ -335,9 +360,9 @@ function Warnings({ warnings }: { warnings: readonly AdminWarning[] }) {
             </>
           );
           const cls =
-            "flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm";
+            "flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 py-2 pr-10 pl-3 text-sm";
           return (
-            <li key={w.code}>
+            <li key={w.code} className="relative">
               {tab ? (
                 <Link
                   to="/admin"
@@ -349,10 +374,36 @@ function Warnings({ warnings }: { warnings: readonly AdminWarning[] }) {
               ) : (
                 <div className={cls}>{body}</div>
               )}
+              <button
+                type="button"
+                onClick={() => dismiss(w)}
+                aria-label="Dismiss warning"
+                title="Dismiss"
+                className="absolute top-1.5 right-1.5 rounded-md p-1 opacity-60 transition hover:bg-amber-500/20 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <XIcon className="size-4" aria-hidden />
+              </button>
             </li>
           );
         })}
       </ul>
     </section>
   );
+}
+
+/** localStorage key of the warnings an admin dismissed in this browser. */
+const DISMISSED_KEY = "bedocu:dismissed-warnings";
+
+/** A dismissed warning comes back when its message changes (e.g. a new count). */
+function warningKey(w: AdminWarning): string {
+  return `${w.code}:${w.message}`;
+}
+
+function readDismissed(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
 }

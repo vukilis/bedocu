@@ -42,6 +42,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DatePicker } from "@/features/calendar/DatePicker";
 import { useClientConfig } from "@/lib/api/config";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
@@ -481,12 +482,12 @@ function ExpiryForm({ share, onDone }: { share: AdminShare; onDone: () => void }
       >
         <Label htmlFor={`${id}-date`}>Or on a date (end of the day)</Label>
         <div className="flex gap-2">
-          <Input
+          <DatePicker
             id={`${id}-date`}
-            type="date"
             value={date}
             min={toDateInput(Date.now())}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={setDate}
+            className="min-w-0 flex-1"
             aria-invalid={error !== "" || undefined}
           />
           <Button type="submit" disabled={update.isPending}>

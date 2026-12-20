@@ -39,6 +39,9 @@
             just
             git
             docker-buildx # BuildKit for `just image` (the Dockerfile needs it); uses the host's Docker daemon
+            cloc # line counts
+            tokei
+            scc
           ];
 
           shellHook = ''

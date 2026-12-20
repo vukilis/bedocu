@@ -18,10 +18,12 @@ sql:
         emit_interface: true
         json_tags_case_style: snake
         emit_empty_slices: true
-        # MySQL LIMIT takes only "?" (no sqlc.arg), which sqlc names "limit";
-        # the SQLite set calls it lim.
+        # MySQL LIMIT and OFFSET take only "?" (no sqlc.arg), which sqlc names
+        # "limit" and "offset";
+        # the SQLite set calls them lim and off.
         rename:
           limit: Lim
+          offset: Off
         # Nullable columns as pointers (like SQLite's
         # emit_pointers_for_null_types), BOOLEAN (tinyint(1)) as bool, and
         # LIMIT parameters (typed "integer" by sqlc) as int64.

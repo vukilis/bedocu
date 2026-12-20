@@ -24,6 +24,7 @@ type AdminStatsResponse struct {
 	Shares        int64              `json:"shares"`      // live public links
 	Attachments   int64              `json:"attachments"` // all, linked or not
 	Archived      int64              `json:"archived"`    // archived documents
+	Tags          int64              `json:"tags"`        // distinct tags of active notes (v7.0.0)
 	Database      AdminStatsDatabase `json:"database"`
 	// v6.0.0 (admin_dashboard.go): live sessions and edit locks, the
 	// activity of the last 30 UTC days (oldest first) and the warnings.
@@ -150,7 +151,7 @@ func handleAdminStats(d Deps) http.HandlerFunc {
 		WriteJSON(w, http.StatusOK, AdminStatsResponse{
 			Users: c.Users, UsersDisabled: c.UsersDisabled, Roles: c.Roles,
 			Projects: c.Projects, Collections: c.Collections, Folders: countFolders(fs),
-			Documents: c.Documents, Shares: c.Shares, Attachments: c.Attachments, Archived: c.Archived,
+			Documents: c.Documents, Shares: c.Shares, Attachments: c.Attachments, Archived: c.Archived, Tags: c.Tags,
 			Database:       AdminStatsDatabase{Engine: string(d.DB.Engine()), Version: ver},
 			Storage:        storage,
 			SessionsActive: x.SessionsActive, LocksActive: x.LocksActive, Activity: x.Activity, Warnings: x.Warnings,

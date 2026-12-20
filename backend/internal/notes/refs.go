@@ -210,8 +210,8 @@ func mentionedUsers(ctx context.Context, q gen.Querier, content string) (map[int
 	return ids, nil
 }
 
-// syncRefs replaces document docID's link rows and mentions with those of
-// content (the note lives in dir). With actor set, newly mentioned users
+// syncRefs replaces document docID's link rows, mentions and tags with those
+// of content (the note lives in dir). With actor set, newly mentioned users
 // other than the actor are notified; mentions that went away drop their
 // unread notifications either way. notifyDefaultOn is 1 when the config
 // default of notify_mention is in_app (a user's own preference wins). Call
@@ -257,6 +257,9 @@ func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content stri
 		}); err != nil {
 			return fmt.Errorf("notify mention: %w", err)
 		}
+	}
+	if err := syncTags(ctx, q, docID, content); err != nil {
+		return err
 	}
 	if err := q.DeletePendingRef(ctx, docID); err != nil {
 		return fmt.Errorf("sync refs: %w", err)
@@ -335,9 +338,9 @@ func (s *Service) relinkOne(ctx context.Context, r gen.ListLinkSourcesRow) error
 	return nil
 }
 
-// syncPendingRefs indexes the links and mentions of the notes queued in
-// document_refs_pending (every note on the first start after migration
-// 00011), without notifying anyone. Returns how many it indexed. Caller holds mu.
+// syncPendingRefs indexes the links, mentions and tags of the notes queued
+// in document_refs_pending (every note on the first start after migrations
+// 00011 and 00039), without notifying anyone. Returns how many it indexed. Caller holds mu.
 func (s *Service) syncPendingRefs(ctx context.Context) (int, error) {
 	n := 0
 	for {

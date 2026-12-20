@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { HistoryIcon, LockIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
@@ -32,8 +32,10 @@ import { useNoteRefs } from "./note-refs";
 import { ShareMenu } from "./ShareMenu";
 import { SubscribeButton } from "./SubscribeButton";
 import { TocButton, TocColumn, useToc } from "./TableOfContents";
+import { taskProgress } from "./tasks";
 import { tocPosition } from "./toc";
 import { useLinkPreview } from "./use-link-preview";
+import { useTaskToggle } from "./use-task-toggle";
 import { OnlineViewers, ViewerInsightsButton } from "./ViewerInsights";
 
 const Preview = lazy(loadPreview);
@@ -127,6 +129,11 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const linkPreview = useLinkPreview(body);
   const tocSide = tocPosition(prefs?.toc_position);
   const toc = useToc(bodyEl, doc.id, { enabled: tocSide !== "off", hash: true });
+  const tasks = useTaskToggle(doc);
+  const progress = useMemo(
+    () => (doc.type === "todo" ? taskProgress(doc.content) : null),
+    [doc.type, doc.content],
+  );
 
   return (
     <>
@@ -140,6 +147,14 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
               <h1 className="truncate font-semibold text-lg leading-7">
                 {doc.title || "Untitled"}
               </h1>
+              {progress && progress.total > 0 && (
+                <span
+                  className="shrink-0 text-muted-foreground text-xs tabular-nums"
+                  title={`${progress.done} of ${progress.total} tasks done`}
+                >
+                  {progress.done}/{progress.total} done
+                </span>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -231,6 +246,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 syntaxTheme={syntaxTheme}
                 fontSize={fontSize}
                 delay={0}
+                onTaskToggle={canWrite ? tasks.toggle : undefined}
+                tasksBusy={tasks.busy}
               />
             </Suspense>
             {tocSide !== "off" && <TocColumn toc={toc} side={tocSide} />}

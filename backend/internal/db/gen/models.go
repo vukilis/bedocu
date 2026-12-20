@@ -204,6 +204,11 @@ type DocumentSubscription struct {
 	CreatedAt  int64 `json:"created_at"`
 }
 
+type DocumentTag struct {
+	DocumentID int64  `json:"document_id"`
+	Tag        string `json:"tag"`
+}
+
 type DocumentVersion struct {
 	ID          int64   `json:"id"`
 	DocumentID  int64   `json:"document_id"`

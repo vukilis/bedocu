@@ -66,6 +66,10 @@
   margin: 0 0.4em 0.2em -1.4em;
   vertical-align: middle;
 }
+.markdown-body li.task-list-item > input:enabled {
+  cursor: pointer;
+  accent-color: var(--primary);
+}
 .markdown-body blockquote {
   padding: 0 1em;
   color: var(--muted-foreground);
@@ -127,6 +131,31 @@
 
 .markdown-body .mention-me {
   background: color-mix(in oklab, var(--primary) 24%, transparent);
+}
+
+/* #tags: a click opens the sidebar's Tags panel on the tag. */
+.markdown-body .tag {
+  display: inline;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 0.45em;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.9em;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.markdown-body .tag:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.markdown-body .tag:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 /* Code figures: shell steps of install notes, diagram sources of diagram notes. */

@@ -77,6 +77,13 @@ describe("createMarkdown", () => {
     expect(html).toContain("<li>plain</li>");
   });
 
+  it("marks each task checkbox with its source line", () => {
+    const src = "# T\n\n- [ ] a\n  - [x] nested\n\n```\n- [ ] code\n```\n\n1. [X] b\n";
+    const html = renderMarkdown(md, src, env(""));
+    const lines = [...html.matchAll(/data-task-line="(\d+)"/g)].map((m) => Number(m[1]));
+    expect(lines).toEqual([2, 3, 9]);
+  });
+
   it("rewrites attachment images and opens external links in a new tab", () => {
     const html = renderMarkdown(
       md,

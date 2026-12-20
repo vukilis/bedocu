@@ -372,6 +372,261 @@ func (q *Queries) ListBackupDocuments(ctx context.Context, arg ListBackupDocumen
 	return items, nil
 }
 
+const listDocumentActivitySummary = `-- name: ListDocumentActivitySummary :many
+SELECT d.project_id, c.name AS project_name, d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username,
+       d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND ((d.created_at >= ? AND d.created_at < ?)
+       OR (d.updated_at >= ? AND d.updated_at < ?))
+`
+
+type ListDocumentActivitySummaryParams struct {
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	FromTs    int64 `json:"from_ts"`
+	ToTs      int64 `json:"to_ts"`
+}
+
+type ListDocumentActivitySummaryRow struct {
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
+	CreatedAt         int64  `json:"created_at"`
+	CreatedBy         *int64 `json:"created_by"`
+	CreatedByUsername string `json:"created_by_username"`
+	UpdatedAt         int64  `json:"updated_at"`
+	UpdatedBy         *int64 `json:"updated_by"`
+	UpdatedByUsername string `json:"updated_by_username"`
+}
+
+// The calendar's overview (v7.0.0): like ListDocumentActivityTimes, with the
+// project and who created and last modified each note; Go counts them.
+func (q *Queries) ListDocumentActivitySummary(ctx context.Context, arg ListDocumentActivitySummaryParams) ([]ListDocumentActivitySummaryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDocumentActivitySummary,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.FromTs,
+		arg.ToTs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDocumentActivitySummaryRow{}
+	for rows.Next() {
+		var i ListDocumentActivitySummaryRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.CreatedByUsername,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+			&i.UpdatedByUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDocumentActivityTimes = `-- name: ListDocumentActivityTimes :many
+SELECT d.created_at, d.updated_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND ((d.created_at >= ? AND d.created_at < ?)
+       OR (d.updated_at >= ? AND d.updated_at < ?))
+`
+
+type ListDocumentActivityTimesParams struct {
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	FromTs    int64 `json:"from_ts"`
+	ToTs      int64 `json:"to_ts"`
+}
+
+type ListDocumentActivityTimesRow struct {
+	CreatedAt int64 `json:"created_at"`
+	UpdatedAt int64 `json:"updated_at"`
+}
+
+// Calendar counts (v7.0.0): created_at and updated_at of the active notes in
+// the projects the user can view that were created or last modified in
+// [from_ts, to_ts); Go counts a note once on each day it has activity.
+func (q *Queries) ListDocumentActivityTimes(ctx context.Context, arg ListDocumentActivityTimesParams) ([]ListDocumentActivityTimesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDocumentActivityTimes,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.FromTs,
+		arg.ToTs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDocumentActivityTimesRow{}
+	for rows.Next() {
+		var i ListDocumentActivityTimesRow
+		if err := rows.Scan(&i.CreatedAt, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDocumentCreatedTimes = `-- name: ListDocumentCreatedTimes :many
+SELECT d.created_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND d.created_at >= ? AND d.created_at < ?
+`
+
+type ListDocumentCreatedTimesParams struct {
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	FromTs    int64 `json:"from_ts"`
+	ToTs      int64 `json:"to_ts"`
+}
+
+// Calendar counts (v7.0.0): created_at of the active notes in the projects the
+// user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
+// days in Go (index documents_created).
+func (q *Queries) ListDocumentCreatedTimes(ctx context.Context, arg ListDocumentCreatedTimesParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listDocumentCreatedTimes,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var created_at int64
+		if err := rows.Scan(&created_at); err != nil {
+			return nil, err
+		}
+		items = append(items, created_at)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDocumentUpdatedTimes = `-- name: ListDocumentUpdatedTimes :many
+SELECT d.updated_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND d.updated_at >= ? AND d.updated_at < ?
+`
+
+type ListDocumentUpdatedTimesParams struct {
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	FromTs    int64 `json:"from_ts"`
+	ToTs      int64 `json:"to_ts"`
+}
+
+// Calendar counts (v7.0.0): updated_at of the active notes in the projects the
+// user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
+// days in Go (index documents_updated).
+func (q *Queries) ListDocumentUpdatedTimes(ctx context.Context, arg ListDocumentUpdatedTimesParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listDocumentUpdatedTimes,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var updated_at int64
+		if err := rows.Scan(&updated_at); err != nil {
+			return nil, err
+		}
+		items = append(items, updated_at)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectDocuments = `-- name: ListProjectDocuments :many
 SELECT d.id, d.project_id, d.collection_id, d.folder,
        CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
@@ -461,11 +716,14 @@ SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
        COALESCE(co.name, '') AS collection_name, d.folder,
        CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
        d.slug, d.title, d.updated_at, d.updated_by,
-       COALESCE(u.username, '') AS updated_by_username
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username
 FROM documents d
 JOIN projects c ON c.id = d.project_id
 LEFT JOIN collections co ON co.id = d.collection_id
 LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
 WHERE d.archived_at IS NULL AND d.missing_at IS NULL
   AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
   AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
@@ -497,6 +755,9 @@ type ListRecentDocumentsRow struct {
 	UpdatedAt         int64  `json:"updated_at"`
 	UpdatedBy         *int64 `json:"updated_by"`
 	UpdatedByUsername string `json:"updated_by_username"`
+	CreatedAt         int64  `json:"created_at"`
+	CreatedBy         *int64 `json:"created_by"`
+	CreatedByUsername string `json:"created_by_username"`
 }
 
 // Recent changes (v4.0.0): active notes in the projects the user can view
@@ -532,6 +793,357 @@ func (q *Queries) ListRecentDocuments(ctx context.Context, arg ListRecentDocumen
 			&i.UpdatedAt,
 			&i.UpdatedBy,
 			&i.UpdatedByUsername,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.CreatedByUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentDocumentsByActivity = `-- name: ListRecentDocumentsByActivity :many
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username,
+       CAST(CASE WHEN d.updated_at < ? THEN d.updated_at ELSE d.created_at END AS SIGNED) AS activity_at
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND ((d.created_at >= ? AND d.created_at < ?)
+       OR (d.updated_at >= ? AND d.updated_at < ?))
+  AND ((CASE WHEN d.updated_at < ? THEN d.updated_at ELSE d.created_at END) < ?
+       OR ((CASE WHEN d.updated_at < ? THEN d.updated_at ELSE d.created_at END) = ? AND d.id < ?))
+ORDER BY activity_at DESC, d.id DESC
+LIMIT ?
+`
+
+type ListRecentDocumentsByActivityParams struct {
+	ToTs      int64 `json:"to_ts"`
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	FromTs    int64 `json:"from_ts"`
+	BeforeTs  int64 `json:"before_ts"`
+	BeforeID  int64 `json:"before_id"`
+	Lim       int64 `json:"limit"`
+}
+
+type ListRecentDocumentsByActivityRow struct {
+	ID                int64  `json:"id"`
+	Type              string `json:"type"`
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
+	CollectionID      *int64 `json:"collection_id"`
+	CollectionName    string `json:"collection_name"`
+	Folder            string `json:"folder"`
+	Dir               string `json:"dir"`
+	Slug              string `json:"slug"`
+	Title             string `json:"title"`
+	UpdatedAt         int64  `json:"updated_at"`
+	UpdatedBy         *int64 `json:"updated_by"`
+	UpdatedByUsername string `json:"updated_by_username"`
+	CreatedAt         int64  `json:"created_at"`
+	CreatedBy         *int64 `json:"created_by"`
+	CreatedByUsername string `json:"created_by_username"`
+	ActivityAt        int64  `json:"activity_at"`
+}
+
+// The calendar's note list (v7.0.0): rows created or last modified in
+// [from_ts, to_ts), newest activity first. The sort key is updated_at when it
+// lies before to_ts, else created_at (created in the range, modified after
+// it); keyset cursor (before_ts, before_id) on that key; no cursor =
+// before_ts to_ts, before_id 0.
+func (q *Queries) ListRecentDocumentsByActivity(ctx context.Context, arg ListRecentDocumentsByActivityParams) ([]ListRecentDocumentsByActivityRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentDocumentsByActivity,
+		arg.ToTs,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.FromTs,
+		arg.ToTs,
+		arg.ToTs,
+		arg.BeforeTs,
+		arg.ToTs,
+		arg.BeforeTs,
+		arg.BeforeID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentDocumentsByActivityRow{}
+	for rows.Next() {
+		var i ListRecentDocumentsByActivityRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.CollectionID,
+			&i.CollectionName,
+			&i.Folder,
+			&i.Dir,
+			&i.Slug,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+			&i.UpdatedByUsername,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.CreatedByUsername,
+			&i.ActivityAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentDocumentsByCreated = `-- name: ListRecentDocumentsByCreated :many
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND d.created_at >= ? AND d.created_at < ?
+  AND (d.created_at < ? OR (d.created_at = ? AND d.id < ?))
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT ?
+`
+
+type ListRecentDocumentsByCreatedParams struct {
+	ProjectID int64 `json:"project_id"`
+	UserID    int64 `json:"user_id"`
+	IsAdmin   int64 `json:"is_admin"`
+	FromTs    int64 `json:"from_ts"`
+	ToTs      int64 `json:"to_ts"`
+	BeforeTs  int64 `json:"before_ts"`
+	BeforeID  int64 `json:"before_id"`
+	Lim       int64 `json:"limit"`
+}
+
+type ListRecentDocumentsByCreatedRow struct {
+	ID                int64  `json:"id"`
+	Type              string `json:"type"`
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
+	CollectionID      *int64 `json:"collection_id"`
+	CollectionName    string `json:"collection_name"`
+	Folder            string `json:"folder"`
+	Dir               string `json:"dir"`
+	Slug              string `json:"slug"`
+	Title             string `json:"title"`
+	UpdatedAt         int64  `json:"updated_at"`
+	UpdatedBy         *int64 `json:"updated_by"`
+	UpdatedByUsername string `json:"updated_by_username"`
+	CreatedAt         int64  `json:"created_at"`
+	CreatedBy         *int64 `json:"created_by"`
+	CreatedByUsername string `json:"created_by_username"`
+}
+
+// The recent list in a date range (v7.0.0 calendar): like
+// ListRecentDocuments, rows whose created_at is in [from_ts, to_ts), newest
+// first, after the keyset cursor (before_ts, before_id); no cursor =
+// before_ts to_ts, before_id 0 (index documents_created).
+func (q *Queries) ListRecentDocumentsByCreated(ctx context.Context, arg ListRecentDocumentsByCreatedParams) ([]ListRecentDocumentsByCreatedRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentDocumentsByCreated,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.BeforeTs,
+		arg.BeforeTs,
+		arg.BeforeID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentDocumentsByCreatedRow{}
+	for rows.Next() {
+		var i ListRecentDocumentsByCreatedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.CollectionID,
+			&i.CollectionName,
+			&i.Folder,
+			&i.Dir,
+			&i.Slug,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+			&i.UpdatedByUsername,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.CreatedByUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentDocumentsByUpdated = `-- name: ListRecentDocumentsByUpdated :many
+SELECT d.id, d.type, d.project_id, c.name AS project_name, d.collection_id,
+       COALESCE(co.name, '') AS collection_name, d.folder,
+       CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
+       d.slug, d.title, d.updated_at, d.updated_by,
+       COALESCE(u.username, '') AS updated_by_username,
+       d.created_at, d.created_by,
+       COALESCE(cu.username, '') AS created_by_username
+FROM documents d
+JOIN projects c ON c.id = d.project_id
+LEFT JOIN collections co ON co.id = d.collection_id
+LEFT JOIN users u ON u.id = d.updated_by
+LEFT JOIN users cu ON cu.id = d.created_by
+WHERE d.archived_at IS NULL AND d.missing_at IS NULL
+  AND (0 = CAST(? AS SIGNED) OR d.project_id = ?)
+  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR EXISTS (
+        SELECT 1 FROM acl_project_grants pg
+        WHERE pg.user_id = ? AND pg.project_id = c.id
+  ))
+  AND d.updated_at >= ? AND d.updated_at < ?
+  AND (0 = CAST(? AS SIGNED) OR d.updated_at > d.created_at)
+  AND (d.updated_at < ? OR (d.updated_at = ? AND d.id < ?))
+ORDER BY d.updated_at DESC, d.id DESC
+LIMIT ?
+`
+
+type ListRecentDocumentsByUpdatedParams struct {
+	ProjectID  int64 `json:"project_id"`
+	UserID     int64 `json:"user_id"`
+	IsAdmin    int64 `json:"is_admin"`
+	FromTs     int64 `json:"from_ts"`
+	ToTs       int64 `json:"to_ts"`
+	EditedOnly int64 `json:"edited_only"`
+	BeforeTs   int64 `json:"before_ts"`
+	BeforeID   int64 `json:"before_id"`
+	Lim        int64 `json:"limit"`
+}
+
+type ListRecentDocumentsByUpdatedRow struct {
+	ID                int64  `json:"id"`
+	Type              string `json:"type"`
+	ProjectID         int64  `json:"project_id"`
+	ProjectName       string `json:"project_name"`
+	CollectionID      *int64 `json:"collection_id"`
+	CollectionName    string `json:"collection_name"`
+	Folder            string `json:"folder"`
+	Dir               string `json:"dir"`
+	Slug              string `json:"slug"`
+	Title             string `json:"title"`
+	UpdatedAt         int64  `json:"updated_at"`
+	UpdatedBy         *int64 `json:"updated_by"`
+	UpdatedByUsername string `json:"updated_by_username"`
+	CreatedAt         int64  `json:"created_at"`
+	CreatedBy         *int64 `json:"created_by"`
+	CreatedByUsername string `json:"created_by_username"`
+}
+
+// The recent list in a date range (v7.0.0 calendar): like
+// ListRecentDocuments, rows whose updated_at is in [from_ts, to_ts), newest
+// first, after the keyset cursor (before_ts, before_id); no cursor =
+// before_ts to_ts, before_id 0 (index documents_updated). edited_only = 1 keeps
+// only notes changed after they were created (the calendar's Modified filter).
+func (q *Queries) ListRecentDocumentsByUpdated(ctx context.Context, arg ListRecentDocumentsByUpdatedParams) ([]ListRecentDocumentsByUpdatedRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentDocumentsByUpdated,
+		arg.ProjectID,
+		arg.ProjectID,
+		arg.UserID,
+		arg.IsAdmin,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.EditedOnly,
+		arg.BeforeTs,
+		arg.BeforeTs,
+		arg.BeforeID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentDocumentsByUpdatedRow{}
+	for rows.Next() {
+		var i ListRecentDocumentsByUpdatedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.CollectionID,
+			&i.CollectionName,
+			&i.Folder,
+			&i.Dir,
+			&i.Slug,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+			&i.UpdatedByUsername,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.CreatedByUsername,
 		); err != nil {
 			return nil, err
 		}

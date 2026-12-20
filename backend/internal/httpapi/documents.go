@@ -212,7 +212,7 @@ func documentResponse(doc notes.Document, canWrite bool) DocumentResponse {
 func parseDocType(w http.ResponseWriter, s string) (notes.DocType, bool) {
 	t, err := notes.ParseDocType(s)
 	if err != nil {
-		WriteError(w, http.StatusBadRequest, CodeInvalidType, "type must be documentation, install or diagram")
+		WriteError(w, http.StatusBadRequest, CodeInvalidType, "type must be documentation, install, diagram or todo")
 		return "", false
 	}
 	return t, true
@@ -228,6 +228,8 @@ func writeDocument(w http.ResponseWriter, status int, doc notes.Document, canWri
 func registerDocumentRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/documents/resolve", handleResolveDocumentPath(d))
 	api.HandleFunc("GET /api/v1/documents/recent", handleRecentDocuments(d))
+	api.HandleFunc("GET /api/v1/documents/calendar", handleDocumentCalendar(d))
+	api.HandleFunc("GET /api/v1/documents/calendar/summary", handleCalendarSummary(d))
 	api.HandleFunc("GET /api/v1/documents/{id}", handleGetDocument(d))
 	api.HandleFunc("POST /api/v1/documents", handleCreateDocument(d))
 	api.HandleFunc("PUT /api/v1/documents/{id}", handleUpdateDocument(d))

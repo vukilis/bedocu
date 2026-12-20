@@ -27,15 +27,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v5.1.0**: groups and per-user/per-group access (with Manage) on projects and collections, SSO group mapping, sign-up and content blacklists, two-factor (TOTP), QR sign-in, database on the dashboard, attachments per user, editor selection count, fullscreen hides the top bar.
 - **v5.2.0**: QR sign-in approval page shows the account being signed in, with **Use another account**.
 - **v6.0.0**: admin tools: user search, filters, bulk actions, details, forced password change, invites; Admin → Logs with CSV export; dashboard storage, activity and warnings; effective access check; richer Projects, Groups, Public links, Authentication tests, Blacklist hits/import/export, Emoji rename/import/usage.
-
-## v7.0.0 — Track 5: Live collaboration
-
-- [ ] Decide: SSE or WebSocket — recommend SSE + existing REST calls (no dependency)
-- [ ] `GET /api/v1/events`: per-user stream of events for notes the user can view; heartbeat, reconnect with `Last-Event-ID`, no write timeout on this route
-- [ ] Live presence and edit locks over the stream (REST endpoints stay as fallback)
-- [ ] Push sidebar changes (create/rename/move/archive), lock changes and notifications over the stream; drop the 15 s unread poll
-- [ ] Load test with many open streams; record memory per connection here
-- [ ] Decide what the side-panel calendar shows (notes by date, followed changes, dated items), then build it honouring `first_day_of_week` (also use it in any custom date picker, e.g. the log filter)
+- **v7.0.0**: calendar page and sidebar mini calendar (note and unread notification counts, overview), shared date picker, to-do notes with clickable task checkboxes, inline `#tags` (sidebar Tags panel, `/tags` page, chips, completion, search filter, Settings → Tags rename/merge/remove, dashboard count); live events moved to the backlog.
 
 ## v8.0.0 — Track 6: Developer platform & integrations
 
@@ -99,12 +91,21 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - [ ] Sidebar: keep a dragged folder's expanded state where it lands (the Move dialog already does)
 - [ ] Sidebar **New** menus: create a note of a given type directly (today only the editor's Type select or `/new?type=`)
 - [ ] Breadcrumb popover tree: arrow-key navigation; consider a breadcrumb in the editor header
-- [ ] Edit locks: sidebar sees new locks only on list refetch; add a cheap poll if the 423 toast is common (or solve with v7 events)
+- [ ] Edit locks: sidebar sees new locks only on list refetch; add a cheap poll if the 423 toast is common (or solve with the live events below)
 - [ ] Version history preview: render an old version with its own type (store `type` in `document_versions`), not the note's current one
 - [ ] Reconcile: files changed outside the app keep the old `updated_by`; show an "edited outside bedocu" marker
 - [ ] Note links: a rename rewrites linking files without a version bump (invisible in their history); skip inline code spans too, not only fences
 - [ ] Templates: fill `{{title}}` / `{{project}}` in the editor preview before the first save
 - [ ] Templates: a note from a workspace template should rebase hand-written note links (send `template_id`); an upload into an unsaved new template should follow a scope change
+
+### Live events (for Present)
+
+Moved out of v7.0.0 (2026-12-20); build together with **Present** from the note options menu.
+
+- [ ] `GET /api/v1/events`: per-user stream of events for notes the user can view; heartbeat, reconnect with `Last-Event-ID`, no write timeout on this route
+- [ ] Live presence and edit locks over the stream (REST endpoints stay as fallback)
+- [ ] Push sidebar changes (create/rename/move/archive), lock changes and notifications over the stream; drop the 15 s unread poll
+- [ ] Load test with many open streams; record memory per connection here
 
 ### Notifications & insights
 

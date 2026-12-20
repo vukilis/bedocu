@@ -35,7 +35,8 @@ WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id)
   AND kind = 'mention' AND read_at IS NULL;
 
 -- name: ListNotifications :many
--- One page of a user's notifications, newest first (before_id = 0: first page).
+-- One page of a user's notifications, newest first (before_id = 0: first page),
+-- that arrived in [from_ms, to_ms) (0 and the max int64 when unbounded).
 SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, d.title AS document_title,
        n.actor_id, CAST(COALESCE(a.username, '') AS TEXT) AS actor_username
 FROM notifications n
@@ -44,6 +45,7 @@ JOIN projects c ON c.id = d.project_id
 LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = sqlc.arg(user_id)
   AND (0 = CAST(sqlc.arg(before_id) AS INTEGER) OR n.id < sqlc.arg(before_id))
+  AND n.created_at >= sqlc.arg(from_ms) AND n.created_at < sqlc.arg(to_ms)
   AND d.archived_at IS NULL
   AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
@@ -64,6 +66,23 @@ FROM notifications n
 JOIN documents d ON d.id = n.document_id
 JOIN projects c ON c.id = d.project_id
 WHERE n.user_id = sqlc.arg(user_id) AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
+  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
+            (SELECT cg.lvl FROM acl_collection_grants cg
+             WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+               AND cg.collection_id = d.collection_id),
+            pg.lvl))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2);
+
+-- name: ListUnreadNotificationTimes :many
+-- created_at of user_id's unread notifications in [from_ms, to_ms) whose
+-- note is active and readable: the calendar marks those days (v7.0.0).
+SELECT n.created_at
+FROM notifications n
+JOIN documents d ON d.id = n.document_id
+JOIN projects c ON c.id = d.project_id
+WHERE n.user_id = sqlc.arg(user_id) AND n.read_at IS NULL AND d.archived_at IS NULL
+  AND n.created_at >= sqlc.arg(from_ms) AND n.created_at < sqlc.arg(to_ms)
   AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS INTEGER) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id

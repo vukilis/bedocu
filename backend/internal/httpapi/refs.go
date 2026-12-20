@@ -99,6 +99,7 @@ func registerRefRoutes(api *http.ServeMux, d Deps) {
 func registerNotificationRoutes(api *http.ServeMux, d Deps) {
 	api.HandleFunc("GET /api/v1/me/notifications", handleListNotifications(d))
 	api.HandleFunc("GET /api/v1/me/notifications/unread", handleUnreadNotifications(d))
+	api.HandleFunc("GET /api/v1/me/notifications/calendar", handleNotificationCalendar(d))
 	api.HandleFunc("POST /api/v1/me/notifications/read", handleMarkNotificationsRead(d))
 	api.HandleFunc("POST /api/v1/me/notifications/seen", handleMarkNotificationsSeen(d))
 	api.HandleFunc("DELETE /api/v1/me/notifications/{id}", handleDeleteNotification(d))
@@ -188,12 +189,22 @@ func handleProjectMembers(d Deps) http.HandlerFunc {
 	}
 }
 
-// GET /api/v1/me/notifications?cursor=&limit=: newest first, plus the unread count.
+// GET /api/v1/me/notifications?cursor=&limit=[&from=&to=]: newest first, plus the
+// unread count; from/to (unix ms, at most 366 days) keep those that arrived then.
 func handleListNotifications(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := auth.UserFromContext(r.Context())
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		rows, next, err := d.Notify.List(r.Context(), u.ID, u.IsAdmin(), r.URL.Query().Get("cursor"), limit)
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		// from/to (v7.0.0, the calendar's day or range): both or neither.
+		var from, to int64
+		if q.Has("from") || q.Has("to") {
+			var ok bool
+			if from, to, ok = parseRange(w, q.Get("from"), q.Get("to"), maxRecentRange); !ok {
+				return
+			}
+		}
+		rows, next, err := d.Notify.List(r.Context(), u.ID, u.IsAdmin(), q.Get("cursor"), limit, from, to)
 		if errors.Is(err, notify.ErrInvalid) {
 			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid cursor")
 			return

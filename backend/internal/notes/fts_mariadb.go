@@ -163,24 +163,26 @@ WHERE MATCH(f.title, f.content) AGAINST (? IN BOOLEAN MODE)
             pg.lvl))
           FROM acl_project_grants pg
           WHERE pg.user_id = ? AND pg.project_id = d.project_id), 0) >= 2)
+  AND (? = '' OR EXISTS (SELECT 1 FROM document_tags t
+        WHERE t.document_id = d.id AND t.tag = ?))
 ORDER BY 10 * MATCH(f.title) AGAINST (? IN BOOLEAN MODE) + MATCH(f.content) AGAINST (? IN BOOLEAN MODE) DESC, d.id
 LIMIT ? OFFSET ?`
 
 // searchRowsMariaDB returns hits, their file paths and raw snippets (with the
 // markEllipsis/markOpen/markClose markers), like searchRows. query is the
 // user's raw query; projectIDs the readable projects.
-func (s *Service) searchRowsMariaDB(ctx context.Context, query string, projectIDs []int64, readAs int64, collectionID *int64, typ DocType, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
+func (s *Service) searchRowsMariaDB(ctx context.Context, query string, projectIDs []int64, readAs int64, collectionID *int64, typ DocType, tag string, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
 	terms := ftsTerms(query)
 	if len(terms) == 0 || len(projectIDs) == 0 {
 		return nil, nil, nil, nil
 	}
 	rank := mariadbBoolean(terms, false)
-	args := make([]any, 0, len(projectIDs)+12)
+	args := make([]any, 0, len(projectIDs)+16)
 	args = append(args, mariadbBoolean(terms, true))
 	for _, id := range projectIDs {
 		args = append(args, id)
 	}
-	args = append(args, collectionID, collectionID, string(typ), string(typ), readAs, readAs, readAs, rank, rank, limit, offset)
+	args = append(args, collectionID, collectionID, string(typ), string(typ), readAs, readAs, readAs, tag, tag, rank, rank, limit, offset)
 	in := strings.Repeat("?,", len(projectIDs))
 	rows, err := s.db.Reader().QueryContext(ctx, fmt.Sprintf(searchMariaDBSQL, in[:len(in)-1]), args...)
 	if err != nil {

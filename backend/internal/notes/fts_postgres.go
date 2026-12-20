@@ -142,7 +142,7 @@ const pgHeadlineOptions = "StartSel=\x02, StopSel=\x03, MaxFragments=1, MaxWords
 
 // searchSQLPostgres is searchSQL for Postgres: the same filters (readable
 // projects $2, collection $5, type $6, reader's level at the note's location
-// $7 with 0 = off) and output columns. The inner query ranks and pages with
+// $7 with 0 = off, tag $9, exact) and output columns. The inner query ranks and pages with
 // ts_rank (title weight A = 1.0, content weight B = 0.1, so a title match
 // weighs 10x like bm25(documents_fts, 10.0, 1.0)), the outer one cuts the
 // headline only for the rows of the page. ts_headline does not mark text
@@ -173,6 +173,8 @@ FROM (
             pg.lvl))
           FROM acl_project_grants pg
           WHERE pg.user_id = ?7::bigint AND pg.project_id = d.project_id), 0) >= 2)
+      AND (?9::text = '' OR EXISTS (SELECT 1 FROM document_tags t
+            WHERE t.document_id = d.id AND t.tag = ?9::text))
     ORDER BY rank DESC, d.id
     LIMIT ?3 OFFSET ?4
 ) p
@@ -185,12 +187,12 @@ ORDER BY p.rank DESC, p.id`
 // searchRowsPostgres returns hits, their file paths and raw snippets (with the
 // markEllipsis/markOpen/markClose markers), like searchRows. query is the
 // user's raw query; projectIDs the readable projects.
-func (s *Service) searchRowsPostgres(ctx context.Context, query string, projectIDs []int64, readAs int64, collectionID *int64, typ DocType, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
+func (s *Service) searchRowsPostgres(ctx context.Context, query string, projectIDs []int64, readAs int64, collectionID *int64, typ DocType, tag string, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
 	tsq := pgTSQuery(query)
 	if tsq == "" {
 		return []SearchHit{}, nil, nil, nil
 	}
-	rows, err := s.db.Reader().QueryContext(ctx, searchSQLPostgres, tsq, projectIDs, limit, offset, collectionID, string(typ), readAs, pgHeadlineOptions)
+	rows, err := s.db.Reader().QueryContext(ctx, searchSQLPostgres, tsq, projectIDs, limit, offset, collectionID, string(typ), readAs, pgHeadlineOptions, tag)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search: %w", err)
 	}

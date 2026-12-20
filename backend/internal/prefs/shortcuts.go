@@ -10,7 +10,7 @@ import (
 // ShortcutActions are the action ids a user may rebind.
 // Keep in sync with the shortcut table in the frontend.
 var ShortcutActions = []string{
-	"save", "search", "toggle_sidebar", "edit", "rename",
+	"save", "search", "toggle_sidebar", "tags", "edit", "rename",
 	"bold", "italic", "strike", "code", "link", "codeblock",
 	"h1", "h2", "h3", "numbered", "bullet", "task", "quote",
 }

@@ -75,6 +75,7 @@ import { queryKeys } from "@/lib/api/keys";
 import { lockHolder } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
 import { useProjects, writableProjects } from "@/lib/api/projects";
+import { tagsQueryOptions } from "@/lib/api/tags";
 import type { DocType, Document, Project } from "@/lib/api/types";
 import { documentPath, locationDir } from "@/lib/doc-path";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
@@ -327,6 +328,8 @@ function EditorShell({
   const at = useLinkBase(draft, linkBase);
   const refs = useNoteRefs(at.projectId, at.dir, docId);
   const emojiList = useEmojis().data;
+  const tagsClient = useQueryClient();
+  const loadTags = useCallback(() => tagsClient.fetchQuery(tagsQueryOptions()), [tagsClient]);
   const emojis = useMemo(() => emojiMap(emojiList), [emojiList]);
 
   return (
@@ -456,6 +459,7 @@ function EditorShell({
                 onScrollSync={(p) => previewScroll.current?.(p)}
                 onSave={onSave}
                 mentionSuggestions={readOnly ? undefined : refs.suggestions}
+                tagSuggestions={readOnly ? undefined : loadTags}
                 emojis={emojiList}
                 onSelectionStats={selection.set}
               />

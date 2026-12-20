@@ -1,6 +1,7 @@
 // Document types: label, icon and starter content per type. Icons are
 // imported by subpath so the sidebar (entry graph) stays off the icons chunk.
 import FileTextIcon from "lucide-react/icons/file-text";
+import ListChecksIcon from "lucide-react/icons/list-checks";
 import TerminalIcon from "lucide-react/icons/terminal";
 import WorkflowIcon from "lucide-react/icons/workflow";
 import type { DocType } from "@/lib/api/types";
@@ -18,6 +19,7 @@ export const DOC_TYPES: readonly DocTypeInfo[] = [
   { type: "documentation", label: "Documentation", Icon: FileTextIcon },
   { type: "install", label: "Install procedure", Icon: TerminalIcon },
   { type: "diagram", label: "Diagram", Icon: WorkflowIcon },
+  { type: "todo", label: "To-do list", Icon: ListChecksIcon },
 ];
 
 export function isDocType(v: unknown): v is DocType {
@@ -53,6 +55,18 @@ export function starterContent(type: DocType): string {
       ].join("\n");
     case "diagram":
       return ["```mermaid", "flowchart LR", "  A --> B", "```", ""].join("\n");
+    case "todo":
+      return [
+        "## To do",
+        "",
+        "- [ ] First task",
+        "- [ ] Second task",
+        "",
+        "## Done",
+        "",
+        "- [x] Finished task",
+        "",
+      ].join("\n");
     default:
       return "";
   }

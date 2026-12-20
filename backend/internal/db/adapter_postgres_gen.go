@@ -362,6 +362,10 @@ func (a postgresQuerier) DeleteDocumentMention(ctx context.Context, arg gen.Dele
 	return a.q.DeleteDocumentMention(ctx, postgres.DeleteDocumentMentionParams(arg))
 }
 
+func (a postgresQuerier) DeleteDocumentTag(ctx context.Context, arg gen.DeleteDocumentTagParams) error {
+	return a.q.DeleteDocumentTag(ctx, postgres.DeleteDocumentTagParams(arg))
+}
+
 func (a postgresQuerier) DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error) {
 	return a.q.DeleteExpiredAuthTokens(ctx, before)
 }
@@ -757,6 +761,10 @@ func (a postgresQuerier) InsertDocumentMention(ctx context.Context, arg gen.Inse
 	return a.q.InsertDocumentMention(ctx, postgres.InsertDocumentMentionParams(arg))
 }
 
+func (a postgresQuerier) InsertDocumentTag(ctx context.Context, arg gen.InsertDocumentTagParams) error {
+	return a.q.InsertDocumentTag(ctx, postgres.InsertDocumentTagParams(arg))
+}
+
 func (a postgresQuerier) IsActiveAdmin(ctx context.Context, id int64) (bool, error) {
 	return a.q.IsActiveAdmin(ctx, id)
 }
@@ -986,8 +994,44 @@ func (a postgresQuerier) ListCustomEmojis(ctx context.Context) ([]gen.CustomEmoj
 	return out, err
 }
 
+func (a postgresQuerier) ListDocumentActivitySummary(ctx context.Context, arg gen.ListDocumentActivitySummaryParams) ([]gen.ListDocumentActivitySummaryRow, error) {
+	r, err := a.q.ListDocumentActivitySummary(ctx, postgres.ListDocumentActivitySummaryParams(arg))
+	var out []gen.ListDocumentActivitySummaryRow
+	if r != nil {
+		out = make([]gen.ListDocumentActivitySummaryRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDocumentActivitySummaryRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListDocumentActivityTimes(ctx context.Context, arg gen.ListDocumentActivityTimesParams) ([]gen.ListDocumentActivityTimesRow, error) {
+	r, err := a.q.ListDocumentActivityTimes(ctx, postgres.ListDocumentActivityTimesParams(arg))
+	var out []gen.ListDocumentActivityTimesRow
+	if r != nil {
+		out = make([]gen.ListDocumentActivityTimesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDocumentActivityTimesRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListDocumentCreatedTimes(ctx context.Context, arg gen.ListDocumentCreatedTimesParams) ([]int64, error) {
+	return a.q.ListDocumentCreatedTimes(ctx, postgres.ListDocumentCreatedTimesParams(arg))
+}
+
 func (a postgresQuerier) ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error) {
 	return a.q.ListDocumentMentions(ctx, documentID)
+}
+
+func (a postgresQuerier) ListDocumentTags(ctx context.Context, documentID int64) ([]string, error) {
+	return a.q.ListDocumentTags(ctx, documentID)
+}
+
+func (a postgresQuerier) ListDocumentUpdatedTimes(ctx context.Context, arg gen.ListDocumentUpdatedTimesParams) ([]int64, error) {
+	return a.q.ListDocumentUpdatedTimes(ctx, postgres.ListDocumentUpdatedTimesParams(arg))
 }
 
 func (a postgresQuerier) ListDocumentVersions(ctx context.Context, arg gen.ListDocumentVersionsParams) ([]gen.ListDocumentVersionsRow, error) {
@@ -1242,6 +1286,42 @@ func (a postgresQuerier) ListRecentDocuments(ctx context.Context, arg gen.ListRe
 	return out, err
 }
 
+func (a postgresQuerier) ListRecentDocumentsByActivity(ctx context.Context, arg gen.ListRecentDocumentsByActivityParams) ([]gen.ListRecentDocumentsByActivityRow, error) {
+	r, err := a.q.ListRecentDocumentsByActivity(ctx, postgres.ListRecentDocumentsByActivityParams(arg))
+	var out []gen.ListRecentDocumentsByActivityRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsByActivityRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsByActivityRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListRecentDocumentsByCreated(ctx context.Context, arg gen.ListRecentDocumentsByCreatedParams) ([]gen.ListRecentDocumentsByCreatedRow, error) {
+	r, err := a.q.ListRecentDocumentsByCreated(ctx, postgres.ListRecentDocumentsByCreatedParams(arg))
+	var out []gen.ListRecentDocumentsByCreatedRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsByCreatedRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsByCreatedRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListRecentDocumentsByUpdated(ctx context.Context, arg gen.ListRecentDocumentsByUpdatedParams) ([]gen.ListRecentDocumentsByUpdatedRow, error) {
+	r, err := a.q.ListRecentDocumentsByUpdated(ctx, postgres.ListRecentDocumentsByUpdatedParams(arg))
+	var out []gen.ListRecentDocumentsByUpdatedRow
+	if r != nil {
+		out = make([]gen.ListRecentDocumentsByUpdatedRow, len(r))
+		for i := range r {
+			out[i] = gen.ListRecentDocumentsByUpdatedRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListReconcileDocuments(ctx context.Context) ([]gen.ListReconcileDocumentsRow, error) {
 	r, err := a.q.ListReconcileDocuments(ctx)
 	var out []gen.ListReconcileDocumentsRow
@@ -1294,6 +1374,30 @@ func (a postgresQuerier) ListTOTPEnabledUserIDs(ctx context.Context) ([]int64, e
 	return a.q.ListTOTPEnabledUserIDs(ctx)
 }
 
+func (a postgresQuerier) ListTagDocuments(ctx context.Context, arg gen.ListTagDocumentsParams) ([]gen.ListTagDocumentsRow, error) {
+	r, err := a.q.ListTagDocuments(ctx, postgres.ListTagDocumentsParams(arg))
+	var out []gen.ListTagDocumentsRow
+	if r != nil {
+		out = make([]gen.ListTagDocumentsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListTagDocumentsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a postgresQuerier) ListTags(ctx context.Context, arg gen.ListTagsParams) ([]gen.ListTagsRow, error) {
+	r, err := a.q.ListTags(ctx, postgres.ListTagsParams(arg))
+	var out []gen.ListTagsRow
+	if r != nil {
+		out = make([]gen.ListTagsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListTagsRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a postgresQuerier) ListTemplates(ctx context.Context, arg gen.ListTemplatesParams) ([]gen.ListTemplatesRow, error) {
 	r, err := a.q.ListTemplates(ctx, postgres.ListTemplatesParams(arg))
 	var out []gen.ListTemplatesRow
@@ -1304,6 +1408,10 @@ func (a postgresQuerier) ListTemplates(ctx context.Context, arg gen.ListTemplate
 		}
 	}
 	return out, err
+}
+
+func (a postgresQuerier) ListUnreadNotificationTimes(ctx context.Context, arg gen.ListUnreadNotificationTimesParams) ([]int64, error) {
+	return a.q.ListUnreadNotificationTimes(ctx, postgres.ListUnreadNotificationTimesParams(arg))
 }
 
 func (a postgresQuerier) ListUserAuditLogs(ctx context.Context, arg gen.ListUserAuditLogsParams) ([]gen.ListUserAuditLogsRow, error) {

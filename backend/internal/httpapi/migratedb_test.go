@@ -202,7 +202,7 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 
 	f.rootDoc = e.createDocument(t, "alice", p.ID, "Plan", "# Plan\n\nThe zebra migration, @bob.\n")
 	rec = e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{"project_id":%d,"collection_id":%d,"folder":"api/v2","title":"Endpoints","type":"install","content":%s}`,
-		p.ID, f.coll, jsonString("# Endpoints\n\n![d](../../../_attachments/"+f.attachment+")\n\nThe okapi [plan](../../../plan.md).\n")))
+		p.ID, f.coll, jsonString("# Endpoints\n\n![d](../../../_attachments/"+f.attachment+")\n\nThe okapi [plan](../../../plan.md) #api.\n")))
 	wantStatus(t, rec, http.StatusCreated, "")
 	f.collDoc = decodeBody[DocumentResponse](t, rec)
 

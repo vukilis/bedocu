@@ -15,6 +15,7 @@ const (
 	DocTypeDocumentation DocType = "documentation" // the default
 	DocTypeInstall       DocType = "install"
 	DocTypeDiagram       DocType = "diagram"
+	DocTypeTodo          DocType = "todo" // a task list (v7.0.0)
 )
 
 // ErrInvalidType: a document type that is not one of the DocType constants.
@@ -26,10 +27,10 @@ func ParseDocType(s string) (DocType, error) {
 	switch t := DocType(s); t {
 	case "":
 		return DocTypeDocumentation, nil
-	case DocTypeDocumentation, DocTypeInstall, DocTypeDiagram:
+	case DocTypeDocumentation, DocTypeInstall, DocTypeDiagram, DocTypeTodo:
 		return t, nil
 	}
-	return "", fmt.Errorf("%w %q: must be documentation, install or diagram", ErrInvalidType, s)
+	return "", fmt.Errorf("%w %q: must be documentation, install, diagram or todo", ErrInvalidType, s)
 }
 
 // docTypeOr is the type to store: t if set, else def. An invalid t is an

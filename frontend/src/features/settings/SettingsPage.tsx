@@ -11,6 +11,7 @@ import { ProjectsManagerPanel } from "./ProjectsManagerPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { SessionsPanel } from "./SessionsPanel";
 import { ShortcutsPanel } from "./ShortcutsPanel";
+import { TagsManagerPanel } from "./TagsManagerPanel";
 import { TemplatesManagerPanel } from "./TemplatesManagerPanel";
 
 // Chunks of their own: rarely opened, and they used to be separate routes.
@@ -103,6 +104,8 @@ function SettingsPanel({
       );
     case "templates":
       return <TemplatesManagerPanel />;
+    case "tags":
+      return <TagsManagerPanel />;
     case "sessions":
       return <SessionsPanel />;
     case "logs":

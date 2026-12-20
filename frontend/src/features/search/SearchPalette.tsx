@@ -1,18 +1,28 @@
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderIcon, SearchIcon } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { HashIcon, LoaderIcon, SearchIcon } from "lucide-react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
 import { DOC_TYPES } from "@/features/documents/doc-types";
+import { splitSearchTags } from "@/features/tags/parse";
+import { suggestTags, tagSuggestTerm } from "@/features/tags/tree";
 import { apiErrorMessage } from "@/lib/api/errors";
-import { useSearch } from "@/lib/api/search";
-import type { DocType, SearchHit, SnippetPart } from "@/lib/api/types";
+import { SEARCH_LIMIT, useSearch } from "@/lib/api/search";
+import { useTagDocuments, useTags } from "@/lib/api/tags";
+import type { DocType, SearchHit, SnippetPart, TagCount } from "@/lib/api/types";
 import { locationLabel } from "@/lib/location-label";
 import { cn } from "@/lib/utils";
 import { highlightTitle } from "./highlight";
 
 /** Delay between the last keystroke and the search request. */
 export const SEARCH_DEBOUNCE_MS = 200;
+
+/** Tag suggestions while a "#word" is typed, and for a plain word. */
+const TAG_SUGGESTIONS_HASH = 6;
+const TAG_SUGGESTIONS_WORD = 3;
+
+/** A row of the result list: a matching tag or a note. */
+type Option = { kind: "tag"; tag: TagCount } | { kind: "hit"; hit: SearchHit };
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -107,31 +117,67 @@ export function SearchPalette({
   const [q, setQ] = useState("");
   const debounced = useDebounced(q, SEARCH_DEBOUNCE_MS);
   const [type, setType] = useState<DocType | undefined>();
-  const search = useSearch(open ? debounced : "", 0, type);
+  // "#tag" words filter by tag; only tags and no words list the tag's notes
+  // (search needs words).
+  const parsed = splitSearchTags(debounced);
+  const tagOnly = parsed.q === "" && parsed.tag !== "";
+  const textSearch = useSearch(open ? parsed.q : "", 0, type, parsed.tag);
+  const tagSearch = useTagDocuments(parsed.tag, type ?? null, { enabled: open && tagOnly });
+  const search = tagOnly ? tagSearch : textSearch;
   const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const optionId = (i: number) => `${listId}-${i}`;
 
   const query = q.trim();
-  const hits = query !== "" && debounced.trim() !== "" ? (search.data?.items ?? []) : [];
+  const results: SearchHit[] = tagOnly
+    ? (tagSearch.data?.pages.flatMap((p) => p.items ?? []) ?? [])
+        .slice(0, SEARCH_LIMIT)
+        .map((d) => ({ ...d, snippet: [] }))
+    : (textSearch.data?.items ?? []);
+  const hits = query !== "" && debounced.trim() !== "" ? results : [];
   const settled = debounced === q && !search.isFetching;
 
+  // Tags matching the word being typed (filtered on the client from the
+  // cached tag list): first while it is a "#word", after the notes for a
+  // plain word. Picking one turns the word into a "#tag" filter.
+  const tagList = useTags(type ?? null, { enabled: open });
+  const term = tagSuggestTerm(q);
+  const tagHits =
+    term && tagList.data
+      ? suggestTags(
+          tagList.data,
+          term.term,
+          term.hash ? TAG_SUGGESTIONS_HASH : TAG_SUGGESTIONS_WORD,
+          term.hash ? parsed.tag : "",
+        )
+      : [];
+  const tagOptions: Option[] = tagHits.map((tag) => ({ kind: "tag", tag }));
+  const hitOptions: Option[] = hits.map((hit) => ({ kind: "hit", hit }));
+  const options = term?.hash ? [...tagOptions, ...hitOptions] : [...hitOptions, ...tagOptions];
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: new results → back to the first one
-  useEffect(() => setActive(0), [search.data]);
+  useEffect(() => setActive(0), [textSearch.data, tagSearch.data, tagOnly, tagHits.length]);
 
   useEffect(() => {
     document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
   });
 
-  function openHit(hit: SearchHit | undefined) {
-    if (!hit) return;
+  function pick(opt: Option | undefined) {
+    if (!opt) return;
+    if (opt.kind === "tag") {
+      const at = term?.start ?? q.length;
+      setQ(`${q.slice(0, at)}#${opt.tag.tag} `);
+      inputRef.current?.focus();
+      return;
+    }
     onOpenChange(false);
-    void navigate({ to: "/d/$docId", params: { docId: String(hit.id) } });
+    void navigate({ to: "/d/$docId", params: { docId: String(opt.hit.id) } });
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
-    const last = hits.length - 1;
+    const last = options.length - 1;
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
@@ -149,7 +195,7 @@ export function SearchPalette({
         break;
       case "Enter":
         e.preventDefault();
-        openHit(hits[active]);
+        pick(options[active]);
         break;
     }
   }
@@ -171,8 +217,8 @@ export function SearchPalette({
       >
         <DialogTitle className="sr-only">Search notes</DialogTitle>
         <DialogDescription className="sr-only">
-          Type to search titles and text of the notes you can read. Use the arrow keys to pick a
-          result and Enter to open it.
+          Type to search titles and text of the notes you can read; a #tag word filters by tag. Use
+          the arrow keys to pick a result and Enter to open it.
         </DialogDescription>
         <div className="flex items-center gap-2 border-b px-3">
           {search.isFetching ? (
@@ -181,6 +227,7 @@ export function SearchPalette({
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
           )}
           <input
+            ref={inputRef}
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -188,9 +235,9 @@ export function SearchPalette({
             placeholder="Search notes…"
             aria-label="Search notes"
             role="combobox"
-            aria-expanded={hits.length > 0}
+            aria-expanded={options.length > 0}
             aria-controls={listId}
-            aria-activedescendant={hits.length > 0 ? optionId(active) : undefined}
+            aria-activedescendant={options.length > 0 ? optionId(active) : undefined}
             aria-autocomplete="list"
             maxLength={200}
             spellCheck={false}
@@ -209,52 +256,68 @@ export function SearchPalette({
         >
           {query === "" ? (
             <p className="px-3 py-6 text-center text-muted-foreground text-sm">
-              Search titles and text
+              Search titles, text and #tags
             </p>
-          ) : search.isError ? (
+          ) : search.isError && tagOptions.length === 0 ? (
             <p role="alert" className="px-3 py-6 text-center text-destructive text-sm">
               {apiErrorMessage(search.error, "Search failed.")}
             </p>
-          ) : hits.length === 0 ? (
+          ) : options.length === 0 ? (
             <p className="px-3 py-6 text-center text-muted-foreground text-sm">
               {settled ? "No notes found." : "Searching…"}
             </p>
           ) : (
-            hits.map((hit, i) => (
-              <div
-                key={hit.id}
-                id={optionId(i)}
-                role="option"
-                aria-selected={i === active}
-                tabIndex={-1}
-                onMouseMove={() => setActive(i)}
-                onClick={() => openHit(hit)}
-                onKeyDown={() => {}}
-                className={cn(
+            options.map((opt, i) => {
+              const rowProps = {
+                id: optionId(i),
+                role: "option",
+                "aria-selected": i === active,
+                tabIndex: -1,
+                onMouseMove: () => setActive(i),
+                onClick: () => pick(opt),
+                onKeyDown: () => {},
+                className: cn(
                   "flex cursor-pointer gap-2 rounded-md px-3 py-2",
                   i === active && "bg-accent text-accent-foreground",
-                )}
-              >
-                <DocTypeIcon type={hit.type} className="mt-0.5 size-4 text-muted-foreground" />
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate font-medium text-sm">
-                    {hit.title ? (
-                      <Marked parts={highlightTitle(hit.title, debounced)} />
-                    ) : (
-                      "Untitled"
-                    )}
-                  </span>
-                  <span className="truncate text-muted-foreground text-xs">
-                    {locationLabel({
-                      projectName: hit.project_name,
-                      collectionName: hit.collection_name,
-                      folder: hit.folder,
-                    })}
-                  </span>
-                  <Snippet hit={hit} />
+                ),
+              } as const;
+              if (opt.kind === "tag") {
+                return (
+                  <div key={`tag:${opt.tag.tag}`} {...rowProps}>
+                    <HashIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate font-medium text-sm">
+                      {opt.tag.tag}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground text-xs">
+                      {opt.tag.count} {opt.tag.count === 1 ? "note" : "notes"}
+                    </span>
+                  </div>
+                );
+              }
+              const hit = opt.hit;
+              return (
+                <div key={hit.id} {...rowProps}>
+                  <DocTypeIcon type={hit.type} className="mt-0.5 size-4 text-muted-foreground" />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate font-medium text-sm">
+                      {hit.title ? (
+                        <Marked parts={highlightTitle(hit.title, parsed.q)} />
+                      ) : (
+                        "Untitled"
+                      )}
+                    </span>
+                    <span className="truncate text-muted-foreground text-xs">
+                      {locationLabel({
+                        projectName: hit.project_name,
+                        collectionName: hit.collection_name,
+                        folder: hit.folder,
+                      })}
+                    </span>
+                    <Snippet hit={hit} />
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </DialogContent>

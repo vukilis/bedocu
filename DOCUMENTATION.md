@@ -13,8 +13,26 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
     - [3. Prepare the data directories](#3-prepare-the-data-directories)
     - [4. Start](#4-start)
     - [What lives where](#what-lives-where)
+  - [First steps](#first-steps)
+  - [Using BeDocu](#using-bedocu)
+    - [Projects, collections and folders](#projects-collections-and-folders)
+    - [Reading and editing](#reading-and-editing)
+    - [Writing Markdown](#writing-markdown)
+    - [Document types](#document-types)
+    - [Templates](#templates)
+    - [Links, mentions and notifications](#links-mentions-and-notifications)
+    - [Search](#search)
+    - [Versions, archive and restore](#versions-archive-and-restore)
+    - [Sharing and permissions](#sharing-and-permissions)
+    - [Public links](#public-links)
+    - [Personal settings](#personal-settings)
+    - [Keyboard shortcuts](#keyboard-shortcuts)
+  - [Administration](#administration)
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
   - [Sign-in methods](#sign-in-methods)
+    - [Passkeys](#passkeys)
+    - [QR code sign-in](#qr-code-sign-in)
+    - [Two-factor authentication (TOTP)](#two-factor-authentication-totp)
     - [Self sign-up](#self-sign-up)
     - [Mail](#mail)
     - [SSO providers (GUI)](#sso-providers-gui)
@@ -27,6 +45,7 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
   - [Update](#update)
   - [Back up and restore](#back-up-and-restore)
   - [Recover the admin account](#recover-the-admin-account)
+  - [Troubleshooting](#troubleshooting)
   - [Without Docker](#without-docker)
   - [Development](#development)
   - [Publishing the image](#publishing-the-image)
@@ -67,7 +86,7 @@ Edit `.env`. At minimum, set:
 | `BEDOCU_BASE_URL` | The URL users open, e.g. `https://docs.example.com`. Used for share links and the CSRF origin check. |
 | `BEDOCU_COOKIE_SECURE` | `true` when the instance is served over HTTPS. |
 | `UID`, `GID` | Optional. The user the container runs as (`id -u`, `id -g`); see step 3. |
-| `TZ` | Time zone for server logs, e.g. `Europe/Belgrade`. |
+| `TZ` | Time zone for server logs, e.g. `Europe/Berlin`. |
 | `BEDOCU_IMAGE` | Optional. The image to run; default `ghcr.io/vukilis/bedocu:latest`. Pin a release (`ghcr.io/vukilis/bedocu:0.9.0`) or use Docker Hub (`docker.io/vukilis97/bedocu:latest`). |
 
 The admin is created only on the first start, when the database has no users.
@@ -146,6 +165,267 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 | `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `<project>/_templates/`, `_templates/` (workspace templates), `.archive/` |
 | `./data` | `/app/data` | `bedocu.db` (SQLite; absent with PostgreSQL/MariaDB), `avatars/`, `emojis/`, `branding/` |
 | `./data/postgres` or `./data/mariadb` (optional) | the `db` service | PostgreSQL or MariaDB data files, see [Database](#database) |
+
+## First steps
+
+After the first start:
+
+1. **Sign in** at `BEDOCU_BASE_URL` with `BEDOCU_ADMIN_USERNAME` /
+   `BEDOCU_ADMIN_PASSWORD`. You can remove the password from `.env` afterwards:
+   it is used only while the database has no users.
+2. **Secure the admin account:** in Settings → Security add a passkey or turn on
+   two-factor authentication (needs `BEDOCU_SECRET_KEY`), and set an email
+   address if you plan to use email sign-in.
+3. **Create the first project** with the **+** (New project) button in the
+   sidebar header, then add notes with **New Note** at the bottom of the
+   sidebar or **New** in a project's row menu. See
+   [Using BeDocu](#using-bedocu).
+4. **Add people:** Admin → Users → create an account (or **Invite** by email when
+   [mail](#mail) works), or open self sign-up with `BEDOCU_AUTH_SIGNUP=true`.
+   New users start with an empty sidebar and their own private projects.
+5. **Share work:** open a project's **Settings…** → Permissions and give a user,
+   a group or a role access (see [Sharing and permissions](#sharing-and-permissions)).
+6. **Plan backups** of `notes/` and `data/` (see
+   [Back up and restore](#back-up-and-restore)).
+
+## Using BeDocu
+
+The window has two parts: the sidebar on the left (logo, your projects, the
+**New Note** button) and the page on the right. The user menu in the top bar
+(avatar and name) opens **Settings**, **Admin** (admins only), the theme switch
+and **Log out**.
+
+### Projects, collections and folders
+
+Content is organized in four levels, and every level is a directory under
+`notes/`:
+
+| Level | What it is | On disk |
+| --- | --- | --- |
+| Project | The unit of ownership and sharing. Every user can create their own. | `notes/<project>/` |
+| Collection | A section of a project (e.g. "Guides", "API"). Optional. | `notes/<project>/<collection>/` |
+| Folder | Nested inside a collection, up to 8 levels deep. | `notes/<project>/<collection>/<folder>/…` |
+| Note | One Markdown document. | `….md` |
+
+A note can live at the project root, at a collection root or in a folder. In the
+sidebar:
+
+- Each row has a **⋯** menu: **New** (note, collection, folder or subfolder),
+  **Rename**, **Move to…**, **Delete** and **Settings…** (icon, colour and
+  permissions of a project or collection).
+- Click a name (or press **F2** on a row) to rename it inline; click elsewhere
+  on the row to expand or collapse it.
+- **Drag and drop** moves notes to any level, collections to another project and
+  folders into another collection or folder.
+- The filter in the sidebar header shows only notes of one
+  [type](#document-types).
+
+A folder exists while it holds a note: a new folder is saved together with its
+first note. A collection can be deleted only when it is empty (archived notes
+included). Renaming or moving anything keeps links working: links to the old
+path are rewritten, and old URLs still open the note.
+
+Settings → **Projects**, **Collections** and **Templates** list the same items as
+filterable tables, handy when the sidebar gets long.
+
+### Reading and editing
+
+Opening a note shows its **read view**: the rendered Markdown, its location
+(project / collection / folder), a table of contents for longer notes, and a
+footer with the last change and its author. The toolbar offers **Copy link**,
+version history, following the note, viewers, public sharing and **Archive**.
+
+Press **Edit** (or **E**) to open the editor, if you may write the project:
+
+- **Monaco** (the VS Code editor) on the left, live preview on the right,
+  fullscreen with the toolbar button (Esc leaves it).
+- **Title**, **location picker** (project → collection → folder) and **Type** at
+  the top. Changing the location moves the note when it is saved.
+- **Autosave** is on by default (about a second after you stop typing); turn it
+  off in Settings → Preferences and save with **Ctrl/Cmd+S** instead. Leaving
+  with unsaved changes asks first.
+- **Done** saves and returns to the read view.
+- **Attachments:** paste or drop a file into the editor, or use the paperclip.
+  Images are embedded where the cursor is; other files are linked at the end.
+  Allowed types and sizes are set by `BEDOCU_MAX_UPLOAD_MB` and
+  `BEDOCU_ALLOWED_TYPES`. Settings → Attachments lists them per project.
+
+**Two people at once:** an open editor holds an edit lock. Others see who is
+editing; their editor opens read-only with a **Take over** button. If two saves
+still cross, the second one gets a conflict message instead of overwriting the
+first. Avatars with a green ring in the read view show who else is reading the
+note right now.
+
+### Writing Markdown
+
+Notes are standard Markdown (CommonMark with tables, task lists and
+strikethrough). Raw HTML is not rendered, for safety.
+
+- **Code blocks** are highlighted for the language after the opening fence
+  (` ```go `, ` ```yaml `, …). The syntax theme is a preference.
+- **Diagrams:** a ` ```mermaid ` block is drawn as a diagram (flowchart,
+  sequence, class, state, ER, Gantt, …). **Source** under the diagram shows the
+  text; a syntax error is shown with the source.
+- **Custom emojis:** `:name:` shows an emoji an admin uploaded (Admin → Emojis);
+  the editor completes names after `:`.
+- **Headings** get anchors, so `[see setup](#setup)` jumps within a note.
+- **Images from the web** (`![](https://…)`) are allowed.
+
+### Document types
+
+Each note has a type, chosen when it is created and changeable in the editor:
+
+| Type | For | Extras |
+| --- | --- | --- |
+| Documentation | Ordinary notes (default) | none |
+| Install | Setup guides, runbooks | Shell code blocks become numbered steps with a **Copy** button. Info string options: `os=linux\|macos\|windows` adds a label, `nostep` skips numbering. In `console` blocks, Copy leaves out prompts and output. |
+| Diagram | Architecture and flow notes | PlantUML, D2 and Graphviz blocks are shown as labelled source (Mermaid is drawn in every type). |
+
+The type is stored in the database only; the file stays plain Markdown.
+
+### Templates
+
+A template is a note body to start from. **Workspace templates** (managed by
+admins) are offered to every user; **project templates** (managed by anyone who
+can write the project) to everyone who can read it. Create them in Settings →
+Templates, or with **Templatize** on an open note. When a note is created from a
+template, these placeholders are filled in: `{{title}}`, `{{date}}`, `{{time}}`,
+`{{author}}`, `{{project}}`. Template files live in `notes/_templates/` and
+`notes/<project>/_templates/`.
+
+### Links, mentions and notifications
+
+- **Link to another note** with a relative link to its file, e.g.
+  `[Deploy plan](../ops/deploy-plan.md)`. Type `@` in the editor to search
+  notes and users and insert the link for you. Hovering a link shows a preview
+  card. A note lists its **backlinks** (notes that link to it).
+- **Mention a user** with `@username`: they get a notification if they can read
+  the note.
+- **Follow a note** with the bell in its read view: you are notified when
+  someone else changes it (at most once per 10 minutes of editing).
+- The **bell** in the top bar shows new notifications. Settings → Preferences →
+  Notifications turns mentions or changes off, or makes the bell silent.
+
+### Search
+
+Press **Ctrl/Cmd+K** (or click the search field). Search covers titles and
+content of every note you can read; every word must match and words match by
+prefix (`depl` finds `deployment`). Case and accents are ignored. Filter by type
+with the chips, and narrow to one project or collection. Archived notes are not
+searched.
+
+### Versions, archive and restore
+
+- **Versions:** each explicit save creates a version; autosave creates one at
+  most every 10 minutes (`BEDOCU_VERSION_INTERVAL`). **History** shows them with
+  a diff against the current text and restores any of them (title and content).
+  Older versions beyond the per-note limit (`BEDOCU_MAX_VERSIONS_PER_DOC`) are pruned.
+- **Archive:** **Archive** in the read view moves a note to Settings →
+  **Archive**, where it can be restored or deleted for good. Archived notes are
+  deleted automatically after 30 days (`BEDOCU_ARCHIVE_RETENTION_DAYS`, `0` =
+  keep forever); the page shows the days left. Archiving also revokes the
+  note's public link.
+
+### Sharing and permissions
+
+Everything a user creates is **private**. Projects of others are invisible
+(they don't appear in the sidebar, search or backups) until access is granted.
+
+Access is granted in a project's (or collection's) **Settings… → Permissions**
+side panel, by the project owner, an admin or anyone with *manage* access
+there. An entry can name a **user**, a **group** (Admin → Groups) or a **role**
+(Admin → Roles; binding the built-in `user` role shares with everyone):
+
+| Level | Allows |
+| --- | --- |
+| View | See the project and note titles, but not their content |
+| Read | Read notes, versions and attachments; search; include in backups |
+| Write | Create, edit, move and archive notes; manage collections and templates; create public links |
+| Manage | Write, plus edit permissions, icon and colour of that location (users and groups only) |
+
+A collection inherits the project's entries. A collection entry for the same
+user, group or role overrides it there (narrower or wider); it counts only
+while that subject also has a project entry. A collection is never hidden from
+someone who can see its project. When a user has several entries (through
+roles, groups and their own), the highest level wins.
+
+Renaming, deleting and transferring a project stay with its owner and admins.
+Admins always have full access. Admin → Projects → **Check access…** shows what
+a user can do in a project and why.
+
+### Public links
+
+With write access to a note, the share button in its read view creates a
+**public read-only link** (`/s/<token>`) that anyone can open without an
+account, with an optional expiry date. The page shows only that note and the
+attachments it links to. Revoke it from the same dialog; admins see and revoke
+every link in Admin → Public links. `BEDOCU_PUBLIC_SHARING=false` turns the
+feature off.
+
+### Personal settings
+
+Settings (from the user menu) has:
+
+- **Profile:** avatar, username and display name.
+- **Security:** sign-in methods, email, password, passkeys, two-factor
+  authentication and linked SSO accounts.
+- **Preferences:** theme (light, dark, system), colour theme and accent colours,
+  your own logo, name and description, note text size, syntax theme, table of
+  contents position, date and time format, first day of week, start page
+  (home, last note, search, recent changes, a project or a note), autosave,
+  viewer insights and notifications. **Reset to defaults** undoes all of them.
+- **Shortcuts:** change or turn off any keyboard shortcut.
+- **Sessions:** every device where you are signed in, with browser, system, IP
+  and location; sign them out.
+- **Logs:** your own activity.
+- **Account:** download a backup zip, import one, delete your account.
+- **Projects, Collections, Templates, Archive, Attachments:** managers for your
+  content. **About** shows the version.
+
+**Viewer insights:** with write access, **Viewers** in the read view lists who
+read the note and when. Turning viewer insights off in Preferences stops
+recording your views and hides you from these lists.
+
+### Keyboard shortcuts
+
+Defaults (**Mod** is Cmd on macOS and Ctrl elsewhere); change them in Settings →
+Shortcuts.
+
+| Where | Shortcut | Action |
+| --- | --- | --- |
+| Anywhere | Mod+K | Search |
+| Anywhere | Mod+B | Show or hide the sidebar |
+| Read view | E | Edit the note |
+| Sidebar | F2 | Rename the focused row |
+| Editor | Mod+S | Save |
+| Editor | Mod+B / Mod+I / Mod+Shift+X / Mod+E | Bold / italic / strikethrough / inline code |
+| Editor | Mod+K | Link |
+| Editor | Mod+Alt+C | Code block |
+| Editor | Mod+Alt+1 / 2 / 3 | Heading 1 / 2 / 3 |
+| Editor | Mod+Shift+7 / 8 / 9 | Numbered / bullet / task list |
+| Editor | Mod+Shift+. | Quote |
+| Editor | Esc | Leave fullscreen, close the editor |
+
+## Administration
+
+The **Admin** page (user menu, admins only) has these sections:
+
+| Section | What you do there |
+| --- | --- |
+| Dashboard | Counts, storage use, active sessions and edit locks, 30-day activity chart and warnings (SSO provider errors, mail not working, open content flags, missing files, only one admin). |
+| Users | Create, edit, disable and delete users; assign roles; reset a password and require a change at next sign-in; **Invite** by email; reset two-factor; mark an email verified; bulk actions on selected users. Deleting a user moves their projects to the first admin (the dialog shows what moves). |
+| Roles | Create roles (permission presets) and bind them to projects. `admin` and `user` are built in. |
+| Groups | Sets of users to share projects with; SSO providers can fill them (see [Groups from the provider](#sso-providers-gui)). |
+| Projects | Every project with size and activity; rename, delete, transfer ownership, open its permissions, **Check access…**. |
+| Public links | Every public link; filter, change the expiry, revoke (also in bulk). |
+| Emojis | Upload, rename and delete custom emojis, or import a zip of images. |
+| Authentication | Active sign-in methods (read-only, from `.env`), SSO providers, test buttons for providers and mail. |
+| Blacklist | Block sign-ups and reject or flag note content (see [Self sign-up](#self-sign-up)). |
+| Logs | Everyone's activity log with filters, exportable as CSV. |
+
+There always is at least one active admin: the last one can't be deleted,
+disabled or lose the `admin` role. Admins can't disable or delete their own
+account from this page.
 
 ## Behind a reverse proxy (HTTPS)
 
@@ -566,6 +846,30 @@ printf '%s\n' 'new-strong-password' | \
 
 This resets the password, re-enables the account, grants the `admin` role and logs
 out all of its sessions. It creates the user if it does not exist.
+
+## Troubleshooting
+
+Start with the log: `docker compose logs -f bedocu` (set `BEDOCU_LOG_LEVEL=debug`
+for more detail). Common problems:
+
+| Symptom | Cause and fix |
+| --- | --- |
+| The container exits at start with a "not writable" message | `notes/` or `data/` belong to another user. Set `UID`/`GID` in `.env`, or `sudo chown -R 65532:65532 notes data` (see [step 3](#3-prepare-the-data-directories)). |
+| The container exits with a config error | A setting is invalid; the message names the variable. Fix it in `.env` and run `docker compose up -d`. |
+| Login seems to work but you stay on the login page | `BEDOCU_COOKIE_SECURE=true` while the site is opened over plain `http://`. Use HTTPS or set it to `false`. |
+| Saving or logging in fails with a forbidden / CSRF error | The browser's address doesn't match `BEDOCU_BASE_URL`, or the proxy doesn't pass the `Host` header. See [Behind a reverse proxy](#behind-a-reverse-proxy-https). |
+| Sessions and the rate limiter show the proxy's IP for everyone | Set `BEDOCU_TRUSTED_PROXIES` to the proxy's address or network. |
+| No passkey button | `passkey` is missing in `BEDOCU_AUTH_METHODS`, or `BEDOCU_BASE_URL` is not `https://` (or `http://localhost`). |
+| No email code / magic link option | Mail is not configured or not working. Check Admin → Authentication and **Send test email**, or use `BEDOCU_MAIL_DEV=true` to see mails in the log. |
+| An SSO provider is missing on the login page | It is disabled, or a GUI provider has no `BEDOCU_SECRET_KEY` (or the key changed). Admin → Authentication shows its status and has a **Test** button. |
+| The provider says the redirect URI doesn't match | Register exactly the redirect URL shown in Admin → Authentication; it is built from `BEDOCU_BASE_URL`. |
+| Two-factor is "unavailable" | `BEDOCU_SECRET_KEY` is not set. |
+| Large imports or uploads fail behind a proxy | Raise the proxy's body limit (`client_max_body_size` in nginx). |
+| Files copied into `notes/` don't show up | They are indexed on the next start: `docker compose restart bedocu`. Names are converted to slugs (lowercase, `-`). |
+| Nobody can sign in | See [Locked out](#locked-out) and [Recover the admin account](#recover-the-admin-account). |
+
+`docker compose ps` shows the health state; `/healthz` answers `503` when the
+database can't be reached.
 
 ## Without Docker
 

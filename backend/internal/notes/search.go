@@ -36,7 +36,10 @@ type SearchInput struct {
 	// filter). It does not widen access: ProjectIDs still applies.
 	CollectionID *int64
 	// Type narrows the results to one document type ("" = every type).
-	Type   DocType
+	Type DocType
+	// Tag narrows the results to notes tagged exactly Tag
+	// ("" = no filter; lower case, without '#').
+	Tag    string
 	Cursor string
 	Limit  int
 }
@@ -67,8 +70,8 @@ type SearchHit struct {
 // searchSQL ranks matches with bm25, a title match weighing 10× a content
 // match, and filters inside the query, so LIMIT/OFFSET pages stay correct:
 // by the readable projects (?2), the optional collection (?5) and document
-// type (?6), and the reader's level at each note's location (?7, the LVL
-// fragment of db/queries/permissions.sql; 0 = off). The filters are checked
+// type (?6), the reader's level at each note's location (?7, the LVL
+// fragment of db/queries/permissions.sql; 0 = off) and the tag (?8, exact match; empty = off). The filters are checked
 // on the documents row each FTS match fetches by its primary key, so none
 // scans documents. The excerpt is up to 16 tokens of content (\x02/\x03
 // around hits, \x01 where text was cut).
@@ -91,6 +94,8 @@ WHERE documents_fts MATCH ?1
             pg.lvl))
           FROM acl_project_grants pg
           WHERE pg.user_id = ?7 AND pg.project_id = d.project_id), 0) >= 2)
+  AND (?8 = '' OR EXISTS (SELECT 1 FROM document_tags t
+        WHERE t.document_id = d.id AND t.tag = ?8))
 ORDER BY bm25(documents_fts, 10.0, 1.0), d.id
 LIMIT ?3 OFFSET ?4`
 
@@ -169,11 +174,11 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 	var paths, snips []string
 	switch e := s.db.Engine(); e {
 	case db.EnginePostgres:
-		hits, paths, snips, err = s.searchRowsPostgres(ctx, in.Query, in.ProjectIDs, in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+		hits, paths, snips, err = s.searchRowsPostgres(ctx, in.Query, in.ProjectIDs, in.ReadAs, in.CollectionID, in.Type, in.Tag, limit+1, offset)
 	case db.EngineMariaDB:
-		hits, paths, snips, err = s.searchRowsMariaDB(ctx, in.Query, in.ProjectIDs, in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+		hits, paths, snips, err = s.searchRowsMariaDB(ctx, in.Query, in.ProjectIDs, in.ReadAs, in.CollectionID, in.Type, in.Tag, limit+1, offset)
 	default:
-		hits, paths, snips, err = s.searchRows(ctx, match, string(ids), in.ReadAs, in.CollectionID, in.Type, limit+1, offset)
+		hits, paths, snips, err = s.searchRows(ctx, match, string(ids), in.ReadAs, in.CollectionID, in.Type, in.Tag, limit+1, offset)
 	}
 	if err != nil {
 		return nil, "", err
@@ -193,11 +198,11 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, stri
 
 // searchRows runs searchSQL; paths and snips (raw snippet() output) are
 // parallel to hits.
-func (s *Service) searchRows(ctx context.Context, match, ids string, readAs int64, collectionID *int64, typ DocType, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
+func (s *Service) searchRows(ctx context.Context, match, ids string, readAs int64, collectionID *int64, typ DocType, tag string, limit, offset int) (hits []SearchHit, paths, snips []string, err error) {
 	if e := s.db.Engine(); e != db.EngineSQLite {
 		return nil, nil, nil, ftsUnsupported(e)
 	}
-	rows, err := s.db.Reader().QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID, string(typ), readAs)
+	rows, err := s.db.Reader().QueryContext(ctx, searchSQL, match, ids, limit, offset, collectionID, string(typ), readAs, tag)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("search: %w", err)
 	}

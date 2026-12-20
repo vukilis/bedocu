@@ -8,6 +8,71 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v7.0.0]
+
+### Added
+
+- **Calendar.** Pick a day (or shift-click or drag for a range) in the
+  sidebar calendar to open the Calendar page: the notes created or modified
+  then are listed on the left (each marked Created or Modified) and your
+  notifications from those days on the right. Next to the month, an
+  **Overview** shows how many notes were created and modified then, your
+  unread notifications, the most active projects and who worked on them;
+  click **Created** or **Modified** to show only those notes, or a project
+  to narrow everything to it. Links to a day or range can be shared.
+- **Mini calendar in the sidebar.** The first section of the sidebar is a
+  small calendar that marks the days with created or modified notes; click a
+  day, or shift-click or drag to pick a range, to open it in the Calendar
+  page.
+- **Unread notifications in the calendar.** The sidebar calendar marks the
+  days on which notifications you haven't read yet arrived with a red dot.
+  The mark goes away once you read them. On the Calendar page, the Notifications column lists the
+  notifications that arrived in the selected days and the note each one is
+  about; click one to open the note.
+- **To-do lists.** A new note type, **To-do list**, starts with a task list.
+  Its page shows how many tasks are done.
+- **Tick tasks without opening the editor.** In any note you can edit, click
+  a task's checkbox to mark it done or not done; the note is saved right away.
+  If someone else is editing the note or changed it meanwhile, you are told
+  and nothing is overwritten.
+- **Tags.** Write `#tag` anywhere in a note (for example `#linux` or
+  `#linux/arch`; a `/` is part of the name, so `#linux/arch` is a tag of its
+  own) to tag it. Tags show as chips in
+  the note; click one to see every note with it. The new **#** button in the
+  sidebar header (or `Ctrl/Cmd+Alt+T`) swaps the projects for a list of your
+  tags with how many notes use each, as a tree (one row per tag) or as compact
+  tiles sized to the tag name, sorted by name or by how many notes use them. Clicking a tag there (or a chip in a note) opens the **Tags**
+  page with the notes of that tag, where they live and when they last
+  changed, filterable by project and note type. The sidebar now titles its
+  sections **Projects** and **Tags**. The editor
+  suggests existing tags as you type `#`. Search finds tags too: type a word
+  or `#` and matching tags are listed next to the notes; pick one (or type
+  `#tag`) to narrow the results to that tag. You only see tags of notes you can read.
+- **Manage tags in Settings.** Settings → Content → **Tags** lists every tag
+  with its number of notes. Open a tag to see its notes, **Rename** it, **Merge** it into another tag, or **Remove** it
+  (the `#` is dropped, the word stays). Only notes you can edit are changed,
+  each saved as a new version; notes you can't edit or someone else is
+  editing are skipped and reported.
+- **Tags on the admin dashboard.** The dashboard shows how many tags the
+  active notes use.
+
+### Changed
+
+- Date fields (the activity log filter and a public link's expiry) use a new
+  date picker whose weeks start on the day set in your preferences.
+- Warnings on the admin dashboard (such as "only one admin account") can be
+  dismissed with an × button. The browser remembers it, and the warning
+  comes back when its message changes.
+
+**Technical details:**
+
+- New endpoint `GET /api/v1/documents/calendar?from=&to=&field=created|updated|any&tz=&project_id=` (counts per day, at most 62 days). `GET /api/v1/documents/recent` takes `from`, `to`, `field` and `cursor` and answers `next_cursor`; rows carry `created_at` and `created_by`.
+- New endpoint `GET /api/v1/documents/calendar/summary?from=&to=&project_id=` (the Calendar overview); `field=modified` on the calendar and recent list (changed after creation).
+- New endpoint `GET /api/v1/me/notifications/calendar?from=&to=&tz=` (unread notifications per day, at most 62 days). `GET /api/v1/me/notifications` takes an optional `from`/`to` range (unix ms, at most 366 days).
+- Document and template type `todo`. Migrations: SQLite `00038_todo_type`, PostgreSQL/MariaDB `00018_todo_type` (widen the type check, add the `documents_created` index).
+- Tags: new endpoints `GET /api/v1/tags?project_id=&type=&q=&limit=` and `GET /api/v1/tags/documents?tag=&project_id=&type=&cursor=&limit=`; `GET /api/v1/search` takes `tag=`. Migrations: SQLite `00039_document_tags`, PostgreSQL/MariaDB `00019_document_tags` (existing notes are indexed on the first start). New shortcut id `tags`.
+- Tag management: `POST /api/v1/tags/rename {from, to}` and `POST /api/v1/tags/remove {tag}` → `{changed, skipped: [{id, title, reason}], remaining}` (at most 1000 notes per call); audit `document/tag_rename`, `document/tag_remove`. `GET /api/v1/admin/stats` adds `tags`.
+
 ## [v6.0.0]
 
 ### Added
@@ -1046,6 +1111,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v7.0.0]: https://github.com/vukilis/bedocu/compare/v6.0.0...v7.0.0
 [v6.0.0]: https://github.com/vukilis/bedocu/compare/v5.2.0...v6.0.0
 [v5.2.0]: https://github.com/vukilis/bedocu/compare/v5.1.0...v5.2.0
 [v5.1.0]: https://github.com/vukilis/bedocu/compare/v5.0.0...v5.1.0

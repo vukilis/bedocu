@@ -42,6 +42,7 @@ type Querier interface {
 	// (the newest note save, active or archived, or the update of the project itself).
 	AdminProjectStats(ctx context.Context) ([]AdminProjectStatsRow, error)
 	// Instance-wide counts for the admin dashboard (GET /api/v1/admin/stats).
+	// tags (v7.0.0): distinct tags of active notes.
 	// Folders are implicit, so they are counted in Go from AdminStatsFolders.
 	AdminStatsCounts(ctx context.Context, now int64) (AdminStatsCountsRow, error)
 	// Every (collection, folder path) that holds an active note; parent folders
@@ -167,6 +168,7 @@ type Querier interface {
 	// permissions.sql, written for an arbitrary user (role 1 = built-in admin).
 	DeleteDocumentLinks(ctx context.Context, sourceID int64) error
 	DeleteDocumentMention(ctx context.Context, arg DeleteDocumentMentionParams) error
+	DeleteDocumentTag(ctx context.Context, arg DeleteDocumentTagParams) error
 	DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error)
 	DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error)
 	// Absolute TTL passed, or idle for longer than the idle timeout.
@@ -315,6 +317,7 @@ type Querier interface {
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertDocumentLink(ctx context.Context, arg InsertDocumentLinkParams) error
 	InsertDocumentMention(ctx context.Context, arg InsertDocumentMentionParams) error
+	InsertDocumentTag(ctx context.Context, arg InsertDocumentTagParams) error
 	IsActiveAdmin(ctx context.Context, id int64) (bool, error)
 	IsSubscribed(ctx context.Context, arg IsSubscribedParams) (bool, error)
 	LatestDocumentVersion(ctx context.Context, documentID int64) (LatestDocumentVersionRow, error)
@@ -378,7 +381,27 @@ type Querier interface {
 	ListCollectionUserACL(ctx context.Context, collectionID int64) ([]ListCollectionUserACLRow, error)
 	// Custom emojis (migration 00020). Images live in data/emojis/<file>.
 	ListCustomEmojis(ctx context.Context) ([]CustomEmoji, error)
+	// The calendar's overview (v7.0.0): like ListDocumentActivityTimes, with the
+	// project and who created and last modified each note; Go counts them.
+	ListDocumentActivitySummary(ctx context.Context, arg ListDocumentActivitySummaryParams) ([]ListDocumentActivitySummaryRow, error)
+	// Calendar counts (v7.0.0): created_at and updated_at of the active notes in
+	// the projects the user can view that were created or last modified in
+	// [from_ts, to_ts); Go counts a note once on each day it has activity.
+	ListDocumentActivityTimes(ctx context.Context, arg ListDocumentActivityTimesParams) ([]ListDocumentActivityTimesRow, error)
+	// Calendar counts (v7.0.0): created_at of the active notes in the projects the
+	// user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
+	// days in Go (index documents_created).
+	ListDocumentCreatedTimes(ctx context.Context, arg ListDocumentCreatedTimesParams) ([]int64, error)
 	ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error)
+	// Document tags (v7.0.0, migration 00039). Written by
+	// internal/notes (refs.go, tags.go) in the transaction that saves a note.
+	// Tags are content: only notes the user can read at their location count
+	// (the ListBacklinks rule), archived and missing notes drop out.
+	ListDocumentTags(ctx context.Context, documentID int64) ([]string, error)
+	// Calendar counts (v7.0.0): updated_at of the active notes in the projects the
+	// user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
+	// days in Go (index documents_updated).
+	ListDocumentUpdatedTimes(ctx context.Context, arg ListDocumentUpdatedTimesParams) ([]int64, error)
 	// Document versions: snapshots in document_versions (created by notes.Service).
 	// Newest first, keyset-paginated by (created_at, id). before_id = 0 means the first page.
 	ListDocumentVersions(ctx context.Context, arg ListDocumentVersionsParams) ([]ListDocumentVersionsRow, error)
@@ -403,7 +426,8 @@ type Querier interface {
 	ListLinkSources(ctx context.Context, arg ListLinkSourcesParams) ([]ListLinkSourcesRow, error)
 	// Live links of one document, newest first.
 	ListLiveDocumentShares(ctx context.Context, arg ListLiveDocumentSharesParams) ([]ListLiveDocumentSharesRow, error)
-	// One page of a user's notifications, newest first (before_id = 0: first page).
+	// One page of a user's notifications, newest first (before_id = 0: first page),
+	// that arrived in [from_ms, to_ms) (0 and the max int64 when unbounded).
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
 	// Project ownership (Phase 6): admin transfer and the transfer of a deleted
 	// user's projects to the first admin.
@@ -437,6 +461,23 @@ type Querier interface {
 	// (visible set, permissions.sql), newest updated_at first (index
 	// documents_updated). project_id 0 = every visible project.
 	ListRecentDocuments(ctx context.Context, arg ListRecentDocumentsParams) ([]ListRecentDocumentsRow, error)
+	// The calendar's note list (v7.0.0): rows created or last modified in
+	// [from_ts, to_ts), newest activity first. The sort key is updated_at when it
+	// lies before to_ts, else created_at (created in the range, modified after
+	// it); keyset cursor (before_ts, before_id) on that key; no cursor =
+	// before_ts to_ts, before_id 0.
+	ListRecentDocumentsByActivity(ctx context.Context, arg ListRecentDocumentsByActivityParams) ([]ListRecentDocumentsByActivityRow, error)
+	// The recent list in a date range (v7.0.0 calendar): like
+	// ListRecentDocuments, rows whose created_at is in [from_ts, to_ts), newest
+	// first, after the keyset cursor (before_ts, before_id); no cursor =
+	// before_ts to_ts, before_id 0 (index documents_created).
+	ListRecentDocumentsByCreated(ctx context.Context, arg ListRecentDocumentsByCreatedParams) ([]ListRecentDocumentsByCreatedRow, error)
+	// The recent list in a date range (v7.0.0 calendar): like
+	// ListRecentDocuments, rows whose updated_at is in [from_ts, to_ts), newest
+	// first, after the keyset cursor (before_ts, before_id); no cursor =
+	// before_ts to_ts, before_id 0 (index documents_updated). edited_only = 1 keeps
+	// only notes changed after they were created (the calendar's Modified filter).
+	ListRecentDocumentsByUpdated(ctx context.Context, arg ListRecentDocumentsByUpdatedParams) ([]ListRecentDocumentsByUpdatedRow, error)
 	// Startup reconcile (internal/notes/reconcile.go).
 	// Every document row with what reconcile compares against the walk: the
 	// path, the location (to repair a row whose collection_id/folder disagrees
@@ -448,11 +489,19 @@ type Querier interface {
 	ListRoles(ctx context.Context) ([]Role, error)
 	ListRolesWithUserCount(ctx context.Context) ([]ListRolesWithUserCountRow, error)
 	ListTOTPEnabledUserIDs(ctx context.Context) ([]int64, error)
+	// Notes tagged exactly tag (no nesting: "a/b" is one tag), in the recent-row shape, sorted by title.
+	ListTagDocuments(ctx context.Context, arg ListTagDocumentsParams) ([]ListTagDocumentsRow, error)
+	// Tags in [lo, hi) (a prefix range, see notes.Tags) with the number of
+	// notes using them. project_id 0 = every project, doc_type '' = every type.
+	ListTags(ctx context.Context, arg ListTagsParams) ([]ListTagsRow, error)
 	// Workspace templates plus the templates of the projects user_id can read
 	// (owned, admin, or a role with can_read), workspace ones first, then by
 	// project name and template name. only_project (0 = all) narrows it to one
 	// project's templates; with_workspace = 0 leaves the workspace ones out.
 	ListTemplates(ctx context.Context, arg ListTemplatesParams) ([]ListTemplatesRow, error)
+	// created_at of user_id's unread notifications in [from_ms, to_ms) whose
+	// note is active and readable: the calendar marks those days (v7.0.0).
+	ListUnreadNotificationTimes(ctx context.Context, arg ListUnreadNotificationTimesParams) ([]int64, error)
 	// One user's entries, newest first. Uses audit_logs_user_created.
 	ListUserAuditLogs(ctx context.Context, arg ListUserAuditLogsParams) ([]ListUserAuditLogsRow, error)
 	// Every stored personal logo file name (unused files in <data>/branding are

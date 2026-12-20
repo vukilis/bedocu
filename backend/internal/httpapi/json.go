@@ -45,7 +45,7 @@ const (
 	CodeCollectionNameTaken  = "collection_name_taken" // 409: the project already has a collection with this name
 	CodeCollectionNotEmpty   = "collection_not_empty"  // 409: delete of a collection with documents
 	CodeInvalidLocation      = "invalid_location"      // 400: collection of another project, or a folder without a collection
-	CodeInvalidType          = "invalid_type"          // 400: document type not documentation, install or diagram
+	CodeInvalidType          = "invalid_type"          // 400: document type not documentation, install, diagram or todo
 	CodeVersionConflict      = "version_conflict"      // 409: stale If-Match; body also has "current"
 
 	CodeTooLarge        = "too_large"        // 413: upload over uploads.max_upload_mb

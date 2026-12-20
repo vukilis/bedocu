@@ -21,6 +21,7 @@ export interface ShortcutDef {
 export const SHORTCUTS = [
   { id: "search", label: "Search notes", scope: "global", combo: "Mod+K" },
   { id: "toggle_sidebar", label: "Show or hide the sidebar", scope: "global", combo: "Mod+B" },
+  { id: "tags", label: "Show tags in the sidebar", scope: "global", combo: "Mod+Alt+T" },
   { id: "edit", label: "Edit the note", scope: "read", combo: "E" },
   { id: "rename", label: "Rename the focused row", scope: "sidebar", combo: "F2" },
   { id: "save", label: "Save", scope: "editor", combo: "Mod+S" },

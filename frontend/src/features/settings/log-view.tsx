@@ -3,7 +3,6 @@ import { FilterXIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -23,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DatePicker } from "@/features/calendar/DatePicker";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import {
@@ -102,23 +102,25 @@ export function LogFilterBar({
     <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
       {extra}
       <LogFilterField id={`${id}-from`} label="From">
-        <Input
+        <DatePicker
           id={`${id}-from`}
-          type="date"
           value={value.from}
           max={value.to || undefined}
+          clearable
+          placeholder="Any"
           className="w-full sm:w-40"
-          onChange={(e) => set({ from: e.target.value })}
+          onChange={(v) => set({ from: v })}
         />
       </LogFilterField>
       <LogFilterField id={`${id}-to`} label="To">
-        <Input
+        <DatePicker
           id={`${id}-to`}
-          type="date"
           value={value.to}
           min={value.from || undefined}
+          clearable
+          placeholder="Any"
           className="w-full sm:w-40"
-          onChange={(e) => set({ to: e.target.value })}
+          onChange={(v) => set({ to: v })}
         />
       </LogFilterField>
       <LogFilterField id={`${id}-level`} label="Level">

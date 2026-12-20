@@ -1,4 +1,5 @@
 -- Instance-wide counts for the admin dashboard (GET /api/v1/admin/stats).
+-- tags (v7.0.0): distinct tags of active notes.
 -- Folders are implicit, so they are counted in Go from AdminStatsFolders.
 
 -- name: AdminStatsCounts :one
@@ -11,6 +12,9 @@ SELECT
     (SELECT COUNT(*) FROM documents WHERE archived_at IS NULL) AS documents,
     (SELECT COUNT(*) FROM documents WHERE archived_at IS NOT NULL) AS archived,
     (SELECT COUNT(*) FROM attachments) AS attachments,
+    (SELECT COUNT(DISTINCT t.tag) FROM document_tags t
+       JOIN documents td ON td.id = t.document_id
+      WHERE td.archived_at IS NULL AND td.missing_at IS NULL) AS tags,
     (SELECT COUNT(*) FROM document_shares s
        JOIN documents d ON d.id = s.document_id
       WHERE s.revoked_at IS NULL

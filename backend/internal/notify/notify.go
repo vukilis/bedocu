@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"time"
 
@@ -57,7 +58,13 @@ func NewService(d *db.DB, logger *slog.Logger) *Service {
 
 // List returns one page of userID's notifications, newest first, and the next
 // cursor ("" = last page). The cursor is the id of the last item.
-func (s *Service) List(ctx context.Context, userID int64, isAdmin bool, cursor string, limit int) ([]gen.ListNotificationsRow, string, error) {
+//
+// from and to (unix ms, to exclusive) narrow it to notifications that arrived
+// then; to = 0 means no range.
+func (s *Service) List(ctx context.Context, userID int64, isAdmin bool, cursor string, limit int, from, to int64) ([]gen.ListNotificationsRow, string, error) {
+	if to == 0 {
+		from, to = 0, math.MaxInt64
+	}
 	if limit <= 0 || limit > MaxPageSize {
 		limit = MaxPageSize
 	}
@@ -70,7 +77,7 @@ func (s *Service) List(ctx context.Context, userID int64, isAdmin bool, cursor s
 		before = n
 	}
 	rows, err := s.db.Read.ListNotifications(ctx, gen.ListNotificationsParams{
-		UserID: userID, IsAdmin: boolInt(isAdmin), BeforeID: before, Lim: int64(limit) + 1,
+		UserID: userID, IsAdmin: boolInt(isAdmin), BeforeID: before, FromMs: from, ToMs: to, Lim: int64(limit) + 1,
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("notify: list: %w", err)
@@ -90,6 +97,18 @@ func (s *Service) Unread(ctx context.Context, userID int64, isAdmin bool) (Count
 		return Counts{}, fmt.Errorf("notify: unread: %w", err)
 	}
 	return Counts{Unread: r.Unread, Unseen: r.Unseen}, nil
+}
+
+// UnreadTimes returns the created_at of userID's unread notifications in
+// [from, to) (unix ms) whose note is active and readable, for the calendar.
+func (s *Service) UnreadTimes(ctx context.Context, userID int64, isAdmin bool, from, to int64) ([]int64, error) {
+	t, err := s.db.Read.ListUnreadNotificationTimes(ctx, gen.ListUnreadNotificationTimesParams{
+		UserID: userID, IsAdmin: boolInt(isAdmin), FromMs: from, ToMs: to,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("notify: unread times: %w", err)
+	}
+	return t, nil
 }
 
 // MarkSeen marks all of userID's notifications seen (the panel was opened).

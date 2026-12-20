@@ -2,6 +2,8 @@
 // Monaco ends up in its own chunk.
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { tagQueryAt } from "@/features/tags/parse";
+import type { TagCount } from "@/lib/api/types";
 import { parseCombo, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
 import { useShortcuts } from "@/lib/use-shortcuts";
 import { emojiQueryAt, emojiSuggestions } from "./emoji";
@@ -45,6 +47,8 @@ export interface MarkdownEditorProps {
   onSave?: () => void;
   /** Items for the "@" autocomplete (users and notes); absent: no autocomplete. */
   mentionSuggestions?: () => Promise<MentionSuggestion[]>;
+  /** Known tags for the "#tag" autocomplete; absent: no autocomplete. */
+  tagSuggestions?: () => Promise<TagCount[]>;
   /** Custom emojis for the ":name" autocomplete; absent or empty: none. */
   emojis?: readonly EmojiItem[];
   /** Word and character count of the selection (null when nothing is selected). */
@@ -240,6 +244,66 @@ function registerMentions(
   });
 }
 
+/** Whether the caret (line lineNumber, text before it) is in fenced or inline code. */
+function inCode(model: monaco.editor.ITextModel, lineNumber: number, before: string): boolean {
+  let fence = "";
+  for (let i = 1; i < lineNumber; i++) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(model.getLineContent(i));
+    if (!m?.[1]) continue;
+    if (fence === "") fence = m[1];
+    else if (m[1][0] === fence[0] && m[1].length >= fence.length) fence = "";
+  }
+  if (fence !== "") return true;
+  return ((before.match(/`/g)?.length ?? 0) & 1) === 1;
+}
+
+/**
+ * The "#tag" autocomplete of one editor: the known tags ("#tag "). Not in
+ * code, not after a letter ("C#"), not for a bare "#" at the start of a line
+ * (a heading is likelier).
+ */
+function registerTags(
+  ed: CodeEditor,
+  source: () => (() => Promise<TagCount[]>) | undefined,
+): monaco.IDisposable {
+  const { CompletionItemKind } = monaco.languages;
+  return monaco.languages.registerCompletionItemProvider("markdown", {
+    triggerCharacters: ["#"],
+    provideCompletionItems: async (model, position) => {
+      const load = source();
+      if (!load || model !== ed.getModel() || ed.getOption(monaco.editor.EditorOption.readOnly)) {
+        return { suggestions: [] };
+      }
+      const before = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+      const at = tagQueryAt(before);
+      if (!at || (at.query === "" && before.slice(0, at.start).trim() === "")) {
+        return { suggestions: [] };
+      }
+      if (inCode(model, position.lineNumber, before)) return { suggestions: [] };
+      const range = new monaco.Range(
+        position.lineNumber,
+        at.start + 1,
+        position.lineNumber,
+        position.column,
+      );
+      const tags = await load();
+      return {
+        suggestions: tags.map((t, i) => ({
+          label: {
+            label: `#${t.tag}`,
+            description: `${t.count} ${t.count === 1 ? "note" : "notes"}`,
+          },
+          kind: CompletionItemKind.Keyword,
+          filterText: `#${t.tag}`,
+          insertText: `#${t.tag} `,
+          sortText: `3${String(i).padStart(5, "0")}`,
+          range,
+        })),
+      };
+    },
+  });
+}
+
 /**
  * The ":name" autocomplete of one editor (custom emojis). Monaco's quick
  * suggestions are off, so typing the first name character after ":" opens
@@ -305,6 +369,7 @@ export default function MarkdownEditor({
   onScrollSync,
   onSave,
   mentionSuggestions,
+  tagSuggestions,
   emojis,
   onSelectionStats,
 }: MarkdownEditorProps) {
@@ -316,12 +381,21 @@ export default function MarkdownEditor({
     onScrollSync,
     onSave,
     mentionSuggestions,
+    tagSuggestions,
     emojis,
     onSelectionStats,
   });
   // Set while scrollTo moves the editor, so the scroll is not echoed back.
   const syncing = useRef(false);
-  cb.current = { uploadFile, onScrollSync, onSave, mentionSuggestions, emojis, onSelectionStats };
+  cb.current = {
+    uploadFile,
+    onScrollSync,
+    onSave,
+    mentionSuggestions,
+    tagSuggestions,
+    emojis,
+    onSelectionStats,
+  };
   const completion = useRef<monaco.IDisposable[]>([]);
   const [editor, setEditor] = useState<CodeEditor | null>(null);
   const keys = useShortcuts();
@@ -409,6 +483,7 @@ export default function MarkdownEditor({
     completion.current = [
       registerMentions(ed, () => cb.current.mentionSuggestions),
       registerEmojis(ed, () => cb.current.emojis),
+      registerTags(ed, () => cb.current.tagSuggestions),
       ed.onDidChangeModelContent((e) => {
         if (cb.current.emojis?.length && !e.isFlush && !e.isUndoing && !e.isRedoing) {
           triggerEmojiSuggest(ed, e);

@@ -82,8 +82,9 @@ export const queryKeys = {
   attachments: (projectId: number) => ["attachments", projectId] as const,
   /** GET /about. */
   about: ["about"] as const,
-  /** GET /search?q=&project=&type= (first page; type "" = all). */
-  search: (q: string, projectId: number, type: string) => ["search", q, projectId, type] as const,
+  /** GET /search?q=&project=&type=&tag= (first page; type "" = all, tag "" = any). */
+  search: (q: string, projectId: number, type: string, tag = "") =>
+    ["search", q, projectId, type, tag] as const,
   /** GET /documents/{id}/views (viewer insights, all loaded pages). */
   views: (docId: number) => ["documents", docId, "views"] as const,
   /** GET /documents/{id}/shares (live public links). */
@@ -115,6 +116,11 @@ export const queryKeys = {
   notifications: ["notifications", "list"] as const,
   /** GET /me/notifications/unread. */
   notificationsUnread: ["notifications", "unread"] as const,
+  /** GET /me/notifications/calendar?from=&to= (unread per day); unread = the bell's count, so a new one refetches. */
+  notificationDays: (range: object, unread: number) =>
+    ["notifications", "calendar", range, unread] as const,
+  /** GET /me/notifications?from=&to= (the calendar's day or range; all loaded pages). */
+  notificationsInRange: (range: object) => ["notifications", "range", range] as const,
   /** Prefix of every template query (lists and single templates). */
   templatesAll: ["templates"] as const,
   /** GET /templates (every usable template). */
@@ -131,6 +137,22 @@ export const queryKeys = {
   branding: ["branding"] as const,
   /** GET /documents/recent?project_id= (0 = every project). */
   recentDocuments: (projectId: number) => ["recentDocuments", projectId] as const,
+  /** Prefix of every calendar query (day counts and note lists). */
+  calendarAll: ["calendar"] as const,
+  /** GET /documents/calendar?from=&to=&field=&project_id= (counts per day). */
+  calendarDays: (filter: object) => ["calendar", "days", filter] as const,
+  /** GET /documents/recent?from=&to=&field=&project_id= (all loaded pages). */
+  calendarDocuments: (filter: object) => ["calendar", "documents", filter] as const,
+  /** GET /documents/calendar/summary?from=&to=&project_id= (unread = the bell's count). */
+  calendarSummary: (filter: object, unread: number) =>
+    ["calendar", "summary", filter, unread] as const,
+  /** Prefix of every tag query (tag lists and the notes of a tag). */
+  tagsAll: ["tags"] as const,
+  /** GET /tags?project_id=&type= (0 / "" = all). */
+  tags: (projectId: number, type: string) => ["tags", "list", projectId, type] as const,
+  /** GET /tags/documents?tag=&type=&project_id= (all loaded pages; type "" / project 0 = all). */
+  tagDocuments: (tag: string, type: string, projectId = 0) =>
+    ["tags", "documents", tag, type, projectId] as const,
   /** GET /public/shares/{token}. */
   publicShare: (token: string) => ["publicShare", token] as const,
 };

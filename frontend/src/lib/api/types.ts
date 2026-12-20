@@ -533,7 +533,7 @@ export interface LockInfo {
 }
 
 /** What kind of note a document is (Go: notes.DocType); "documentation" is the default. */
-export type DocType = "documentation" | "install" | "diagram";
+export type DocType = "documentation" | "install" | "diagram" | "todo";
 
 export interface DocumentSummary {
   id: number;
@@ -1032,6 +1032,8 @@ export interface AdminStats {
   attachments: number;
   /** Archived documents. */
   archived: number;
+  /** Distinct tags of active notes (v7.0.0). */
+  tags: number;
   /** The database engine and its server version (v5.1.0). */
   database: AdminStatsDatabase;
   /** Signed-in sessions that are neither expired nor idle (v6.0.0). */
@@ -1668,3 +1670,29 @@ export interface BlacklistFlag {
   resolved_at: number | null;
   resolved_by: UserRef | null;
 }
+
+/** A note a tag rename or remove left alone (Go: httpapi.TagRewriteSkip). */
+export interface TagRewriteSkip {
+  id: number;
+  title: string;
+  reason: "read_only" | "locked" | "conflict" | "content_blocked" | "error";
+}
+
+/** Answer of POST /api/v1/tags/rename and /tags/remove (Go: httpapi.TagRewriteResult). */
+export interface TagRewriteResult {
+  /** Notes rewritten. */
+  changed: number;
+  skipped: TagRewriteSkip[];
+  /** More notes than one call rewrites carry the tag: run it again. */
+  remaining: boolean;
+}
+
+/** GET /api/v1/tags row (Go: httpapi.TagCount): a tag and how many readable notes use it. */
+export interface TagCount {
+  /** Lower case; "/" nests ("linux/arch"). */
+  tag: string;
+  count: number;
+}
+
+/** GET /api/v1/tags/documents answer: notes with exactly that tag, by title. */
+export type TagDocumentsPage = Page<RecentDocument>;

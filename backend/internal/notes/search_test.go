@@ -446,7 +446,7 @@ func TestSearchCollections(t *testing.T) {
 func TestSearchCollectionFilterPlan(t *testing.T) {
 	dbtest.SkipUnlessSQLite(t) // EXPLAIN QUERY PLAN of the FTS5 query
 	e := newEnv(t)
-	rows, err := e.d.Reader().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install", 5)
+	rows, err := e.d.Reader().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+searchSQL, `"x"*`, "[1]", 10, 0, 1, "install", 5, "linux", "linux/", "linux0")
 	if err != nil {
 		t.Fatal(err)
 	}

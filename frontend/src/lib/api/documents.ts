@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { tagNames } from "@/features/tags/parse";
 import { api, isApiError } from "./client";
 import { queryKeys } from "./keys";
 import { LOCK_TOKEN_HEADER, lockHolder } from "./locks";
@@ -75,6 +76,7 @@ export function useCreateDocument() {
       qc.setQueryData(queryKeys.document(doc.id), doc);
       void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
       void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
+      void qc.invalidateQueries({ queryKey: queryKeys.tagsAll });
     },
   });
 }
@@ -102,6 +104,7 @@ export function useUpdateDocument() {
     onSuccess: (doc) => {
       const prev = qc.getQueryData<Document>(queryKeys.document(doc.id));
       qc.setQueryData(queryKeys.document(doc.id), doc);
+      if (tagsChanged(prev, doc)) void qc.invalidateQueries({ queryKey: queryKeys.tagsAll });
       if (!prev || prev.project_id !== doc.project_id) {
         // Moved (or unknown origin): both lists and the counts change.
         void qc.invalidateQueries({ queryKey: queryKeys.projectDocumentsAll });
@@ -114,6 +117,22 @@ export function useUpdateDocument() {
       }
     },
   });
+}
+
+/**
+ * Whether a save changed what the tag lists show: the note's tags, its title
+ * (the lists sort by it) or its place (counts per project). Autosaves that
+ * only edit text leave the tag queries alone.
+ */
+function tagsChanged(prev: Document | undefined, doc: Document): boolean {
+  if (!prev) return true;
+  if (prev.title !== doc.title || prev.project_id !== doc.project_id || prev.type !== doc.type) {
+    return true;
+  }
+  if (prev.content === doc.content) return false;
+  const a = tagNames(prev.content);
+  const b = tagNames(doc.content);
+  return a.length !== b.length || a.some((t, i) => t !== b[i]);
 }
 
 export interface MoveDocumentVars extends MoveDocumentRequest {
@@ -148,6 +167,7 @@ export function useMoveDocument() {
       qc.setQueryData(queryKeys.document(doc.id), doc);
       void qc.invalidateQueries({ queryKey: queryKeys.projectDocumentsAll });
       void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
+      void qc.invalidateQueries({ queryKey: queryKeys.tagsAll }); // per-project counts, rows
     },
     onError: (err, vars) => {
       // Someone is editing it (423): the sidebar list learns who, and locks the row.
@@ -169,6 +189,7 @@ export function useArchiveDocument() {
       qc.removeQueries({ queryKey: queryKeys.document(doc.id) });
       void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
       void qc.invalidateQueries({ queryKey: queryKeys.projects });
+      void qc.invalidateQueries({ queryKey: queryKeys.tagsAll });
     },
   });
 }

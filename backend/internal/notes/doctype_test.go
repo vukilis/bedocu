@@ -21,6 +21,7 @@ func TestParseDocType(t *testing.T) {
 		{"documentation", DocTypeDocumentation, true},
 		{"install", DocTypeInstall, true},
 		{"diagram", DocTypeDiagram, true},
+		{"todo", DocTypeTodo, true},
 		{"Install", "", false},
 		{"recipe", "", false},
 	}
@@ -49,6 +50,7 @@ func TestDocumentTypes(t *testing.T) {
 		{"documentation", DocTypeDocumentation, "documentation", nil},
 		{"install", DocTypeInstall, "install", nil},
 		{"diagram", DocTypeDiagram, "diagram", nil},
+		{"todo", DocTypeTodo, "todo", nil},
 		{"invalid", "recipe", "", ErrInvalidType},
 	}
 	for _, tt := range tests {
@@ -87,6 +89,11 @@ func TestDocumentTypes(t *testing.T) {
 	m, err := e.svc.MoveDocument(ctx, e.user, d.ID, u2.Version, at(p.ID, nil, ""))
 	if err != nil || m.Type != "install" {
 		t.Fatalf("move = %q, %v", m.Type, err)
+	}
+	// A template may be a to-do list too (templates.type CHECK).
+	tpl, err := e.svc.CreateTemplate(ctx, e.user, TemplateInput{ProjectID: p.ID, Name: "Checklist", Type: DocTypeTodo, Content: "- [ ] a\n"})
+	if err != nil || tpl.Type != "todo" {
+		t.Fatalf("todo template = %+v, %v", tpl, err)
 	}
 }
 
