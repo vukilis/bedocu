@@ -68,16 +68,16 @@ type EmailVerifyConfirmRequest struct {
 	Code string `json:"code"`
 }
 
-func registerEmailAuthRoutes(root, api *http.ServeMux, d Deps) {
+func registerEmailAuthRoutes(root, api *routeTable, d Deps) {
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
 	sends := newIPLimiter(emailSendsPerIP, emailSendWindow)
 	limited := func(h http.Handler) http.Handler { return csrf(rateLimited(d, sends, h)) }
-	root.Handle("POST /api/v1/auth/email-code", limited(handleRequestEmailCode(d)))
-	root.Handle("POST /api/v1/auth/email-code/verify", csrf(d.Auth.LoadSession(handleVerifyEmailCode(d))))
-	root.Handle("POST /api/v1/auth/magic-link", limited(handleRequestMagicLink(d)))
-	root.Handle("POST /api/v1/auth/magic-link/verify", csrf(d.Auth.LoadSession(handleVerifyMagicLink(d))))
-	api.HandleFunc("POST /api/v1/me/email/verify", handleSendEmailVerification(d))
-	api.HandleFunc("POST /api/v1/me/email/verify/confirm", handleConfirmEmailVerification(d))
+	root.handle("POST /api/v1/auth/email-code", ResAuth, Public, limited(handleRequestEmailCode(d)), sessionOnly())
+	root.handle("POST /api/v1/auth/email-code/verify", ResAuth, Public, csrf(d.Auth.LoadSession(handleVerifyEmailCode(d))), sessionOnly())
+	root.handle("POST /api/v1/auth/magic-link", ResAuth, Public, limited(handleRequestMagicLink(d)), sessionOnly())
+	root.handle("POST /api/v1/auth/magic-link/verify", ResAuth, Public, csrf(d.Auth.LoadSession(handleVerifyMagicLink(d))), sessionOnly())
+	api.handleFunc("POST /api/v1/me/email/verify", ResMe, Self, handleSendEmailVerification(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/email/verify/confirm", ResMe, Self, handleConfirmEmailVerification(d), sessionOnly())
 }
 
 // ttls are the configured lifetimes (defaults without a config).

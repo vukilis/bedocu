@@ -102,15 +102,15 @@ func availableMethods(d Deps) []AuthMethod {
 
 // registerAuthMethodRoutes registers the unauthenticated method list on the
 // root mux (the login page needs it before anyone is signed in).
-func registerAuthMethodRoutes(mux *http.ServeMux, d Deps) {
+func registerAuthMethodRoutes(root *routeTable, d Deps) {
 	lim := newIPLimiter(brandingPerMin, time.Minute)
-	mux.Handle("GET /api/v1/auth/methods", rateLimited(d, lim, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	root.handle("GET /api/v1/auth/methods", ResAuth, Public, rateLimited(d, lim, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		methods := availableMethods(d)
 		WriteJSON(w, http.StatusOK, AuthMethodsResponse{
 			Methods: methods, AdminLockedOut: adminLockedOut(r.Context(), d, methods), Signup: signupOpen(d),
 		})
-	})))
+	})), sessionOnly())
 }
 
 // adminLockedOut reports whether no active admin can sign in with methods:

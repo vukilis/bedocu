@@ -86,7 +86,7 @@ func (s *Service) RestoreVersion(ctx context.Context, userID, docID, versionID, 
 	if err != nil {
 		return Document{}, err
 	}
-	in := UpdateInput{Title: v.Title, Content: v.Content}
+	in := UpdateInput{Title: v.Title, Content: v.Content, versionID: versionID}
 	if v.Dir != nil {
 		in.From = &Origin{ProjectID: meta.ProjectID, Dir: *v.Dir}
 		if v.ProjectID != nil { // NULL: that project was deleted

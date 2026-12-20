@@ -59,10 +59,10 @@ func emailSignupOpen(d Deps, email string) bool {
 	return signupEnabled(d) && methodAvailable(d, config.MethodEmailCode) && domainAllowed(d, email)
 }
 
-func registerSignupRoutes(root *http.ServeMux, d Deps) {
+func registerSignupRoutes(root *routeTable, d Deps) {
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
 	lim := newIPLimiter(signupsPerIP, signupWindow)
-	root.Handle("POST /api/v1/auth/signup", csrf(d.Auth.LoadSession(rateLimited(d, lim, handleSignup(d)))))
+	root.handle("POST /api/v1/auth/signup", ResAuth, Public, csrf(d.Auth.LoadSession(rateLimited(d, lim, handleSignup(d)))), sessionOnly())
 }
 
 // POST /api/v1/auth/signup {username, password, display_name?}: creates the

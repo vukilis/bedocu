@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/config"
 )
 
@@ -66,9 +65,9 @@ type AdminAuthResponse struct {
 // mailCheckTimeout bounds the SMTP check of the status page.
 const mailCheckTimeout = 10 * time.Second
 
-func registerAdminAuthRoutes(api *http.ServeMux, d Deps) {
-	api.Handle("GET /api/v1/admin/auth", auth.RequireAdmin(handleAdminAuth(d)))
-	api.Handle("POST /api/v1/admin/auth/mail/test", auth.RequireAdmin(handleAdminMailTest(d)))
+func registerAdminAuthRoutes(api *routeTable, d Deps) {
+	api.handle("GET /api/v1/admin/auth", ResAdmin, Admin, handleAdminAuth(d))
+	api.handle("POST /api/v1/admin/auth/mail/test", ResAdmin, Admin, handleAdminMailTest(d))
 	registerAdminSSORoutes(api, d)
 }
 

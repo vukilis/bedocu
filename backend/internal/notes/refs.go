@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
@@ -215,23 +216,24 @@ func mentionedUsers(ctx context.Context, q gen.Querier, content string) (map[int
 // other than the actor are notified; mentions that went away drop their
 // unread notifications either way. notifyDefaultOn is 1 when the config
 // default of notify_mention is in_app (a user's own preference wins). Call
-// it in the transaction that writes the document row.
-func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content string, actor *int64, now, notifyDefaultOn int64) error {
+// it in the transaction that writes the document row. It returns the users
+// a mention notification was created for (sorted).
+func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content string, actor *int64, now, notifyDefaultOn int64) (notified []int64, err error) {
 	if err := q.DeleteDocumentLinks(ctx, docID); err != nil {
-		return fmt.Errorf("sync links: %w", err)
+		return nil, fmt.Errorf("sync links: %w", err)
 	}
 	for _, t := range noteLinkTargets(content, dir) {
 		if err := q.InsertDocumentLink(ctx, gen.InsertDocumentLinkParams{SourceID: docID, TargetPath: t}); err != nil {
-			return fmt.Errorf("sync links: %w", err)
+			return nil, fmt.Errorf("sync links: %w", err)
 		}
 	}
 	want, err := mentionedUsers(ctx, q, content)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	have, err := q.ListDocumentMentions(ctx, docID)
 	if err != nil {
-		return fmt.Errorf("sync mentions: %w", err)
+		return nil, fmt.Errorf("sync mentions: %w", err)
 	}
 	for _, uid := range have {
 		if want[uid] {
@@ -239,32 +241,37 @@ func syncRefs(ctx context.Context, q gen.Querier, docID int64, dir, content stri
 			continue
 		}
 		if err := q.DeleteDocumentMention(ctx, gen.DeleteDocumentMentionParams{DocumentID: docID, UserID: uid}); err != nil {
-			return fmt.Errorf("sync mentions: %w", err)
+			return nil, fmt.Errorf("sync mentions: %w", err)
 		}
 		if err := q.DeleteUnreadMentionNotifications(ctx, gen.DeleteUnreadMentionNotificationsParams{UserID: uid, DocumentID: docID}); err != nil {
-			return fmt.Errorf("sync mentions: %w", err)
+			return nil, fmt.Errorf("sync mentions: %w", err)
 		}
 	}
 	for uid := range want {
 		if err := q.InsertDocumentMention(ctx, gen.InsertDocumentMentionParams{DocumentID: docID, UserID: uid}); err != nil {
-			return fmt.Errorf("sync mentions: %w", err)
+			return nil, fmt.Errorf("sync mentions: %w", err)
 		}
 		if actor == nil || uid == *actor {
 			continue
 		}
-		if _, err := q.CreateMentionNotification(ctx, gen.CreateMentionNotificationParams{
+		n, err := q.CreateMentionNotification(ctx, gen.CreateMentionNotificationParams{
 			ActorID: actor, Now: now, UserID: uid, DocumentID: docID, NotifyDefaultOn: notifyDefaultOn,
-		}); err != nil {
-			return fmt.Errorf("notify mention: %w", err)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("notify mention: %w", err)
+		}
+		if n > 0 {
+			notified = append(notified, uid)
 		}
 	}
 	if err := syncTags(ctx, q, docID, content); err != nil {
-		return err
+		return nil, err
 	}
 	if err := q.DeletePendingRef(ctx, docID); err != nil {
-		return fmt.Errorf("sync refs: %w", err)
+		return nil, fmt.Errorf("sync refs: %w", err)
 	}
-	return nil
+	slices.Sort(notified)
+	return notified, nil
 }
 
 // pathRange is the [lo, hi) range of document_links.target_path values that
@@ -363,7 +370,7 @@ func (s *Service) syncPendingRefs(ctx context.Context) (int, error) {
 						content = string(b)
 					}
 				}
-				if err := syncRefs(ctx, q, r.DocumentID, noteDir(r.Path), content, nil, now, 1); err != nil {
+				if _, err := syncRefs(ctx, q, r.DocumentID, noteDir(r.Path), content, nil, now, 1); err != nil {
 					return err
 				}
 				n++

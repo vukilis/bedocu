@@ -37,16 +37,16 @@ type DeleteAccountRequest struct {
 	Password string `json:"password"`
 }
 
-func registerAccountRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("PATCH /api/v1/me", handleUpdateProfile(d))
-	api.HandleFunc("DELETE /api/v1/me", handleDeleteAccount(d))
-	api.HandleFunc("PUT /api/v1/me/password", handleChangePassword(d))
-	api.HandleFunc("POST /api/v1/me/avatar", handleUploadAvatar(d))
-	api.HandleFunc("DELETE /api/v1/me/avatar", handleRemoveAvatar(d))
-	api.HandleFunc("GET /api/v1/users/{id}/avatar", handleGetAvatar(d))
-	api.HandleFunc("GET /api/v1/me/sessions", handleListMySessions(d))
-	api.HandleFunc("DELETE /api/v1/me/sessions", handleRevokeMyOtherSessions(d))
-	api.HandleFunc("DELETE /api/v1/me/sessions/{sid}", handleRevokeMySession(d))
+func registerAccountRoutes(api *routeTable, d Deps) {
+	api.handleFunc("PATCH /api/v1/me", ResMe, Self, handleUpdateProfile(d))
+	api.handleFunc("DELETE /api/v1/me", ResMe, Self, handleDeleteAccount(d), sessionOnly())
+	api.handleFunc("PUT /api/v1/me/password", ResMe, Self, handleChangePassword(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/avatar", ResMe, Self, handleUploadAvatar(d))
+	api.handleFunc("DELETE /api/v1/me/avatar", ResMe, Self, handleRemoveAvatar(d))
+	api.handleFunc("GET /api/v1/users/{id}/avatar", ResUsers, Read, handleGetAvatar(d))
+	api.handleFunc("GET /api/v1/me/sessions", ResMe, Self, handleListMySessions(d), sessionOnly())
+	api.handleFunc("DELETE /api/v1/me/sessions", ResMe, Self, handleRevokeMyOtherSessions(d), sessionOnly())
+	api.handleFunc("DELETE /api/v1/me/sessions/{sid}", ResMe, Self, handleRevokeMySession(d), sessionOnly())
 }
 
 // selfResponse is the /me response after a change to the user row.
@@ -368,9 +368,9 @@ func handleRevokeMySession(d Deps) http.HandlerFunc {
 
 // ---------------------------------------------------------------- backup
 
-func registerBackupRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/me/backup", handleBackup(d))
-	api.HandleFunc("POST /api/v1/me/backup/import", handleBackupImport(d))
+func registerBackupRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/me/backup", ResMe, Self, handleBackup(d))
+	api.handleFunc("POST /api/v1/me/backup/import", ResMe, Self, handleBackupImport(d))
 }
 
 // backupFileDeadline is how long writing one file of the backup may take;

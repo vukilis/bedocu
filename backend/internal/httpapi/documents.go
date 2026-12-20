@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
@@ -225,16 +226,16 @@ func writeDocument(w http.ResponseWriter, status int, doc notes.Document, canWri
 	WriteJSON(w, status, documentResponse(doc, canWrite))
 }
 
-func registerDocumentRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/documents/resolve", handleResolveDocumentPath(d))
-	api.HandleFunc("GET /api/v1/documents/recent", handleRecentDocuments(d))
-	api.HandleFunc("GET /api/v1/documents/calendar", handleDocumentCalendar(d))
-	api.HandleFunc("GET /api/v1/documents/calendar/summary", handleCalendarSummary(d))
-	api.HandleFunc("GET /api/v1/documents/{id}", handleGetDocument(d))
-	api.HandleFunc("POST /api/v1/documents", handleCreateDocument(d))
-	api.HandleFunc("PUT /api/v1/documents/{id}", handleUpdateDocument(d))
-	api.HandleFunc("POST /api/v1/documents/{id}/move", handleMoveDocument(d))
-	api.HandleFunc("DELETE /api/v1/documents/{id}", handleArchiveDocument(d))
+func registerDocumentRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/documents/resolve", ResDocuments, Read, handleResolveDocumentPath(d))
+	api.handleFunc("GET /api/v1/documents/recent", ResDocuments, Read, handleRecentDocuments(d))
+	api.handleFunc("GET /api/v1/documents/calendar", ResDocuments, Read, handleDocumentCalendar(d))
+	api.handleFunc("GET /api/v1/documents/calendar/summary", ResDocuments, Read, handleCalendarSummary(d))
+	api.handleFunc("GET /api/v1/documents/{id}", ResDocuments, Read, handleGetDocument(d))
+	api.handleFunc("POST /api/v1/documents", ResDocuments, Write, handleCreateDocument(d))
+	api.handleFunc("PUT /api/v1/documents/{id}", ResDocuments, Write, handleUpdateDocument(d))
+	api.handleFunc("POST /api/v1/documents/{id}/move", ResDocuments, Write, handleMoveDocument(d))
+	api.handleFunc("DELETE /api/v1/documents/{id}", ResDocuments, Write, handleArchiveDocument(d))
 }
 
 // authorizeDocument loads document id's metadata and checks act at its
@@ -496,7 +497,11 @@ func handleArchiveDocument(d Deps) http.HandlerFunc {
 			return
 		}
 		if d.Locks != nil {
-			d.Locks.Drop(id)
+			if _, dropped := d.Locks.Drop(id); dropped {
+				emit(d, r, events.Event{
+					Type: events.LockReleased, ProjectID: meta.ProjectID, CollectionID: idOf(meta.CollectionID), DocumentID: id,
+				})
+			}
 		}
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "archive", TargetType: "document", TargetID: audit.ID(id),

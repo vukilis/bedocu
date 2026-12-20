@@ -5,6 +5,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
@@ -75,10 +76,10 @@ func checkLock(w http.ResponseWriter, r *http.Request, d Deps, id int64) bool {
 	return true
 }
 
-func registerLockRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/documents/{id}/lock", handleGetLock(d))
-	api.HandleFunc("PUT /api/v1/documents/{id}/lock", handleAcquireLock(d))
-	api.HandleFunc("DELETE /api/v1/documents/{id}/lock", handleReleaseLock(d))
+func registerLockRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/documents/{id}/lock", ResDocuments, Read, handleGetLock(d))
+	api.handleFunc("PUT /api/v1/documents/{id}/lock", ResDocuments, Write, handleAcquireLock(d))
+	api.handleFunc("DELETE /api/v1/documents/{id}/lock", ResDocuments, Write, handleReleaseLock(d))
 }
 
 // GET /api/v1/documents/{id}/lock: who is editing the note (view access).
@@ -118,10 +119,16 @@ func handleAcquireLock(d Deps) http.HandlerFunc {
 		}
 		o := lockOwner(r)
 		o.Token = req.Token
-		l, prev, ok := d.Locks.Acquire(id, o, req.Force)
-		if !ok {
+		l, prev, out := d.Locks.Acquire(id, o, req.Force)
+		if out == locks.Refused {
 			writeLocked(w, l)
 			return
+		}
+		if out != locks.Renewed {
+			emit(d, r, events.Event{
+				Type: events.LockAcquired, ProjectID: meta.ProjectID, CollectionID: idOf(meta.CollectionID), DocumentID: id,
+				Meta: map[string]any{"takeover": out == locks.TakenOver},
+			})
 		}
 		if prev != nil {
 			record(d, r, audit.Entry{
@@ -144,8 +151,8 @@ func handleReleaseLock(d Deps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if o := lockOwner(r); o.Token != "" {
-			d.Locks.Release(id, o)
+		if o := lockOwner(r); o.Token != "" && d.Locks.Release(id, o) {
+			emit(d, r, documentEvent(d, r, events.LockReleased, id))
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

@@ -50,11 +50,11 @@ type ViewerInsights struct {
 	NextCursor *string  `json:"next_cursor"`
 }
 
-func registerInsightsRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("POST /api/v1/documents/{id}/views", handleRecordView(d))
-	api.HandleFunc("GET /api/v1/documents/{id}/views", handleListViews(d))
-	api.HandleFunc("PUT /api/v1/documents/{id}/presence", handlePresence(d))
-	api.HandleFunc("DELETE /api/v1/documents/{id}/presence", handleLeavePresence(d))
+func registerInsightsRoutes(api *routeTable, d Deps) {
+	api.handleFunc("POST /api/v1/documents/{id}/views", ResDocuments, Read, handleRecordView(d))
+	api.handleFunc("GET /api/v1/documents/{id}/views", ResDocuments, Read, handleListViews(d))
+	api.handleFunc("PUT /api/v1/documents/{id}/presence", ResDocuments, Read, handlePresence(d))
+	api.handleFunc("DELETE /api/v1/documents/{id}/presence", ResDocuments, Read, handleLeavePresence(d))
 }
 
 // insightsOn reports whether the requesting user has viewer insights on.

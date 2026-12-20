@@ -97,14 +97,14 @@ func shareURL(d Deps, token string) string {
 	return base + "/s/" + token
 }
 
-func registerShareRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/documents/{id}/shares", handleListDocumentShares(d))
-	api.HandleFunc("POST /api/v1/documents/{id}/shares", handleCreateShare(d))
-	api.HandleFunc("DELETE /api/v1/documents/{id}/shares/{sid}", handleRevokeShare(d))
-	api.Handle("GET /api/v1/admin/shares", auth.RequireAdmin(handleAdminListShares(d)))
-	api.Handle("DELETE /api/v1/admin/shares/{sid}", auth.RequireAdmin(handleAdminRevokeShare(d)))
-	api.Handle("PATCH /api/v1/admin/shares/{sid}", auth.RequireAdmin(handleAdminUpdateShare(d)))
-	api.Handle("POST /api/v1/admin/shares/revoke", auth.RequireAdmin(handleAdminBulkRevokeShares(d)))
+func registerShareRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/documents/{id}/shares", ResShares, Read, handleListDocumentShares(d))
+	api.handleFunc("POST /api/v1/documents/{id}/shares", ResShares, Write, handleCreateShare(d))
+	api.handleFunc("DELETE /api/v1/documents/{id}/shares/{sid}", ResShares, Write, handleRevokeShare(d))
+	api.handle("GET /api/v1/admin/shares", ResAdmin, Admin, handleAdminListShares(d))
+	api.handle("DELETE /api/v1/admin/shares/{sid}", ResAdmin, Admin, handleAdminRevokeShare(d))
+	api.handle("PATCH /api/v1/admin/shares/{sid}", ResAdmin, Admin, handleAdminUpdateShare(d))
+	api.handle("POST /api/v1/admin/shares/revoke", ResAdmin, Admin, handleAdminBulkRevokeShares(d))
 }
 
 func writeShareError(w http.ResponseWriter, r *http.Request, d Deps, what string, err error) {
@@ -368,12 +368,12 @@ func handleAdminUpdateShare(d Deps) http.HandlerFunc {
 
 // registerPublicRoutes mounts the unauthenticated share API and the /s/ SPA
 // page on mux. With sharing off (or no share service) both answer 404.
-func registerPublicRoutes(mux *http.ServeMux, d Deps, spa http.Handler) {
+func registerPublicRoutes(root *routeTable, d Deps, spa http.Handler) {
 	if !publicSharingOn(d) || d.Shares == nil {
-		mux.HandleFunc("/api/v1/public/", func(w http.ResponseWriter, _ *http.Request) {
+		root.fallback("/api/v1/public/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
-		})
-		mux.HandleFunc("/s/", http.NotFound)
+		}))
+		root.fallback("/s/", http.NotFoundHandler())
 		return
 	}
 	perMin := 60
@@ -381,16 +381,17 @@ func registerPublicRoutes(mux *http.ServeMux, d Deps, spa http.Handler) {
 		perMin = d.Config.Sharing.PublicRateLimitPerMin
 	}
 	lim := newIPLimiter(perMin, time.Minute)
-	public := http.NewServeMux()
-	public.HandleFunc("GET /api/v1/public/shares/{token}", handlePublicShare(d))
-	public.HandleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", handlePublicAttachment(d))
-	public.HandleFunc("GET /api/v1/public/shares/{token}/emojis/{name}", handlePublicEmoji(d))
-	public.HandleFunc("/api/v1/public/", func(w http.ResponseWriter, _ *http.Request) {
+	publicMux := http.NewServeMux()
+	public := root.on(publicMux)
+	public.handleFunc("GET /api/v1/public/shares/{token}", ResPublic, Public, handlePublicShare(d))
+	public.handleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", ResPublic, Public, handlePublicAttachment(d))
+	public.handleFunc("GET /api/v1/public/shares/{token}/emojis/{name}", ResPublic, Public, handlePublicEmoji(d))
+	public.fallback("/api/v1/public/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
-	})
-	mux.Handle("/api/v1/public/", publicHeaders(rateLimited(d, lim, public)))
+	}))
+	root.fallback("/api/v1/public/", publicHeaders(rateLimited(d, lim, publicMux)))
 	// The page itself is the SPA (the /s/$token route); only the headers differ.
-	mux.Handle("/s/", publicHeaders(spa))
+	root.fallback("/s/", publicHeaders(spa))
 }
 
 // publicHeaders keeps public pages out of search engines and stops the

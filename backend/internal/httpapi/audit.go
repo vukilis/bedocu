@@ -57,10 +57,10 @@ type LogEntryResponse struct {
 	Meta       any      `json:"meta"`
 }
 
-func registerLogRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/me/logs", handleListLogs(d, false))
-	api.Handle("GET /api/v1/admin/logs", auth.RequireAdmin(handleListLogs(d, true)))
-	api.Handle("GET /api/v1/admin/logs/export", auth.RequireAdmin(handleExportLogs(d)))
+func registerLogRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/me/logs", ResMe, Self, handleListLogs(d, false))
+	api.handle("GET /api/v1/admin/logs", ResAdmin, Admin, handleListLogs(d, true))
+	api.handle("GET /api/v1/admin/logs/export", ResAdmin, Admin, handleExportLogs(d))
 }
 
 // parseLogFilter reads the log filters of r: ?from=&to= (unix ms, inclusive)

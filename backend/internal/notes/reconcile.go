@@ -496,7 +496,7 @@ func (s *Service) reconcileKnown(ctx context.Context, row reconcileRow, fi fs.Fi
 		}); err != nil {
 			return err
 		}
-		if err := syncRefs(ctx, q, row.ID, noteDir(row.Path), string(b), nil, s.now().UnixMilli(), 1); err != nil {
+		if _, err := syncRefs(ctx, q, row.ID, noteDir(row.Path), string(b), nil, s.now().UnixMilli(), 1); err != nil {
 			return err
 		}
 		if row.ArchivedAt != nil {
@@ -573,7 +573,7 @@ func (s *Service) indexFile(ctx context.Context, p place, name string, st *Recon
 		if err != nil {
 			return err
 		}
-		if err := syncRefs(ctx, q, id, noteDir(rel), string(b), nil, s.now().UnixMilli(), 1); err != nil {
+		if _, err := syncRefs(ctx, q, id, noteDir(rel), string(b), nil, s.now().UnixMilli(), 1); err != nil {
 			return err
 		}
 		return FTSIndex(ctx, tx, id, title, string(b))

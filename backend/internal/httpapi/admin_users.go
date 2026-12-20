@@ -90,34 +90,32 @@ func adminUserResponse(u users.User) AdminUserResponse {
 	}
 }
 
-func registerAdminRoutes(api *http.ServeMux, d Deps) {
-	h := func(pattern string, fn http.HandlerFunc) { api.Handle(pattern, auth.RequireAdmin(fn)) }
+func registerAdminRoutes(api *routeTable, d Deps) {
+	api.handle("GET /api/v1/admin/users", ResAdmin, Admin, handleAdminListUsers(d))
+	api.handle("POST /api/v1/admin/users", ResAdmin, Admin, handleAdminCreateUser(d))
+	api.handle("GET /api/v1/admin/users/{id}", ResAdmin, Admin, handleAdminGetUser(d))
+	api.handle("PATCH /api/v1/admin/users/{id}", ResAdmin, Admin, handleAdminUpdateUser(d))
+	api.handle("PUT /api/v1/admin/users/{id}/roles", ResAdmin, Admin, handleAdminSetUserRoles(d))
+	api.handle("POST /api/v1/admin/users/{id}/disable", ResAdmin, Admin, handleAdminSetDisabled(d, true))
+	api.handle("POST /api/v1/admin/users/{id}/enable", ResAdmin, Admin, handleAdminSetDisabled(d, false))
+	api.handle("POST /api/v1/admin/users/{id}/password", ResAdmin, Admin, handleAdminResetPassword(d), sessionOnly())
+	api.handle("DELETE /api/v1/admin/users/{id}", ResAdmin, Admin, handleAdminDeleteUser(d))
+	api.handle("GET /api/v1/admin/users/{id}/sessions", ResAdmin, Admin, handleAdminListSessions(d), sessionOnly())
+	api.handle("DELETE /api/v1/admin/users/{id}/sessions", ResAdmin, Admin, handleAdminRevokeSessions(d), sessionOnly())
+	api.handle("DELETE /api/v1/admin/users/{id}/sessions/{sid}", ResAdmin, Admin, handleAdminRevokeSession(d))
+	registerAdminUserManageRoutes(api, d)
 
-	h("GET /api/v1/admin/users", handleAdminListUsers(d))
-	h("POST /api/v1/admin/users", handleAdminCreateUser(d))
-	h("GET /api/v1/admin/users/{id}", handleAdminGetUser(d))
-	h("PATCH /api/v1/admin/users/{id}", handleAdminUpdateUser(d))
-	h("PUT /api/v1/admin/users/{id}/roles", handleAdminSetUserRoles(d))
-	h("POST /api/v1/admin/users/{id}/disable", handleAdminSetDisabled(d, true))
-	h("POST /api/v1/admin/users/{id}/enable", handleAdminSetDisabled(d, false))
-	h("POST /api/v1/admin/users/{id}/password", handleAdminResetPassword(d))
-	h("DELETE /api/v1/admin/users/{id}", handleAdminDeleteUser(d))
-	h("GET /api/v1/admin/users/{id}/sessions", handleAdminListSessions(d))
-	h("DELETE /api/v1/admin/users/{id}/sessions", handleAdminRevokeSessions(d))
-	h("DELETE /api/v1/admin/users/{id}/sessions/{sid}", handleAdminRevokeSession(d))
-	registerAdminUserManageRoutes(h, d)
+	api.handle("GET /api/v1/admin/roles", ResAdmin, Admin, handleAdminListRoles(d))
+	api.handle("POST /api/v1/admin/roles", ResAdmin, Admin, handleAdminCreateRole(d))
+	api.handle("PATCH /api/v1/admin/roles/{id}", ResAdmin, Admin, handleAdminUpdateRole(d))
+	api.handle("DELETE /api/v1/admin/roles/{id}", ResAdmin, Admin, handleAdminDeleteRole(d))
+	api.handle("PUT /api/v1/admin/roles/{id}/projects/{pid}", ResAdmin, Admin, handleAdminSetBinding(d))
+	api.handle("DELETE /api/v1/admin/roles/{id}/projects/{pid}", ResAdmin, Admin, handleAdminDeleteBinding(d))
 
-	h("GET /api/v1/admin/roles", handleAdminListRoles(d))
-	h("POST /api/v1/admin/roles", handleAdminCreateRole(d))
-	h("PATCH /api/v1/admin/roles/{id}", handleAdminUpdateRole(d))
-	h("DELETE /api/v1/admin/roles/{id}", handleAdminDeleteRole(d))
-	h("PUT /api/v1/admin/roles/{id}/projects/{pid}", handleAdminSetBinding(d))
-	h("DELETE /api/v1/admin/roles/{id}/projects/{pid}", handleAdminDeleteBinding(d))
+	api.handle("GET /api/v1/admin/projects", ResAdmin, Admin, handleAdminListProjects(d))
+	api.handle("PUT /api/v1/admin/projects/{id}/owner", ResAdmin, Admin, handleAdminTransferProject(d))
 
-	h("GET /api/v1/admin/projects", handleAdminListProjects(d))
-	h("PUT /api/v1/admin/projects/{id}/owner", handleAdminTransferProject(d))
-
-	h("GET /api/v1/admin/stats", handleAdminStats(d))
+	api.handle("GET /api/v1/admin/stats", ResAdmin, Admin, handleAdminStats(d))
 }
 
 // writeAdminError maps users / rbac / notes errors to API errors.
@@ -327,6 +325,7 @@ func handleAdminSetUserRoles(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "user_roles", "user", u.ID, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
+		emitUserAccess(d, r, u.ID, "user_roles")
 		writeAdminUser(w, r, d, http.StatusOK, u)
 	}
 }
@@ -349,6 +348,7 @@ func handleAdminSetDisabled(d Deps, disabled bool) http.HandlerFunc {
 			action = "user_disable"
 		}
 		logAdmin(d, r, action, "user", u.ID, map[string]any{"username": u.Username})
+		emitUserAccess(d, r, u.ID, action)
 		writeAdminUser(w, r, d, http.StatusOK, u)
 	}
 }
@@ -405,6 +405,7 @@ func handleAdminDeleteUser(d Deps) http.HandlerFunc {
 		logAdmin(d, r, "user_delete", "user", id, map[string]any{
 			"username": target.Username, "projects_transferred": res.ProjectsTransferred, "new_owner_id": res.NewOwnerID,
 		})
+		emitUserAccess(d, r, id, "user_delete")
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, map[string]any{
 			"projects_transferred": res.ProjectsTransferred,

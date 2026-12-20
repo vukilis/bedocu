@@ -16,6 +16,7 @@ import (
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/diskusage"
 	"github.com/vukilis/bedocu/internal/emojis"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/mail"
@@ -104,6 +105,10 @@ type Deps struct {
 	// DiskUsage measures notes/, data/ and the database (cached); nil
 	// leaves storage out of the admin dashboard and project sizes at 0.
 	DiskUsage *diskusage.Service
+	// Events is the in-process event bus; handlers publish what only HTTP
+	// changes (locks, permissions, notification read state, tag rewrite
+	// summaries) through emit. Nil is a no-op.
+	Events *events.Bus
 }
 
 // NewRouter returns the application's root handler.
@@ -119,14 +124,22 @@ type Deps struct {
 // X-Frame-Options, Referrer-Policy, ...). With BEDOCU_PPROF, admins also get
 // /api/v1/admin/debug/pprof/.
 //
-// Register new API routes on `api` with method + path patterns, e.g.
-// api.HandleFunc("GET /api/v1/projects", ...), ideally from a
+// Register new API routes through the route registry (routes.go) with
+// method + path patterns, resource and access, e.g.
+// api.handleFunc("GET /api/v1/projects", ResProjects, Read, ...), from a
 // registerXxxRoutes(api, d) function in the feature's own file. Routes on
 // `api` get the CSRF guard (mutating methods) and require a session; use
-// auth.UserFromContext / auth.RequireAdmin in handlers. Only routes that must
-// work without a session (login, logout, public share API) go on `mux`.
+// auth.UserFromContext in handlers (Admin access wraps auth.RequireAdmin).
+// Only routes that must work without a session (login, logout, public share
+// API) go on `root`.
 // An unknown /api/ route answers 401 when anonymous, 404 when logged in.
 func NewRouter(d Deps) http.Handler {
+	h, _ := buildRouter(d)
+	return h
+}
+
+// buildRouter is NewRouter plus the route registry (for tests).
+func buildRouter(d Deps) (http.Handler, *routeTable) {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
@@ -144,12 +157,14 @@ func NewRouter(d Deps) http.Handler {
 
 	// Session-protected API. Its catch-all must stay a JSON 404 so API
 	// clients never get index.html.
-	api := http.NewServeMux()
-	api.HandleFunc("/api/", handleAPINotFound)
+	apiMux := http.NewServeMux()
+	apiMux.HandleFunc("/api/", handleAPINotFound)
+	root := newRouteTable(mux)
+	api := root.on(apiMux)
 
 	// Feature routes go here.
 	if d.Auth != nil {
-		registerAuthRoutes(mux, api, d)
+		registerAuthRoutes(root, api, d)
 		registerAdminAuthRoutes(api, d)
 	}
 	if d.Prefs != nil {
@@ -191,7 +206,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 	// Unauthenticated: the name, colours and version of the login and
 	// public share pages.
-	registerBrandingRoutes(mux, d)
+	registerBrandingRoutes(root, d)
 	registerAboutRoutes(api, d)
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
@@ -219,12 +234,12 @@ func NewRouter(d Deps) http.Handler {
 		registerShareRoutes(api, d)
 	}
 	// Unauthenticated: public share API + the /s/<token> page (404 when off).
-	registerPublicRoutes(mux, d, spa)
+	registerPublicRoutes(root, d, spa)
 
-	mux.Handle("/api/", protectAPI(api, d))
+	mux.Handle("/api/", protectAPI(apiMux, d))
 
 	mux.Handle("/", spa)
-	return securityHeaders(mux)
+	return securityHeaders(mux), root
 }
 
 // pinger checks that the database answers (*db.DB).

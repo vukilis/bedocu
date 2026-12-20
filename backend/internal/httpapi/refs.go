@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -91,21 +92,21 @@ type MarkReadRequest struct {
 	DocumentID int64 `json:"document_id"`
 }
 
-func registerRefRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/documents/{id}/backlinks", handleBacklinks(d))
-	api.HandleFunc("GET /api/v1/projects/{id}/members", handleProjectMembers(d))
+func registerRefRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/documents/{id}/backlinks", ResDocuments, Read, handleBacklinks(d))
+	api.handleFunc("GET /api/v1/projects/{id}/members", ResProjects, Read, handleProjectMembers(d))
 }
 
-func registerNotificationRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/me/notifications", handleListNotifications(d))
-	api.HandleFunc("GET /api/v1/me/notifications/unread", handleUnreadNotifications(d))
-	api.HandleFunc("GET /api/v1/me/notifications/calendar", handleNotificationCalendar(d))
-	api.HandleFunc("POST /api/v1/me/notifications/read", handleMarkNotificationsRead(d))
-	api.HandleFunc("POST /api/v1/me/notifications/seen", handleMarkNotificationsSeen(d))
-	api.HandleFunc("DELETE /api/v1/me/notifications/{id}", handleDeleteNotification(d))
-	api.HandleFunc("GET /api/v1/documents/{id}/subscription", handleGetSubscription(d))
-	api.HandleFunc("PUT /api/v1/documents/{id}/subscription", handleSetSubscription(d, true))
-	api.HandleFunc("DELETE /api/v1/documents/{id}/subscription", handleSetSubscription(d, false))
+func registerNotificationRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/me/notifications", ResNotifications, Self, handleListNotifications(d))
+	api.handleFunc("GET /api/v1/me/notifications/unread", ResNotifications, Self, handleUnreadNotifications(d))
+	api.handleFunc("GET /api/v1/me/notifications/calendar", ResNotifications, Self, handleNotificationCalendar(d))
+	api.handleFunc("POST /api/v1/me/notifications/read", ResNotifications, Self, handleMarkNotificationsRead(d))
+	api.handleFunc("POST /api/v1/me/notifications/seen", ResNotifications, Self, handleMarkNotificationsSeen(d))
+	api.handleFunc("DELETE /api/v1/me/notifications/{id}", ResNotifications, Self, handleDeleteNotification(d))
+	api.handleFunc("GET /api/v1/documents/{id}/subscription", ResNotifications, Self, handleGetSubscription(d))
+	api.handleFunc("PUT /api/v1/documents/{id}/subscription", ResNotifications, Self, handleSetSubscription(d, true))
+	api.handleFunc("DELETE /api/v1/documents/{id}/subscription", ResNotifications, Self, handleSetSubscription(d, false))
 }
 
 // GET /api/v1/documents/{id}/backlinks: the notes that link to this one,
@@ -270,6 +271,7 @@ func handleMarkNotificationsSeen(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "mark notifications seen", err)
 			return
 		}
+		emitNotification(d, r, events.NotificationSeen, nil)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -291,6 +293,7 @@ func handleDeleteNotification(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "delete notification", err)
 			return
 		}
+		emitNotification(d, r, events.NotificationDeleted, map[string]any{"id": id})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -318,6 +321,16 @@ func handleMarkNotificationsRead(d Deps) http.HandlerFunc {
 			internalError(w, r, d, "mark notifications read", err)
 			return
 		}
+		var meta map[string]any
+		switch {
+		case req.DocumentID > 0:
+			meta = map[string]any{"document_id": req.DocumentID}
+		case req.ID > 0:
+			meta = map[string]any{"id": req.ID}
+		default:
+			meta = map[string]any{"all": true}
+		}
+		emitNotification(d, r, events.NotificationRead, meta)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -359,4 +372,14 @@ func handleSetSubscription(d Deps, on bool) http.HandlerFunc {
 		}
 		WriteJSON(w, http.StatusOK, SubscriptionResponse{Subscribed: on})
 	}
+}
+
+// emitNotification publishes a change to the caller's own notifications
+// (read, deleted, seen); the caller is the only recipient.
+func emitNotification(d Deps, r *http.Request, typ events.Type, meta map[string]any) {
+	u := auth.UserFromContext(r.Context())
+	if u == nil {
+		return
+	}
+	emit(d, r, events.Event{Type: typ, UserIDs: []int64{u.ID}, Meta: meta})
 }

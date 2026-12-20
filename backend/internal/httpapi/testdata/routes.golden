@@ -1,0 +1,201 @@
+GET /api/v1/about meta read
+GET /api/v1/admin/access admin admin
+GET /api/v1/admin/auth admin admin
+POST /api/v1/admin/auth/mail/test admin admin
+GET /api/v1/admin/auth/providers admin admin
+POST /api/v1/admin/auth/providers admin admin
+POST /api/v1/admin/auth/providers/discover admin admin
+DELETE /api/v1/admin/auth/providers/{id} admin admin
+PATCH /api/v1/admin/auth/providers/{id} admin admin
+POST /api/v1/admin/auth/providers/{id}/test admin admin
+GET /api/v1/admin/blacklist/export admin admin
+GET /api/v1/admin/blacklist/flags admin admin
+POST /api/v1/admin/blacklist/flags/{id}/resolve admin admin
+POST /api/v1/admin/blacklist/import admin admin
+GET /api/v1/admin/blacklist/rules admin admin
+POST /api/v1/admin/blacklist/rules admin admin
+DELETE /api/v1/admin/blacklist/rules/{id} admin admin
+PATCH /api/v1/admin/blacklist/rules/{id} admin admin
+POST /api/v1/admin/blacklist/test admin admin
+* /api/v1/admin/debug/pprof/ admin admin
+GET /api/v1/admin/emojis admin admin
+POST /api/v1/admin/emojis admin admin
+POST /api/v1/admin/emojis/import admin admin
+DELETE /api/v1/admin/emojis/{id} admin admin
+PATCH /api/v1/admin/emojis/{id} admin admin
+GET /api/v1/admin/groups admin admin
+POST /api/v1/admin/groups admin admin
+DELETE /api/v1/admin/groups/{id} admin admin
+PATCH /api/v1/admin/groups/{id} admin admin
+GET /api/v1/admin/groups/{id}/members admin admin
+DELETE /api/v1/admin/groups/{id}/members/{user_id} admin admin
+PUT /api/v1/admin/groups/{id}/members/{user_id} admin admin
+GET /api/v1/admin/logs admin admin
+GET /api/v1/admin/logs/export admin admin
+GET /api/v1/admin/projects admin admin
+PUT /api/v1/admin/projects/{id}/owner admin admin
+GET /api/v1/admin/roles admin admin
+POST /api/v1/admin/roles admin admin
+DELETE /api/v1/admin/roles/{id} admin admin
+PATCH /api/v1/admin/roles/{id} admin admin
+DELETE /api/v1/admin/roles/{id}/projects/{pid} admin admin
+PUT /api/v1/admin/roles/{id}/projects/{pid} admin admin
+GET /api/v1/admin/shares admin admin
+POST /api/v1/admin/shares/revoke admin admin
+DELETE /api/v1/admin/shares/{sid} admin admin
+PATCH /api/v1/admin/shares/{sid} admin admin
+GET /api/v1/admin/stats admin admin
+GET /api/v1/admin/users admin admin
+POST /api/v1/admin/users admin admin
+POST /api/v1/admin/users/bulk admin admin session
+DELETE /api/v1/admin/users/{id} admin admin
+GET /api/v1/admin/users/{id} admin admin
+PATCH /api/v1/admin/users/{id} admin admin
+GET /api/v1/admin/users/{id}/delete-preview admin admin
+GET /api/v1/admin/users/{id}/detail admin admin
+POST /api/v1/admin/users/{id}/disable admin admin
+POST /api/v1/admin/users/{id}/enable admin admin
+POST /api/v1/admin/users/{id}/invite admin admin
+POST /api/v1/admin/users/{id}/password admin admin session
+PUT /api/v1/admin/users/{id}/roles admin admin
+DELETE /api/v1/admin/users/{id}/sessions admin admin session
+GET /api/v1/admin/users/{id}/sessions admin admin session
+DELETE /api/v1/admin/users/{id}/sessions/{sid} admin admin
+DELETE /api/v1/admin/users/{id}/totp admin admin
+GET /api/v1/archive archive read
+DELETE /api/v1/archive/{id} archive write
+POST /api/v1/archive/{id}/restore archive write
+GET /api/v1/attachments attachments read
+DELETE /api/v1/attachments/{id} attachments write
+POST /api/v1/auth/email-code auth public session
+POST /api/v1/auth/email-code/verify auth public session
+POST /api/v1/auth/invite auth public session
+POST /api/v1/auth/login auth public session
+POST /api/v1/auth/logout auth public session
+POST /api/v1/auth/magic-link auth public session
+POST /api/v1/auth/magic-link/verify auth public session
+GET /api/v1/auth/methods auth public session
+POST /api/v1/auth/passkey/finish auth public session
+POST /api/v1/auth/passkey/start auth public session
+POST /api/v1/auth/qr/poll auth public session
+POST /api/v1/auth/qr/start auth public session
+GET /api/v1/auth/qr/{id} auth self session
+POST /api/v1/auth/qr/{id}/approve auth self session
+POST /api/v1/auth/qr/{id}/deny auth self session
+GET /api/v1/auth/session auth public session
+POST /api/v1/auth/signup auth public session
+GET /api/v1/auth/sso/{id}/callback auth public session
+GET /api/v1/auth/sso/{id}/start auth public session
+POST /api/v1/auth/totp auth public session
+GET /api/v1/branding meta public
+DELETE /api/v1/collections/{id} collections write
+PATCH /api/v1/collections/{id} collections write
+POST /api/v1/collections/{id}/folders/move collections write
+POST /api/v1/collections/{id}/folders/rename collections write
+POST /api/v1/collections/{id}/move collections write
+GET /api/v1/collections/{id}/permissions collections read
+DELETE /api/v1/collections/{id}/permissions/groups/{subject_id} collections write
+PUT /api/v1/collections/{id}/permissions/groups/{subject_id} collections write
+DELETE /api/v1/collections/{id}/permissions/users/{subject_id} collections write
+PUT /api/v1/collections/{id}/permissions/users/{subject_id} collections write
+DELETE /api/v1/collections/{id}/permissions/{role_id} collections write
+PUT /api/v1/collections/{id}/permissions/{role_id} collections write
+GET /api/v1/config meta read
+GET /api/v1/directory meta read
+POST /api/v1/documents documents write
+GET /api/v1/documents/calendar documents read
+GET /api/v1/documents/calendar/summary documents read
+GET /api/v1/documents/recent documents read
+GET /api/v1/documents/resolve documents read
+DELETE /api/v1/documents/{id} documents write
+GET /api/v1/documents/{id} documents read
+PUT /api/v1/documents/{id} documents write
+GET /api/v1/documents/{id}/backlinks documents read
+DELETE /api/v1/documents/{id}/lock documents write
+GET /api/v1/documents/{id}/lock documents read
+PUT /api/v1/documents/{id}/lock documents write
+POST /api/v1/documents/{id}/move documents write
+DELETE /api/v1/documents/{id}/presence documents read
+PUT /api/v1/documents/{id}/presence documents read
+GET /api/v1/documents/{id}/shares shares read
+POST /api/v1/documents/{id}/shares shares write
+DELETE /api/v1/documents/{id}/shares/{sid} shares write
+DELETE /api/v1/documents/{id}/subscription notifications self
+GET /api/v1/documents/{id}/subscription notifications self
+PUT /api/v1/documents/{id}/subscription notifications self
+GET /api/v1/documents/{id}/versions documents read
+GET /api/v1/documents/{id}/versions/{vid} documents read
+POST /api/v1/documents/{id}/versions/{vid}/restore documents write
+GET /api/v1/documents/{id}/views documents read
+POST /api/v1/documents/{id}/views documents read
+GET /api/v1/emojis emojis read
+GET /api/v1/emojis/{name} emojis read
+DELETE /api/v1/me me self session
+GET /api/v1/me me self
+PATCH /api/v1/me me self
+DELETE /api/v1/me/avatar me self
+POST /api/v1/me/avatar me self
+GET /api/v1/me/backup me self
+POST /api/v1/me/backup/import me self
+POST /api/v1/me/email/verify me self session
+POST /api/v1/me/email/verify/confirm me self session
+GET /api/v1/me/identities me self session
+DELETE /api/v1/me/identities/{id} me self session
+DELETE /api/v1/me/logo me self
+GET /api/v1/me/logo me self
+POST /api/v1/me/logo me self
+GET /api/v1/me/logs me self
+GET /api/v1/me/notifications notifications self
+GET /api/v1/me/notifications/calendar notifications self
+POST /api/v1/me/notifications/read notifications self
+POST /api/v1/me/notifications/seen notifications self
+GET /api/v1/me/notifications/unread notifications self
+DELETE /api/v1/me/notifications/{id} notifications self
+GET /api/v1/me/passkeys me self session
+POST /api/v1/me/passkeys/register/finish me self session
+POST /api/v1/me/passkeys/register/start me self session
+DELETE /api/v1/me/passkeys/{id} me self session
+PATCH /api/v1/me/passkeys/{id} me self session
+PUT /api/v1/me/password me self session
+DELETE /api/v1/me/preferences me self
+GET /api/v1/me/preferences me self
+PATCH /api/v1/me/preferences me self
+DELETE /api/v1/me/sessions me self session
+GET /api/v1/me/sessions me self session
+DELETE /api/v1/me/sessions/{sid} me self session
+GET /api/v1/me/totp me self session
+POST /api/v1/me/totp/disable me self session
+POST /api/v1/me/totp/enable me self session
+POST /api/v1/me/totp/recovery-codes me self session
+POST /api/v1/me/totp/setup me self session
+GET /api/v1/projects projects read
+POST /api/v1/projects projects write
+DELETE /api/v1/projects/{id} projects write
+PATCH /api/v1/projects/{id} projects write
+POST /api/v1/projects/{id}/attachments attachments write
+GET /api/v1/projects/{id}/attachments/{name} attachments read
+GET /api/v1/projects/{id}/collections collections read
+POST /api/v1/projects/{id}/collections collections write
+GET /api/v1/projects/{id}/documents documents read
+GET /api/v1/projects/{id}/members projects read
+GET /api/v1/projects/{id}/permissions projects read
+DELETE /api/v1/projects/{id}/permissions/groups/{subject_id} projects write
+PUT /api/v1/projects/{id}/permissions/groups/{subject_id} projects write
+DELETE /api/v1/projects/{id}/permissions/users/{subject_id} projects write
+PUT /api/v1/projects/{id}/permissions/users/{subject_id} projects write
+DELETE /api/v1/projects/{id}/permissions/{role_id} projects write
+PUT /api/v1/projects/{id}/permissions/{role_id} projects write
+GET /api/v1/public/shares/{token} public public
+GET /api/v1/public/shares/{token}/attachments/{name} public public
+GET /api/v1/public/shares/{token}/emojis/{name} public public
+GET /api/v1/search search read
+GET /api/v1/tags tags read
+GET /api/v1/tags/documents tags read
+POST /api/v1/tags/remove tags write
+POST /api/v1/tags/rename tags write
+GET /api/v1/templates templates read
+POST /api/v1/templates templates write
+DELETE /api/v1/templates/{id} templates write
+GET /api/v1/templates/{id} templates read
+PATCH /api/v1/templates/{id} templates write
+GET /api/v1/users/{id}/avatar users read

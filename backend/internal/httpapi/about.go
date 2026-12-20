@@ -30,7 +30,7 @@ func appVersion(d Deps) string {
 	return d.Build.Version
 }
 
-func registerAboutRoutes(api *http.ServeMux, d Deps) {
+func registerAboutRoutes(api *routeTable, d Deps) {
 	body := AboutResponse{
 		Version: appVersion(d), BuildDate: d.Build.BuildDate,
 		GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
@@ -38,7 +38,7 @@ func registerAboutRoutes(api *http.ServeMux, d Deps) {
 	if body.BuildDate == "" {
 		body.BuildDate = "unknown"
 	}
-	api.HandleFunc("GET /api/v1/about", func(w http.ResponseWriter, _ *http.Request) {
+	api.handleFunc("GET /api/v1/about", ResMeta, Read, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, body)
 	})

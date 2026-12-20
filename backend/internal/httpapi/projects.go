@@ -50,12 +50,12 @@ func projectResponse(c rbac.VisibleProject) ProjectResponse {
 	}
 }
 
-func registerProjectRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/projects", handleListProjects(d))
-	api.HandleFunc("POST /api/v1/projects", handleCreateProject(d))
-	api.HandleFunc("PATCH /api/v1/projects/{id}", handleUpdateProject(d))
-	api.HandleFunc("DELETE /api/v1/projects/{id}", handleDeleteProject(d))
-	api.HandleFunc("GET /api/v1/projects/{id}/documents", handleListProjectDocuments(d))
+func registerProjectRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/projects", ResProjects, Read, handleListProjects(d))
+	api.handleFunc("POST /api/v1/projects", ResProjects, Write, handleCreateProject(d))
+	api.handleFunc("PATCH /api/v1/projects/{id}", ResProjects, Write, handleUpdateProject(d))
+	api.handleFunc("DELETE /api/v1/projects/{id}", ResProjects, Write, handleDeleteProject(d))
+	api.handleFunc("GET /api/v1/projects/{id}/documents", ResDocuments, Read, handleListProjectDocuments(d))
 }
 
 // pathID parses the {id} path value; ok=false means a 404 was written.

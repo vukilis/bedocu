@@ -78,12 +78,12 @@ type LoginRequest struct {
 // the root mux because they must work without a session (CSRF still
 // applies), and so does the session probe; /me lives on the
 // session-protected API mux.
-func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
+func registerAuthRoutes(root, api *routeTable, d Deps) {
 	a := d.Auth
 	csrf := auth.CSRF(a.Options().BaseURL)
-	root.Handle("POST /api/v1/auth/login", csrf(a.LoadSession(handleLogin(d))))
-	root.Handle("POST /api/v1/auth/logout", csrf(a.LoadSession(handleLogout(d))))
-	root.Handle("GET /api/v1/auth/session", a.LoadSession(http.HandlerFunc(handleSession)))
+	root.handle("POST /api/v1/auth/login", ResAuth, Public, csrf(a.LoadSession(handleLogin(d))), sessionOnly())
+	root.handle("POST /api/v1/auth/logout", ResAuth, Public, csrf(a.LoadSession(handleLogout(d))), sessionOnly())
+	root.handle("GET /api/v1/auth/session", ResAuth, Public, a.LoadSession(http.HandlerFunc(handleSession)), sessionOnly())
 	registerAuthMethodRoutes(root, d)
 	registerEmailAuthRoutes(root, api, d)
 	registerSignupRoutes(root, d)
@@ -93,7 +93,7 @@ func registerAuthRoutes(root, api *http.ServeMux, d Deps) {
 	registerPasskeyRoutes(root, api, d)
 	registerQRLoginRoutes(root, api, d)
 	registerTOTPRoutes(root, api, d)
-	api.HandleFunc("GET /api/v1/me", handleMe)
+	api.handleFunc("GET /api/v1/me", ResMe, Self, handleMe)
 }
 
 // AuthSessionResponse is the GET /api/v1/auth/session body.

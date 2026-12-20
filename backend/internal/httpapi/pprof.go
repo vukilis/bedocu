@@ -3,8 +3,6 @@ package httpapi
 import (
 	"net/http"
 	"net/http/pprof"
-
-	"github.com/vukilis/bedocu/internal/auth"
 )
 
 // pprofPrefix is where the profiles are mounted. pprof.Index only resolves
@@ -16,12 +14,12 @@ const pprofPrefix = "/api/v1/admin/debug/pprof/"
 // importing net/http/pprof publishes nothing by itself. Example:
 //
 //	curl -b 'bedocu_session=...' http://localhost:8080/api/v1/admin/debug/pprof/profile?seconds=30 > cpu.out
-func registerPprofRoutes(api *http.ServeMux) {
+func registerPprofRoutes(api *routeTable) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index) // index and named profiles (heap, goroutine, ...)
 	mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
 	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
-	api.Handle(pprofPrefix, auth.RequireAdmin(http.StripPrefix("/api/v1/admin", mux)))
+	api.handle(pprofPrefix, ResAdmin, Admin, http.StripPrefix("/api/v1/admin", mux))
 }

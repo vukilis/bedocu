@@ -10,23 +10,21 @@ import (
 	"strings"
 
 	"github.com/vukilis/bedocu/internal/audit"
-	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
 // Groups (v5.1.0): Admin → Groups manages them (admin only); the directory
 // lists users and groups for the permission pickers (any signed-in user).
 
-func registerGroupRoutes(api *http.ServeMux, d Deps) {
-	h := func(pattern string, fn http.HandlerFunc) { api.Handle(pattern, auth.RequireAdmin(fn)) }
-	h("GET /api/v1/admin/groups", handleAdminListGroups(d))
-	h("POST /api/v1/admin/groups", handleAdminCreateGroup(d))
-	h("PATCH /api/v1/admin/groups/{id}", handleAdminRenameGroup(d))
-	h("DELETE /api/v1/admin/groups/{id}", handleAdminDeleteGroup(d))
-	h("GET /api/v1/admin/groups/{id}/members", handleAdminListGroupMembers(d))
-	h("PUT /api/v1/admin/groups/{id}/members/{user_id}", handleAdminAddGroupMember(d))
-	h("DELETE /api/v1/admin/groups/{id}/members/{user_id}", handleAdminRemoveGroupMember(d))
-	api.HandleFunc("GET /api/v1/directory", handleDirectory(d))
+func registerGroupRoutes(api *routeTable, d Deps) {
+	api.handle("GET /api/v1/admin/groups", ResAdmin, Admin, handleAdminListGroups(d))
+	api.handle("POST /api/v1/admin/groups", ResAdmin, Admin, handleAdminCreateGroup(d))
+	api.handle("PATCH /api/v1/admin/groups/{id}", ResAdmin, Admin, handleAdminRenameGroup(d))
+	api.handle("DELETE /api/v1/admin/groups/{id}", ResAdmin, Admin, handleAdminDeleteGroup(d))
+	api.handle("GET /api/v1/admin/groups/{id}/members", ResAdmin, Admin, handleAdminListGroupMembers(d))
+	api.handle("PUT /api/v1/admin/groups/{id}/members/{user_id}", ResAdmin, Admin, handleAdminAddGroupMember(d))
+	api.handle("DELETE /api/v1/admin/groups/{id}/members/{user_id}", ResAdmin, Admin, handleAdminRemoveGroupMember(d))
+	api.handleFunc("GET /api/v1/directory", ResMeta, Read, handleDirectory(d))
 }
 
 // GroupResponse is one group. Keep in sync with frontend/src/lib/api/types.ts.
@@ -189,6 +187,7 @@ func handleAdminCreateGroup(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, audit.ActionGroupCreate, audit.TargetGroup, g.ID, map[string]any{"name": g.Name})
+		emitAccess(d, r, 0, 0, "group", g.ID, "")
 		WriteJSON(w, http.StatusCreated, groupResponse(g, nil))
 	}
 }
@@ -216,6 +215,7 @@ func handleAdminRenameGroup(d Deps) http.HandlerFunc {
 		}
 		if old != g.Name {
 			logAdmin(d, r, audit.ActionGroupRename, audit.TargetGroup, id, map[string]any{"old_name": old, "name": g.Name})
+			emitAccess(d, r, 0, 0, "group", id, "")
 		}
 		projects, err := groupProjects(r.Context(), d)
 		if err != nil {
@@ -239,6 +239,7 @@ func handleAdminDeleteGroup(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, audit.ActionGroupDelete, audit.TargetGroup, id, map[string]any{"name": name})
+		emitAccess(d, r, 0, 0, "group", id, "")
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -306,6 +307,7 @@ func handleAdminAddGroupMember(d Deps) http.HandlerFunc {
 		}
 		if added {
 			logAdmin(d, r, audit.ActionGroupMemberAdd, audit.TargetGroup, id, map[string]any{"name": group, "username": username, "user_id": uid})
+			emitMembership(d, r, id, uid, true)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -325,6 +327,7 @@ func handleAdminRemoveGroupMember(d Deps) http.HandlerFunc {
 		}
 		if removed {
 			logAdmin(d, r, audit.ActionGroupMemberRemove, audit.TargetGroup, id, map[string]any{"name": group, "username": username, "user_id": uid})
+			emitMembership(d, r, id, uid, false)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

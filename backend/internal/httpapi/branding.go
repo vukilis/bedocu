@@ -33,16 +33,16 @@ const brandingPerMin = 300
 
 // registerBrandingRoutes registers the unauthenticated branding route on
 // the root mux (like the session probe).
-func registerBrandingRoutes(mux *http.ServeMux, d Deps) {
+func registerBrandingRoutes(root *routeTable, d Deps) {
 	lim := newIPLimiter(brandingPerMin, time.Minute)
-	mux.Handle("GET /api/v1/branding", rateLimited(d, lim, handleBranding(d)))
+	root.handle("GET /api/v1/branding", ResMeta, Public, rateLimited(d, lim, handleBranding(d)))
 }
 
 // registerUserLogoRoutes registers the personal logo routes.
-func registerUserLogoRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("POST /api/v1/me/logo", handleSetUserLogo(d))
-	api.HandleFunc("DELETE /api/v1/me/logo", handleDeleteUserLogo(d))
-	api.HandleFunc("GET /api/v1/me/logo", handleUserLogo(d))
+func registerUserLogoRoutes(api *routeTable, d Deps) {
+	api.handleFunc("POST /api/v1/me/logo", ResMe, Self, handleSetUserLogo(d))
+	api.handleFunc("DELETE /api/v1/me/logo", ResMe, Self, handleDeleteUserLogo(d))
+	api.handleFunc("GET /api/v1/me/logo", ResMe, Self, handleUserLogo(d))
 }
 
 // GET /api/v1/branding: no session needed.

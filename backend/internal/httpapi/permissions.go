@@ -8,6 +8,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
@@ -18,19 +19,19 @@ import (
 // a project entry. Creating and deleting roles stays admin-only
 // (admin_roles.go).
 
-func registerPermissionRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/projects/{id}/permissions", handleGetProjectPermissions(d))
-	api.HandleFunc("PUT /api/v1/projects/{id}/permissions/{role_id}", handleSetProjectPermission(d))
-	api.HandleFunc("DELETE /api/v1/projects/{id}/permissions/{role_id}", handleDeleteProjectPermission(d))
-	api.HandleFunc("GET /api/v1/collections/{id}/permissions", handleGetCollectionPermissions(d))
-	api.HandleFunc("PUT /api/v1/collections/{id}/permissions/{role_id}", handleSetCollectionPermission(d))
-	api.HandleFunc("DELETE /api/v1/collections/{id}/permissions/{role_id}", handleDeleteCollectionPermission(d))
+func registerPermissionRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/projects/{id}/permissions", ResProjects, Read, handleGetProjectPermissions(d))
+	api.handleFunc("PUT /api/v1/projects/{id}/permissions/{role_id}", ResProjects, Write, handleSetProjectPermission(d))
+	api.handleFunc("DELETE /api/v1/projects/{id}/permissions/{role_id}", ResProjects, Write, handleDeleteProjectPermission(d))
+	api.handleFunc("GET /api/v1/collections/{id}/permissions", ResCollections, Read, handleGetCollectionPermissions(d))
+	api.handleFunc("PUT /api/v1/collections/{id}/permissions/{role_id}", ResCollections, Write, handleSetCollectionPermission(d))
+	api.handleFunc("DELETE /api/v1/collections/{id}/permissions/{role_id}", ResCollections, Write, handleDeleteCollectionPermission(d))
 	for _, k := range []rbac.Subject{rbac.SubjectUser, rbac.SubjectGroup} {
 		seg := string(k) + "s/{subject_id}"
-		api.HandleFunc("PUT /api/v1/projects/{id}/permissions/"+seg, handleSetProjectACL(d, k))
-		api.HandleFunc("DELETE /api/v1/projects/{id}/permissions/"+seg, handleDeleteProjectACL(d, k))
-		api.HandleFunc("PUT /api/v1/collections/{id}/permissions/"+seg, handleSetCollectionACL(d, k))
-		api.HandleFunc("DELETE /api/v1/collections/{id}/permissions/"+seg, handleDeleteCollectionACL(d, k))
+		api.handleFunc("PUT /api/v1/projects/{id}/permissions/"+seg, ResProjects, Write, handleSetProjectACL(d, k))
+		api.handleFunc("DELETE /api/v1/projects/{id}/permissions/"+seg, ResProjects, Write, handleDeleteProjectACL(d, k))
+		api.handleFunc("PUT /api/v1/collections/{id}/permissions/"+seg, ResCollections, Write, handleSetCollectionACL(d, k))
+		api.handleFunc("DELETE /api/v1/collections/{id}/permissions/"+seg, ResCollections, Write, handleDeleteCollectionACL(d, k))
 	}
 	registerGroupRoutes(api, d)
 }
@@ -246,6 +247,7 @@ func handleSetProjectPermission(d Deps) http.HandlerFunc {
 			return
 		}
 		if old != level {
+			emitAccess(d, r, id, 0, "role", roleID, level)
 			record(d, r, audit.Entry{
 				Category: audit.CatProject, Action: audit.ActionPermissionSet,
 				TargetType: audit.TargetProject, TargetID: audit.ID(id),
@@ -281,6 +283,7 @@ func handleDeleteProjectPermission(d Deps) http.HandlerFunc {
 			return
 		}
 		if old != "" {
+			emitAccess(d, r, id, 0, "role", roleID, "")
 			record(d, r, audit.Entry{
 				Category: audit.CatProject, Action: audit.ActionPermissionDelete,
 				TargetType: audit.TargetProject, TargetID: audit.ID(id),
@@ -365,6 +368,7 @@ func handleSetCollectionPermission(d Deps) http.HandlerFunc {
 			return
 		}
 		if old != level {
+			emitAccess(d, r, c.ProjectID, c.ID, "role", roleID, level)
 			record(d, r, audit.Entry{
 				Category: audit.CatProject, Action: audit.ActionPermissionSet,
 				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID),
@@ -400,6 +404,7 @@ func handleDeleteCollectionPermission(d Deps) http.HandlerFunc {
 			return
 		}
 		if old != "" {
+			emitAccess(d, r, c.ProjectID, c.ID, "role", roleID, "")
 			record(d, r, audit.Entry{
 				Category: audit.CatProject, Action: audit.ActionPermissionDelete,
 				TargetType: audit.TargetCollection, TargetID: audit.ID(c.ID),
@@ -448,6 +453,7 @@ func handleSetProjectACL(d Deps, kind rbac.Subject) http.HandlerFunc {
 			return
 		}
 		if old != level {
+			emitAccess(d, r, id, 0, string(kind), sid, level)
 			meta := subjectMeta(r, d, kind, sid)
 			meta["access"], meta["old_access"] = string(level), string(old)
 			meta["project"], meta["project_id"] = projectName(r, d, id), id
@@ -483,6 +489,7 @@ func handleDeleteProjectACL(d Deps, kind rbac.Subject) http.HandlerFunc {
 			return
 		}
 		if old != "" {
+			emitAccess(d, r, id, 0, string(kind), sid, "")
 			meta := subjectMeta(r, d, kind, sid)
 			meta["old_access"] = string(old)
 			meta["project"], meta["project_id"] = projectName(r, d, id), id
@@ -522,6 +529,7 @@ func handleSetCollectionACL(d Deps, kind rbac.Subject) http.HandlerFunc {
 			return
 		}
 		if old != level {
+			emitAccess(d, r, c.ProjectID, c.ID, string(kind), sid, level)
 			meta := subjectMeta(r, d, kind, sid)
 			meta["access"], meta["old_access"] = string(level), string(old)
 			meta["project"], meta["project_id"], meta["collection"] = projectName(r, d, c.ProjectID), c.ProjectID, c.Name
@@ -556,6 +564,7 @@ func handleDeleteCollectionACL(d Deps, kind rbac.Subject) http.HandlerFunc {
 			return
 		}
 		if old != "" {
+			emitAccess(d, r, c.ProjectID, c.ID, string(kind), sid, "")
 			meta := subjectMeta(r, d, kind, sid)
 			meta["old_access"] = string(old)
 			meta["project"], meta["project_id"], meta["collection"] = projectName(r, d, c.ProjectID), c.ProjectID, c.Name
@@ -611,4 +620,44 @@ func appearanceChange(req UpdateCollectionRequest, icon, color string) (string, 
 		newColor = *req.Color
 	}
 	return newIcon, newColor, newIcon != icon || newColor != color
+}
+
+// emitAccess publishes access.changed for a binding or entry of subject
+// (role, user, group) at a project or collection; access "" = removed.
+func emitAccess(d Deps, r *http.Request, projectID, collectionID int64, subject string, subjectID int64, access rbac.Level) {
+	emit(d, r, events.Event{
+		Type: events.AccessChanged, ProjectID: projectID, CollectionID: collectionID,
+		Meta: map[string]any{"subject": subject, "subject_id": subjectID, "access": string(access)},
+	})
+}
+
+// emitMembership publishes a global access.changed for a user added to
+// (member) or removed from a group.
+func emitMembership(d Deps, r *http.Request, groupID, userID int64, member bool) {
+	emit(d, r, events.Event{
+		Type: events.AccessChanged, UserIDs: []int64{userID},
+		Meta: map[string]any{"subject": "group", "subject_id": groupID, "user_id": userID, "member": member},
+	})
+}
+
+// emitUserAccess publishes a global access.changed for a change to one
+// user's roles or account (disable, delete); reason names it.
+func emitUserAccess(d Deps, r *http.Request, userID int64, reason string) {
+	emit(d, r, events.Event{
+		Type: events.AccessChanged, UserIDs: []int64{userID},
+		Meta: map[string]any{"subject": "user", "subject_id": userID, "reason": reason},
+	})
+}
+
+// grantLevel is the level of a role binding grant ("" = no binding).
+func grantLevel(g rbac.Grant) rbac.Level {
+	switch {
+	case g.Write:
+		return rbac.LevelWrite
+	case g.Read:
+		return rbac.LevelRead
+	case g.View:
+		return rbac.LevelView
+	}
+	return ""
 }

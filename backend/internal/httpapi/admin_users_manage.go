@@ -93,11 +93,11 @@ type AdminDeletedProject struct {
 	NewName string `json:"new_name"`
 }
 
-func registerAdminUserManageRoutes(h func(string, http.HandlerFunc), d Deps) {
-	h("POST /api/v1/admin/users/bulk", handleAdminBulkUsers(d))
-	h("GET /api/v1/admin/users/{id}/detail", handleAdminUserDetail(d))
-	h("GET /api/v1/admin/users/{id}/delete-preview", handleAdminDeletePreview(d))
-	h("POST /api/v1/admin/users/{id}/invite", handleAdminInviteUser(d))
+func registerAdminUserManageRoutes(api *routeTable, d Deps) {
+	api.handle("POST /api/v1/admin/users/bulk", ResAdmin, Admin, handleAdminBulkUsers(d), sessionOnly())
+	api.handle("GET /api/v1/admin/users/{id}/detail", ResAdmin, Admin, handleAdminUserDetail(d))
+	api.handle("GET /api/v1/admin/users/{id}/delete-preview", ResAdmin, Admin, handleAdminDeletePreview(d))
+	api.handle("POST /api/v1/admin/users/{id}/invite", ResAdmin, Admin, handleAdminInviteUser(d))
 }
 
 // inviteAvailable: invites can be mailed (mail works) and redeemed (the
@@ -264,6 +264,7 @@ func bulkOne(w http.ResponseWriter, r *http.Request, d Deps, actor *auth.User, i
 		}
 		if (before.DisabledAt != nil) != disable {
 			logAdmin(d, r, "user_"+req.Action, "user", id, map[string]any{"username": u.Username})
+			emitUserAccess(d, r, id, "user_"+req.Action)
 		}
 	case BulkAddRole, BulkRemoveRole:
 		var u users.User
@@ -279,6 +280,7 @@ func bulkOne(w http.ResponseWriter, r *http.Request, d Deps, actor *auth.User, i
 		}
 		if changed {
 			logAdmin(d, r, "user_roles", "user", id, map[string]any{"username": u.Username, "roles": roleNames(u.Roles)})
+			emitUserAccess(d, r, id, "user_roles")
 		}
 	case BulkAddGroup:
 		group, username, added, err := d.Roles.AddGroupMember(ctx, req.GroupID, id)
@@ -288,6 +290,7 @@ func bulkOne(w http.ResponseWriter, r *http.Request, d Deps, actor *auth.User, i
 		}
 		if added {
 			logAdmin(d, r, audit.ActionGroupMemberAdd, audit.TargetGroup, req.GroupID, map[string]any{"name": group, "username": username, "user_id": id})
+			emitMembership(d, r, req.GroupID, id, true)
 		}
 	case BulkRevokeSessions:
 		var keep int64
@@ -432,10 +435,10 @@ type InviteAcceptRequest struct {
 
 // registerInviteRoutes: redeeming an invite needs no session (root mux,
 // CSRF, rate-limited per IP and by the login limiter).
-func registerInviteRoutes(root *http.ServeMux, d Deps) {
+func registerInviteRoutes(root *routeTable, d Deps) {
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
 	lim := newIPLimiter(emailSendsPerIP, emailSendWindow)
-	root.Handle("POST /api/v1/auth/invite", csrf(rateLimited(d, lim, d.Auth.LoadSession(handleAcceptInvite(d)))))
+	root.handle("POST /api/v1/auth/invite", ResAuth, Public, csrf(rateLimited(d, lim, d.Auth.LoadSession(handleAcceptInvite(d)))), sessionOnly())
 }
 
 // POST /api/v1/auth/invite {token, password}: sets the password, marks the

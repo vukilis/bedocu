@@ -10,6 +10,7 @@ import (
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/branding"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/prefs"
 )
 
@@ -18,10 +19,10 @@ import (
 // Keep in sync with PreferencesPatch in frontend/src/lib/api/types.ts.
 type PreferencesPatch = prefs.Patch
 
-func registerPrefsRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/me/preferences", handleGetPrefs(d))
-	api.HandleFunc("PATCH /api/v1/me/preferences", handlePatchPrefs(d))
-	api.HandleFunc("DELETE /api/v1/me/preferences", handleResetPrefs(d))
+func registerPrefsRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/me/preferences", ResMe, Self, handleGetPrefs(d))
+	api.handleFunc("PATCH /api/v1/me/preferences", ResMe, Self, handlePatchPrefs(d))
+	api.handleFunc("DELETE /api/v1/me/preferences", ResMe, Self, handleResetPrefs(d))
 }
 
 // handleGetPrefs returns the user's effective preferences (row over defaults).
@@ -138,6 +139,8 @@ func prefsSideEffects(d Deps, r *http.Request, userID int64, p prefs.Preferences
 		// What arrived while silent stays quiet once the badge is back.
 		if err := d.Notify.MarkSeen(r.Context(), userID); err != nil {
 			d.Logger.ErrorContext(r.Context(), "mark notifications seen", "err", err)
+		} else {
+			emit(d, r, events.Event{Type: events.NotificationSeen, ActorID: userID, UserIDs: []int64{userID}})
 		}
 	}
 }

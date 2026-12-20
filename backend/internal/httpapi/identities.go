@@ -33,9 +33,9 @@ type IdentitiesResponse struct {
 	Items []IdentityResponse `json:"items"`
 }
 
-func registerIdentityRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/me/identities", handleListIdentities(d))
-	api.HandleFunc("DELETE /api/v1/me/identities/{id}", handleUnlinkIdentity(d))
+func registerIdentityRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/me/identities", ResMe, Self, handleListIdentities(d), sessionOnly())
+	api.handleFunc("DELETE /api/v1/me/identities/{id}", ResMe, Self, handleUnlinkIdentity(d), sessionOnly())
 }
 
 // GET /api/v1/me/identities

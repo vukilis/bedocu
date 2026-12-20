@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v7.1.0]
+
+Groundwork for the developer platform (API keys, webhooks) and live updates.
+Nothing changes in what you see or do.
+
+**Technical details:**
+
+- Internal event bus: notes, collections, folders, projects, templates, share
+  links, edit locks, permissions, groups, tags and notifications publish an
+  event after each successful change (ids and changed field names only, never
+  note content). Nothing consumes them yet; v8 webhooks and live events will.
+- Every `/api/v1` route is declared with a resource and an access kind, and
+  routes that need a browser session (password, sessions, passkeys, TOTP,
+  sign-in flows) are marked; the full route list is kept in
+  `backend/internal/httpapi/testdata/routes.golden`. No route changed.
+
 ## [v7.0.0]
 
 ### Added
@@ -1111,6 +1127,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v7.1.0]: https://github.com/vukilis/bedocu/compare/v7.0.0...v7.1.0
 [v7.0.0]: https://github.com/vukilis/bedocu/compare/v6.0.0...v7.0.0
 [v6.0.0]: https://github.com/vukilis/bedocu/compare/v5.2.0...v6.0.0
 [v5.2.0]: https://github.com/vukilis/bedocu/compare/v5.1.0...v5.2.0

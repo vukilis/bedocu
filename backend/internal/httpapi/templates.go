@@ -79,12 +79,12 @@ func writeTemplate(w http.ResponseWriter, status int, t notes.Template) {
 	WriteJSON(w, status, resp)
 }
 
-func registerTemplateRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/templates", handleListTemplates(d))
-	api.HandleFunc("POST /api/v1/templates", handleCreateTemplate(d))
-	api.HandleFunc("GET /api/v1/templates/{id}", handleGetTemplate(d))
-	api.HandleFunc("PATCH /api/v1/templates/{id}", handleUpdateTemplate(d))
-	api.HandleFunc("DELETE /api/v1/templates/{id}", handleDeleteTemplate(d))
+func registerTemplateRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/templates", ResTemplates, Read, handleListTemplates(d))
+	api.handleFunc("POST /api/v1/templates", ResTemplates, Write, handleCreateTemplate(d))
+	api.handleFunc("GET /api/v1/templates/{id}", ResTemplates, Read, handleGetTemplate(d))
+	api.handleFunc("PATCH /api/v1/templates/{id}", ResTemplates, Write, handleUpdateTemplate(d))
+	api.handleFunc("DELETE /api/v1/templates/{id}", ResTemplates, Write, handleDeleteTemplate(d))
 }
 
 // authorizeTemplateScope checks act on the scope of a template: the project

@@ -57,18 +57,18 @@ type TOTPRequiredResponse struct {
 	TOTPRequired bool `json:"totp_required"`
 }
 
-func registerTOTPRoutes(root, api *http.ServeMux, d Deps) {
+func registerTOTPRoutes(root, api *routeTable, d Deps) {
 	if d.TOTP == nil {
 		return
 	}
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
-	root.Handle("POST /api/v1/auth/totp", csrf(d.Auth.LoadSession(handleTOTPSignIn(d))))
-	api.HandleFunc("GET /api/v1/me/totp", handleTOTPStatus(d))
-	api.HandleFunc("POST /api/v1/me/totp/setup", handleTOTPSetup(d))
-	api.HandleFunc("POST /api/v1/me/totp/enable", handleTOTPEnable(d))
-	api.HandleFunc("POST /api/v1/me/totp/disable", handleTOTPDisable(d))
-	api.HandleFunc("POST /api/v1/me/totp/recovery-codes", handleTOTPRecoveryCodes(d))
-	api.Handle("DELETE /api/v1/admin/users/{id}/totp", auth.RequireAdmin(handleAdminResetTOTP(d)))
+	root.handle("POST /api/v1/auth/totp", ResAuth, Public, csrf(d.Auth.LoadSession(handleTOTPSignIn(d))), sessionOnly())
+	api.handleFunc("GET /api/v1/me/totp", ResMe, Self, handleTOTPStatus(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/totp/setup", ResMe, Self, handleTOTPSetup(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/totp/enable", ResMe, Self, handleTOTPEnable(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/totp/disable", ResMe, Self, handleTOTPDisable(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/totp/recovery-codes", ResMe, Self, handleTOTPRecoveryCodes(d), sessionOnly())
+	api.handle("DELETE /api/v1/admin/users/{id}/totp", ResAdmin, Admin, handleAdminResetTOTP(d))
 }
 
 // totpLimitKey is the login-limiter key of a user's TOTP attempts: its own

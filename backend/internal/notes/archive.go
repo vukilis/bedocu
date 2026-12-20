@@ -8,6 +8,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 )
 
 // The archive: ArchiveDocument (service.go) moves a document to
@@ -141,6 +142,10 @@ func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Docume
 	if ex {
 		s.pruneEmptyFolders(ctx, row.Path)
 	}
+	s.publish(events.Event{
+		Type: events.DocumentRestored, ActorID: userID, ProjectID: row.ProjectID, CollectionID: idOf(row.CollectionID),
+		DocumentID: id, Meta: map[string]any{"title": row.Title},
+	})
 	return s.loadDocument(ctx, s.db.Write, id)
 }
 
@@ -153,6 +158,12 @@ func (s *Service) RestoreDocument(ctx context.Context, userID, id int64) (Docume
 // Everything else that belongs to a document and must go with it (search
 // index rows, share links, ...) is deleted inside the transaction below.
 func (s *Service) PurgeDocument(ctx context.Context, id int64) (gen.GetDocumentRow, error) {
+	return s.purgeDocument(ctx, id, false)
+}
+
+// purgeDocument is PurgeDocument; expired marks an archive retention delete
+// (events meta).
+func (s *Service) purgeDocument(ctx context.Context, id int64, expired bool) (gen.GetDocumentRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -178,6 +189,18 @@ func (s *Service) PurgeDocument(ctx context.Context, id int64) (gen.GetDocumentR
 	if err != nil {
 		return row, fmt.Errorf("purge document: %w", err)
 	}
+	meta := map[string]any{"title": row.Title}
+	actor := int64(0)
+	if expired {
+		meta["expired"] = true
+	} else {
+		actor = actorID(ctx, 0)
+	}
+	// The row is gone for good: announce it whatever happens to the file.
+	s.publish(events.Event{
+		Type: events.DocumentDeleted, ActorID: actor, ProjectID: row.ProjectID, CollectionID: idOf(row.CollectionID),
+		DocumentID: id, Meta: meta,
+	})
 	// The row is gone; a file left behind under .archive/ is harmless
 	// (reconcile skips dot directories), so only log a failed removal.
 	if err := s.store.Remove(row.Path); err != nil {
@@ -213,7 +236,7 @@ func (s *Service) PurgeExpired(ctx context.Context, cutoff time.Time, onPurged f
 			if err := ctx.Err(); err != nil {
 				return total, err
 			}
-			row, err := s.PurgeDocument(ctx, id)
+			row, err := s.purgeDocument(ctx, id, true)
 			switch {
 			case err == nil:
 				total++

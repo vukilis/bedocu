@@ -97,6 +97,7 @@ func handleAdminCreateRole(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "role_create", "role", role.ID, map[string]any{"name": role.Name})
+		emitAccess(d, r, 0, 0, "role", role.ID, "")
 		writeRole(w, r, d, http.StatusCreated, role.ID)
 	}
 }
@@ -122,6 +123,7 @@ func handleAdminUpdateRole(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "role_update", "role", id, map[string]any{"old_name": old.Name, "name": req.Name})
+		emitAccess(d, r, 0, 0, "role", id, "")
 		writeRole(w, r, d, http.StatusOK, id)
 	}
 }
@@ -143,6 +145,7 @@ func handleAdminDeleteRole(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "role_delete", "role", id, map[string]any{"name": old.Name})
+		emitAccess(d, r, 0, 0, "role", id, "")
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -182,6 +185,7 @@ func handleAdminSetBinding(d Deps) http.HandlerFunc {
 		logAdmin(d, r, "binding_set", "role", roleID, map[string]any{
 			"project_id": projID, "can_view": g.View || g.Read || g.Write, "can_read": g.Read || g.Write, "can_write": g.Write,
 		})
+		emitAccess(d, r, projID, 0, "role", roleID, grantLevel(g))
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
 }
@@ -198,6 +202,7 @@ func handleAdminDeleteBinding(d Deps) http.HandlerFunc {
 			return
 		}
 		logAdmin(d, r, "binding_delete", "role", roleID, map[string]any{"project_id": projID})
+		emitAccess(d, r, projID, 0, "role", roleID, "")
 		writeRole(w, r, d, http.StatusOK, roleID)
 	}
 }

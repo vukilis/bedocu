@@ -44,11 +44,11 @@ func attachmentResponse(a gen.Attachment) AttachmentResponse {
 	}
 }
 
-func registerAttachmentRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("POST /api/v1/projects/{id}/attachments", handleUploadAttachment(d))
-	api.HandleFunc("GET /api/v1/projects/{id}/attachments/{name}", handleGetAttachment(d))
-	api.HandleFunc("GET /api/v1/attachments", handleListAttachments(d))
-	api.HandleFunc("DELETE /api/v1/attachments/{id}", handleDeleteAttachment(d))
+func registerAttachmentRoutes(api *routeTable, d Deps) {
+	api.handleFunc("POST /api/v1/projects/{id}/attachments", ResAttachments, Write, handleUploadAttachment(d))
+	api.handleFunc("GET /api/v1/projects/{id}/attachments/{name}", ResAttachments, Read, handleGetAttachment(d))
+	api.handleFunc("GET /api/v1/attachments", ResAttachments, Read, handleListAttachments(d))
+	api.handleFunc("DELETE /api/v1/attachments/{id}", ResAttachments, Write, handleDeleteAttachment(d))
 }
 
 // AttachmentListItem is one entry of the attachments list.

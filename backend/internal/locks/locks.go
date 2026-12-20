@@ -86,45 +86,65 @@ func (m *Manager) sweep(now time.Time) {
 	}
 }
 
+// Outcome is what Acquire did.
+type Outcome int
+
+const (
+	Refused   Outcome = iota // another editor holds the lock (no force)
+	Acquired                 // the lock was free (or had lapsed) and is now o's
+	Renewed                  // o already held it; Expires moved on
+	TakenOver                // force took it from another editor (prev)
+)
+
 // Acquire takes or renews docID's lock for o. If another editor holds it,
-// Acquire fails (ok=false, lock = the holder's) unless force is set, in which
-// case o takes it over and prev is the lock it replaced. A renewal keeps
-// Since.
-func (m *Manager) Acquire(docID int64, o Owner, force bool) (lock Lock, prev *Lock, ok bool) {
+// Acquire is Refused (lock = the holder's) unless force is set, in which
+// case o takes it over (TakenOver) and prev is the lock it replaced. A
+// renewal (Renewed) keeps Since.
+func (m *Manager) Acquire(docID int64, o Owner, force bool) (lock Lock, prev *Lock, out Outcome) {
 	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sweep(now)
 	cur, held := m.live(docID, now)
+	out = Acquired
 	switch {
 	case held && cur.ownedBy(o):
 		cur.Expires = now.Add(TTL)
 		m.held[docID] = cur
-		return cur, nil, true
+		return cur, nil, Renewed
 	case held && !force:
-		return cur, nil, false
+		return cur, nil, Refused
 	case held:
 		prev = &cur
+		out = TakenOver
 	}
 	lock = Lock{Token: o.Token, UserID: o.UserID, Username: o.Username, Since: now, Expires: now.Add(TTL)}
 	m.held[docID] = lock
-	return lock, prev, true
+	return lock, prev, out
 }
 
-// Release drops docID's lock if o holds it.
-func (m *Manager) Release(docID int64, o Owner) {
+// Release drops docID's lock if o holds it, and reports whether a live lock
+// was released.
+func (m *Manager) Release(docID int64, o Owner) bool {
+	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if l, ok := m.held[docID]; ok && l.ownedBy(o) {
+	if l, ok := m.live(docID, now); ok && l.ownedBy(o) {
 		delete(m.held, docID)
+		return true
 	}
+	return false
 }
 
-// Drop removes docID's lock whoever holds it (the document was archived).
-func (m *Manager) Drop(docID int64) {
+// Drop removes docID's lock whoever holds it (the document was archived)
+// and returns the live lock it removed, if any.
+func (m *Manager) Drop(docID int64) (Lock, bool) {
+	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	l, ok := m.live(docID, now)
 	delete(m.held, docID)
+	return l, ok
 }
 
 // Get returns docID's live lock, if any.

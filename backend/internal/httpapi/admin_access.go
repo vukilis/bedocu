@@ -16,8 +16,8 @@ import (
 // access check. GET /api/v1/admin/projects itself is registered with the
 // other admin routes (admin_users.go); its handler is below.
 
-func registerAdminAccessRoutes(api *http.ServeMux, d Deps) {
-	api.Handle("GET /api/v1/admin/access", auth.RequireAdmin(handleAdminAccess(d)))
+func registerAdminAccessRoutes(api *routeTable, d Deps) {
+	api.handle("GET /api/v1/admin/access", ResAdmin, Admin, handleAdminAccess(d))
 }
 
 // ProjectShareEntry is one role binding, user entry or group entry on a

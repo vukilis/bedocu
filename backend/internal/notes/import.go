@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 )
 
 // ManifestName is the backup manifest at the zip root. It keeps what the
@@ -538,7 +539,10 @@ func (s *Service) importTemplate(ctx context.Context, in ImportInput, projectID 
 		typ = DocTypeDocumentation
 	}
 	s.mu.Lock()
-	_, err = s.insertTemplate(ctx, in.UserID, projectID, "", name, typ, b, 0)
+	id, err := s.insertTemplate(ctx, in.UserID, projectID, "", name, typ, b, 0)
+	if err == nil {
+		s.publishTemplate(events.TemplateCreated, in.UserID, projectID, id, name, nil)
+	}
 	s.mu.Unlock()
 	switch {
 	case errors.Is(err, ErrTemplateNameTaken):
@@ -681,6 +685,7 @@ func (s *Service) importCollection(ctx context.Context, ip *importProj, seg stri
 			return c, fmt.Errorf("import: %w", err)
 		}
 		st.CollectionsCreated++
+		s.publishCollection(events.CollectionCreated, actorID(ctx, 0), c, nil)
 	}
 	ip.colls[seg] = c
 	return c, nil

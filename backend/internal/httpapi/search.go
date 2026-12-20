@@ -38,8 +38,8 @@ type SearchPage struct {
 	NextCursor *string     `json:"next_cursor"`
 }
 
-func registerSearchRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/search", handleSearch(d))
+func registerSearchRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/search", ResSearch, Read, handleSearch(d))
 }
 
 // GET /api/v1/search?q=&project=&collection=&type=&tag=&cursor=&limit=

@@ -35,10 +35,10 @@ type VersionPage struct {
 	NextCursor *string          `json:"next_cursor"`
 }
 
-func registerVersionRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/documents/{id}/versions", handleListVersions(d))
-	api.HandleFunc("GET /api/v1/documents/{id}/versions/{vid}", handleGetVersion(d))
-	api.HandleFunc("POST /api/v1/documents/{id}/versions/{vid}/restore", handleRestoreVersion(d))
+func registerVersionRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/documents/{id}/versions", ResDocuments, Read, handleListVersions(d))
+	api.handleFunc("GET /api/v1/documents/{id}/versions/{vid}", ResDocuments, Read, handleGetVersion(d))
+	api.handleFunc("POST /api/v1/documents/{id}/versions/{vid}/restore", ResDocuments, Write, handleRestoreVersion(d))
 }
 
 // versionID parses the {vid} path value; ok=false means a 404 was written.

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 )
 
 // ErrUserNotFound: the new owner of a project does not exist.
@@ -23,8 +24,12 @@ var ErrUserNotFound = errors.New("user not found")
 func (s *Service) TransferProject(ctx context.Context, id, newOwnerID int64) (gen.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out gen.Project
+	var (
+		out     gen.Project
+		changed bool
+	)
 	err := s.db.WithTx(ctx, func(q gen.Querier) error {
+		changed = false
 		c, err := q.GetProject(ctx, id)
 		if err != nil {
 			return notFound(err)
@@ -51,11 +56,17 @@ func (s *Service) TransferProject(ctx context.Context, id, newOwnerID int64) (ge
 			return fmt.Errorf("set owner: %w", err)
 		}
 		c.OwnerID, c.UpdatedAt = newOwnerID, now
-		out = c
+		out, changed = c, true
 		return nil
 	})
 	if err != nil {
 		return gen.Project{}, fmt.Errorf("transfer project: %w", err)
+	}
+	if changed {
+		s.publish(events.Event{
+			Type: events.ProjectUpdated, ActorID: actorID(ctx, 0), ProjectID: id,
+			Fields: []string{"owner"}, Meta: map[string]any{"name": out.Name, "owner_id": newOwnerID},
+		})
 	}
 	return out, nil
 }

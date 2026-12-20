@@ -31,10 +31,10 @@ type ArchivedDocumentResponse struct {
 	CanWrite bool `json:"can_write"`
 }
 
-func registerArchiveRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/archive", handleListArchive(d))
-	api.HandleFunc("POST /api/v1/archive/{id}/restore", handleRestoreDocument(d))
-	api.HandleFunc("DELETE /api/v1/archive/{id}", handlePurgeDocument(d))
+func registerArchiveRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/archive", ResArchive, Read, handleListArchive(d))
+	api.handleFunc("POST /api/v1/archive/{id}/restore", ResArchive, Write, handleRestoreDocument(d))
+	api.handleFunc("DELETE /api/v1/archive/{id}", ResArchive, Write, handlePurgeDocument(d))
 }
 
 // listQuery parses the shared ?project_id=&cursor=&limit= of the archive and

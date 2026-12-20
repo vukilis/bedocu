@@ -58,15 +58,15 @@ type QRRequestResponse struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
-func registerQRLoginRoutes(root, api *http.ServeMux, d Deps) {
+func registerQRLoginRoutes(root, api *routeTable, d Deps) {
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
 	starts := newIPLimiter(qrStartsPerMin, time.Minute)
 	polls := newIPLimiter(qrPollsPerMin, time.Minute)
-	root.Handle("POST /api/v1/auth/qr/start", csrf(rateLimited(d, starts, handleQRStart(d))))
-	root.Handle("POST /api/v1/auth/qr/poll", csrf(rateLimited(d, polls, d.Auth.LoadSession(handleQRPoll(d)))))
-	api.HandleFunc("GET /api/v1/auth/qr/{id}", handleQRScan(d))
-	api.HandleFunc("POST /api/v1/auth/qr/{id}/approve", handleQRDecide(d, true))
-	api.HandleFunc("POST /api/v1/auth/qr/{id}/deny", handleQRDecide(d, false))
+	root.handle("POST /api/v1/auth/qr/start", ResAuth, Public, csrf(rateLimited(d, starts, handleQRStart(d))), sessionOnly())
+	root.handle("POST /api/v1/auth/qr/poll", ResAuth, Public, csrf(rateLimited(d, polls, d.Auth.LoadSession(handleQRPoll(d)))), sessionOnly())
+	api.handleFunc("GET /api/v1/auth/qr/{id}", ResAuth, Self, handleQRScan(d), sessionOnly())
+	api.handleFunc("POST /api/v1/auth/qr/{id}/approve", ResAuth, Self, handleQRDecide(d, true), sessionOnly())
+	api.handleFunc("POST /api/v1/auth/qr/{id}/deny", ResAuth, Self, handleQRDecide(d, false), sessionOnly())
 }
 
 func setQRCookie(w http.ResponseWriter, d Deps, key string) {

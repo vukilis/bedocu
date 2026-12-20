@@ -7,6 +7,11 @@
 // (FK cascade). A document has at most one live link at a time. Who may
 // create, list or revoke a document's links (admin, owner, role can_write)
 // is decided by the caller through rbac.
+//
+// Every successful change publishes one event on Options.Events after it is
+// committed (share.created, share.revoked, share.updated, share.expired);
+// archiving revokes links in the notes transaction and is covered by
+// document.archived instead.
 package shares
 
 import (
@@ -22,8 +27,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/notes"
 )
 
@@ -54,6 +61,7 @@ var AllowedExpiryDays = []int{0, 1, 7, 30}
 type Options struct {
 	Logger *slog.Logger     // nil: slog.Default()
 	Now    func() time.Time // nil: time.Now
+	Events *events.Bus      // nil: no events
 }
 
 // Service manages document_shares.
@@ -62,11 +70,12 @@ type Service struct {
 	notes  *notes.Service
 	logger *slog.Logger
 	now    func() time.Time
+	events *events.Bus
 }
 
 // NewService returns a Service.
 func NewService(d *db.DB, n *notes.Service, opts Options) *Service {
-	s := &Service{db: d, notes: n, logger: opts.Logger, now: opts.Now}
+	s := &Service{db: d, notes: n, logger: opts.Logger, now: opts.Now, events: opts.Events}
 	if s.logger == nil {
 		s.logger = slog.Default()
 	}
@@ -115,7 +124,10 @@ func (s *Service) Create(ctx context.Context, userID, docID int64, expiryDays in
 		e := now.Add(time.Duration(expiryDays) * 24 * time.Hour).UnixMilli()
 		expires = &e
 	}
-	var share gen.DocumentShare
+	var (
+		share     gen.DocumentShare
+		projectID int64
+	)
 	// The check and the insert share one write transaction (BEGIN
 	// IMMEDIATE), so two concurrent creates cannot both succeed.
 	err = s.db.WithTx(ctx, func(q gen.Querier) error {
@@ -126,6 +138,7 @@ func (s *Service) Create(ctx context.Context, userID, docID int64, expiryDays in
 		if err != nil {
 			return err
 		}
+		projectID = doc.ProjectID
 		live, err := q.ListLiveDocumentShares(ctx, gen.ListLiveDocumentSharesParams{DocumentID: docID, Now: now.UnixMilli()})
 		if err != nil {
 			return err
@@ -145,6 +158,7 @@ func (s *Service) Create(ctx context.Context, userID, docID int64, expiryDays in
 		}
 		return gen.DocumentShare{}, fmt.Errorf("shares: create: %w", err)
 	}
+	s.publish(ctx, events.ShareCreated, userID, share.ID, docID, projectID, nil)
 	return share, nil
 }
 
@@ -170,7 +184,7 @@ func (s *Service) Get(ctx context.Context, id int64) (gen.DocumentShare, error) 
 }
 
 // Revoke ends link id. ErrNotFound if it does not exist or was already
-// revoked or expired.
+// revoked or expired. The event's actor is the context's user (auth), if any.
 func (s *Service) Revoke(ctx context.Context, id int64) error {
 	now := s.now().UnixMilli()
 	sh, err := s.Get(ctx, id)
@@ -187,6 +201,7 @@ func (s *Service) Revoke(ctx context.Context, id int64) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.publish(ctx, events.ShareRevoked, actor(ctx), id, sh.DocumentID, 0, nil)
 	return nil
 }
 
@@ -274,7 +289,8 @@ func (s *Service) ListAll(ctx context.Context, f Filter, cursor string, limit in
 
 // SetExpiry changes when live link id expires (nil = never). The new time
 // must lie in the future. ErrNotFound when the link is not live; returns
-// the link as it was before.
+// the link as it was before. The event's actor is the context's user (auth),
+// if any.
 func (s *Service) SetExpiry(ctx context.Context, id int64, expiresAt *int64) (gen.DocumentShare, error) {
 	now := s.now().UnixMilli()
 	if expiresAt != nil && *expiresAt <= now {
@@ -293,6 +309,7 @@ func (s *Service) SetExpiry(ctx context.Context, id int64, expiresAt *int64) (ge
 	if n == 0 {
 		return sh, ErrNotFound
 	}
+	s.publish(ctx, events.ShareUpdated, actor(ctx), id, sh.DocumentID, 0, []string{"expires_at"})
 	return sh, nil
 }
 
@@ -353,6 +370,9 @@ func (s *Service) ExpireDue(ctx context.Context) ([]Expired, error) {
 	if err != nil {
 		return nil, fmt.Errorf("shares: expire: %w", err)
 	}
+	for _, r := range rows {
+		s.publish(ctx, events.ShareExpired, 0, r.ID, r.DocumentID, 0, nil)
+	}
 	return rows, nil
 }
 
@@ -375,4 +395,30 @@ func (s *Service) RunExpiry(ctx context.Context, interval time.Duration, onExpir
 		case <-t.C:
 		}
 	}
+}
+
+// actor is the id of the context's signed-in user, 0 when there is none.
+func actor(ctx context.Context) int64 {
+	if u := auth.UserFromContext(ctx); u != nil {
+		return u.ID
+	}
+	return 0
+}
+
+// publish sends one share event after a committed change. projectID 0 is
+// looked up from the document (one read, only while a bus is set); a lookup
+// failure leaves it 0. Never carries the token.
+func (s *Service) publish(ctx context.Context, typ events.Type, actorID, shareID, docID, projectID int64, fields []string) {
+	if s.events == nil {
+		return
+	}
+	if projectID == 0 {
+		if doc, err := s.db.Read.GetDocument(ctx, docID); err == nil {
+			projectID = doc.ProjectID
+		}
+	}
+	s.events.Publish(events.Event{
+		Type: typ, ActorID: actorID, ProjectID: projectID, DocumentID: docID,
+		Fields: fields, Meta: map[string]any{"share_id": shareID},
+	})
 }

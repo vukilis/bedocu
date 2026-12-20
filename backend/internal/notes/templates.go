@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 )
 
 // Templates (v2.3.0, migration 00019): note templates. The body is a plain
@@ -221,6 +222,7 @@ func (s *Service) CreateTemplate(ctx context.Context, uid int64, in TemplateInpu
 	if err != nil {
 		return Template{}, err
 	}
+	s.publishTemplate(events.TemplateCreated, uid, in.ProjectID, id, name, nil)
 	return s.loadTemplate(ctx, id)
 }
 
@@ -426,6 +428,27 @@ func (s *Service) UpdateTemplate(ctx context.Context, uid, id int64, p TemplateP
 			s.logger.WarnContext(ctx, "remove moved template file", "path", oldRel, "err", err)
 		}
 	}
+	var fields []string
+	if name != before.Name {
+		fields = append(fields, "name")
+	}
+	if string(typ) != before.Type {
+		fields = append(fields, "type")
+	}
+	if p.Content != nil {
+		fields = append(fields, "content")
+	}
+	if moved {
+		fields = append(fields, "scope")
+	}
+	e := events.Event{
+		Type: events.TemplateUpdated, ActorID: uid, ProjectID: target, Fields: fields,
+		Meta: map[string]any{"template_id": id, "name": name},
+	}
+	if moved {
+		e.PrevProjectID = scope // 0 = it was a workspace template
+	}
+	s.publish(e)
 	after, err = s.loadTemplate(ctx, id)
 	return before, after, err
 }
@@ -470,7 +493,17 @@ func (s *Service) DeleteTemplate(ctx context.Context, id int64) (TemplateRow, er
 		}
 		return t, fmt.Errorf("delete template: %w", err)
 	}
+	s.publishTemplate(events.TemplateDeleted, actorID(ctx, 0), scopeOf(t.ProjectID), id, t.Name, nil)
 	return t, nil
+}
+
+// publishTemplate announces a committed template change; projectID 0 is the
+// workspace.
+func (s *Service) publishTemplate(typ events.Type, actor, projectID, id int64, name string, fields []string) {
+	s.publish(events.Event{
+		Type: typ, ActorID: actor, ProjectID: projectID, Fields: fields,
+		Meta: map[string]any{"template_id": id, "name": name},
+	})
 }
 
 // stashProjectTemplates moves notes/<project>/_templates aside (to a dotfile

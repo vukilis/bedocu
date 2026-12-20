@@ -40,14 +40,14 @@ func emojiResponse(e gen.CustomEmoji) EmojiResponse {
 	return EmojiResponse{ID: e.ID, Name: e.Name, URL: emojiURL(e), CreatedAt: e.CreatedAt, CreatedBy: e.CreatedBy}
 }
 
-func registerEmojiRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/emojis", handleListEmojis(d))
-	api.HandleFunc("GET /api/v1/emojis/{name}", handleGetEmoji(d))
-	api.Handle("POST /api/v1/admin/emojis", auth.RequireAdmin(handleCreateEmoji(d)))
-	api.Handle("DELETE /api/v1/admin/emojis/{id}", auth.RequireAdmin(handleDeleteEmoji(d)))
-	api.Handle("GET /api/v1/admin/emojis", auth.RequireAdmin(handleAdminListEmojis(d)))
-	api.Handle("PATCH /api/v1/admin/emojis/{id}", auth.RequireAdmin(handleRenameEmoji(d)))
-	api.Handle("POST /api/v1/admin/emojis/import", auth.RequireAdmin(handleImportEmojis(d)))
+func registerEmojiRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/emojis", ResEmojis, Read, handleListEmojis(d))
+	api.handleFunc("GET /api/v1/emojis/{name}", ResEmojis, Read, handleGetEmoji(d))
+	api.handle("POST /api/v1/admin/emojis", ResAdmin, Admin, handleCreateEmoji(d))
+	api.handle("DELETE /api/v1/admin/emojis/{id}", ResAdmin, Admin, handleDeleteEmoji(d))
+	api.handle("GET /api/v1/admin/emojis", ResAdmin, Admin, handleAdminListEmojis(d))
+	api.handle("PATCH /api/v1/admin/emojis/{id}", ResAdmin, Admin, handleRenameEmoji(d))
+	api.handle("POST /api/v1/admin/emojis/import", ResAdmin, Admin, handleImportEmojis(d))
 }
 
 // GET /api/v1/emojis: every custom emoji, by name.

@@ -23,8 +23,8 @@ type ClientConfig struct {
 	ArchiveRetentionDays int `json:"archive_retention_days"`
 }
 
-func registerClientConfigRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/config", handleClientConfig(d))
+func registerClientConfigRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/config", ResMeta, Read, handleClientConfig(d))
 }
 
 // GET /api/v1/config: needs a session like every other API route.

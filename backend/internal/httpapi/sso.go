@@ -24,13 +24,13 @@ const (
 	maxProviderBody = 64 << 10
 )
 
-func registerSSORoutes(root *http.ServeMux, d Deps) {
+func registerSSORoutes(root *routeTable, d Deps) {
 	if d.SSO == nil {
 		return
 	}
 	lim := newIPLimiter(extStartsPerIP, time.Minute)
-	root.Handle("GET /api/v1/auth/sso/{id}/start", rateLimited(d, lim, d.Auth.LoadSession(handleSSOStart(d))))
-	root.Handle("GET /api/v1/auth/sso/{id}/callback", rateLimited(d, lim, d.Auth.LoadSession(handleSSOCallback(d))))
+	root.handle("GET /api/v1/auth/sso/{id}/start", ResAuth, Public, rateLimited(d, lim, d.Auth.LoadSession(handleSSOStart(d))), sessionOnly())
+	root.handle("GET /api/v1/auth/sso/{id}/callback", ResAuth, Public, rateLimited(d, lim, d.Auth.LoadSession(handleSSOCallback(d))), sessionOnly())
 }
 
 // ssoExt is the extProvider of a GUI provider.
@@ -249,16 +249,16 @@ func adminProvider(p ssoproviders.Provider) AdminAuthProvider {
 	}
 }
 
-func registerAdminSSORoutes(api *http.ServeMux, d Deps) {
+func registerAdminSSORoutes(api *routeTable, d Deps) {
 	if d.SSO == nil {
 		return
 	}
-	api.Handle("GET /api/v1/admin/auth/providers", auth.RequireAdmin(handleListProviders(d)))
-	api.Handle("POST /api/v1/admin/auth/providers", auth.RequireAdmin(handleCreateProvider(d)))
-	api.Handle("PATCH /api/v1/admin/auth/providers/{id}", auth.RequireAdmin(handleUpdateProvider(d)))
-	api.Handle("DELETE /api/v1/admin/auth/providers/{id}", auth.RequireAdmin(handleDeleteProvider(d)))
-	api.Handle("POST /api/v1/admin/auth/providers/discover", auth.RequireAdmin(handleDiscoverProvider(d)))
-	api.Handle("POST /api/v1/admin/auth/providers/{id}/test", auth.RequireAdmin(handleTestProvider(d)))
+	api.handle("GET /api/v1/admin/auth/providers", ResAdmin, Admin, handleListProviders(d))
+	api.handle("POST /api/v1/admin/auth/providers", ResAdmin, Admin, handleCreateProvider(d))
+	api.handle("PATCH /api/v1/admin/auth/providers/{id}", ResAdmin, Admin, handleUpdateProvider(d))
+	api.handle("DELETE /api/v1/admin/auth/providers/{id}", ResAdmin, Admin, handleDeleteProvider(d))
+	api.handle("POST /api/v1/admin/auth/providers/discover", ResAdmin, Admin, handleDiscoverProvider(d))
+	api.handle("POST /api/v1/admin/auth/providers/{id}/test", ResAdmin, Admin, handleTestProvider(d))
 }
 
 // writeProviderError answers a provider service error.

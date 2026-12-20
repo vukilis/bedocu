@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 )
 
 // RenameFolder renames the last segment of folder (a path as stored in
@@ -121,6 +122,10 @@ func (s *Service) RenameFolder(ctx context.Context, collectionID int64, folder, 
 		return "", 0, fmt.Errorf("rename folder: %w", err)
 	}
 	s.relinkSources(ctx, newRel, true)
+	s.publish(events.Event{
+		Type: events.FolderRenamed, ActorID: actorID(ctx, 0), ProjectID: proj.ID, CollectionID: collectionID,
+		Meta: map[string]any{"folder": old, "new_folder": newFolder, "documents": moved},
+	})
 	return newFolder, moved, nil
 }
 
@@ -385,5 +390,13 @@ func (s *Service) MoveFolder(ctx context.Context, uid, collectionID int64, folde
 	s.pruneEmptyFolders(ctx, oldRel)
 	s.relinkSources(ctx, newRel, true)
 	s.logger.DebugContext(ctx, "folder moved", "user_id", uid, "from", oldRel, "to", newRel, "documents", moved)
+	s.publish(events.Event{
+		Type: events.FolderMoved, ActorID: actorID(ctx, uid), ProjectID: dst.ID, CollectionID: dstColl.ID,
+		PrevProjectID: src.ID, PrevCollectionID: srcColl.ID,
+		Meta: map[string]any{
+			"folder": old, "new_folder": newFolder, "documents": moved,
+			"old_collection_id": srcColl.ID, "new_collection_id": dstColl.ID,
+		},
+	})
 	return FolderMove{Folder: newFolder, CollectionID: dstColl.ID, ProjectID: dst.ID, Moved: moved}, nil
 }

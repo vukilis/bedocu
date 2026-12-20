@@ -7,6 +7,7 @@ import (
 	"io/fs"
 
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/locks"
 )
 
@@ -127,6 +128,7 @@ func (s *Service) CreateCollection(ctx context.Context, uid, projectID int64, na
 		return gen.Collection{}, err
 	}
 	s.logger.DebugContext(ctx, "collection created", "user_id", uid, "collection_id", c.ID, "slug", c.Slug)
+	s.publishCollection(events.CollectionCreated, actorID(ctx, uid), c, nil)
 	return c, nil
 }
 
@@ -263,6 +265,7 @@ func (s *Service) RenameCollection(ctx context.Context, uid, id int64, name stri
 			return gen.Collection{}, fmt.Errorf("rename collection: %w", err)
 		}
 		c.Name, c.UpdatedAt = name, now
+		s.publishCollection(events.CollectionUpdated, actorID(ctx, uid), c, []string{"name"})
 		return c, nil
 	}
 
@@ -302,6 +305,7 @@ func (s *Service) RenameCollection(ctx context.Context, uid, id int64, name stri
 	s.relinkSources(ctx, newRel, true)
 	s.logger.DebugContext(ctx, "collection renamed", "user_id", uid, "collection_id", id, "from", c.Slug, "to", newSlug)
 	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
+	s.publishCollection(events.CollectionUpdated, actorID(ctx, uid), c, []string{"name"})
 	return c, nil
 }
 
@@ -519,6 +523,10 @@ func (s *Service) MoveCollection(ctx context.Context, uid, id, targetProjectID i
 	s.relinkSources(ctx, newRel, true)
 	s.logger.DebugContext(ctx, "collection moved", "user_id", uid, "collection_id", id, "from", oldRel, "to", newRel)
 	c.ProjectID, c.Slug, c.Position, c.UpdatedAt = dst.ID, newSlug, pos, now
+	s.publish(events.Event{
+		Type: events.CollectionMoved, ActorID: actorID(ctx, uid), ProjectID: dst.ID, CollectionID: id,
+		PrevProjectID: src.ID, Meta: map[string]any{"name": c.Name},
+	})
 	return c, nil
 }
 
@@ -567,6 +575,7 @@ func (s *Service) DeleteCollection(ctx context.Context, uid, id int64) error {
 		return fmt.Errorf("delete collection: %w", err)
 	}
 	s.logger.DebugContext(ctx, "collection deleted", "user_id", uid, "collection_id", id, "slug", c.Slug)
+	s.publishCollection(events.CollectionDeleted, actorID(ctx, uid), c, nil)
 	return nil
 }
 
@@ -582,5 +591,14 @@ func (s *Service) SetCollectionAppearance(ctx context.Context, id int64, icon, c
 	if err != nil {
 		return gen.Collection{}, notFound(err)
 	}
+	s.publishCollection(events.CollectionUpdated, actorID(ctx, 0), c, []string{"icon", "color"})
 	return c, nil
+}
+
+// publishCollection announces a committed change of collection c.
+func (s *Service) publishCollection(typ events.Type, actor int64, c gen.Collection, fields []string) {
+	s.publish(events.Event{
+		Type: typ, ActorID: actor, ProjectID: c.ProjectID, CollectionID: c.ID,
+		Fields: fields, Meta: map[string]any{"name": c.Name},
+	})
 }

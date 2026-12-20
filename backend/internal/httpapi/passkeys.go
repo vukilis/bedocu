@@ -72,16 +72,16 @@ type PasskeyRenameRequest struct {
 	Name string `json:"name"`
 }
 
-func registerPasskeyRoutes(root, api *http.ServeMux, d Deps) {
+func registerPasskeyRoutes(root, api *routeTable, d Deps) {
 	csrf := auth.CSRF(d.Auth.Options().BaseURL)
 	lim := newIPLimiter(passkeyStartsPerMin, time.Minute)
-	root.Handle("POST /api/v1/auth/passkey/start", csrf(rateLimited(d, lim, handlePasskeyLoginStart(d))))
-	root.Handle("POST /api/v1/auth/passkey/finish", csrf(rateLimited(d, lim, d.Auth.LoadSession(handlePasskeyLoginFinish(d)))))
-	api.HandleFunc("POST /api/v1/me/passkeys/register/start", handlePasskeyRegisterStart(d))
-	api.HandleFunc("POST /api/v1/me/passkeys/register/finish", handlePasskeyRegisterFinish(d))
-	api.HandleFunc("GET /api/v1/me/passkeys", handleListPasskeys(d))
-	api.HandleFunc("PATCH /api/v1/me/passkeys/{id}", handleRenamePasskey(d))
-	api.HandleFunc("DELETE /api/v1/me/passkeys/{id}", handleDeletePasskey(d))
+	root.handle("POST /api/v1/auth/passkey/start", ResAuth, Public, csrf(rateLimited(d, lim, handlePasskeyLoginStart(d))), sessionOnly())
+	root.handle("POST /api/v1/auth/passkey/finish", ResAuth, Public, csrf(rateLimited(d, lim, d.Auth.LoadSession(handlePasskeyLoginFinish(d)))), sessionOnly())
+	api.handleFunc("POST /api/v1/me/passkeys/register/start", ResMe, Self, handlePasskeyRegisterStart(d), sessionOnly())
+	api.handleFunc("POST /api/v1/me/passkeys/register/finish", ResMe, Self, handlePasskeyRegisterFinish(d), sessionOnly())
+	api.handleFunc("GET /api/v1/me/passkeys", ResMe, Self, handleListPasskeys(d), sessionOnly())
+	api.handleFunc("PATCH /api/v1/me/passkeys/{id}", ResMe, Self, handleRenamePasskey(d), sessionOnly())
+	api.handleFunc("DELETE /api/v1/me/passkeys/{id}", ResMe, Self, handleDeletePasskey(d), sessionOnly())
 }
 
 func passkeyResponse(p gen.Passkey) PasskeyResponse {

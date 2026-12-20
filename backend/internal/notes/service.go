@@ -21,6 +21,7 @@ import (
 	"github.com/vukilis/bedocu/internal/blacklist"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
+	"github.com/vukilis/bedocu/internal/events"
 )
 
 // Limits for user input.
@@ -51,8 +52,11 @@ type Options struct {
 	// Content checks document titles and contents against the content
 	// blacklist on create, save and import (nil: no rules).
 	Content ContentChecker
-	Logger  *slog.Logger     // nil: slog.Default()
-	Now     func() time.Time // nil: time.Now
+	// Events receives what changed, after each commit (nil: no events).
+	// The startup reconcile publishes nothing.
+	Events *events.Bus
+	Logger *slog.Logger     // nil: slog.Default()
+	Now    func() time.Time // nil: time.Now
 }
 
 // Service implements projects and documents on top of the Store and SQLite.
@@ -285,6 +289,10 @@ func (s *Service) createProjectLocked(ctx context.Context, ownerID int64, name s
 		_ = s.store.Remove(slug)
 		return gen.Project{}, fmt.Errorf("create project: %w", err)
 	}
+	s.publish(events.Event{
+		Type: events.ProjectCreated, ActorID: actorID(ctx, ownerID), ProjectID: c.ID,
+		Meta: map[string]any{"name": c.Name, "owner_id": c.OwnerID},
+	})
 	return c, nil
 }
 
@@ -316,6 +324,7 @@ func (s *Service) RenameProject(ctx context.Context, id int64, name string) (gen
 			return gen.Project{}, fmt.Errorf("rename project: %w", err)
 		}
 		c.Name, c.UpdatedAt = name, now
+		s.publishProjectRenamed(ctx, c)
 		return c, nil
 	}
 
@@ -370,7 +379,15 @@ func (s *Service) RenameProject(ctx context.Context, id int64, name string) (gen
 	}
 	s.relinkSources(ctx, newSlug, true)
 	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
+	s.publishProjectRenamed(ctx, c)
 	return c, nil
+}
+
+func (s *Service) publishProjectRenamed(ctx context.Context, c gen.Project) {
+	s.publish(events.Event{
+		Type: events.ProjectUpdated, ActorID: actorID(ctx, 0), ProjectID: c.ID,
+		Fields: []string{"name"}, Meta: map[string]any{"name": c.Name},
+	})
 }
 
 // SetProjectAppearance sets a project's icon and color (validated by the
@@ -381,6 +398,10 @@ func (s *Service) SetProjectAppearance(ctx context.Context, id int64, icon, colo
 	}); err != nil {
 		return fmt.Errorf("set project appearance: %w", err)
 	}
+	s.publish(events.Event{
+		Type: events.ProjectUpdated, ActorID: actorID(ctx, 0), ProjectID: id,
+		Fields: []string{"icon", "color"},
+	})
 	return nil
 }
 
@@ -425,6 +446,10 @@ func (s *Service) DeleteProject(ctx context.Context, id int64) error {
 		return fmt.Errorf("delete project: %w", err)
 	}
 	restoreTemplates(true)
+	s.publish(events.Event{
+		Type: events.ProjectDeleted, ActorID: actorID(ctx, 0), ProjectID: id,
+		Meta: map[string]any{"name": c.Name},
+	})
 	return nil
 }
 
@@ -718,7 +743,9 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		id      int64
 		flagged []blacklist.Match
 	)
+	var mentioned []int64
 	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
+		mentioned = nil
 		var err error
 		id, err = q.CreateDocument(ctx, gen.CreateDocumentParams{
 			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
@@ -740,7 +767,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 				return err
 			}
 		}
-		if err := syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
+		if mentioned, err = syncRefs(ctx, q, id, dir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
 			return err
 		}
 		if flagged, err = recordFlags(ctx, q, id, userID, flags, now); err != nil {
@@ -756,10 +783,26 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		s.pruneEmptyFolders(ctx, rel)
 		return Document{}, fmt.Errorf("create document: %w", err)
 	}
+	s.publish(events.Event{
+		Type: events.DocumentCreated, ActorID: userID, ProjectID: p.project.ID, CollectionID: idOf(p.collectionID()),
+		DocumentID: id, Meta: map[string]any{"title": title, "type": string(typ)},
+	})
+	s.publishMentions(userID, p.project.ID, id, mentioned)
 	doc, err := s.loadDocument(ctx, s.db.Write, id)
 	doc.Flagged = flagged
 	s.recordHits(flagged...)
 	return doc, err
+}
+
+// publishMentions announces the mention notifications a save created.
+func (s *Service) publishMentions(actor, projectID, docID int64, users []int64) {
+	if len(users) == 0 {
+		return
+	}
+	s.publish(events.Event{
+		Type: events.NotificationCreated, ActorID: actor, ProjectID: projectID, DocumentID: docID,
+		UserIDs: users, Meta: map[string]any{"kind": "mention"},
+	})
 }
 
 // UpdateInput is the input of UpdateDocument.
@@ -780,6 +823,8 @@ type UpdateInput struct {
 	From *Origin
 	// Quiet: mentions and subscriptions notify nobody (backup import).
 	Quiet bool
+	// versionID is the version RestoreVersion brings back (events meta).
+	versionID int64
 }
 
 // UpdateDocument saves a document if it is still at expectedVersion
@@ -946,8 +991,13 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 
 	now, uid := s.now().UnixMilli(), &userID
 	newVersion := cur.Version + 1
-	var flagged []blacklist.Match
+	var (
+		flagged           []blacklist.Match
+		mentioned         []int64
+		followersNotified bool
+	)
 	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
+		mentioned, followersNotified = nil, false
 		n, err := q.UpdateDocument(ctx, gen.UpdateDocumentParams{
 			ProjectID: p.project.ID, CollectionID: p.collectionID(), Folder: p.folder, Slug: slug, Title: title, Type: string(typ), Path: rel,
 			UserID: uid, Now: now,
@@ -970,13 +1020,14 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		if err := FTSIndex(ctx, tx, id, title, in.Content); err != nil {
 			return err
 		}
-		if err := syncRefs(ctx, q, id, toDir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
+		if mentioned, err = syncRefs(ctx, q, id, toDir, in.Content, actorOf(uid, in.Quiet), now, onFlag(!s.opts.NotifyMentionOff)); err != nil {
 			return err
 		}
 		if actor := actorOf(uid, in.Quiet); actor != nil && (hash != cur.ContentHash || title != cur.Title) {
 			if err := notifySubscribers(ctx, q, id, actor, now, onFlag(!s.opts.NotifyChangeOff)); err != nil {
 				return err
 			}
+			followersNotified = true
 		}
 		if moved {
 			if err := retargetLinks(ctx, q, cur.Path, rel, false); err != nil {
@@ -1007,6 +1058,8 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		s.pruneEmptyFolders(ctx, cur.Path)
 		s.relinkSources(ctx, rel, false)
 	}
+	s.publishSaved(cur, userID, p, in, savedState{title: title, typ: typ, hash: hash, id: id}, sameLocation, followersNotified)
+	s.publishMentions(userID, p.project.ID, id, mentioned)
 	doc, err := s.savedDocument(ctx, cur, userID, p, savedState{
 		id: id, slug: slug, title: title, typ: typ, rel: rel, content: in.Content, hash: hash,
 		version: newVersion, now: now, fi: fi,
@@ -1014,6 +1067,39 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 	doc.Flagged = flagged
 	s.recordHits(flagged...)
 	return doc, err
+}
+
+// publishSaved announces a committed UpdateDocument: document.moved when
+// the location changed (Fields include "location"), else document.updated.
+func (s *Service) publishSaved(cur Document, userID int64, p place, in UpdateInput, w savedState, sameLocation, followersNotified bool) {
+	var fields []string
+	if w.title != cur.Title {
+		fields = append(fields, "title")
+	}
+	if w.hash != cur.ContentHash || cur.Missing {
+		fields = append(fields, "content")
+	}
+	if string(w.typ) != cur.Type {
+		fields = append(fields, "type")
+	}
+	meta := map[string]any{"title": w.title}
+	if followersNotified {
+		meta["followers_notified"] = true
+	}
+	if in.versionID != 0 {
+		meta["version_id"] = in.versionID
+	}
+	e := events.Event{
+		Type: events.DocumentUpdated, ActorID: userID, ProjectID: p.project.ID, CollectionID: idOf(p.collectionID()),
+		DocumentID: w.id, Fields: fields, Meta: meta,
+	}
+	if !sameLocation {
+		e.Type = events.DocumentMoved
+		e.Fields = append(e.Fields, "location")
+		e.PrevProjectID, e.PrevCollectionID = cur.ProjectID, idOf(cur.CollectionID)
+		meta["folder"], meta["prev_folder"] = p.folder, cur.Folder
+	}
+	s.publish(e)
 }
 
 // savedState is what UpdateDocument wrote, for savedDocument.
@@ -1204,5 +1290,9 @@ func (s *Service) ArchiveDocument(ctx context.Context, userID, id int64) error {
 		return fmt.Errorf("archive document: %w", err)
 	}
 	s.pruneEmptyFolders(ctx, row.Path)
+	s.publish(events.Event{
+		Type: events.DocumentArchived, ActorID: userID, ProjectID: row.ProjectID, CollectionID: idOf(row.CollectionID),
+		DocumentID: id, Meta: map[string]any{"title": row.Title},
+	})
 	return nil
 }

@@ -18,14 +18,14 @@ import (
 // write at the project root; folder renames and moves need write in the
 // collections involved.
 
-func registerCollectionRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/projects/{id}/collections", handleListCollections(d))
-	api.HandleFunc("POST /api/v1/projects/{id}/collections", handleCreateCollection(d))
-	api.HandleFunc("PATCH /api/v1/collections/{id}", handleUpdateCollection(d))
-	api.HandleFunc("POST /api/v1/collections/{id}/move", handleMoveCollection(d))
-	api.HandleFunc("DELETE /api/v1/collections/{id}", handleDeleteCollection(d))
-	api.HandleFunc("POST /api/v1/collections/{id}/folders/rename", handleRenameFolder(d))
-	api.HandleFunc("POST /api/v1/collections/{id}/folders/move", handleMoveFolder(d))
+func registerCollectionRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/projects/{id}/collections", ResCollections, Read, handleListCollections(d))
+	api.handleFunc("POST /api/v1/projects/{id}/collections", ResCollections, Write, handleCreateCollection(d))
+	api.handleFunc("PATCH /api/v1/collections/{id}", ResCollections, Write, handleUpdateCollection(d))
+	api.handleFunc("POST /api/v1/collections/{id}/move", ResCollections, Write, handleMoveCollection(d))
+	api.handleFunc("DELETE /api/v1/collections/{id}", ResCollections, Write, handleDeleteCollection(d))
+	api.handleFunc("POST /api/v1/collections/{id}/folders/rename", ResCollections, Write, handleRenameFolder(d))
+	api.handleFunc("POST /api/v1/collections/{id}/folders/move", ResCollections, Write, handleMoveFolder(d))
 }
 
 // authorizeCollection loads collection {id} and checks write access at the

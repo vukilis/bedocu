@@ -8,6 +8,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -36,11 +37,11 @@ type TagDocumentsPage struct {
 // maxTagOffset caps the offset cursor of a tag's notes.
 const maxTagOffset = 100_000
 
-func registerTagRoutes(api *http.ServeMux, d Deps) {
-	api.HandleFunc("GET /api/v1/tags", handleListTags(d))
-	api.HandleFunc("GET /api/v1/tags/documents", handleTagDocuments(d))
-	api.HandleFunc("POST /api/v1/tags/rename", handleRenameTag(d))
-	api.HandleFunc("POST /api/v1/tags/remove", handleRemoveTag(d))
+func registerTagRoutes(api *routeTable, d Deps) {
+	api.handleFunc("GET /api/v1/tags", ResTags, Read, handleListTags(d))
+	api.handleFunc("GET /api/v1/tags/documents", ResTags, Read, handleTagDocuments(d))
+	api.handleFunc("POST /api/v1/tags/rename", ResTags, Write, handleRenameTag(d))
+	api.handleFunc("POST /api/v1/tags/remove", ResTags, Write, handleRemoveTag(d))
 }
 
 // normalizeTagInput lower-cases s and drops spaces and a leading '#'. ok is
@@ -354,5 +355,14 @@ func rewriteTag(w http.ResponseWriter, r *http.Request, d Deps, from, to, action
 		meta["to"] = to
 	}
 	record(d, r, audit.Entry{Category: audit.CatDocument, Action: action, TargetType: "tag", Meta: meta})
+	typ := events.TagRenamed
+	if to == "" {
+		typ = events.TagRemoved
+	}
+	evMeta := map[string]any{"tag": from, "changed": out.Changed}
+	if to != "" {
+		evMeta["to"] = to
+	}
+	emit(d, r, events.Event{Type: typ, Meta: evMeta})
 	WriteJSON(w, http.StatusOK, out)
 }

@@ -77,17 +77,16 @@ type BlacklistFlagPage struct {
 	NextCursor *string                 `json:"next_cursor"`
 }
 
-func registerAdminBlacklistRoutes(api *http.ServeMux, d Deps) {
-	h := func(pattern string, fn http.HandlerFunc) { api.Handle(pattern, auth.RequireAdmin(fn)) }
-	h("GET /api/v1/admin/blacklist/rules", handleListBlacklistRules(d))
-	h("POST /api/v1/admin/blacklist/rules", handleCreateBlacklistRule(d))
-	h("PATCH /api/v1/admin/blacklist/rules/{id}", handleUpdateBlacklistRule(d))
-	h("DELETE /api/v1/admin/blacklist/rules/{id}", handleDeleteBlacklistRule(d))
-	h("GET /api/v1/admin/blacklist/flags", handleListBlacklistFlags(d))
-	h("POST /api/v1/admin/blacklist/flags/{id}/resolve", handleResolveBlacklistFlag(d))
-	h("POST /api/v1/admin/blacklist/test", handleTestBlacklistRule(d))
-	h("GET /api/v1/admin/blacklist/export", handleExportBlacklist(d))
-	h("POST /api/v1/admin/blacklist/import", handleImportBlacklist(d))
+func registerAdminBlacklistRoutes(api *routeTable, d Deps) {
+	api.handle("GET /api/v1/admin/blacklist/rules", ResAdmin, Admin, handleListBlacklistRules(d))
+	api.handle("POST /api/v1/admin/blacklist/rules", ResAdmin, Admin, handleCreateBlacklistRule(d))
+	api.handle("PATCH /api/v1/admin/blacklist/rules/{id}", ResAdmin, Admin, handleUpdateBlacklistRule(d))
+	api.handle("DELETE /api/v1/admin/blacklist/rules/{id}", ResAdmin, Admin, handleDeleteBlacklistRule(d))
+	api.handle("GET /api/v1/admin/blacklist/flags", ResAdmin, Admin, handleListBlacklistFlags(d))
+	api.handle("POST /api/v1/admin/blacklist/flags/{id}/resolve", ResAdmin, Admin, handleResolveBlacklistFlag(d))
+	api.handle("POST /api/v1/admin/blacklist/test", ResAdmin, Admin, handleTestBlacklistRule(d))
+	api.handle("GET /api/v1/admin/blacklist/export", ResAdmin, Admin, handleExportBlacklist(d))
+	api.handle("POST /api/v1/admin/blacklist/import", ResAdmin, Admin, handleImportBlacklist(d))
 }
 
 func blacklistRuleResponse(r blacklist.Rule) BlacklistRuleResponse {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/sso"
 	"github.com/vukilis/bedocu/internal/users"
 )
@@ -223,6 +224,10 @@ func extSyncGroups(r *http.Request, d Deps, x extProvider, uid int64, c sso.Clai
 	record(d, r, audit.Entry{
 		UserID: uid, Category: audit.CatAuth, Action: audit.ActionSSOGroupSync, TargetType: "user", TargetID: audit.ID(uid),
 		Meta: meta,
+	})
+	emit(d, r, events.Event{
+		Type: events.AccessChanged, ActorID: uid, UserIDs: []int64{uid},
+		Meta: map[string]any{"subject": "user", "subject_id": uid, "reason": "sso_group_sync"},
 	})
 	return true
 }

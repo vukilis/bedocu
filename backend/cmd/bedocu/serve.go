@@ -21,6 +21,7 @@ import (
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/diskusage"
 	"github.com/vukilis/bedocu/internal/emojis"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/httpapi"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
@@ -131,7 +132,13 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		defer cancel()
 		_ = blacklistSvc.Close(cctx)
 	}()
-	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, blacklistSvc, logger)
+	// In-process event bus (v7.1.0): services and handlers publish, closed
+	// first on shutdown (after HTTP stops, before the audit flush and the
+	// DB close). Built before the notes service, which publishes.
+	bus := events.New(events.Options{Logger: logger})
+	hooks = append([]shutdownHook{{name: "events", fn: func(context.Context) error { bus.Close(); return nil }}}, hooks...)
+	defer bus.Close()
+	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, blacklistSvc, bus, logger)
 	if err != nil {
 		return err
 	}
@@ -166,7 +173,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	bg.Go(func() {
 		auditLog.RunRetention(bgCtx, time.Duration(cfg.Logs.RetentionDays)*24*time.Hour, auditRetentionInterval)
 	})
-	sharesSvc := shares.NewService(database, notesSvc, shares.Options{Logger: logger})
+	sharesSvc := shares.NewService(database, notesSvc, shares.Options{Logger: logger, Events: bus})
 	bg.Go(func() { sharesSvc.RunExpiry(bgCtx, shareExpiryInterval, logShareExpired(auditLog)) })
 	if days := cfg.Notes.ArchiveRetentionDays; days > 0 {
 		bg.Go(func() {
@@ -231,7 +238,8 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		DiskUsage: diskusage.New(diskusage.Options{
 			NotesDir: cfg.Paths.Notes, DataDir: cfg.Paths.Data, SQLitePath: cfg.DBPath(), DB: database,
 		}),
-		Build: httpapi.BuildInfo{Version: version, BuildDate: buildDate},
+		Events: bus,
+		Build:  httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
 	addr := cfg.Server.Addr()
