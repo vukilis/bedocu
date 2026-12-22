@@ -18,12 +18,14 @@ import (
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/insights"
+	"github.com/vukilis/bedocu/internal/live"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/present"
 	"github.com/vukilis/bedocu/internal/qrlogin"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -109,6 +111,12 @@ type Deps struct {
 	// changes (locks, permissions, notification read state, tag rewrite
 	// summaries) through emit. Nil is a no-op.
 	Events *events.Bus
+	// Live streams the bus to browsers (GET /api/v1/events); nil disables
+	// the route. Its streams end when HTTP shutdown starts (serve.go).
+	Live *live.Hub
+	// Present holds live presentation sessions; nil (or nil Notes, RBAC)
+	// disables /api/v1/documents/{id}/presentation.
+	Present *present.Manager
 }
 
 // NewRouter returns the application's root handler.
@@ -185,6 +193,9 @@ func buildRouter(d Deps) (http.Handler, *routeTable) {
 		if d.Locks != nil {
 			registerLockRoutes(api, d)
 		}
+		if d.Present != nil {
+			registerPresentRoutes(api, d)
+		}
 	}
 	if d.Insights != nil && d.Prefs != nil && d.Notes != nil && d.RBAC != nil {
 		registerInsightsRoutes(api, d)
@@ -194,6 +205,10 @@ func buildRouter(d Deps) (http.Handler, *routeTable) {
 	}
 	if d.Notify != nil {
 		registerNotificationRoutes(api, d)
+	}
+	if d.Live != nil {
+		// Never wrap this route in compression or buffering middleware.
+		registerLiveRoutes(api, d)
 	}
 	if d.Emojis != nil {
 		registerEmojiRoutes(api, d)

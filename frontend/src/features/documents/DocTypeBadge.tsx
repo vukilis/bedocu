@@ -20,13 +20,28 @@ export function DocTypeIcon({
 }
 
 /** The type of a non-documentation note, as a small labelled chip (read view header). */
-export function DocTypeBadge({ type }: { type: DocType | undefined }) {
+export function DocTypeBadge({
+  type,
+  className,
+  labelClassName,
+}: {
+  type: DocType | undefined;
+  className?: string;
+  /** Classes of the label, e.g. to hide it in a narrow header (the icon stays, the label goes to the title). */
+  labelClassName?: string;
+}) {
   if (!type || type === "documentation") return null;
   const { Icon, label } = docTypeInfo(type);
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-muted-foreground text-xs">
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-muted-foreground text-xs",
+        className,
+      )}
+      title={labelClassName ? label : undefined}
+    >
       <Icon className="size-3.5" aria-hidden="true" />
-      {label}
+      {labelClassName ? <span className={labelClassName}>{label}</span> : label}
     </span>
   );
 }

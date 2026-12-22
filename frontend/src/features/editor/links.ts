@@ -129,6 +129,18 @@ export function rebaseAttachmentLinks(content: string, from: string, to: string)
   });
 }
 
+/** The stored names of the attachments content (written from `dir`) links to, outside fenced code. */
+export function attachmentNames(content: string, dir: string): string[] {
+  if (!content.includes("_attachments/")) return [];
+  const names = new Set<string>();
+  mapLinkTargets(content, (target) => {
+    const t = attachmentTarget(dir, target);
+    if (t) names.add(t.name);
+    return null;
+  });
+  return [...names];
+}
+
 /**
  * Calls fn with the target of every inline link, image and reference
  * definition outside fenced code (without the <> of an angle-bracketed

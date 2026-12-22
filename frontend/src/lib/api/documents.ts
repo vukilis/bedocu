@@ -81,6 +81,23 @@ export function useCreateDocument() {
   });
 }
 
+/**
+ * POST /documents/{id}/duplicate: a copy of the saved note in the same
+ * location ("<title> (copy)"). Needs write access at the note's location.
+ */
+export function useDuplicateDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.post<Document>(`documents/${id}/duplicate`),
+    onSuccess: (doc) => {
+      qc.setQueryData(queryKeys.document(doc.id), doc);
+      void qc.invalidateQueries({ queryKey: queryKeys.projectDocuments(doc.project_id) });
+      void qc.invalidateQueries({ queryKey: queryKeys.projects }); // document_count
+      void qc.invalidateQueries({ queryKey: queryKeys.tagsAll });
+    },
+  });
+}
+
 export interface UpdateDocumentVars extends UpdateDocumentRequest {
   id: number;
   /** The version the edit is based on (sent as If-Match). */

@@ -264,6 +264,87 @@ func TestCreateDocumentFromTemplate(t *testing.T) {
 	wantStatus(t, rec, http.StatusNotFound, CodeNotFound)
 }
 
+// TestCreateDocumentFromWorkspaceTemplate: a workspace template's note
+// links are written from notes/_templates/; a note made from it (template_id)
+// gets them rebased for its own dir. Without template_id they stay as sent.
+func TestCreateDocumentFromWorkspaceTemplate(t *testing.T) {
+	e := newEditorEnv(t)
+	a := e.createProject(t, "alice", "Alpha")
+	b := e.createProject(t, "alice", "Beta")
+	e.createDocAt(t, "alice", a.ID, e.collection(t, a.ID, "guides"), "Plan", "x")
+	content := "See [plan](../alpha/guides/plan.md#goals) and `../alpha/guides/plan.md`.\n"
+	wt := e.createTemplate(t, "admin", fmt.Sprintf(`{"name":"Brief","content":%s}`, jsonString(content)))
+	if wt.ProjectID != nil {
+		t.Fatalf("not a workspace template: %+v", wt)
+	}
+
+	tests := []struct {
+		name     string
+		project  ProjectResponse
+		dir      string
+		template bool
+		want     string
+	}{
+		{"project root", a, "", true, "guides/plan.md#goals"},
+		{"same collection folder", a, "guides/api", true, "../plan.md#goals"},
+		{"other project", b, "notes", true, "../../alpha/guides/plan.md#goals"},
+		{"no template_id", a, "", false, "../alpha/guides/plan.md#goals"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tpl := ""
+			if tc.template {
+				tpl = fmt.Sprintf(`,"template_id":%d`, wt.ID)
+			}
+			rec := e.as("alice", http.MethodPost, "/api/v1/documents", fmt.Sprintf(`{%s,"title":%s,"content":%s%s}`,
+				e.locationJSON(t, tc.project.ID, tc.dir), jsonString(tc.name), jsonString(content), tpl))
+			wantStatus(t, rec, http.StatusCreated, "")
+			doc := decodeBody[DocumentResponse](t, rec)
+			want := "See [plan](" + tc.want + ") and `../alpha/guides/plan.md`.\n"
+			if doc.Content != want {
+				t.Fatalf("content = %q, want %q", doc.Content, want)
+			}
+		})
+	}
+}
+
+// TestCreateTemplateAttachmentsFrom: a new template whose attachment was
+// uploaded into another project before its scope changed gets the linked
+// files and rows copied into its project (attachments_from).
+func TestCreateTemplateAttachmentsFrom(t *testing.T) {
+	e := newEditorEnv(t)
+	a := e.createProject(t, "alice", "Alpha")
+	b := e.createProject(t, "alice", "Beta")
+	hidden := e.createProject(t, "bob", "Hidden")
+	body, ct := multipartBody(t, "file", "pic.png", testPNG(t, 8))
+	rec := e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/attachments", a.ID), body, withHeader("Content-Type", ct))
+	wantStatus(t, rec, http.StatusCreated, "")
+	att := decodeBody[AttachmentResponse](t, rec)
+	content := jsonString("![p](../_attachments/" + att.StoredName + ")\n")
+
+	// A project the user can't see answers 404 and creates nothing.
+	rec = e.as("alice", http.MethodPost, "/api/v1/templates",
+		fmt.Sprintf(`{"project_id":%d,"name":"X","content":%s,"attachments_from":%d}`, b.ID, content, hidden.ID))
+	wantStatus(t, rec, http.StatusNotFound, CodeNotFound)
+
+	tpl := e.createTemplate(t, "alice", fmt.Sprintf(`{"project_id":%d,"name":"Report","content":%s,"attachmentsFrom":%d}`, b.ID, content, a.ID))
+	if tpl.Content == nil || *tpl.Content != "![p](../_attachments/"+att.StoredName+")\n" {
+		t.Fatalf("template = %+v", tpl)
+	}
+	if !e.exists("beta/_attachments/"+att.StoredName) || !e.exists("alpha/_attachments/"+att.StoredName) {
+		t.Fatal("attachment not copied")
+	}
+	if got := e.attachmentCount(t, b.ID); got != 1 {
+		t.Fatalf("beta attachments = %d", got)
+	}
+	// Same project or a workspace template: nothing to copy, nothing refused.
+	e.createTemplate(t, "alice", fmt.Sprintf(`{"project_id":%d,"name":"Same","content":%s,"attachments_from":%d}`, a.ID, content, a.ID))
+	e.createTemplate(t, "admin", fmt.Sprintf(`{"name":"Ws","content":%s,"attachments_from":%d}`, content, hidden.ID))
+	if got := e.attachmentCount(t, a.ID); got != 1 {
+		t.Fatalf("alpha attachments = %d", got)
+	}
+}
+
 func (e *notesEnv) attachmentCount(t *testing.T, projectID int64) int {
 	t.Helper()
 	var n int

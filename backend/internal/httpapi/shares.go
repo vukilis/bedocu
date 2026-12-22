@@ -13,6 +13,8 @@ import (
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/events"
+	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 )
@@ -386,10 +388,19 @@ func registerPublicRoutes(root *routeTable, d Deps, spa http.Handler) {
 	public.handleFunc("GET /api/v1/public/shares/{token}", ResPublic, Public, handlePublicShare(d))
 	public.handleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", ResPublic, Public, handlePublicAttachment(d))
 	public.handleFunc("GET /api/v1/public/shares/{token}/emojis/{name}", ResPublic, Public, handlePublicEmoji(d))
+	if d.Insights != nil {
+		public.handleFunc("PUT /api/v1/public/shares/{token}/presence", ResPublic, Public, handlePublicPresence(d))
+		public.handleFunc("DELETE /api/v1/public/shares/{token}/presence", ResPublic, Public, handlePublicLeave(d))
+	}
 	public.fallback("/api/v1/public/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, CodeNotFound, "route not found")
 	}))
-	root.fallback("/api/v1/public/", publicHeaders(rateLimited(d, lim, publicMux)))
+	var publicAPI http.Handler = publicMux
+	if d.Auth != nil {
+		// Only the presence routes mutate; same CSRF rule as the app's API.
+		publicAPI = auth.CSRF(d.Auth.Options().BaseURL)(publicMux)
+	}
+	root.fallback("/api/v1/public/", publicHeaders(rateLimited(d, lim, publicAPI)))
 	// The page itself is the SPA (the /s/$token route); only the headers differ.
 	root.fallback("/s/", publicHeaders(spa))
 }
@@ -429,6 +440,48 @@ func handlePublicShare(d Deps) http.HandlerFunc {
 			Title: doc.Title, Type: string(doc.Type), Content: doc.Content, Dir: doc.Dir, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
 			Emojis: publicEmojis(r, d, r.PathValue("token"), doc.Content),
 		})
+	}
+}
+
+// PUT /api/v1/public/shares/{token}/presence {token}: heartbeat of a public
+// share page (a guest). Counted only while the link is live; who the guest is
+// isn't known or stored, only that someone has the page open (in memory,
+// insights.PresenceTTL). Always 204 for a live link.
+func handlePublicPresence(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req PresenceRequest
+		if !decodeJSON(w, r, 1<<10, &req) {
+			return
+		}
+		if !locks.ValidToken(req.Token) {
+			WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid presence token")
+			return
+		}
+		docID, err := d.Shares.LiveDocumentID(r.Context(), r.PathValue("token"))
+		if err != nil {
+			writeShareError(w, r, d, "public presence", err)
+			return
+		}
+		if d.Insights.TouchGuest(docID, req.Token) {
+			emit(d, r, documentEvent(d, r, events.PresenceChanged, docID))
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// DELETE /api/v1/public/shares/{token}/presence with X-Presence-Token: the
+// share page closed. Always 204.
+func handlePublicLeave(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t := r.Header.Get(PresenceTokenHeader)
+		if t != "" {
+			if docID, err := d.Shares.LiveDocumentID(r.Context(), r.PathValue("token")); err == nil {
+				if d.Insights.LeaveGuest(docID, t) {
+					emit(d, r, documentEvent(d, r, events.PresenceChanged, docID))
+				}
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

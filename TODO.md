@@ -28,17 +28,18 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v5.2.0**: QR sign-in approval page shows the account being signed in, with **Use another account**.
 - **v6.0.0**: admin tools: user search, filters, bulk actions, details, forced password change, invites; Admin → Logs with CSV export; dashboard storage, activity and warnings; effective access check; richer Projects, Groups, Public links, Authentication tests, Blacklist hits/import/export, Emoji rename/import/usage.
 - **v7.0.0**: calendar page and sidebar mini calendar (note and unread notification counts, overview), shared date picker, to-do notes with clickable task checkboxes, inline `#tags` (sidebar Tags panel, `/tags` page, chips, completion, search filter, Settings → Tags rename/merge/remove, dashboard count); live events moved to the backlog.
-- **v7.1.0**: groundwork for v8: internal event bus (services and handlers publish domain events after commit) and a route registry (resource, access, session-only, naming test, golden route list).
+- **v7.1.0**: groundwork for v8/v9: internal event bus (services and handlers publish domain events after commit) and a route registry (resource, access, session-only, naming test, golden route list).
+- **v8.0.0**: live updates over an event stream (`GET /api/v1/events`; load test: ~43 MB for 1000 idle streams), Present with live sessions, split view, duplicate, export (Markdown, HTML, TextBundle, print), public-link guests in Viewers, outside-edit and link-rewrite markers in version history, new notes by type from the sidebar, editor breadcrumb, redesigned table of contents, user menu quick settings.
 
-## v8.0.0 — Track 6: Developer platform & integrations
+## v9.0.0 — Track 6: Developer platform & integrations
 
-Builds on v7.1.0 (event bus, route registry: see AGENTS.md). Migrations start at SQLite `00040`, Postgres/MariaDB `00020`; every schema change is one migration per engine + `just gen` + `just test-pg` / `just test-mariadb`. Every new user action is audit-logged.
+Builds on v7.1.0 (event bus, route registry: see AGENTS.md). Migrations continue after v8.0.0's; every schema change is one migration per engine + `just gen` + `just test-pg` / `just test-mariadb`. Every new user action is audit-logged.
 
 ### Decide first (record each answer in AGENTS.md, dated, before coding what depends on it)
 
 - [ ] Decide: where the UI lives — recommend Settings → **Developer** group (API keys, Webhooks, Authorized apps) for every user, Admin → **Applications** (OAuth app registry) and Admin → **Integrations** (embeds); update `SETTINGS_NAV`
 - [ ] Decide: API key format — recommend `bdk_<8-char prefix>_<32 random bytes base64url>`, store SHA-256 of the whole key + the prefix (shown in lists, used for lookup), secret shown once
-- [ ] Decide: scope list — recommend `<resource>:read` / `<resource>:write` from `routes.go` resources (write implies read), `me:read|write`, no scope ever reaches `sessionOnly` routes; Admin routes: none in v8, or `admin` scope only on keys of admins?
+- [ ] Decide: scope list — recommend `<resource>:read` / `<resource>:write` from `routes.go` resources (write implies read), `me:read|write`, no scope ever reaches `sessionOnly` routes; Admin routes: none in v9, or `admin` scope only on keys of admins?
 - [ ] Decide: limits — max keys per user, max expiry (recommend 365 days, "no expiry" allowed?), per-key rate limit (recommend 600 req/min)
 - [ ] Decide: webhooks scope — recommend per-user webhooks that receive only events about what the owner can view at delivery time (RBAC per event), admins may add instance-wide ones; which event types are offered (`events.Types` minus `lock.*`?)
 - [ ] Decide: webhook payload — recommend the `events.Event` JSON only (ids, fields, no content; receiver fetches via API with a key), headers `X-Bedocu-Event`, `X-Bedocu-Delivery`, `X-Bedocu-Signature: sha256=<hex HMAC of timestamp.body>`, `X-Bedocu-Timestamp`
@@ -120,17 +121,17 @@ Builds on v7.1.0 (event bus, route registry: see AGENTS.md). Migrations start at
 - [ ] Plugin model document (DOCUMENTATION.md / developer docs): how an external service uses API keys or OAuth, webhooks and embeds; an example plugin repo or snippet
 - [ ] Load test: webhook fan-out with many subscribers/deliveries, Bearer auth overhead per request (`just bench`)
 - [ ] Browser check: Settings → Developer (keys, webhooks, authorized apps), Admin → Applications, consent page, embeds in read view/editor preview/public page
-- [ ] AGENTS.md v8.0.0 decisions, CHANGELOG.md, README feature list
+- [ ] AGENTS.md v9.0.0 decisions, CHANGELOG.md, README feature list
 
-## v9.0.0 — Track 7: AI
+## v10.0.0 — Track 7: AI
 
 - [ ] AI settings: workspace switch (off by default), provider/model, API key, projects AI may read
-- [ ] MCP server (toggle in AI settings): search, read, create, update documents; v8 API keys + user RBAC; audit-logged
+- [ ] MCP server (toggle in AI settings): search, read, create, update documents; v9 API keys + user RBAC; audit-logged
 - [ ] AI Answers in search from content the user can read, linking the source notes
 - [ ] Decide: AI Answers license model (key format, offline verification, expiry) and retrieval — recommend FTS-based retrieval before embeddings
 - [ ] Never send content from projects the user can't read; document what leaves the server
 
-## v10.0.0 — Track 8: Internationalization & documentation
+## v11.0.0 — Track 8: Internationalization & documentation
 
 - [ ] Decide: i18n library (small, ICU plurals, lazy per-language chunks) and translation workflow (files in repo, contribution guide)
 - [ ] Extract every UI string; server error codes stay codes, the client translates them
@@ -138,14 +139,14 @@ Builds on v7.1.0 (event bus, route registry: see AGENTS.md). Migrations start at
 - [ ] Dates, numbers and relative times through `Intl` in the user's language
 - [ ] Only the active language loads; the 150 KB initial-JS budget still holds
 - [ ] A clean, concise description on every page and settings screen
-- [ ] Full user docs for v2–v9 features and developer docs (API, webhooks, applications, plugins, MCP)
+- [ ] Full user docs for v2–v10 features and developer docs (API, webhooks, applications, plugins, MCP)
 
 ## Backlog
 
 ### Release & deploy checks
 
 - [ ] `docker compose build` with BuildKit/buildx (cache mounts); so far checked only with the classic builder
-- [ ] `nix build` fails in the frontend derivation (ENOENT scandir 'dist' in the bedocu:dist plugin); `vendorHash` was computed with `go mod vendor` + `nix hash path`, verify with a full build
+- [x] `nix build` builds the frontend and the binary (checked 2026-12-20, `vendorHash` updated)
 - [ ] First release run of `.github/workflows/docker.yml`: add `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets, push a `v*` tag, make the GHCR package public, `docker pull` from both registries on amd64 and arm64
 - [ ] `docker compose` with the `data/` bind mount: `data/avatars/` is created at startup (checked only with the binary)
 - [ ] Test `MaxMindGeo` against a real GeoLite2-City `.mmdb`
@@ -153,7 +154,7 @@ Builds on v7.1.0 (event bus, route registry: see AGENTS.md). Migrations start at
 ### Owed browser checks
 
 - [ ] Login flow: login → redirect back, logout, expired session → `/login?redirect=…`, error messages
-- [ ] v5 auth: email code + magic link (other-browser confirm), `/signup`, Continue with email + Google popup/redirect, Settings → Security (methods, email verify, password, linked accounts), Admin → Users edit, Admin → Authentication (passkeys, conditional UI and OIDC Discover were checked 2026-12-14 in headless Chromium)
+- [ ] v5 auth: email code + magic link (other-browser confirm), `/signup`, Continue with email, SSO provider popup/redirect (e.g. a Google provider), Settings → Security (methods, email verify, password, linked accounts), Admin → Users edit, Admin → Authentication (passkeys, conditional UI and OIDC Discover were checked 2026-12-14 in headless Chromium)
 - [ ] Sidebar: "shared" icon on role-granted projects and the empty state of a new user
 - [ ] Editor attachments: image at caret, PDF appended at end, mixed selection, failed (too large) upload leaves no stray line
 - [ ] Collection rename/delete from the row menu, breadcrumb popovers, editor header (LocationPicker) on md screens
@@ -168,28 +169,6 @@ Builds on v7.1.0 (event bus, route registry: see AGENTS.md). Migrations start at
 - [ ] Index `attachments.uploaded_by` (per engine) if the Admin → Users attachment totals get slow; today each page scans `attachments` once
 - [ ] Trim shadcn's `cn` runtime (~14 KB gz): try the `cn/vite` plugin or measure against `clsx` + `tailwind-merge`
 
-### Editor, sidebar & documents
-
-- [ ] Note options menu (⋮): implement Duplicate, Split view, Present and Export (Markdown, HTML, TextBundle, Print), now disabled with "Soon"
-- [ ] Sidebar: keep a dragged folder's expanded state where it lands (the Move dialog already does)
-- [ ] Sidebar **New** menus: create a note of a given type directly (today only the editor's Type select or `/new?type=`)
-- [ ] Breadcrumb popover tree: arrow-key navigation; consider a breadcrumb in the editor header
-- [ ] Edit locks: sidebar sees new locks only on list refetch; add a cheap poll if the 423 toast is common (or solve with the live events below)
-- [ ] Version history preview: render an old version with its own type (store `type` in `document_versions`), not the note's current one
-- [ ] Reconcile: files changed outside the app keep the old `updated_by`; show an "edited outside bedocu" marker
-- [ ] Note links: a rename rewrites linking files without a version bump (invisible in their history); skip inline code spans too, not only fences
-- [ ] Templates: fill `{{title}}` / `{{project}}` in the editor preview before the first save
-- [ ] Templates: a note from a workspace template should rebase hand-written note links (send `template_id`); an upload into an unsaved new template should follow a scope change
-
-### Live events (for Present)
-
-Moved out of v7.0.0 (2026-12-20); build together with **Present** from the note options menu.
-
-- [ ] `GET /api/v1/events`: per-user stream of events for notes the user can view; heartbeat, reconnect with `Last-Event-ID`, no write timeout on this route
-- [ ] Live presence and edit locks over the stream (REST endpoints stay as fallback)
-- [ ] Push sidebar changes (create/rename/move/archive), lock changes and notifications over the stream; drop the 15 s unread poll
-- [ ] Load test with many open streams; record memory per connection here
-
 ### Notifications & insights
 
 - [ ] Follow a note: auto-follow (author, after editing), list of followed notes in Settings, notify on move/rename-only saves and outside edits
@@ -203,4 +182,3 @@ Moved out of v7.0.0 (2026-12-20); build together with **Present** from the note 
 - [ ] Attachments page: list documents linking a file (`_attachments/<stored_name>`) and warn before deleting a linked one
 - [ ] Archive: "Empty archive" / bulk permanent delete per project
 - [ ] Public share page: server default for note text size and syntax theme
-- [ ] Public API rate limiter is in memory per process; revisit only if bedocu ever runs more than one process

@@ -24,6 +24,8 @@ type eventsEnv struct {
 	*notesEnv
 	bus *events.Bus
 	rec *eventstest.Recorder
+	// busNotes is the notes service that publishes on bus.
+	busNotes *notes.Service
 }
 
 func newEventsEnv(t *testing.T) *eventsEnv {
@@ -46,7 +48,7 @@ func newEventsEnv(t *testing.T) *eventsEnv {
 		Prefs:  prefs.NewService(e.db, config.Default().Defaults),
 		Events: bus,
 	})
-	return &eventsEnv{notesEnv: e, bus: bus, rec: eventstest.Record(t, bus)}
+	return &eventsEnv{notesEnv: e, bus: bus, rec: eventstest.Record(t, bus), busNotes: ns}
 }
 
 // settle waits until every event published so far has been recorded (a

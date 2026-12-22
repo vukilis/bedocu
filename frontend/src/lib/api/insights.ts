@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { onLiveEvent } from "../live";
 import { api } from "./client";
 import { queryKeys } from "./keys";
 import { LOCK_HEARTBEAT_MS, newLockToken } from "./locks";
@@ -9,6 +10,9 @@ import type { PresenceResponse, UserRef, ViewerInsights } from "./types";
 const PRESENCE_TOKEN_HEADER = "X-Presence-Token";
 
 const PAGE_SIZE = 50;
+
+/** Debounce of the presence refresh after a presence.changed event. */
+const PRESENCE_REFRESH_MS = 1000;
 
 /** Who read a note (write access and viewer insights on), last view first. */
 export function useViewerInsights(docId: number, opts?: { enabled?: boolean; live?: boolean }) {
@@ -44,46 +48,97 @@ export function useRecordView(docId: number, enabled: boolean) {
 
 const NOBODY: UserRef[] = [];
 
+/** Who else has a note open right now (PUT .../presence). */
+export interface Presence {
+  /** Signed-in users, by username. */
+  users: UserRef[];
+  /** Guests on the note's public share page. */
+  guests: number;
+}
+
+const NOBODY_THERE: Presence = { users: NOBODY, guests: 0 };
+
 /**
- * Marks this read view as open on the note (a heartbeat every 30 s; the
- * server's lease is 75 s) and returns the other users who have it open now.
- * The list is empty unless I may see the note's insights; with viewer
- * insights off nothing is sent at all.
+ * The heartbeat loop of a presence token on `path`: PUT {token} on start,
+ * every 30 s (the server's lease is 75 s), when the tab becomes visible and
+ * when the page comes back from the back/forward cache; DELETE (keepalive)
+ * on pagehide and unmount. `onAnswer` gets each PUT's answer. With
+ * `liveDocId`, a presence.changed event for that note beats at once
+ * (debounced), so the avatars follow without waiting for the next beat.
  */
-export function usePresence(docId: number, enabled: boolean): UserRef[] {
-  const token = useMemo(() => newLockToken(), []);
-  const [online, setOnline] = useState<{ docId: number; users: UserRef[] }>();
+function usePresenceLoop<T>(
+  enabled: boolean,
+  path: string,
+  token: string,
+  onAnswer?: (answer: T) => void,
+  liveDocId?: number,
+) {
+  const answer = useRef(onAnswer);
+  answer.current = onAnswer;
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     const beat = () =>
-      api.put<PresenceResponse>(`documents/${docId}/presence`, { token }).then(
-        (r) => live && setOnline({ docId, users: r.online }),
+      void api.put<T>(path, { token }).then(
+        (r) => live && answer.current?.(r),
         () => {}, // best effort: presence is a hint
       );
     const leave = () =>
       void api
-        .delete<void>(`documents/${docId}/presence`, {
-          headers: { [PRESENCE_TOKEN_HEADER]: token },
-          keepalive: true,
-        })
+        .delete<void>(path, { headers: { [PRESENCE_TOKEN_HEADER]: token }, keepalive: true })
         .catch(() => {});
-    void beat();
+    beat();
     const t = window.setInterval(beat, LOCK_HEARTBEAT_MS);
-    const onVisible = () => document.visibilityState === "visible" && void beat();
-    // A page restored from the back/forward cache comes back online.
-    const onPageShow = (e: PageTransitionEvent) => e.persisted && void beat();
+    const onVisible = () => document.visibilityState === "visible" && beat();
+    const onPageShow = (e: PageTransitionEvent) => e.persisted && beat();
+    let soon = 0;
+    const off =
+      liveDocId === undefined
+        ? () => {}
+        : onLiveEvent((e) => {
+            if (e.type !== "presence.changed" || e.document_id !== liveDocId) return;
+            window.clearTimeout(soon);
+            soon = window.setTimeout(beat, PRESENCE_REFRESH_MS);
+          });
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("pagehide", leave);
     window.addEventListener("pageshow", onPageShow);
     return () => {
       live = false;
+      off();
+      window.clearTimeout(soon);
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", onPageShow);
       leave();
     };
-  }, [docId, enabled, token]);
-  return enabled && online?.docId === docId ? online.users : NOBODY;
+  }, [enabled, path, token, liveDocId]);
+}
+
+/**
+ * Marks this read view as open on the note and returns who else has it open
+ * now: signed-in users and guests on its public link. Both are empty unless
+ * I may see the note's insights; with viewer insights off nothing is sent.
+ */
+export function usePresence(docId: number, enabled: boolean): Presence {
+  const token = useMemo(() => newLockToken(), []);
+  const [state, setState] = useState<{ docId: number } & Presence>();
+  usePresenceLoop<PresenceResponse>(
+    enabled,
+    `documents/${docId}/presence`,
+    token,
+    (r) => setState({ docId, users: r.online, guests: r.guests ?? 0 }),
+    docId,
+  );
+  return enabled && state?.docId === docId ? state : NOBODY_THERE;
+}
+
+/**
+ * The public share page's heartbeat: counts this visitor as a guest of the
+ * note while the page is open (nothing about who they are is sent).
+ */
+export function usePublicPresence(shareToken: string, enabled: boolean) {
+  const token = useMemo(() => newLockToken(), []);
+  usePresenceLoop<void>(enabled, `public/shares/${encodeURIComponent(shareToken)}/presence`, token);
 }

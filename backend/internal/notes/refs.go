@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -307,42 +308,88 @@ func retargetLinks(ctx context.Context, q gen.Querier, from, to string, dir bool
 // (retargetLinks already moved the rows) and is best effort: a note it can't
 // rewrite keeps its old link, which the in-app link resolver still follows
 // (document_paths) and its next save heals. Caller holds mu.
-func (s *Service) relinkSources(ctx context.Context, p string, dir bool) {
+func (s *Service) relinkSources(ctx context.Context, p string, dir bool, ch linkChange) {
 	lo, hi := pathRange(p, dir)
+	actor := actorID(ctx, ch.Actor)
 	rows, err := s.db.Read.ListLinkSources(ctx, gen.ListLinkSourcesParams{Lo: lo, Hi: hi})
 	if err != nil {
 		s.logger.ErrorContext(ctx, "relink: list linking notes", "path", p, "err", err)
 		return
 	}
 	for _, r := range rows {
-		if err := s.relinkOne(ctx, r); err != nil {
+		changed, err := s.relinkOne(ctx, r)
+		if err != nil {
 			s.logger.WarnContext(ctx, "relink: rewrite links", "path", r.Path, "err", err)
+		}
+		if changed {
+			s.logLinksRewrite(r.ID, actor, ch)
 		}
 	}
 }
 
-func (s *Service) relinkOne(ctx context.Context, r gen.ListLinkSourcesRow) error {
+// relinkOne rewrites one linking note's file; changed reports whether the
+// file on disk now holds rewritten links (also when only the stat update
+// failed).
+func (s *Service) relinkOne(ctx context.Context, r gen.ListLinkSourcesRow) (changed bool, err error) {
 	b, err := s.store.Read(r.Path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	dir := noteDir(r.Path)
 	content, err := rewriteNoteLinks(ctx, s.db.Read, string(b), dir, dir)
 	if err != nil || content == string(b) {
-		return err
+		return false, err
 	}
 	data := []byte(content)
 	fi, err := s.store.WriteAtomic(r.Path, data)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := s.db.Write.SetDocumentFileContent(ctx, gen.SetDocumentFileContentParams{
 		ContentHash: hashContent(data), FileSize: fi.Size(), FileMtime: fi.ModTime().UnixNano(), ID: r.ID,
 	}); err != nil {
 		// Reconcile notices the new hash at the next start.
-		return fmt.Errorf("update file stat: %w", err)
+		return true, fmt.Errorf("update file stat: %w", err)
 	}
-	return nil
+	return true, nil
+}
+
+// Reasons of a links_rewrite audit entry.
+const (
+	LinkReasonRename = "rename"
+	LinkReasonMove   = "move"
+)
+
+// ActionLinksRewrite is the audit action (area document, target the linking
+// note) of a note whose links relinkSources rewrote (AGENTS.md v8.0.0).
+const ActionLinksRewrite = "links_rewrite"
+
+// linkChange describes the rename or move that made relinkSources rewrite
+// links, for the audit entry of each rewritten note.
+type linkChange struct {
+	Actor      int64  // 0: the signed-in user of ctx, else unattributed
+	Reason     string // LinkReasonRename | LinkReasonMove
+	TargetType string // document | folder | collection | project
+	Name       string // the renamed or moved item's name (now)
+	From, To   string // its notes/-relative path before and after
+}
+
+// logLinksRewrite records that document id's links were rewritten by ch.
+func (s *Service) logLinksRewrite(id, actor int64, ch linkChange) {
+	if s.opts.Audit == nil {
+		return
+	}
+	uid := actor
+	if uid <= 0 {
+		uid = audit.Anonymous
+	}
+	s.opts.Audit.Log(audit.Entry{
+		UserID: uid, Category: audit.CatDocument, Action: ActionLinksRewrite,
+		TargetType: "document", TargetID: audit.ID(id),
+		Meta: map[string]any{
+			"reason": ch.Reason, "target_type": ch.TargetType, "name": ch.Name, "from": ch.From, "to": ch.To,
+		},
+	})
 }
 
 // syncPendingRefs indexes the links, mentions and tags of the notes queued

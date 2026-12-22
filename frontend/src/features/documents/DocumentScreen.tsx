@@ -7,6 +7,7 @@ import { useDocument, viewOnlyDocument } from "@/lib/api/documents";
 import { DocumentEditor } from "./DocumentEditor";
 import { DocumentView } from "./DocumentView";
 import { DocumentViewOnly } from "./DocumentViewOnly";
+import { useSplitPane } from "./split-pane";
 
 export function DocumentSkeleton() {
   return (
@@ -19,9 +20,11 @@ export function DocumentSkeleton() {
 
 /** "Not found" (also for notes the user can't read, so they don't leak) or a load error. */
 export function DocumentNotFound({ error = false }: { error?: boolean }) {
+  // The right pane of split view leaves the page title to the left one.
+  const rightPane = useSplitPane()?.side === "right";
   return (
     <>
-      <PageTitle>{error ? "Error" : "Not found"}</PageTitle>
+      {!rightPane && <PageTitle>{error ? "Error" : "Not found"}</PageTitle>}
       <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-20 text-center">
         <FileQuestionIcon className="size-8 text-muted-foreground" aria-hidden="true" />
         <p className="text-sm">

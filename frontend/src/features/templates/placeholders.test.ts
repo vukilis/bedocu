@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillPlaceholders, hasPlaceholder } from "./placeholders";
+import { fillPlaceholders, hasPlaceholder, notePlaceholders } from "./placeholders";
 
 describe("fillPlaceholders", () => {
   const all = {
@@ -37,5 +37,18 @@ describe("hasPlaceholder", () => {
   it("finds only the named placeholders", () => {
     expect(hasPlaceholder("# {{ title }}", ["title"])).toBe(true);
     expect(hasPlaceholder("# {{date}}", ["title", "project"])).toBe(false);
+  });
+});
+
+describe("notePlaceholders", () => {
+  it.each([
+    ["Plan", "Platform", "# Plan in Platform"],
+    ["  Plan  ", "Platform", "# Plan in Platform"],
+    ["   ", "Platform", "# Untitled in Platform"],
+    ["Plan", undefined, "# Plan in {{project}}"],
+  ])("%j / %j", (title, project, want) => {
+    expect(fillPlaceholders("# {{title}} in {{project}}", notePlaceholders(title, project))).toBe(
+      want,
+    );
   });
 });

@@ -8,6 +8,7 @@ import { TopNav } from "@/features/topnav/TopNav";
 import { meQueryOptions, useMe } from "@/lib/api/auth";
 import { preferencesQueryOptions } from "@/lib/api/preferences";
 import { projectsQueryOptions } from "@/lib/api/projects";
+import { useLiveEvents } from "@/lib/live";
 
 /**
  * Pathless layout for every page that needs a login: sidebar on the left,
@@ -41,6 +42,8 @@ function AppLayout() {
   const { user: initialUser } = Route.useRouteContext();
   // Live value (e.g. after a profile edit); the guard's snapshot until then.
   const user = useMe().data ?? initialUser;
+  // One event stream per tab while signed in (closed on logout: the layout unmounts).
+  useLiveEvents(true);
   return (
     <SidebarProvider>
       <TopNavSlotProvider>

@@ -22,6 +22,12 @@ export const SHORTCUTS = [
   { id: "search", label: "Search notes", scope: "global", combo: "Mod+K" },
   { id: "toggle_sidebar", label: "Show or hide the sidebar", scope: "global", combo: "Mod+B" },
   { id: "tags", label: "Show tags in the sidebar", scope: "global", combo: "Mod+Alt+T" },
+  {
+    id: "shortcuts_help",
+    label: "Show keyboard shortcuts",
+    scope: "global",
+    combo: "Mod+/",
+  },
   { id: "edit", label: "Edit the note", scope: "read", combo: "E" },
   { id: "rename", label: "Rename the focused row", scope: "sidebar", combo: "F2" },
   { id: "save", label: "Save", scope: "editor", combo: "Mod+S" },
@@ -50,6 +56,11 @@ export const SCOPE_LABELS: Record<ShortcutScope, string> = {
   read: "Read view",
   sidebar: "Sidebar",
   editor: "Editor",
+};
+
+/** Fixed keys (not rebindable), listed so every shortcut list is complete. */
+export const FIXED_SHORTCUTS: Partial<Record<ShortcutScope, [keys: string, label: string][]>> = {
+  editor: [["Esc", "Leave fullscreen, else close the editor"]],
 };
 
 export const isMac =

@@ -302,7 +302,9 @@ func (s *Service) RenameCollection(ctx context.Context, uid, id int64, name stri
 		undo()
 		return gen.Collection{}, fmt.Errorf("rename collection: %w", err)
 	}
-	s.relinkSources(ctx, newRel, true)
+	s.relinkSources(ctx, newRel, true, linkChange{
+		Actor: uid, Reason: LinkReasonRename, TargetType: "collection", Name: name, From: oldRel, To: newRel,
+	})
 	s.logger.DebugContext(ctx, "collection renamed", "user_id", uid, "collection_id", id, "from", c.Slug, "to", newSlug)
 	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
 	s.publishCollection(events.CollectionUpdated, actorID(ctx, uid), c, []string{"name"})
@@ -520,7 +522,9 @@ func (s *Service) MoveCollection(ctx context.Context, uid, id, targetProjectID i
 		s.removeFiles(ctx, created)
 		return gen.Collection{}, fmt.Errorf("move collection: %w", err)
 	}
-	s.relinkSources(ctx, newRel, true)
+	s.relinkSources(ctx, newRel, true, linkChange{
+		Actor: uid, Reason: LinkReasonMove, TargetType: "collection", Name: c.Name, From: oldRel, To: newRel,
+	})
 	s.logger.DebugContext(ctx, "collection moved", "user_id", uid, "collection_id", id, "from", oldRel, "to", newRel)
 	c.ProjectID, c.Slug, c.Position, c.UpdatedAt = dst.ID, newSlug, pos, now
 	s.publish(events.Event{

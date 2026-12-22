@@ -33,6 +33,7 @@ export type ErrorCode =
   | "share_exists"
   | "view_only"
   | "document_locked"
+  | "presentation_active"
   | "template_name_taken"
   | "invalid_name"
   | "invalid_passkey"
@@ -428,6 +429,8 @@ export interface Viewer {
 export interface PresenceResponse {
   /** Other users with the note open now; empty unless I may see its insights. */
   online: UserRef[];
+  /** Guests with its public share page open now; 0 unless I may see its insights. */
+  guests: number;
 }
 
 /** GET /api/v1/documents/{id}/views (Go: httpapi.ViewerInsights): totals + a page of viewers. */
@@ -565,6 +568,11 @@ export interface Document extends DocumentSummary {
   missing: boolean;
   /** The caller can read the note's content (effective access at its location). */
   can_read?: boolean;
+  /**
+   * When the file was found changed outside bedocu (its mtime, unix ms);
+   * null once the app saved the note again.
+   */
+  external_edit_at?: number | null;
 }
 
 /** POST /api/v1/documents body. */
@@ -631,6 +639,32 @@ export interface VersionSummary {
   size_bytes: number;
   created_at: number;
   created_by: UserRef | null;
+  /** The note's type when the version was written; null for older versions (use the note's type). */
+  type?: DocType | null;
+  /** Set on the first version saved after the file was edited outside bedocu (when that edit was found). */
+  external_edit_at?: number | null;
+}
+
+/**
+ * Between versions: the note's links were rewritten because something it
+ * links to was renamed or moved; no version was made (Go: httpapi.LinkMarker).
+ */
+export interface LinkMarker {
+  at: number;
+  reason: "rename" | "move";
+  target_type: "document" | "folder" | "collection" | "project";
+  /** The renamed or moved item's name. */
+  name: string;
+  /** notes/-relative paths before and after. */
+  from: string;
+  to: string;
+  user: UserRef | null;
+}
+
+/** GET /api/v1/documents/{id}/versions (Go: httpapi.VersionPage). */
+export interface VersionPage extends Page<VersionSummary> {
+  /** Link rewrites that fall on this page, newest first. */
+  markers: LinkMarker[];
 }
 
 /** GET /api/v1/documents/{id}/versions/{vid} (Go: httpapi.VersionResponse). */
@@ -1543,6 +1577,11 @@ export interface CreateTemplateRequest {
   content: string;
   /** Collection of the source note (Templatize); the server checks write there too. */
   collection_id?: number | null;
+  /**
+   * Project the content's attachments were uploaded into (a new template
+   * whose scope changed afterwards): the linked ones are copied into project_id.
+   */
+  attachments_from?: number;
 }
 
 /** PATCH /api/v1/templates/{id} body; absent fields are kept. */
@@ -1696,3 +1735,43 @@ export interface TagCount {
 
 /** GET /api/v1/tags/documents answer: notes with exactly that tag, by title. */
 export type TagDocumentsPage = Page<RecentDocument>;
+
+/**
+ * One frame of the live event stream (GET /api/v1/events, v8.0.0): what
+ * changed, by ids and changed field names; never note content. Go:
+ * internal/events.Event without user_ids.
+ */
+export interface LiveEvent {
+  seq: number;
+  /** Unix ms. */
+  time: number;
+  /** "<area>.<verb>", e.g. "document.updated". */
+  type: string;
+  /** 0 or absent = the system. */
+  actor_id?: number;
+  project_id?: number;
+  collection_id?: number;
+  document_id?: number;
+  prev_project_id?: number;
+  prev_collection_id?: number;
+  /** Changed field names (e.g. "title", "content", "location"). */
+  fields?: string[];
+  meta?: Record<string, unknown>;
+}
+
+/** A live presentation of a note (in memory on the server, one per note). */
+export interface Presentation {
+  presenter: UserRef;
+  /** 0-based slide the presenter shows. */
+  slide: number;
+  slides: number;
+  /** Viewers following it now. */
+  followers: number;
+  started_at: number;
+  expires_at: number;
+}
+
+/** GET/PUT /documents/{id}/presentation and PUT .../presentation/viewers. */
+export interface PresentationResponse {
+  presentation: Presentation | null;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renameFolderPath } from "@/lib/folders";
-import { parseExpanded, parseTreeKeys } from "./expanded";
+import { parseExpanded, parseTreeKeys, splitMovedKeys } from "./expanded";
 
 describe("parseExpanded", () => {
   it.each([
@@ -53,5 +53,18 @@ describe("folder rename on tree keys", () => {
     ["c:12/api", "c:1/api", "c:1/rest", "c:12/api"],
   ])("%j (%j → %j) -> %j", (key, from, to, want) => {
     expect(renameFolderPath(key, from, to)).toBe(want);
+  });
+});
+
+describe("splitMovedKeys", () => {
+  it("re-roots the folder and its sub-folders, keeps the rest", () => {
+    const keys = ["c:1", "c:1/a", "c:1/a/b", "c:1/ab", "c:2/x"];
+    expect(splitMovedKeys(keys, "c:1/a", "c:3/p/a")).toEqual({
+      kept: ["c:1", "c:1/ab", "c:2/x"],
+      moved: ["c:3/p/a", "c:3/p/a/b"],
+    });
+  });
+  it("moves nothing when the folder was collapsed", () => {
+    expect(splitMovedKeys(["c:1"], "c:1/a", "c:2/a").moved).toEqual([]);
   });
 });

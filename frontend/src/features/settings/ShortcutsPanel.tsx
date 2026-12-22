@@ -9,6 +9,7 @@ import { usePreferences, useUpdatePreferences } from "@/lib/api/preferences";
 import {
   comboFromEvent,
   comboProblem,
+  FIXED_SHORTCUTS,
   formatCombo,
   resolveShortcuts,
   SCOPE_LABELS,
@@ -27,11 +28,6 @@ const SCOPES: { scope: ShortcutScope; hint: string }[] = [
   { scope: "sidebar", hint: "On a focused project, collection or folder row." },
   { scope: "editor", hint: "In the note and template editors." },
 ];
-
-/** Fixed keys, listed so the page shows every shortcut. */
-const FIXED: Partial<Record<ShortcutScope, [string, string][]>> = {
-  editor: [["Esc", "Leave fullscreen, else close the editor"]],
-};
 
 const onSaveError = (e: unknown) => toast.error(apiErrorMessage(e, "Could not save the shortcut."));
 
@@ -98,7 +94,7 @@ function ShortcutsForm({ overrides }: { overrides: Record<string, string> | unde
                 onSet={(combo) => set(def.id, combo)}
               />
             ))}
-            {FIXED[scope]?.map(([keys, label]) => (
+            {FIXED_SHORTCUTS[scope]?.map(([keys, label]) => (
               <div key={keys} className="flex items-center justify-between gap-4 py-2.5">
                 <span className="text-sm">{label}</span>
                 <span className="flex items-center gap-3">

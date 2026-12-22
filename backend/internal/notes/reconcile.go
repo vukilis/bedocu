@@ -492,7 +492,8 @@ func (s *Service) reconcileKnown(ctx context.Context, row reconcileRow, fi fs.Fi
 	}
 	err = s.db.WithRawTx(ctx, func(tx *db.Tx, q gen.Querier) error {
 		if err := q.SetDocumentChangedOnDisk(ctx, gen.SetDocumentChangedOnDiskParams{
-			ContentHash: hash, FileSize: size, FileMtime: mtime, UpdatedAt: fi.ModTime().UnixMilli(), ID: row.ID,
+			ContentHash: hash, FileSize: size, FileMtime: mtime, UpdatedAt: fi.ModTime().UnixMilli(),
+			ExternalEditAt: ptr(fi.ModTime().UnixMilli()), ID: row.ID,
 		}); err != nil {
 			return err
 		}

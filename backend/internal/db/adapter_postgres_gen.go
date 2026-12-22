@@ -125,6 +125,10 @@ func (a postgresQuerier) BlacklistFlagExists(ctx context.Context, id int64) (boo
 	return a.q.BlacklistFlagExists(ctx, id)
 }
 
+func (a postgresQuerier) ClearDocumentExternalEdit(ctx context.Context, id int64) error {
+	return a.q.ClearDocumentExternalEdit(ctx, id)
+}
+
 func (a postgresQuerier) CollectionNameTaken(ctx context.Context, arg gen.CollectionNameTakenParams) (bool, error) {
 	return a.q.CollectionNameTaken(ctx, postgres.CollectionNameTakenParams(arg))
 }
@@ -1020,6 +1024,18 @@ func (a postgresQuerier) ListDocumentActivityTimes(ctx context.Context, arg gen.
 
 func (a postgresQuerier) ListDocumentCreatedTimes(ctx context.Context, arg gen.ListDocumentCreatedTimesParams) ([]int64, error) {
 	return a.q.ListDocumentCreatedTimes(ctx, postgres.ListDocumentCreatedTimesParams(arg))
+}
+
+func (a postgresQuerier) ListDocumentLinkRewrites(ctx context.Context, arg gen.ListDocumentLinkRewritesParams) ([]gen.ListDocumentLinkRewritesRow, error) {
+	r, err := a.q.ListDocumentLinkRewrites(ctx, postgres.ListDocumentLinkRewritesParams(arg))
+	var out []gen.ListDocumentLinkRewritesRow
+	if r != nil {
+		out = make([]gen.ListDocumentLinkRewritesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDocumentLinkRewritesRow(r[i])
+		}
+	}
+	return out, err
 }
 
 func (a postgresQuerier) ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error) {

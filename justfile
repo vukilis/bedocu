@@ -114,6 +114,10 @@ bench:
 loadtest saves="20":
     cd backend && BEDOCU_LOAD_SAVES={{saves}} go test ./internal/httpapi -run TestLoadConcurrentAutosave -count=1 -v
 
+# Load test of the live event stream: open N SSE streams, fan out events, log memory and goroutines per stream.
+loadtest-events streams="1000":
+    cd backend && BEDOCU_LOAD_STREAMS={{streams}} go test ./internal/httpapi -run TestLoadEventStreams -count=1 -v
+
 # Lighthouse audit (mobile profile) of a running instance: `just lighthouse http://localhost:8080/login`.
 # Pages behind the login need a session cookie value: `just lighthouse http://localhost:8080/ <session>`.
 # Lighthouse is not in nixpkgs; pnpm fetches the pinned version once, and Chrome

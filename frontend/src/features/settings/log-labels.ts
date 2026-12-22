@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   "document/archive_expire": "An archived document was deleted after the retention period",
   "document/version_restore": "Restored a version",
   "document/lock_takeover": "Took over editing a note",
+  "document/present_start": "Started presenting a note",
+  "document/present_end": "Stopped presenting a note",
   "document/backup_download": "Downloaded a backup",
   "document/backup_import": "Imported a backup",
   "document/share_create": "Created a public link",

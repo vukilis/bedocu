@@ -36,8 +36,8 @@ func TestTypes(t *testing.T) {
 		}
 		seen[typ] = true
 	}
-	if len(events.Types) != 31 {
-		t.Errorf("catalogue has %d types, want 31", len(events.Types))
+	if len(events.Types) != 35 {
+		t.Errorf("catalogue has %d types, want 35", len(events.Types))
 	}
 }
 

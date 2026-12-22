@@ -62,7 +62,8 @@ VALUES (sqlc.arg(project_id), sqlc.narg(collection_id), sqlc.arg(folder), sqlc.a
 UPDATE documents
 SET project_id = sqlc.arg(project_id), collection_id = sqlc.narg(collection_id), folder = sqlc.arg(folder), slug = sqlc.arg(slug), title = sqlc.arg(title), type = sqlc.arg(type), path = sqlc.arg(path),
     updated_by = sqlc.arg(user_id), updated_at = sqlc.arg(now), content_hash = sqlc.arg(content_hash),
-    version = version + 1, file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime), missing_at = NULL
+    version = version + 1, file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime), missing_at = NULL,
+    external_edit_at = NULL
 WHERE id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NULL;
 
 -- name: ArchiveDocument :execrows
@@ -79,9 +80,11 @@ LIMIT 1;
 -- name: CreateDocumentVersion :exec
 -- project_id and dir: where the content was written (its attachment links
 -- are relative to it); dir is relative to the project ([<collection>/][<folder>]).
-INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, dir)
+-- type: the note's type then; external_edit_at: set on the first version
+-- saved after an edit outside bedocu (the note's external_edit_at).
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, dir, type, external_edit_at)
 VALUES (sqlc.arg(document_id), sqlc.arg(version), sqlc.arg(title), sqlc.arg(content), sqlc.arg(content_hash),
-        sqlc.arg(user_id), sqlc.arg(now), sqlc.arg(project_id), sqlc.arg(dir));
+        sqlc.arg(user_id), sqlc.arg(now), sqlc.arg(project_id), sqlc.arg(dir), sqlc.arg(type), sqlc.narg(external_edit_at));
 
 -- name: PruneDocumentVersions :execrows
 -- Keep only the newest keep versions of a document.
@@ -106,10 +109,12 @@ WHERE id = sqlc.arg(id);
 
 -- name: SetDocumentChangedOnDisk :exec
 -- The file was edited outside bedocu: new hash, bump version so open editors
--- see a conflict instead of overwriting the outside edit.
+-- see a conflict instead of overwriting the outside edit; external_edit_at
+-- marks it until the next save from the app (UpdateDocument clears it).
 UPDATE documents
 SET content_hash = sqlc.arg(content_hash), file_size = sqlc.arg(file_size), file_mtime = sqlc.arg(file_mtime),
-    updated_at = sqlc.arg(updated_at), version = version + 1, missing_at = NULL
+    updated_at = sqlc.arg(updated_at), version = version + 1, missing_at = NULL,
+    external_edit_at = sqlc.arg(external_edit_at)
 WHERE id = sqlc.arg(id);
 
 -- name: ListBackupDocuments :many
@@ -347,3 +352,9 @@ WHERE d.archived_at IS NULL AND d.missing_at IS NULL
         WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id
   ))
   AND d.updated_at >= sqlc.arg(from_ts) AND d.updated_at < sqlc.arg(to_ts);
+
+-- name: ClearDocumentExternalEdit :exec
+-- An explicit save from the app that changed nothing after an edit outside
+-- bedocu: the version it recorded marks the outside edit, so the note no
+-- longer counts as edited outside (UpdateDocument clears it on a real save).
+UPDATE documents SET external_edit_at = NULL WHERE id = sqlc.arg(id);

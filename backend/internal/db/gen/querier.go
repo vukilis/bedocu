@@ -50,6 +50,10 @@ type Querier interface {
 	AdminStatsFolders(ctx context.Context) ([]AdminStatsFoldersRow, error)
 	ArchiveDocument(ctx context.Context, arg ArchiveDocumentParams) (int64, error)
 	BlacklistFlagExists(ctx context.Context, id int64) (bool, error)
+	// An explicit save from the app that changed nothing after an edit outside
+	// bedocu: the version it recorded marks the outside edit, so the note no
+	// longer counts as edited outside (UpdateDocument clears it on a real save).
+	ClearDocumentExternalEdit(ctx context.Context, id int64) error
 	// name is COLLATE NOCASE, so the comparison is case-insensitive.
 	CollectionNameTaken(ctx context.Context, arg CollectionNameTakenParams) (bool, error)
 	// Whether any note (active or archived) has a path below prefix.
@@ -112,6 +116,8 @@ type Querier interface {
 	CreateDocumentShare(ctx context.Context, arg CreateDocumentShareParams) (DocumentShare, error)
 	// project_id and dir: where the content was written (its attachment links
 	// are relative to it); dir is relative to the project ([<collection>/][<folder>]).
+	// type: the note's type then; external_edit_at: set on the first version
+	// saved after an edit outside bedocu (the note's external_edit_at).
 	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) error
 	CreateEmailSignup(ctx context.Context, arg CreateEmailSignupParams) error
 	// Tells every active admin except actor_id that document_id was flagged; an
@@ -392,6 +398,11 @@ type Querier interface {
 	// user can view (as ListRecentDocuments) in [from_ts, to_ts); bucketed into
 	// days in Go (index documents_created).
 	ListDocumentCreatedTimes(ctx context.Context, arg ListDocumentCreatedTimesParams) ([]int64, error)
+	// The links_rewrite audit entries of a note (its links were rewritten because
+	// a note, folder, collection or project it links to was renamed or moved),
+	// newest first, created in [from_at, to_at). Version history shows them
+	// between the versions (index audit_logs_target).
+	ListDocumentLinkRewrites(ctx context.Context, arg ListDocumentLinkRewritesParams) ([]ListDocumentLinkRewritesRow, error)
 	ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error)
 	// Document tags (v7.0.0, migration 00039). Written by
 	// internal/notes (refs.go, tags.go) in the transaction that saves a note.
@@ -671,7 +682,8 @@ type Querier interface {
 	SearchDirectoryUsers(ctx context.Context, arg SearchDirectoryUsersParams) ([]SearchDirectoryUsersRow, error)
 	SetCollectionAppearance(ctx context.Context, arg SetCollectionAppearanceParams) error
 	// The file was edited outside bedocu: new hash, bump version so open editors
-	// see a conflict instead of overwriting the outside edit.
+	// see a conflict instead of overwriting the outside edit; external_edit_at
+	// marks it until the next save from the app (UpdateDocument clears it).
 	SetDocumentChangedOnDisk(ctx context.Context, arg SetDocumentChangedOnDiskParams) error
 	// A note's links were rewritten after another note moved: new hash and stat,
 	// same version and updated_at (not an edit; a stale editor's save heals the

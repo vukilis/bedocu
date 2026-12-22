@@ -36,6 +36,18 @@ func (q *Queries) ArchiveDocument(ctx context.Context, arg ArchiveDocumentParams
 	return result.RowsAffected()
 }
 
+const clearDocumentExternalEdit = `-- name: ClearDocumentExternalEdit :exec
+UPDATE documents SET external_edit_at = NULL WHERE id = ?
+`
+
+// An explicit save from the app that changed nothing after an edit outside
+// bedocu: the version it recorded marks the outside edit, so the note no
+// longer counts as edited outside (UpdateDocument clears it on a real save).
+func (q *Queries) ClearDocumentExternalEdit(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, clearDocumentExternalEdit, id)
+	return err
+}
+
 const countFolderDocuments = `-- name: CountFolderDocuments :one
 SELECT COUNT(*) FROM documents
 WHERE collection_id = ? AND archived_at IS NULL
@@ -107,25 +119,29 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 }
 
 const createDocumentVersion = `-- name: CreateDocumentVersion :exec
-INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, dir)
+INSERT INTO document_versions (document_id, version, title, content, content_hash, created_by, created_at, project_id, dir, type, external_edit_at)
 VALUES (?, ?, ?, ?, ?,
-        ?, ?, ?, ?)
+        ?, ?, ?, ?, ?, ?)
 `
 
 type CreateDocumentVersionParams struct {
-	DocumentID  int64   `json:"document_id"`
-	Version     int64   `json:"version"`
-	Title       string  `json:"title"`
-	Content     string  `json:"content"`
-	ContentHash string  `json:"content_hash"`
-	UserID      *int64  `json:"user_id"`
-	Now         int64   `json:"now"`
-	ProjectID   *int64  `json:"project_id"`
-	Dir         *string `json:"dir"`
+	DocumentID     int64   `json:"document_id"`
+	Version        int64   `json:"version"`
+	Title          string  `json:"title"`
+	Content        string  `json:"content"`
+	ContentHash    string  `json:"content_hash"`
+	UserID         *int64  `json:"user_id"`
+	Now            int64   `json:"now"`
+	ProjectID      *int64  `json:"project_id"`
+	Dir            *string `json:"dir"`
+	Type           *string `json:"type"`
+	ExternalEditAt *int64  `json:"external_edit_at"`
 }
 
 // project_id and dir: where the content was written (its attachment links
 // are relative to it); dir is relative to the project ([<collection>/][<folder>]).
+// type: the note's type then; external_edit_at: set on the first version
+// saved after an edit outside bedocu (the note's external_edit_at).
 func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) error {
 	_, err := q.db.ExecContext(ctx, createDocumentVersion,
 		arg.DocumentID,
@@ -137,6 +153,8 @@ func (q *Queries) CreateDocumentVersion(ctx context.Context, arg CreateDocumentV
 		arg.Now,
 		arg.ProjectID,
 		arg.Dir,
+		arg.Type,
+		arg.ExternalEditAt,
 	)
 	return err
 }
@@ -227,7 +245,7 @@ func (q *Queries) GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocu
 
 const getDocument = `-- name: GetDocument :one
 
-SELECT d.id, d.project_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder, d.collection_id, d.type,
+SELECT d.id, d.project_id, d.slug, d.title, d.path, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at, d.content_hash, d.version, d.missing_at, d.file_size, d.file_mtime, d.folder, d.collection_id, d.type, d.external_edit_at,
        CONCAT_WS('/', co.slug, NULLIF(d.folder, '')) AS dir,
        COALESCE(co.name, '') AS collection_name,
        COALESCE(cu.username, '') AS created_by_username,
@@ -258,6 +276,7 @@ type GetDocumentRow struct {
 	Folder            string `json:"folder"`
 	CollectionID      *int64 `json:"collection_id"`
 	Type              string `json:"type"`
+	ExternalEditAt    *int64 `json:"external_edit_at"`
 	Dir               string `json:"dir"`
 	CollectionName    string `json:"collection_name"`
 	CreatedByUsername string `json:"created_by_username"`
@@ -288,6 +307,7 @@ func (q *Queries) GetDocument(ctx context.Context, id int64) (GetDocumentRow, er
 		&i.Folder,
 		&i.CollectionID,
 		&i.Type,
+		&i.ExternalEditAt,
 		&i.Dir,
 		&i.CollectionName,
 		&i.CreatedByUsername,
@@ -1281,26 +1301,30 @@ func (q *Queries) RenameFolder(ctx context.Context, arg RenameFolderParams) (int
 const setDocumentChangedOnDisk = `-- name: SetDocumentChangedOnDisk :exec
 UPDATE documents
 SET content_hash = ?, file_size = ?, file_mtime = ?,
-    updated_at = ?, version = version + 1, missing_at = NULL
+    updated_at = ?, version = version + 1, missing_at = NULL,
+    external_edit_at = ?
 WHERE id = ?
 `
 
 type SetDocumentChangedOnDiskParams struct {
-	ContentHash string `json:"content_hash"`
-	FileSize    int64  `json:"file_size"`
-	FileMtime   int64  `json:"file_mtime"`
-	UpdatedAt   int64  `json:"updated_at"`
-	ID          int64  `json:"id"`
+	ContentHash    string `json:"content_hash"`
+	FileSize       int64  `json:"file_size"`
+	FileMtime      int64  `json:"file_mtime"`
+	UpdatedAt      int64  `json:"updated_at"`
+	ExternalEditAt *int64 `json:"external_edit_at"`
+	ID             int64  `json:"id"`
 }
 
 // The file was edited outside bedocu: new hash, bump version so open editors
-// see a conflict instead of overwriting the outside edit.
+// see a conflict instead of overwriting the outside edit; external_edit_at
+// marks it until the next save from the app (UpdateDocument clears it).
 func (q *Queries) SetDocumentChangedOnDisk(ctx context.Context, arg SetDocumentChangedOnDiskParams) error {
 	_, err := q.db.ExecContext(ctx, setDocumentChangedOnDisk,
 		arg.ContentHash,
 		arg.FileSize,
 		arg.FileMtime,
 		arg.UpdatedAt,
+		arg.ExternalEditAt,
 		arg.ID,
 	)
 	return err
@@ -1341,7 +1365,8 @@ const updateDocument = `-- name: UpdateDocument :execrows
 UPDATE documents
 SET project_id = ?, collection_id = ?, folder = ?, slug = ?, title = ?, type = ?, path = ?,
     updated_by = ?, updated_at = ?, content_hash = ?,
-    version = version + 1, file_size = ?, file_mtime = ?, missing_at = NULL
+    version = version + 1, file_size = ?, file_mtime = ?, missing_at = NULL,
+    external_edit_at = NULL
 WHERE id = ? AND version = ? AND archived_at IS NULL
 `
 

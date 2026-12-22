@@ -256,6 +256,24 @@ still cross, the second one gets a conflict message instead of overwriting the
 first. Avatars with a green ring in the read view show who else is reading the
 note right now.
 
+**Live updates:** changes by others (new, renamed, moved or archived notes, edit
+locks, who is reading, notifications) show up at once, without reloading. The
+app keeps one Server-Sent Events connection per tab; if it drops (for example a
+proxy that buffers it, see [Behind a reverse proxy](#behind-a-reverse-proxy-https)),
+the app falls back to checking every few seconds.
+
+**Present:** the ⋮ menu of a note offers **Present**: the note as full-screen
+slides, cut at every `---` line and every level 1 or 2 heading. Arrow keys,
+space, Page Up/Down, Home and End move between slides (on a phone or tablet, swipe left or right); Esc leaves.
+Slides adapt to the screen: smaller text on phones, wide tables and code
+scroll sideways. The button next to × leaves full screen but
+keeps presenting (and a live session) in the window; it also goes back to full
+screen. **Go live**
+starts a session others can watch: **Copy watch link** gives a link that
+shows anyone who can read the note the slide you are on, as you move. People
+reading the note see "… is presenting · Watch". The session ends when you
+leave presenting (or about two minutes after your tab closes).
+
 ### Writing Markdown
 
 Notes are standard Markdown (CommonMark with tables, task lists and
@@ -440,6 +458,13 @@ Terminate TLS at a reverse proxy (Caddy, nginx, Traefik) and forward to port 808
 4. Add HSTS on the proxy; bedocu sends the other security headers itself.
 5. Allow large request bodies on the proxy if you use backup import
    (`BEDOCU_MAX_IMPORT_MB`, default 512 MB) or large attachments.
+6. Don't buffer the live update stream (`/api/v1/events`, Server-Sent Events).
+   It stays open as long as a tab is, with a heartbeat every 25 seconds, so
+   the proxy's read timeout must be longer than that. bedocu sends
+   `X-Accel-Buffering: no`, which nginx honours; the `location` below makes it
+   explicit. Caddy and Traefik stream it without extra settings. When the
+   stream can't connect, the app falls back to polling, so nothing breaks,
+   but changes by others show up later.
 
 Caddy example:
 
@@ -463,6 +488,19 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Live updates (Server-Sent Events): no buffering, long reads.
+    location /api/v1/events {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
     }
 }
 ```
@@ -864,6 +902,7 @@ for more detail). Common problems:
 | An SSO provider is missing on the login page | It is disabled, or a GUI provider has no `BEDOCU_SECRET_KEY` (or the key changed). Admin → Authentication shows its status and has a **Test** button. |
 | The provider says the redirect URI doesn't match | Register exactly the redirect URL shown in Admin → Authentication; it is built from `BEDOCU_BASE_URL`. |
 | Two-factor is "unavailable" | `BEDOCU_SECRET_KEY` is not set. |
+| Others' changes appear only after a few seconds, or a live presentation lags | The proxy buffers the live update stream. Turn buffering off for `/api/v1/events` (see [Behind a reverse proxy](#behind-a-reverse-proxy-https)). |
 | Large imports or uploads fail behind a proxy | Raise the proxy's body limit (`client_max_body_size` in nginx). |
 | Files copied into `notes/` don't show up | They are indexed on the next start: `docker compose restart bedocu`. Names are converted to slugs (lowercase, `-`). |
 | Nobody can sign in | See [Locked out](#locked-out) and [Recover the admin account](#recover-the-admin-account). |

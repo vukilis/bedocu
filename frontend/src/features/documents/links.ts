@@ -1,5 +1,6 @@
 import { useParams, useRouterState } from "@tanstack/react-router";
 import { DOCS_PREFIX, documentSplat } from "@/lib/doc-path";
+import type { DocumentSearch } from "./split";
 
 interface LinkableDocument {
   id: number;
@@ -36,6 +37,13 @@ export function useActiveDocumentId(): number | undefined {
     select: (s) =>
       s.location.pathname.startsWith(DOCS_PREFIX) ? s.location.state.docId : undefined,
   });
-  const id = docId !== undefined ? Number(docId) : stateId;
+  // Split view: the right pane's note is edited on the left note's path.
+  const splitEdited = useRouterState({
+    select: (s) => {
+      const q = s.location.search as DocumentSearch;
+      return q.edit && q.pane === "right" ? q.split : undefined;
+    },
+  });
+  const id = splitEdited ?? (docId !== undefined ? Number(docId) : stateId);
   return id !== undefined && Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }

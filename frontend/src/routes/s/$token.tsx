@@ -8,6 +8,7 @@ import { loadPreview } from "@/features/editor/preload";
 import { DEFAULT_BRAND_NAME } from "@/features/theme/appearance";
 import { PublicThemeSync, useTheme } from "@/features/theme/theme-provider";
 import { isApiError } from "@/lib/api/client";
+import { usePublicPresence } from "@/lib/api/insights";
 import { publicAttachmentBase, publicShareQueryOptions } from "@/lib/api/shares";
 import { formatDateTime } from "@/lib/datetime";
 
@@ -41,6 +42,8 @@ function ContentSkeleton() {
 function PublicSharePage() {
   const { token } = Route.useParams();
   const doc = useQuery(publicShareQueryOptions(token));
+  // Counted as a guest of the note while the page shows it (no identity sent).
+  usePublicPresence(token, doc.isSuccess);
   const { resolvedTheme } = useTheme();
 
   const emojiData = doc.data?.emojis;

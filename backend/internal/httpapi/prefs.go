@@ -133,7 +133,10 @@ func handleResetPrefs(d Deps) http.HandlerFunc {
 // prefsSideEffects follows a preferences change (PATCH or reset).
 func prefsSideEffects(d Deps, r *http.Request, userID int64, p prefs.Preferences, changed []string) {
 	if d.Insights != nil && !p.ViewerInsights {
-		d.Insights.LeaveAll(userID) // opted out: no longer shown as online
+		// Opted out: no longer shown as online.
+		for _, id := range d.Insights.LeaveAll(userID) {
+			emit(d, r, documentEvent(d, r, events.PresenceChanged, id))
+		}
 	}
 	if d.Notify != nil && slices.Contains(changed, "silent_notifications") {
 		// What arrived while silent stays quiet once the badge is back.

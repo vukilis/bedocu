@@ -125,6 +125,10 @@ func (a mariadbQuerier) BlacklistFlagExists(ctx context.Context, id int64) (bool
 	return a.q.BlacklistFlagExists(ctx, id)
 }
 
+func (a mariadbQuerier) ClearDocumentExternalEdit(ctx context.Context, id int64) error {
+	return a.q.ClearDocumentExternalEdit(ctx, id)
+}
+
 func (a mariadbQuerier) CollectionNameTaken(ctx context.Context, arg gen.CollectionNameTakenParams) (bool, error) {
 	return a.q.CollectionNameTaken(ctx, mariadb.CollectionNameTakenParams(arg))
 }
@@ -968,6 +972,18 @@ func (a mariadbQuerier) ListDocumentActivityTimes(ctx context.Context, arg gen.L
 
 func (a mariadbQuerier) ListDocumentCreatedTimes(ctx context.Context, arg gen.ListDocumentCreatedTimesParams) ([]int64, error) {
 	return a.q.ListDocumentCreatedTimes(ctx, mariadb.ListDocumentCreatedTimesParams(arg))
+}
+
+func (a mariadbQuerier) ListDocumentLinkRewrites(ctx context.Context, arg gen.ListDocumentLinkRewritesParams) ([]gen.ListDocumentLinkRewritesRow, error) {
+	r, err := a.q.ListDocumentLinkRewrites(ctx, mariadb.ListDocumentLinkRewritesParams(arg))
+	var out []gen.ListDocumentLinkRewritesRow
+	if r != nil {
+		out = make([]gen.ListDocumentLinkRewritesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDocumentLinkRewritesRow(r[i])
+		}
+	}
+	return out, err
 }
 
 func (a mariadbQuerier) ListDocumentMentions(ctx context.Context, documentID int64) ([]int64, error) {

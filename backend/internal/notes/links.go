@@ -79,7 +79,7 @@ func RebaseAttachmentLinks(content, from, to string) (string, []string) {
 }
 
 // mapLinkTargets calls fn with the target of every inline link, image and
-// reference definition outside fenced code blocks (without the <> of an
+// reference definition outside fenced code blocks and inline code spans (without the <> of an
 // angle-bracketed target). When fn returns ok, its result replaces the
 // target (brackets kept). Content without a change is returned as is.
 func mapLinkTargets(content string, fn func(target string) (string, bool)) string {
@@ -94,10 +94,19 @@ func mapLinkTargets(content string, fn func(target string) (string, bool)) strin
 		if locs == nil {
 			return line
 		}
-		var b strings.Builder
+		var (
+			b     strings.Builder
+			spans [][2]int
+		)
+		if strings.Contains(line, "`") {
+			spans = codeSpans(line)
+		}
 		last := 0
 		for _, l := range locs {
 			start, end := l[2], l[3]
+			if inSpans(spans, l[0]) {
+				continue // inside an inline code span: text, not a link
+			}
 			target, open, close := line[start:end], "", ""
 			if strings.HasPrefix(target, "<") {
 				target, open, close = target[1:len(target)-1], "<", ">"
@@ -128,6 +137,55 @@ func mapLinkTargets(content string, fn func(target string) (string, bool)) strin
 		return content
 	}
 	return out.String()
+}
+
+// codeSpans returns the [start, end) byte ranges of the inline code spans
+// of line: a run of n backticks opens a span that the next run of exactly n
+// backticks closes; a run without a closing one is literal text.
+func codeSpans(line string) [][2]int {
+	var out [][2]int
+	run := func(i int) int { // length of the backtick run at i
+		j := i
+		for j < len(line) && line[j] == '`' {
+			j++
+		}
+		return j - i
+	}
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			i++
+			continue
+		}
+		n := run(i)
+		closed := false
+		for j := i + n; j < len(line); {
+			if line[j] != '`' {
+				j++
+				continue
+			}
+			m := run(j)
+			if m == n {
+				out = append(out, [2]int{i, j + m})
+				i, closed = j+m, true
+				break
+			}
+			j += m
+		}
+		if !closed {
+			i += n
+		}
+	}
+	return out
+}
+
+// inSpans reports whether byte offset i lies inside one of spans.
+func inSpans(spans [][2]int, i int) bool {
+	for _, s := range spans {
+		if i >= s[0] && i < s[1] {
+			return true
+		}
+	}
+	return false
 }
 
 // forEachLine calls fn with every line of content (newline included) and

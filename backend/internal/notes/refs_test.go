@@ -293,3 +293,43 @@ func TestReconcileIndexesRefs(t *testing.T) {
 		t.Errorf("links after backfill = %q", got)
 	}
 }
+
+func TestCodeSpans(t *testing.T) {
+	tests := []struct {
+		line string
+		want [][2]int
+	}{
+		{"no code", nil},
+		{"a `b` c", [][2]int{{2, 5}}},
+		{"``a ` b`` `c`", [][2]int{{0, 9}, {10, 13}}},
+		{"open ` only", nil},
+		{"``x` y", nil},                   // runs of different length never close
+		{"`a` ``b`", [][2]int{{0, 3}}},    // the unclosed run stays text
+		{"x ```y``` z", [][2]int{{2, 9}}}, // longer runs
+	}
+	for _, tt := range tests {
+		if got := codeSpans(tt.line); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("codeSpans(%q) = %v, want %v", tt.line, got, tt.want)
+		}
+	}
+}
+
+func TestMapLinkTargetsSkipsCode(t *testing.T) {
+	up := func(string) (string, bool) { return "new.md", true }
+	tests := []struct{ name, in, want string }{
+		{"plain link", "see [a](old.md)\n", "see [a](new.md)\n"},
+		{"inline code", "see `[a](old.md)` here\n", "see `[a](old.md)` here\n"},
+		{"double backticks", "``[a](old.md) ` x``\n", "``[a](old.md) ` x``\n"},
+		{"code then link", "`x` [a](old.md)\n", "`x` [a](new.md)\n"},
+		{"link then code", "[a](old.md) `[b](old.md)`\n", "[a](new.md) `[b](old.md)`\n"},
+		{"unclosed backtick", "` [a](old.md)\n", "` [a](new.md)\n"},
+		{"fenced", "```\n[a](old.md)\n```\n", "```\n[a](old.md)\n```\n"},
+		{"ref def", "[a]: old.md\n", "[a]: new.md\n"},
+		{"ref def in code", "`[a]: old.md`\n", "`[a]: old.md`\n"},
+	}
+	for _, tt := range tests {
+		if got := mapLinkTargets(tt.in, up); got != tt.want {
+			t.Errorf("%s: mapLinkTargets(%q) = %q, want %q", tt.name, tt.in, got, tt.want)
+		}
+	}
+}

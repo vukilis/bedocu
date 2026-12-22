@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useLiveConnected } from "../live";
 import { useMe } from "./auth";
 import { api, isApiError } from "./client";
 import { queryKeys } from "./keys";
@@ -33,8 +34,12 @@ export function releaseLock(docId: number, token: string) {
   });
 }
 
-/** Who is editing the note (GET /documents/{id}/lock), refreshed every heartbeat while shown. */
+/**
+ * Who is editing the note (GET /documents/{id}/lock): refreshed every
+ * heartbeat while shown and the event stream is down, else by lock events.
+ */
 export function useDocumentLock(docId: number, enabled: boolean) {
+  const live = useLiveConnected();
   return useQuery({
     queryKey: queryKeys.documentLock(docId),
     queryFn: ({ signal }) =>
@@ -42,7 +47,7 @@ export function useDocumentLock(docId: number, enabled: boolean) {
     select: (r) => r.lock,
     enabled,
     staleTime: 0,
-    refetchInterval: LOCK_HEARTBEAT_MS,
+    refetchInterval: live ? false : LOCK_HEARTBEAT_MS,
   });
 }
 

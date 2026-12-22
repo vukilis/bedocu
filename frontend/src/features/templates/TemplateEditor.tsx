@@ -11,6 +11,7 @@ import Minimize2Icon from "lucide-react/icons/minimize-2";
 import PencilIcon from "lucide-react/icons/pencil";
 import SaveIcon from "lucide-react/icons/save";
 import Trash2Icon from "lucide-react/icons/trash-2";
+import TriangleAlertIcon from "lucide-react/icons/triangle-alert";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -39,7 +40,7 @@ import { isStarterOrEmpty, starterContent } from "@/features/documents/doc-types
 import { LeaveGuard } from "@/features/documents/LeaveGuard";
 import type { FormatAction } from "@/features/editor/format";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
-import { relativeFromDir, uploadMarkdown } from "@/features/editor/links";
+import { attachmentNames, relativeFromDir, uploadMarkdown } from "@/features/editor/links";
 import type { EditorHandle } from "@/features/editor/MarkdownEditor";
 import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
 import { SelectionCount, useSelectionStore } from "@/features/editor/SelectionCount";
@@ -69,6 +70,8 @@ const WORKSPACE = "workspace";
 /** A template file's directory relative to its project. */
 const TEMPLATES_DIR = "_templates";
 const NO_FILES = "Workspace templates can't hold files: move the template into a project first.";
+const WORKSPACE_FILES =
+  "Workspace templates can't hold files: remove the attached files or choose a project before saving.";
 
 interface Draft {
   name: string;
@@ -152,6 +155,13 @@ export function TemplateEditor({
   const pending = create.isPending || update.isPending;
   const leaving = useRef(false);
   const scopeMissing = isNew && draft.projectId === null && !me?.is_admin;
+  // A new template's first upload decides where its files live until it is
+  // saved (later uploads go there too); create copies the linked ones into
+  // the scope chosen by then.
+  const [uploadProject, setUploadProject] = useState<number | null>(null);
+  const linksFiles = (d: Draft) =>
+    uploadProject !== null && attachmentNames(d.content, TEMPLATES_DIR).length > 0;
+  const workspaceFiles = isNew && draft.projectId === null && linksFiles(draft);
 
   function save() {
     const d = draftRef.current;
@@ -165,8 +175,20 @@ export function TemplateEditor({
         toast.error("Choose a project for the template.");
         return;
       }
+      if (d.projectId === null && linksFiles(d)) {
+        toast.error(WORKSPACE_FILES);
+        return;
+      }
       create.mutate(
-        { project_id: d.projectId, name: d.name.trim(), type: d.type, content: d.content },
+        {
+          project_id: d.projectId,
+          name: d.name.trim(),
+          type: d.type,
+          content: d.content,
+          ...(uploadProject !== null && uploadProject !== d.projectId
+            ? { attachments_from: uploadProject }
+            : {}),
+        },
         {
           onSuccess: (t) => {
             leaving.current = true;
@@ -252,8 +274,10 @@ export function TemplateEditor({
   const showWorkspace = me?.is_admin ?? false;
 
   // The content's attachment links are written for the saved scope (a move
-  // copies the files on save); a new template's for the chosen one.
-  const linkProject = isNew ? draft.projectId : saved.projectId;
+  // copies the files on save); a new template's for the project its first
+  // upload went into, else the chosen scope (create copies them).
+  const scopeProject = isNew ? draft.projectId : saved.projectId;
+  const linkProject = isNew ? (uploadProject ?? draft.projectId) : saved.projectId;
   const linkRef = useRef(linkProject);
   linkRef.current = linkProject;
   const maxUploadMB = config?.max_upload_mb;
@@ -269,13 +293,14 @@ export function TemplateEditor({
     }
     try {
       const a = await uploadAttachment(projectId, file);
+      if (isNew) setUploadProject((p) => p ?? projectId);
       return uploadMarkdown(a.name, a.mime_type, relativeFromDir(TEMPLATES_DIR, a.path));
     } catch (err) {
       toast.error(apiErrorMessage(err, `Could not upload ${file.name}.`));
       return null;
     }
   };
-  const canUpload = !readOnly && linkProject !== null;
+  const canUpload = !readOnly && scopeProject !== null;
 
   return (
     <div
@@ -365,6 +390,12 @@ export function TemplateEditor({
           )}
         </div>
       </div>
+      {workspaceFiles && (
+        <p role="alert" className="flex items-center gap-2 border-b px-3 py-2 text-sm md:px-4">
+          <TriangleAlertIcon className="size-4 shrink-0 text-destructive" />
+          <span>{WORKSPACE_FILES}</span>
+        </p>
+      )}
       <p className="border-b px-3 py-1.5 text-muted-foreground text-xs md:px-4">
         Placeholders filled when a note is created from this template:{" "}
         {PLACEHOLDERS.map((p, i) => (

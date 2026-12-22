@@ -32,7 +32,9 @@ import { usePreferences } from "@/lib/api/preferences";
 import { useCreateShare, useDocumentShares, useRevokeShare } from "@/lib/api/shares";
 import type { Document, ShareExpiryDays } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
+import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { IconButton, useCopyLink } from "./DocumentActions";
+import { PanelAction, PanelSheet } from "./PanelSheet";
 
 type ShareDoc = Pick<Document, "id" | "project_id" | "dir" | "slug" | "title">;
 
@@ -56,12 +58,14 @@ async function copy(url: string, what: string) {
  * Share button of a note (read view and editor). Everyone gets "Copy link"
  * (the readable /docs/... path, needs a login). Users who can write the
  * project also manage the public read-only link (/s/<token>) when the
- * server allows public sharing.
+ * server allows public sharing. On phones the choice opens as a bottom panel.
  */
 export function ShareMenu({ doc, canWrite }: { doc: ShareDoc; canWrite: boolean }) {
   const copyLink = useCopyLink(doc);
   const config = useClientConfig();
   const [publicOpen, setPublicOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
 
   if (!canWrite || !config.data?.public_sharing) {
     return (
@@ -70,21 +74,51 @@ export function ShareMenu({ doc, canWrite }: { doc: ShareDoc; canWrite: boolean 
       </IconButton>
     );
   }
+  const trigger = (
+    <Button
+      type="button"
+      variant={!desktop && panelOpen ? "secondary" : "ghost"}
+      size="icon"
+      className="size-8"
+      title="Share"
+      aria-label="Share"
+      onClick={desktop ? undefined : () => setPanelOpen(true)}
+    >
+      <Share2Icon />
+    </Button>
+  );
+  if (!desktop) {
+    return (
+      <>
+        {trigger}
+        <PanelSheet open={panelOpen} onOpenChange={setPanelOpen} title="Share">
+          <PanelAction
+            icon={<LinkIcon />}
+            onClick={() => {
+              setPanelOpen(false);
+              void copyLink();
+            }}
+          >
+            Copy link (sign-in required)
+          </PanelAction>
+          <PanelAction
+            icon={<GlobeIcon />}
+            onClick={() => {
+              setPanelOpen(false);
+              setPublicOpen(true);
+            }}
+          >
+            Public link…
+          </PanelAction>
+        </PanelSheet>
+        <PublicLinkDialog doc={doc} open={publicOpen} onOpenChange={setPublicOpen} />
+      </>
+    );
+  }
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-8"
-            title="Share"
-            aria-label="Share"
-          >
-            <Share2Icon />
-          </Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => void copyLink()}>
             <LinkIcon />

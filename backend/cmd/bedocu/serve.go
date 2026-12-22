@@ -24,11 +24,13 @@ import (
 	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/httpapi"
 	"github.com/vukilis/bedocu/internal/insights"
+	"github.com/vukilis/bedocu/internal/live"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/present"
 	"github.com/vukilis/bedocu/internal/qrlogin"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -138,7 +140,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	bus := events.New(events.Options{Logger: logger})
 	hooks = append([]shutdownHook{{name: "events", fn: func(context.Context) error { bus.Close(); return nil }}}, hooks...)
 	defer bus.Close()
-	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, blacklistSvc, bus, logger)
+	notesSvc, closeNotes, err := newNotesService(ctx, cfg, database, blacklistSvc, bus, auditLog, logger)
 	if err != nil {
 		return err
 	}
@@ -209,6 +211,13 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return fmt.Errorf("totp: %w", err)
 	}
 
+	rbacChecker := rbac.New(database)
+	// Live events (v8.0.0): one bus subscription fanned out to SSE streams.
+	// Its streams end when HTTP shutdown starts (RegisterOnShutdown below),
+	// so srv.Shutdown never waits on an open stream.
+	liveHub := live.New(live.Options{Bus: bus, Visible: httpapi.LiveVisible(rbacChecker), Logger: logger})
+	defer liveHub.Close()
+
 	router := httpapi.NewRouter(httpapi.Deps{
 		Logger: logger,
 		SPA:    spa,
@@ -217,7 +226,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		Auth:   authSvc,
 		Prefs:  prefsSvc,
 		Notes:  notesSvc,
-		RBAC:   rbac.New(database),
+		RBAC:   rbacChecker,
 
 		Attachments: attachmentsSvc,
 		Users:       usersSvc,
@@ -238,12 +247,15 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		DiskUsage: diskusage.New(diskusage.Options{
 			NotesDir: cfg.Paths.Notes, DataDir: cfg.Paths.Data, SQLitePath: cfg.DBPath(), DB: database,
 		}),
-		Events: bus,
-		Build:  httpapi.BuildInfo{Version: version, BuildDate: buildDate},
+		Events:  bus,
+		Live:    liveHub,
+		Present: present.New(),
+		Build:   httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
 	addr := cfg.Server.Addr()
 	srv := newHTTPServer(addr, router, logger)
+	srv.RegisterOnShutdown(liveHub.Close)
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)

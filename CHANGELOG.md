@@ -8,6 +8,153 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v8.0.0]
+
+### Added
+
+- **Live updates:** what others change shows up at once, without reloading:
+  new, renamed, moved and archived notes, collections and projects in the
+  sidebar, who is editing or reading a note, and notifications. If the live
+  connection drops, the app checks for changes every few seconds as before.
+- **Present** in a note's **More options** (⋮) menu shows the note as
+  full-screen slides, cut at every `---` line and every level 1 or 2 heading.
+  Arrow keys, space, Page Up/Down, Home and End move between slides (on
+  phones, swipe); Esc leaves. On small screens the text is smaller and wide
+  tables and code scroll sideways. **Exit full screen** keeps presenting in
+  the window. **Go live** lets others watch: **Copy watch link** gives a link
+  that shows everyone who can read the note the slide you are on, and people
+  reading the note see "… is presenting this note" with **Watch**.
+  **Stop live** ends it.
+- **Split view** in the **More options** (⋮) menu opens the same note a
+  second time next to it, with the new right pane selected. Click a pane to
+  select it (it gets a coloured border): notes you open from the sidebar or
+  the search open in the selected pane, and links inside a note open in its
+  own pane. **Edit** in a pane opens that note's editor over the whole page;
+  **Done**, **Close** or Esc brings both panes back. **×** closes a pane. On
+  smaller screens one pane is shown at a time, with tabs to switch.
+- **Duplicate** in the **More options** (⋮) menu makes a copy of the note next
+  to it, named `<title> (copy)` (`(copy 2)`, … when that name is taken), and
+  opens it. The copy starts with its own history; people mentioned in it are
+  not notified again.
+- **Export**, a new icon in a note's header left of **Version history** (read
+  view and editor), saves the note as **Markdown** (the file as stored),
+  **HTML** (one file you can open anywhere, with its images inside),
+  **TextBundle** (a `.textpack` with the text and its attachments) or prints
+  it (**Print** shows only the note, without the app around it). In the editor
+  it exports what you are writing, unsaved changes included.
+- People who read a note through its public link show up for the note's
+  writers as guests: **Guest +N** next to the readers' avatars in the header
+  (large screens) and a **Guests** row at the top of the **Viewers** panel.
+  Guests are counted only while the page is open; nothing about who they are
+  is recorded.
+- When a note's file was changed outside bedocu (for example edited on the
+  server), its footer says **Edited outside bedocu** with the date, and its
+  version history shows where that happened. The first save in bedocu after
+  such a change always keeps a version, so the outside edit can be compared
+  and restored.
+- When renaming or moving a note, folder, collection or project updates the
+  links in other notes, their version history shows a line such as
+  **Links updated: Note “Plan” renamed** between the versions (no new version
+  is made).
+- The **New** menu of a project, collection or folder in the sidebar lists
+  every note type (Documentation, Install procedure, Diagram, To-do list), so
+  you can start a note of that type in one click.
+- The editor shows the note's breadcrumb above the title. The breadcrumb's
+  tree works with the keyboard: arrow keys move between items and open or
+  close them, Home/End jump to the first or last one, and typing a letter
+  jumps to the next item starting with it.
+- The user menu (your avatar, top right) has more quick settings:
+  **Keyboard shortcuts** lists every shortcut with your own keys (also with
+  Ctrl+/ or ⌘/, changeable in Settings → Shortcuts), **Do not disturb** turns
+  silent notifications on or off, **Colour theme** switches the app's colours
+  next to Light/Dark/System, and **Help & about** shows the version and links
+  to what's new, the documentation, reporting an issue and the About page.
+
+### Changed
+
+- The **On this page** list (a note's table of contents) has a new look, the
+  same in the column beside a note, in the header pop-up and in the editor:
+  sections sit on a rail that lights up at the one you are reading, the header
+  shows how many sections there are and where you are (e.g. `3 / 8`) with a
+  progress bar, and **Back to top** jumps back up. Picking a section scrolls
+  smoothly there; the pop-up opens on the current section and moves with the
+  arrow keys. On phones the list opens as a sheet from the bottom.
+- The note header fits its space better on phones and medium screens (also
+  with the sidebar open). In the read view the location and the title each
+  get a full row (a long location wraps, the title shows up to three lines),
+  with the type, the lock and the note options in a bar below; on wide screens
+  everything stays in one row. In the editor the location and type sit below
+  the title; on phones they fold away behind a button next to the title (open
+  from the start for a new note).
+- On phones, the note header's **More options** (⋮), **Share**, **Viewers**
+  and **Export** buttons open a panel from the bottom of the screen with
+  larger rows instead of a small menu, and **Linked from** opens its own
+  panel.
+- On phones, the account menu (your avatar in the top bar) opens as a panel
+  from the right with larger rows and the same options as on a computer
+  (colour themes as a row of swatches), with **Log out** at the bottom.
+- The avatars of who is reading a note right now are shown in its header only
+  on large screens; on smaller ones they are in the **Viewers** panel. With
+  more than three readers the header shows three avatars and a round **…**
+  (hover it for the other names). The list of signed-in readers in the
+  **Viewers** panel scrolls on its own, so the panel keeps a medium height.
+- A folder you drag to another place in the sidebar stays expanded where it
+  lands, with its open sub-folders, also when it moves to another project (by
+  dragging or with **Move to…**).
+- In a new note made from a template, the preview shows the note's title and
+  project in place of `{{title}}` and `{{project}}` before the first save.
+
+### Fixed
+
+- A note's header buttons no longer run off the screen on phones, or on
+  tablets and small windows with the sidebar open: where space is short,
+  **Edit**, **Close**, **Done**, **Save** and the note type show only their
+  icon, so **Share**, **Viewers**, **Export** and **More options** (⋮) stay
+  visible.
+- Links to other notes in a workspace template still work in a note created
+  from it.
+- Files uploaded into a new template that is not saved yet move with it when
+  you switch it to another project. Workspace templates can't hold files, so
+  switching to the workspace warns you, and saving is refused until those
+  links are removed.
+- Renaming or moving a note no longer changes link-like text inside inline
+  code (`` `[x](plan.md)` ``) in the notes that link to it; only real links
+  are updated.
+- Version history shows an old version with the note type it had then (e.g.
+  an install procedure's steps), not the note's current type.
+
+**Technical details:**
+
+- Migration SQLite `00040_note_history`, PostgreSQL/MariaDB `00020`: adds
+  `documents.external_edit_at`, `document_versions.type`,
+  `document_versions.external_edit_at` and the index `audit_logs_target`.
+- New route `GET /api/v1/events`: a Server-Sent Events stream of changes (ids
+  and changed field names only, filtered per user), heartbeat every 25 s,
+  replay after `Last-Event-ID`, at most 20 streams per user and 5000 per
+  process (`429 too_many_streams`). Behind nginx, turn buffering off for it
+  (see DOCUMENTATION.md, Behind a reverse proxy). New event types
+  `presence.changed`, `presentation.started`, `presentation.ended`,
+  `presentation.slide`.
+- New routes `GET` / `PUT` / `DELETE /api/v1/documents/{id}/presentation` and
+  `PUT` / `DELETE /api/v1/documents/{id}/presentation/viewers` (live
+  presentations, kept in memory); watch link `/d/<id>?present=watch`. Audit
+  `document/present_start`, `document/present_end`.
+- New route `POST /api/v1/documents/{id}/duplicate` (`201`, the new
+  document); audit `document/duplicate`, event `document.created` with
+  `meta.duplicate_of`.
+- New public routes `PUT` / `DELETE /api/v1/public/shares/{token}/presence`
+  (guest heartbeat, in memory only, at most 500 guests per note); the note
+  presence answer (`PUT /api/v1/documents/{id}/presence`) adds `guests`.
+- `GET /api/v1/documents/{id}/versions` adds `markers` (link rewrites read
+  from the activity log, gone with it after `BEDOCU_LOG_RETENTION_DAYS`);
+  version rows add `type` and `external_edit_at`, documents add
+  `external_edit_at`. New audit action `document/links_rewrite`.
+- `POST /api/v1/templates` takes an optional `attachments_from` (project id):
+  the attachments the content links to are copied from that project into the
+  template's project (read access to the source needed).
+- New keyboard shortcut id `shortcuts_help` (default `Mod+/`) in the
+  `shortcuts` preference.
+
 ## [v7.1.0]
 
 Groundwork for the developer platform (API keys, webhooks) and live updates.
@@ -1127,6 +1274,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v8.0.0]: https://github.com/vukilis/bedocu/compare/v7.1.0...v8.0.0
 [v7.1.0]: https://github.com/vukilis/bedocu/compare/v7.0.0...v7.1.0
 [v7.0.0]: https://github.com/vukilis/bedocu/compare/v6.0.0...v7.0.0
 [v6.0.0]: https://github.com/vukilis/bedocu/compare/v5.2.0...v6.0.0

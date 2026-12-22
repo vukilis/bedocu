@@ -352,6 +352,23 @@ func (s *Service) Resolve(ctx context.Context, token string) (PublicDocument, er
 	}, nil
 }
 
+// LiveDocumentID returns the document id behind a live link without reading
+// the note (cheap enough for the public page's presence heartbeat).
+// ErrNotFound for unknown, revoked or expired tokens.
+func (s *Service) LiveDocumentID(ctx context.Context, token string) (int64, error) {
+	if !validToken(token) {
+		return 0, ErrNotFound
+	}
+	row, err := s.db.Read.GetLiveShareByToken(ctx, gen.GetLiveShareByTokenParams{Token: token, Now: s.now().UnixMilli()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("shares: live document: %w", err)
+	}
+	return row.DocumentID, nil
+}
+
 // LinkedAttachment reports whether the shared document links to attachment
 // storedName (relative link into its project's _attachments/, outside
 // fenced code). Only those attachments are served through the link.

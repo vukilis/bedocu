@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCanGoBack, useNavigate, useRouter } from "@tanstack/react-router";
+import { useCanGoBack, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   BookOpenIcon,
   ColumnsIcon,
   EllipsisVerticalIcon,
   EyeIcon,
+  FileDownIcon,
   HistoryIcon,
   LinkIcon,
   Maximize2Icon,
@@ -13,6 +14,7 @@ import {
   PencilIcon,
   SaveIcon,
   Share2Icon,
+  SlidersHorizontalIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
@@ -57,7 +59,11 @@ import type { ScrollPos } from "@/features/editor/scroll-sync";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useViewState } from "@/features/editor/view-state";
-import { fillPlaceholders } from "@/features/templates/placeholders";
+import {
+  fillPlaceholders,
+  notePlaceholders,
+  type PlaceholderValues,
+} from "@/features/templates/placeholders";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
@@ -78,15 +84,18 @@ import { useProjects, writableProjects } from "@/lib/api/projects";
 import { tagsQueryOptions } from "@/lib/api/tags";
 import type { DocType, Document, Project } from "@/lib/api/types";
 import { documentPath, locationDir } from "@/lib/doc-path";
+import { useLiveEditing } from "@/lib/live";
 import { DESKTOP_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
 import { cn } from "@/lib/utils";
 import { ConflictDialog } from "./ConflictDialog";
 import { DocTypeSelect } from "./DocTypeSelect";
 import { ArchiveButton, IconButton } from "./DocumentActions";
+import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentMenu } from "./DocumentMenu";
 import { DocumentStats } from "./DocumentStats";
 import { DEFAULT_DOC_TYPE, isStarterOrEmpty, starterContent } from "./doc-types";
+import { ExportMenu } from "./ExportMenu";
 import { useEditLock } from "./edit-lock";
 import { LastModified } from "./LastModified";
 import { LeaveGuard } from "./LeaveGuard";
@@ -95,6 +104,7 @@ import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
 import { ShareMenu } from "./ShareMenu";
+import { type DocumentSearch, withoutEdit } from "./split";
 import { TocButton, useToc } from "./TableOfContents";
 import { tocPosition } from "./toc";
 import { useLinkPreview } from "./use-link-preview";
@@ -104,15 +114,17 @@ const MarkdownEditor = lazy(loadMarkdownEditor);
 const Preview = lazy(loadPreview);
 
 const DEFAULT_AUTOSAVE_MS = 1000;
-// Editor header fields: labelled rows on phones, one compact row from md up.
-const fieldRow = "flex w-full items-center gap-2 md:contents";
-const fieldLabel = "w-18 shrink-0 text-muted-foreground text-sm md:sr-only";
+// Editor header fields (location and type), sized by the header's own width
+// (@container): labelled rows while it is narrow (phones), one compact row
+// from 36rem up.
+const fieldRow = "flex w-full items-center gap-2 @xl:contents";
+const fieldLabel = "w-18 shrink-0 text-muted-foreground text-sm @xl:sr-only";
 const headerFields: LocationPickerClasses = {
   field: fieldRow,
   label: cn(fieldLabel, "font-normal"),
-  project: "min-w-0 flex-1 md:w-44 md:flex-none",
-  collection: "min-w-0 flex-1 md:w-40 md:flex-none",
-  folder: "min-w-0 flex-1 md:w-36 md:flex-none",
+  project: "min-w-0 flex-1 @xl:w-44 @xl:flex-none",
+  collection: "min-w-0 flex-1 @xl:w-40 @xl:flex-none",
+  folder: "min-w-0 flex-1 @xl:w-36 @xl:flex-none",
 };
 
 interface Draft {
@@ -133,7 +145,16 @@ interface Draft {
 interface LinkBase {
   projectId: number | null;
   dir: string;
+  /**
+   * The notes/-relative dir the content's note links are written from, when
+   * not the project's dir: "_templates" for a note from a workspace template
+   * (the server rebases them on create).
+   */
+  noteDir?: string;
 }
+
+/** Where workspace templates live, relative to notes/. */
+const WORKSPACE_TEMPLATES_DIR = "_templates";
 
 function draftOf(d: Document): Draft {
   return {
@@ -267,6 +288,8 @@ interface ShellProps {
   /** Buttons on the right of the header row. */
   actions?: ReactNode;
   banner?: ReactNode;
+  /** The saved note's breadcrumb (absent for a new one). */
+  breadcrumb?: ReactNode;
   footer?: ReactNode;
   uploadFile: (file: File) => Promise<string | null>;
   onSave: () => void;
@@ -280,6 +303,11 @@ interface ShellProps {
   linkBase?: LinkBase;
   /** The saved note (absent for a new one): left out of the "@" note suggestions. */
   docId?: number;
+  /**
+   * Placeholders shown filled in the preview only (a new note from a
+   * template: {{title}} and {{project}} are filled in the text on create).
+   */
+  previewValues?: PlaceholderValues;
 }
 
 /** Title / project / collection / folder header, toolbar, Monaco + preview, footer. */
@@ -289,15 +317,21 @@ function EditorShell({
   readOnly,
   actions,
   banner,
+  breadcrumb,
   footer,
   uploadFile,
   onSave,
   onClose,
   linkBase,
   docId,
+  previewValues,
 }: ShellProps) {
   const titleId = useId();
   const typeLabelId = useId();
+  const detailsId = useId();
+  // Phones: location and type fold away behind a button next to the title;
+  // open from the start for a new note, which has no breadcrumb to show where it goes.
+  const [detailsOpen, setDetailsOpen] = useState(!breadcrumb);
   const ep = useEditorPrefs();
   const view = useViewState(onClose);
   const wide = useMediaQuery(DESKTOP_QUERY);
@@ -326,7 +360,7 @@ function EditorShell({
   const fileInput = useRef<HTMLInputElement>(null);
   const accept = useClientConfig().data?.allowed_upload_types.join(",");
   const at = useLinkBase(draft, linkBase);
-  const refs = useNoteRefs(at.projectId, at.dir, docId);
+  const refs = useNoteRefs(at.projectId, at.dir, docId, at.noteDir);
   const emojiList = useEmojis().data;
   const tagsClient = useQueryClient();
   const loadTags = useCallback(() => tagsClient.fetchQuery(tagsQueryOptions()), [tagsClient]);
@@ -339,59 +373,97 @@ function EditorShell({
         view.fullscreen && "fixed inset-0 z-50",
       )}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 md:px-4">
-        {/* Phones: one row per field with a visible label; md+: one compact row. */}
-        <LocationPicker
-          value={{
-            project_id: draft.projectId,
-            collection_id: draft.collectionId,
-            folder: draft.folder,
-          }}
-          onChange={(loc) =>
-            onChange({
-              ...draftRef.current,
-              projectId: loc.project_id,
-              collectionId: loc.collection_id,
-              folder: loc.folder,
-            })
-          }
-          readOnly={readOnly}
-          classes={headerFields}
-        />
-        <div className={fieldRow}>
-          <span className={fieldLabel} id={typeLabelId}>
-            Type
-          </span>
-          <DocTypeSelect
-            value={draft.type}
-            labelledBy={typeLabelId}
-            disabled={readOnly}
-            className="h-9 min-w-0 flex-1 md:w-auto md:flex-none"
-            onChange={(type) => {
-              const d = draftRef.current;
-              // An empty note (or one still holding a starter) gets the new type's starter.
-              const content = isStarterOrEmpty(d.content) ? starterContent(type) : d.content;
-              onChange({ ...d, type, content });
-            }}
-          />
-        </div>
-        <div className={fieldRow}>
-          <label htmlFor={titleId} className={fieldLabel}>
-            Title
-          </label>
-          <Input
-            id={titleId}
-            value={draft.title}
-            onChange={(e) => onChange({ ...draftRef.current, title: e.target.value })}
-            placeholder="Untitled"
-            maxLength={200}
-            readOnly={readOnly}
-            className="h-9 min-w-0 flex-1 font-semibold text-base md:min-w-40 md:text-base"
-          />
-        </div>
-        <div className="flex items-center gap-1">
-          <TocButton toc={toc} />
-          {actions}
+      {/* Sized by its own width (the sidebar may take part of the screen). Narrow:
+          title, then location and type, then the options bar. From 42rem: the title
+          and the options share a row, location and type below. */}
+      <div className="@container border-b">
+        <div className="flex flex-col gap-2 px-3 py-2 md:px-4 @2xl:grid @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
+          {breadcrumb && <div className="min-w-0 @2xl:col-span-2">{breadcrumb}</div>}
+          <div
+            className={cn(
+              "flex min-w-0 items-center gap-2 @2xl:col-start-1",
+              breadcrumb ? "@2xl:row-start-2" : "@2xl:row-start-1",
+            )}
+          >
+            <label htmlFor={titleId} className="sr-only">
+              Title
+            </label>
+            <Input
+              id={titleId}
+              value={draft.title}
+              onChange={(e) => onChange({ ...draftRef.current, title: e.target.value })}
+              placeholder="Untitled"
+              maxLength={200}
+              readOnly={readOnly}
+              className="h-9 min-w-0 flex-1 font-semibold text-base md:text-base"
+            />
+            <Button
+              type="button"
+              variant={detailsOpen ? "secondary" : "ghost"}
+              size="icon"
+              className="size-9 @xl:hidden"
+              title="Location and type"
+              aria-label="Location and type"
+              aria-expanded={detailsOpen}
+              aria-controls={detailsId}
+              onClick={() => setDetailsOpen((o) => !o)}
+            >
+              <SlidersHorizontalIcon />
+            </Button>
+          </div>
+          <div
+            id={detailsId}
+            className={cn(
+              "flex-col gap-2 @xl:flex @xl:flex-row @xl:flex-wrap @xl:items-center @2xl:col-span-2",
+              breadcrumb ? "@2xl:row-start-3" : "@2xl:row-start-2",
+              detailsOpen ? "flex" : "hidden",
+            )}
+          >
+            <LocationPicker
+              value={{
+                project_id: draft.projectId,
+                collection_id: draft.collectionId,
+                folder: draft.folder,
+              }}
+              onChange={(loc) =>
+                onChange({
+                  ...draftRef.current,
+                  projectId: loc.project_id,
+                  collectionId: loc.collection_id,
+                  folder: loc.folder,
+                })
+              }
+              readOnly={readOnly}
+              classes={headerFields}
+            />
+            <div className={fieldRow}>
+              <span className={fieldLabel} id={typeLabelId}>
+                Type
+              </span>
+              <DocTypeSelect
+                value={draft.type}
+                labelledBy={typeLabelId}
+                disabled={readOnly}
+                className="h-9 min-w-0 flex-1 @xl:w-auto @xl:flex-none"
+                onChange={(type) => {
+                  const d = draftRef.current;
+                  // An empty note (or one still holding a starter) gets the new type's starter.
+                  const content = isStarterOrEmpty(d.content) ? starterContent(type) : d.content;
+                  onChange({ ...d, type, content });
+                }}
+              />
+            </div>
+          </div>
+          <div
+            className={cn(
+              "-mx-1 flex min-w-0 items-center gap-1 @2xl:col-start-2 @2xl:mx-0",
+              breadcrumb ? "@2xl:row-start-2" : "@2xl:row-start-1",
+            )}
+          >
+            <TocButton toc={toc} />
+            <span className="flex-1 @2xl:hidden" />
+            {actions}
+          </div>
         </div>
       </div>
       {banner}
@@ -470,7 +542,9 @@ function EditorShell({
           <Suspense fallback={<EditorSkeleton />}>
             <Preview
               className={cn("min-h-0 min-w-0", showEditor && "border-l")}
-              source={draft.content}
+              source={
+                previewValues ? fillPlaceholders(draft.content, previewValues) : draft.content
+              }
               projectId={at.projectId}
               dir={at.dir}
               noteDir={refs.dir}
@@ -495,6 +569,14 @@ function EditorShell({
       )}
     </div>
   );
+}
+
+// Narrow editors (phones): Close, Done and Save show only their icon, so
+// Share, Export and ⋮ still fit in the row; the name stays in aria-label.
+const ICON_ON_PHONE = "px-2 @md:px-3";
+
+function ActionLabel({ children }: { children: ReactNode }) {
+  return <span className="hidden @md:inline">{children}</span>;
 }
 
 /** "Discard unsaved changes?" before Close leaves the editor. */
@@ -545,7 +627,8 @@ export function NewDocumentEditor({
   /**
    * ?template=: start from a template instead of the type's starter. Its
    * {{title}} and {{project}} placeholders are filled when the note is
-   * created, from the title and project chosen by then.
+   * created, from the title and project chosen by then (the preview shows
+   * them filled meanwhile).
    */
   initial?: {
     title: string;
@@ -554,7 +637,10 @@ export function NewDocumentEditor({
     /**
      * The template it came from. A project template's links are written
      * from <project>/_templates/: they stay that way in the draft (preview
-     * and uploads use that base) and the server rebases them on create.
+     * and uploads use that base) and the server rebases them on create. A
+     * workspace template's note links are written from notes/_templates/
+     * (the server rebases them too); it has no attachments, so uploads use
+     * the draft's location.
      */
     template?: { id: number; projectId: number | null };
   };
@@ -620,8 +706,16 @@ export function NewDocumentEditor({
     () => (tplProject === null ? undefined : { projectId: tplProject, dir: "_templates" }),
     [tplProject],
   );
-  const at = useLinkBase(effective, templateBase);
+  const draftBase = useLinkBase(effective, templateBase);
+  const fromWorkspace = initial?.template !== undefined && tplProject === null;
+  const at: LinkBase = fromWorkspace
+    ? { ...draftBase, noteDir: WORKSPACE_TEMPLATES_DIR }
+    : draftBase;
   const uploadFile = useUploader(at, undefined, config.data?.max_upload_mb);
+  const projectName = (id: number | null) => projects.data?.find((p) => p.id === id)?.name;
+  const previewValues = initial
+    ? notePlaceholders(effective.title, projectName(effective.projectId))
+    : undefined;
 
   useWarnOnUnload(dirty && !create.isSuccess);
   // Set once the note is created (opening it isn't "leaving") or when Close
@@ -657,13 +751,11 @@ export function NewDocumentEditor({
         folder: d.folder,
         title: d.title,
         content: initial
-          ? fillPlaceholders(d.content, {
-              title: d.title.trim() || "Untitled",
-              project: projects.data?.find((p) => p.id === d.projectId)?.name,
-            })
+          ? fillPlaceholders(d.content, notePlaceholders(d.title, projectName(d.projectId)))
           : d.content,
         type: d.type,
-        template_id: templateBase ? initial?.template?.id : undefined,
+        // The server rebases the template's links for the note's dir.
+        template_id: initial?.template?.id,
       },
       {
         onSuccess: (doc) => {
@@ -715,7 +807,8 @@ export function NewDocumentEditor({
         draft={effective}
         onChange={onDraftChange}
         uploadFile={uploadFile}
-        linkBase={templateBase}
+        linkBase={initial?.template ? at : undefined}
+        previewValues={previewValues}
         onSave={() => save("save")}
         onClose={close}
         banner={
@@ -733,9 +826,11 @@ export function NewDocumentEditor({
               variant="ghost"
               onClick={close}
               title="Close without saving (Esc)"
+              aria-label="Close"
+              className={ICON_ON_PHONE}
             >
               <XIcon />
-              Close
+              <ActionLabel>Close</ActionLabel>
             </Button>
             <Button
               type="button"
@@ -744,9 +839,11 @@ export function NewDocumentEditor({
               onClick={() => save("done")}
               disabled={noProject || create.isPending}
               title="Save the note and open it for reading"
+              aria-label="Done"
+              className={ICON_ON_PHONE}
             >
               <BookOpenIcon />
-              {pending === "done" ? "Saving…" : "Done"}
+              <ActionLabel>{pending === "done" ? "Saving…" : "Done"}</ActionLabel>
             </Button>
             <Button
               type="button"
@@ -755,9 +852,11 @@ export function NewDocumentEditor({
               onClick={() => save("save")}
               disabled={noProject || create.isPending}
               title="Save and keep editing (Ctrl/Cmd+S)"
+              aria-label="Save"
+              className={ICON_ON_PHONE}
             >
               <SaveIcon />
-              {pending === "save" ? "Saving…" : "Save"}
+              <ActionLabel>{pending === "save" ? "Saving…" : "Save"}</ActionLabel>
             </Button>
             {config.data?.public_sharing ? (
               <IconButton label={`Share — ${needsSave}`} onClick={() => {}} disabled>
@@ -768,6 +867,9 @@ export function NewDocumentEditor({
                 <LinkIcon />
               </IconButton>
             )}
+            <IconButton label={`Export — ${needsSave}`} onClick={() => {}} disabled>
+              <FileDownIcon />
+            </IconButton>
             <span className="hidden md:contents">
               <IconButton label={`Version history — ${needsSave}`} onClick={() => {}} disabled>
                 <HistoryIcon />
@@ -860,6 +962,8 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   // (project templates).
   const canTemplatize = !readOnly && (project?.can_write ?? false);
   const lock = useEditLock(doc.id, !readOnly);
+  // Live events don't refetch this note under the draft (the lock loop and If-Match do).
+  useLiveEditing(doc.id);
   // Another editor holds the lock: no edits or saves here until it is ours.
   const locked = lock.state.status === "blocked";
   // The /docs/... path of the saved note (the URL follows it after a save).
@@ -1025,11 +1129,24 @@ export function DocumentEditor({ doc }: { doc: Document }) {
   // Done: save what's pending, then show the read view. Waits for a save in
   // flight; edits made meanwhile are saved too. A failed save or a conflict
   // cancels it, so nothing unsaved is left behind.
+  // With split view open (?split= kept while editing), back to both panes on
+  // the same path: the route keeps the URL on the left note's current path.
+  const inSplit = useRouterState({
+    select: (st) => (st.location.search as DocumentSearch).split !== undefined,
+  });
   const exitToView = () =>
     void navigate(
-      project
-        ? { ...documentLink(doc, project.slug), replace: true }
-        : { to: "/d/$docId", params: { docId: String(doc.id) }, replace: true },
+      inSplit
+        ? {
+            to: "/docs/$",
+            params: (p: { _splat?: string }) => p,
+            search: (prev: DocumentSearch) => withoutEdit(prev),
+            state: (st) => st,
+            replace: true,
+          }
+        : project
+          ? { ...documentLink(doc, project.slug), replace: true }
+          : { to: "/d/$docId", params: { docId: String(doc.id) }, replace: true },
     );
   const exitRef = useRef(exitToView);
   exitRef.current = exitToView;
@@ -1068,6 +1185,7 @@ export function DocumentEditor({ doc }: { doc: Document }) {
     <>
       <PageTitle>{draft.title.trim() || "Untitled"}</PageTitle>
       <EditorShell
+        breadcrumb={<DocumentBreadcrumb doc={doc} className="ml-0" />}
         draft={draft}
         onChange={onDraftChange}
         readOnly={readOnly || locked}
@@ -1084,9 +1202,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
               variant="ghost"
               onClick={close}
               title="Close without saving (Esc)"
+              aria-label="Close"
+              className={ICON_ON_PHONE}
             >
               <XIcon />
-              Close
+              <ActionLabel>Close</ActionLabel>
             </Button>
             <Button
               type="button"
@@ -1096,9 +1216,11 @@ export function DocumentEditor({ doc }: { doc: Document }) {
               onClick={() => (locked ? close() : setExiting(true))}
               disabled={exiting}
               title="Back to reading (saves pending changes)"
+              aria-label="Done"
+              className={ICON_ON_PHONE}
             >
               <BookOpenIcon />
-              {exiting ? "Saving…" : "Done"}
+              <ActionLabel>{exiting ? "Saving…" : "Done"}</ActionLabel>
             </Button>
             {!readOnly && (
               <Button
@@ -1110,12 +1232,17 @@ export function DocumentEditor({ doc }: { doc: Document }) {
                 title={
                   ep.autosave ? "Save now and record a version (Ctrl/Cmd+S)" : "Save (Ctrl/Cmd+S)"
                 }
+                aria-label="Save"
+                className={ICON_ON_PHONE}
               >
                 <SaveIcon />
-                Save
+                <ActionLabel>Save</ActionLabel>
               </Button>
             )}
             <ShareMenu doc={doc} canWrite={!readOnly} />
+            <ExportMenu
+              note={{ ...doc, title: draft.title, content: draft.content, type: draft.type }}
+            />
             {/* Phones: history and archive move into the ⋮ menu. */}
             <span className="hidden md:contents">
               <IconButton label="Version history" onClick={() => setHistoryOpen(true)}>
@@ -1165,7 +1292,12 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         }
         footer={
           <>
-            <LastModified at={doc.updated_at} by={doc.updated_by?.username} prefs={ep.prefs} />
+            <LastModified
+              at={doc.updated_at}
+              by={doc.updated_by?.username}
+              prefs={ep.prefs}
+              externalAt={doc.external_edit_at}
+            />
             {!readOnly && (
               <span className="ml-auto shrink-0 whitespace-nowrap" aria-live="polite">
                 {status}

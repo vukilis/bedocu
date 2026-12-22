@@ -6,6 +6,16 @@ import {
   DocumentSkeleton,
 } from "@/features/documents/DocumentScreen";
 import { documentLink } from "@/features/documents/links";
+import { SplitView } from "@/features/documents/SplitView";
+import {
+  activePane,
+  type DocumentSearch,
+  editedSplitNote,
+  keepPresent,
+  keepSplit,
+  parseDocumentSearch,
+  withEdit,
+} from "@/features/documents/split";
 import { preloadEditor, preloadPreview } from "@/features/editor/preload";
 import { isApiError } from "@/lib/api/client";
 import {
@@ -25,14 +35,9 @@ import { findDocumentAt, parseDocumentPath } from "@/lib/doc-path";
 // "not found", like /d/<id>. Once the note is known the URL
 // follows it: a rename or move replaces the entry with the new path.
 
-interface DocumentSearch {
-  /** Editor instead of the default read view. */
-  edit?: true;
-}
-
 export const Route = createFileRoute("/_app/docs/$")({
-  validateSearch: (search: Record<string, unknown>): DocumentSearch =>
-    search.edit === true || search.edit === "true" || search.edit === 1 ? { edit: true } : {},
+  // ?edit=true: the editor; ?split=<id>[&pane=right]: split view (read view only).
+  validateSearch: (search: Record<string, unknown>): DocumentSearch => parseDocumentSearch(search),
   loaderDeps: ({ search }) => ({ edit: search.edit === true }),
   // Start loading while the route chunk loads; the component handles pending/errors.
   loader: ({ context, location, deps }) => {
@@ -101,7 +106,8 @@ function ResolvePath({ splat }: { splat: string }) {
 }
 
 function DocumentAt({ id, splat }: { id: number; splat: string }) {
-  const { edit } = Route.useSearch();
+  const search = Route.useSearch();
+  const { edit } = search;
   const navigate = Route.useNavigate();
   const { docId: stateId, current } = useEntryDocId();
   const doc = useDocument(id);
@@ -117,17 +123,36 @@ function DocumentAt({ id, splat }: { id: number; splat: string }) {
     if (!current || !summary || projectSlug === undefined) return;
     const link = documentLink(summary, projectSlug, edit);
     if (link.params._splat === splat && stateId === summary.id) return;
-    // Same route, so the screen (and an open editor) stays mounted.
-    void navigate({ ...link, hash: true, replace: true, resetScroll: false });
+    // Same route, so the screen (and an open editor) stays mounted; an open
+    // split view stays open.
+    void navigate({
+      ...link,
+      search: (prev) => ({ ...link.search, ...keepSplit(prev), ...keepPresent(prev) }),
+      hash: true,
+      replace: true,
+      resetScroll: false,
+    });
   }, [current, summary, projectSlug, edit, splat, stateId, navigate]);
 
-  return (
+  // Split view stays in the URL while a pane's note is edited, so leaving
+  // the editor shows both panes again; the right note is edited here too.
+  const edited = editedSplitNote(search, id);
+  const screen = (
     <DocumentScreen
-      id={id}
+      key={edited ?? id}
+      id={edited ?? id}
       edit={edit === true}
       onEdit={() =>
-        void navigate({ search: { edit: true }, state: (s) => s, hash: true, replace: true })
+        void navigate({
+          search: (prev) => withEdit(prev, "left"),
+          state: (s) => s,
+          hash: true,
+          replace: true,
+        })
       }
     />
   );
+  const pane = activePane(search);
+  if (pane === null || search.split === undefined) return screen;
+  return <SplitView leftId={id} rightId={search.split} pane={pane} left={screen} />;
 }

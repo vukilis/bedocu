@@ -1,6 +1,4 @@
-import { Link } from "@tanstack/react-router";
 import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
-import FilePlusIcon from "lucide-react/icons/file-plus";
 import FolderInputIcon from "lucide-react/icons/folder-input";
 import FolderPlusIcon from "lucide-react/icons/folder-plus";
 import LayoutTemplateIcon from "lucide-react/icons/layout-template";
@@ -46,6 +44,7 @@ import { useDeleteCollection, useMoveCollection } from "@/lib/api/collections";
 import { apiErrorMessage } from "@/lib/api/errors";
 import type { Collection, MoveFolderResponse, UserRef } from "@/lib/api/types";
 import { moveErrorMessage } from "./document-dnd";
+import { NewNoteItems } from "./NewNoteItems";
 
 const LocationSettingsSheet = lazy(() =>
   import("./LocationSettingsSheet").then((m) => ({ default: m.LocationSettingsSheet })),
@@ -106,7 +105,7 @@ function RowMenu({
   );
 }
 
-/** "New" submenu: Note (a link to /new), From template… (a dialog) and an inline folder item. */
+/** "New" submenu: a note of each type (links to /new), From template… (a dialog) and an inline folder item. */
 function NewSubmenu({
   search,
   folderText,
@@ -124,11 +123,8 @@ function NewSubmenu({
         <PlusIcon /> New
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
-        <DropdownMenuItem asChild>
-          <Link to="/new" search={search}>
-            <FilePlusIcon /> Note
-          </Link>
-        </DropdownMenuItem>
+        <NewNoteItems location={search} />
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onFromTemplate}>
           <LayoutTemplateIcon /> From template…
         </DropdownMenuItem>

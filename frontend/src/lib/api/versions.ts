@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import { queryKeys } from "./keys";
-import type { Document, Page, Version, VersionSummary } from "./types";
+import type { Document, Version, VersionPage } from "./types";
 
 const PAGE_SIZE = 50;
 
@@ -12,7 +12,7 @@ export function useVersions(docId: number, opts?: { enabled?: boolean }) {
     queryFn: ({ pageParam, signal }) => {
       const qs = new URLSearchParams({ limit: String(PAGE_SIZE) });
       if (pageParam) qs.set("cursor", pageParam);
-      return api.get<Page<VersionSummary>>(`documents/${docId}/versions?${qs}`, { signal });
+      return api.get<VersionPage>(`documents/${docId}/versions?${qs}`, { signal });
     },
     initialPageParam: "",
     getNextPageParam: (last) => last.next_cursor ?? undefined,

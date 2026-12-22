@@ -1,6 +1,12 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { DocumentScreen } from "@/features/documents/DocumentScreen";
 import { documentLink } from "@/features/documents/links";
+import {
+  type DocumentSearch,
+  keepPresent,
+  keepSplit,
+  parseDocumentSearch,
+} from "@/features/documents/split";
 import { documentQueryOptions, viewOnlyDocument } from "@/lib/api/documents";
 import { projectsQueryOptions } from "@/lib/api/projects";
 import type { DocumentSummary } from "@/lib/api/types";
@@ -16,15 +22,14 @@ function parseId(docId: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-interface DocumentSearch {
-  /** Editor instead of the default read view. */
-  edit?: true;
-}
-
 export const Route = createFileRoute("/_app/d/$docId")({
-  validateSearch: (search: Record<string, unknown>): DocumentSearch =>
-    search.edit === true || search.edit === "true" || search.edit === 1 ? { edit: true } : {},
-  loaderDeps: ({ search }) => ({ edit: search.edit === true }),
+  // ?split=<id> (a note opened into the left pane of split view) and
+  // ?present=1|follow (the follow link of a live presentation) are passed on.
+  validateSearch: (search: Record<string, unknown>): DocumentSearch => parseDocumentSearch(search),
+  loaderDeps: ({ search }) => ({
+    edit: search.edit === true,
+    split: { ...keepSplit(search), ...keepPresent(search) },
+  }),
   loader: async ({ context, params, deps }) => {
     const id = parseId(params.docId);
     if (id === null) throw notFound();
@@ -39,7 +44,8 @@ export const Route = createFileRoute("/_app/d/$docId")({
     const projects = doc ? await qc.ensureQueryData(projectsQueryOptions).catch(() => null) : null;
     const project = projects?.find((c) => c.id === doc?.project_id);
     if (doc && project) {
-      throw redirect({ ...documentLink(doc, project.slug, deps.edit), replace: true });
+      const link = documentLink(doc, project.slug, deps.edit);
+      throw redirect({ ...link, search: { ...link.search, ...deps.split }, replace: true });
     }
   },
   component: DocumentPage,

@@ -75,3 +75,7 @@ func tokenFromRequest(r *http.Request) string {
 	}
 	return c.Value
 }
+
+// SessionToken returns the request's session cookie value ("" without
+// one), for long-lived requests that re-check their session (live events).
+func SessionToken(r *http.Request) string { return tokenFromRequest(r) }

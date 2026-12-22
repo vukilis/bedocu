@@ -237,3 +237,32 @@
 html[data-editor-fullscreen] [data-topnav] {
   display: none;
 }
+
+/* Export → Print (features/documents/export/run.ts): the rendered note goes
+   into #bedocu-print and html.printing hides the rest of the app (sidebar,
+   top nav, header buttons, table of contents) on paper. */
+#bedocu-print {
+  display: none;
+}
+@media print {
+  html.printing,
+  html.printing body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+    color-scheme: light;
+  }
+  html.printing body > :not(#bedocu-print) {
+    display: none;
+  }
+  html.printing #bedocu-print {
+    display: block;
+  }
+  html.printing #bedocu-print .bx {
+    max-width: none;
+    padding: 0;
+  }
+}
+@page {
+  margin: 18mm 16mm;
+}

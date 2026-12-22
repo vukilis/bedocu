@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import BriefcaseIcon from "lucide-react/icons/briefcase";
 import ChevronRightIcon from "lucide-react/icons/chevron-right";
 import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
@@ -30,8 +30,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
-import { documentLink, useActiveDocumentId } from "@/features/documents/links";
+import { useActiveDocumentId } from "@/features/documents/links";
 import { MoveDocumentDialog } from "@/features/documents/MoveDocumentDialog";
+import type { DocumentSearch } from "@/features/documents/split";
+import { useSplitDocLink } from "@/features/documents/split-nav";
 import { ProjectActionsMenu } from "@/features/projects/ProjectActionsMenu";
 import { useMe } from "@/lib/api/auth";
 import { useCollections, useCreateCollection, useRenameCollection } from "@/lib/api/collections";
@@ -54,7 +56,7 @@ import {
   useDropTarget,
   useFolderDrag,
 } from "./document-dnd";
-import { useExpandedTree } from "./expanded";
+import { moveExpandedFolder, useExpandedTree } from "./expanded";
 import { joinFolder } from "./folder-move";
 import {
   buildProjectTree,
@@ -771,12 +773,13 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
                 editor={editor}
                 onRename={rename.start}
                 onNewFolder={newFolder.start}
-                onMoved={(res) => {
+                onMoved={(res) =>
                   // Keep it (and its sub-folders) expanded where it landed.
-                  if (res.project_id === project.id) {
-                    onRenamed(node.key, treeKey(res.collection_id, res.folder));
-                  }
-                }}
+                  moveExpandedFolder(
+                    { projectId: project.id, key: node.key },
+                    { projectId: res.project_id, key: treeKey(res.collection_id, res.folder) },
+                  )
+                }
               />
             </div>
           )}
@@ -804,13 +807,28 @@ function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
   const editor = useOtherEditor(doc.editing);
   const writable = doc.can_write;
   const drag = useDocumentDrag(doc, writable && !editor);
+  // While split view is open the note goes into the selected pane.
+  const link = useSplitDocLink(doc, slug);
+  // The URL's path is the left pane's note; with the right pane selected
+  // (read view or its editor) that pane's note is the highlighted one.
+  const rightId = useRouterState({
+    select: (s) => {
+      const q = s.location.search as DocumentSearch;
+      return q.split !== undefined && q.pane === "right" ? q.split : undefined;
+    },
+  });
+  const current = rightId === undefined ? undefined : rightId === doc.id;
   return (
     <li className="group/doc relative">
       <Link
-        {...documentLink(doc, slug)}
+        {...link}
         {...drag}
+        aria-current={current ? "page" : undefined}
         className={cn(
-          "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground",
+          "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50",
+          current === undefined
+            ? "data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
+            : current && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
           writable && "pr-8",
         )}
       >

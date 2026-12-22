@@ -8,7 +8,17 @@ import {
   LayersIcon,
   LibraryIcon,
 } from "lucide-react";
-import { createContext, Fragment, useCallback, useContext, useId, useMemo, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  type KeyboardEvent,
+  type FocusEvent as ReactFocusEvent,
+  useCallback,
+  useContext,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCollections } from "@/lib/api/collections";
@@ -17,6 +27,7 @@ import type { Collection, DocumentSummary, Project } from "@/lib/api/types";
 import { locationLabel } from "@/lib/location-label";
 import { cn } from "@/lib/utils";
 import { documentLink } from "./links";
+import { treeKeyAction } from "./tree-keys";
 
 /** A place in a project: its root (collectionId null), a collection root (folder "") or a folder. */
 interface Scope {
@@ -90,8 +101,11 @@ function folderTree(docs: readonly DocumentSummary[]): FolderNode {
  */
 export function DocumentBreadcrumb({
   doc,
+  className,
 }: {
   doc: Pick<DocumentSummary, "project_id" | "collection_id" | "folder" | "dir">;
+  /** Extra classes for the <nav>, e.g. to fit it into the editor header. */
+  className?: string;
 }) {
   const projects = useProjects().data;
   const project = projects?.find((c) => c.id === doc.project_id);
@@ -105,7 +119,10 @@ export function DocumentBreadcrumb({
   return (
     <nav
       aria-label="Location"
-      className="-ml-1 flex min-w-0 items-center gap-0.5 text-muted-foreground text-xs"
+      className={cn(
+        "-ml-1 flex min-w-0 flex-wrap items-center gap-0.5 text-muted-foreground text-xs",
+        className,
+      )}
     >
       {!project ? (
         <span className="truncate px-1">…</span>
@@ -121,8 +138,8 @@ export function DocumentBreadcrumb({
           />
           {doc.collection_id !== null && (
             <>
-              <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
               <LocationMenu
+                sep
                 label={collectionLabel}
                 title={locationLabel({
                   projectName: project.name,
@@ -136,8 +153,8 @@ export function DocumentBreadcrumb({
                 const path = folders.slice(0, i + 1).join("/");
                 return (
                   <Fragment key={path}>
-                    <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
                     <LocationMenu
+                      sep
                       label={name}
                       title={locationLabel({
                         projectName: project.name,
@@ -166,7 +183,10 @@ function LocationMenu({
   scope,
   active,
   others,
+  sep = false,
 }: {
+  /** Start with a › separator; it wraps to the next line together with its segment. */
+  sep?: boolean;
   label: string;
   /** The full location, as a tooltip. */
   title: string;
@@ -179,42 +199,112 @@ function LocationMenu({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        className="group/loc flex min-w-0 items-center gap-0.5 rounded-sm px-1 py-0.5 outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
-        title={title}
-      >
-        <span className="truncate">{label}</span>
-        <ChevronDownIcon
-          className="size-3 shrink-0 opacity-50 group-hover/loc:opacity-100 group-data-[state=open]/loc:opacity-100"
-          aria-hidden="true"
-        />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="max-h-[min(28rem,var(--radix-popover-content-available-height))] w-72 overflow-y-auto p-1"
-        // Start on the open note when it is in this tree.
-        onOpenAutoFocus={(e) => {
-          const el = e.currentTarget;
-          if (!(el instanceof HTMLElement)) return;
-          const current = el.querySelector<HTMLElement>("[data-status=active]");
-          if (current) {
-            e.preventDefault();
-            current.focus();
-            current.scrollIntoView({ block: "nearest" });
-          }
-        }}
-      >
-        <LocationTree
-          project={project}
-          scope={scope}
-          active={active}
-          others={others}
-          close={() => setOpen(false)}
-        />
-      </PopoverContent>
-    </Popover>
+    <span className="flex min-w-0 max-w-full shrink-0 items-center gap-0.5">
+      {sep && <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          className="group/loc flex min-w-0 max-w-64 items-center gap-0.5 rounded-sm px-1 py-0.5 outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-accent-foreground"
+          title={title}
+        >
+          <span className="truncate">{label}</span>
+          <ChevronDownIcon
+            className="size-3 shrink-0 opacity-50 group-hover/loc:opacity-100 group-data-[state=open]/loc:opacity-100"
+            aria-hidden="true"
+          />
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="max-h-[min(28rem,var(--radix-popover-content-available-height))] w-72 overflow-y-auto p-1"
+          // Start on the open note when it is in this tree, else on the first item.
+          onOpenAutoFocus={(e) => {
+            const el = e.currentTarget;
+            if (!(el instanceof HTMLElement)) return;
+            const start =
+              el.querySelector<HTMLElement>("[role=treeitem][data-status=active]") ??
+              el.querySelector<HTMLElement>("[role=treeitem]");
+            if (start) {
+              e.preventDefault();
+              start.focus();
+              start.scrollIntoView({ block: "nearest" });
+            }
+          }}
+          onKeyDown={onTreeKeyDown}
+          onFocus={rovingFocus}
+        >
+          <LocationTree
+            project={project}
+            scope={scope}
+            active={active}
+            others={others}
+            close={() => setOpen(false)}
+          />
+        </PopoverContent>
+      </Popover>
+    </span>
   );
+}
+
+const ITEM = '[role="treeitem"]';
+
+/** Depth of a tree item: 1 + the role="group" lists between it and the popover. */
+function treeLevel(el: HTMLElement, root: HTMLElement): number {
+  let level = 1;
+  for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+    if (p.getAttribute("role") === "group") level++;
+  }
+  return level;
+}
+
+function focusItem(el: HTMLElement | undefined) {
+  if (!el) return;
+  el.focus();
+  el.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Arrow keys, Home/End and type-ahead over the visible items of the popover's
+ * trees (WAI-ARIA tree pattern; collapsed nodes render no children, so every
+ * item in the DOM is visible). Enter stays native: a node's button toggles, a
+ * note's link opens.
+ */
+function onTreeKeyDown(e: KeyboardEvent<HTMLElement>) {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const root = e.currentTarget;
+  const els = Array.from(root.querySelectorAll<HTMLElement>(ITEM));
+  const index = e.target instanceof HTMLElement ? els.indexOf(e.target) : -1;
+  if (index < 0) {
+    // Focus is on the popover itself (the tree was still loading): enter the tree.
+    if (e.key === "ArrowDown" || e.key === "Home") focusItem(els[0]);
+    else if (e.key === "ArrowUp" || e.key === "End") focusItem(els[els.length - 1]);
+    else return;
+    e.preventDefault();
+    return;
+  }
+  const items = els.map((el) => {
+    const exp = el.getAttribute("aria-expanded");
+    return {
+      level: treeLevel(el, root),
+      expanded: exp === null ? null : exp === "true",
+      label: el.textContent ?? "",
+    };
+  });
+  const action = treeKeyAction(items, index, e.key);
+  if (!action) return;
+  e.preventDefault();
+  // Keep single-key shortcuts (E = edit) from firing while typing ahead.
+  e.stopPropagation();
+  const target = els[action.index];
+  if (action.type === "toggle") target?.click();
+  else focusItem(target);
+}
+
+/** Roving tabindex: only the focused item is in the tab order. */
+function rovingFocus(e: ReactFocusEvent<HTMLElement>) {
+  const t = e.target;
+  if (!(t instanceof HTMLElement) || t.getAttribute("role") !== "treeitem") return;
+  for (const el of e.currentTarget.querySelectorAll<HTMLElement>(ITEM)) {
+    el.tabIndex = el === t ? 0 : -1;
+  }
 }
 
 function LocationTree({
@@ -249,17 +339,22 @@ function LocationTree({
     () => ({ isOpen: (k) => expanded.has(k), toggle, close }),
     [expanded, toggle, close],
   );
+  const othersId = useId();
 
   return (
     <TreeContext.Provider value={state}>
-      <ul className="flex flex-col gap-0.5">
+      {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: WAI-ARIA tree pattern */}
+      <ul role="tree" aria-label={`Browse ${project.name}`} className="flex flex-col gap-0.5">
         <ScopeContents project={project} scope={scope} />
       </ul>
       {others && others.length > 0 && (
         <>
           <div className="-mx-1 my-1 h-px bg-border" />
-          <p className="px-1.5 py-1 font-medium text-muted-foreground text-xs">Other projects</p>
-          <ul className="flex flex-col gap-0.5">
+          <p id={othersId} className="px-1.5 py-1 font-medium text-muted-foreground text-xs">
+            Other projects
+          </p>
+          {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: WAI-ARIA tree pattern */}
+          <ul role="tree" aria-labelledby={othersId} className="flex flex-col gap-0.5">
             {others.map((c) => (
               <ProjectNode key={c.id} project={c} />
             ))}
@@ -277,11 +372,13 @@ function ProjectNode({ project }: { project: Project }) {
   const key = `project:${project.id}`;
   const open = tree.isOpen(key);
   return (
-    <li>
+    <li role="none">
       <button
         type="button"
+        role="treeitem"
+        tabIndex={-1}
         aria-expanded={open}
-        aria-controls={listId}
+        aria-owns={open ? listId : undefined}
         onClick={() => tree.toggle(key)}
         className={rowClass}
       >
@@ -299,7 +396,8 @@ function ProjectNode({ project }: { project: Project }) {
         </span>
       </button>
       {open && (
-        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+        // biome-ignore lint/a11y/useSemanticElements: the child list of a WAI-ARIA tree item
+        <ul id={listId} role="group" className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
           <ScopeContents project={project} scope={{ collectionId: null, folder: "" }} />
         </ul>
       )}
@@ -323,7 +421,8 @@ function Chevron({ open, muted = true }: { open: boolean; muted?: boolean }) {
 function StatusRow({ error, retry }: { error: boolean; retry: () => void }) {
   if (!error) {
     return (
-      <li className="flex h-7 items-center gap-2 px-1.5" role="status" aria-label="Loading">
+      <li className="flex h-7 items-center gap-2 px-1.5" role="none" aria-busy="true">
+        <span className="sr-only">Loading</span>
         <Skeleton className="size-3.5" />
         <Skeleton className="h-3.5 w-3/4" />
       </li>
@@ -429,11 +528,13 @@ function CollectionItem({
   const key = nodeKey(project.id, { collectionId: collection.id, folder: "" });
   const open = tree.isOpen(key);
   return (
-    <li>
+    <li role="none">
       <button
         type="button"
+        role="treeitem"
+        tabIndex={-1}
         aria-expanded={open}
-        aria-controls={listId}
+        aria-owns={open ? listId : undefined}
         onClick={() => tree.toggle(key)}
         title={locationLabel({ projectName: project.name, collectionName: collection.name })}
         className={rowClass}
@@ -443,7 +544,8 @@ function CollectionItem({
         <span className="truncate">{collection.name}</span>
       </button>
       {open && (
-        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+        // biome-ignore lint/a11y/useSemanticElements: the child list of a WAI-ARIA tree item
+        <ul id={listId} role="group" className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
           <CollectionScope project={project} collectionId={collection.id} docs={docs} folder="" />
         </ul>
       )}
@@ -494,9 +596,11 @@ function FolderContents({
 function DocItems({ project, docs }: { project: Project; docs: readonly DocumentSummary[] }) {
   const tree = useTree();
   return docs.map((d) => (
-    <li key={d.id}>
+    <li key={d.id} role="none">
       <Link
         {...documentLink(d, project.slug)}
+        role="treeitem"
+        tabIndex={-1}
         onClick={tree.close}
         className={cn(
           rowClass,
@@ -525,11 +629,13 @@ function FolderItem({
   const open = tree.isOpen(key);
   const Icon = open ? FolderOpenIcon : FolderIcon;
   return (
-    <li>
+    <li role="none">
       <button
         type="button"
+        role="treeitem"
+        tabIndex={-1}
         aria-expanded={open}
-        aria-controls={listId}
+        aria-owns={open ? listId : undefined}
         onClick={() => tree.toggle(key)}
         title={node.path}
         className={cn(rowClass, "text-muted-foreground")}
@@ -539,7 +645,8 @@ function FolderItem({
         <span className="truncate">{node.name}</span>
       </button>
       {open && (
-        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+        // biome-ignore lint/a11y/useSemanticElements: the child list of a WAI-ARIA tree item
+        <ul id={listId} role="group" className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
           <FolderContents node={node} project={project} collectionId={collectionId} />
         </ul>
       )}

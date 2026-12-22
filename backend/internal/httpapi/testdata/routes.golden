@@ -111,12 +111,18 @@ DELETE /api/v1/documents/{id} documents write
 GET /api/v1/documents/{id} documents read
 PUT /api/v1/documents/{id} documents write
 GET /api/v1/documents/{id}/backlinks documents read
+POST /api/v1/documents/{id}/duplicate documents write
 DELETE /api/v1/documents/{id}/lock documents write
 GET /api/v1/documents/{id}/lock documents read
 PUT /api/v1/documents/{id}/lock documents write
 POST /api/v1/documents/{id}/move documents write
 DELETE /api/v1/documents/{id}/presence documents read
 PUT /api/v1/documents/{id}/presence documents read
+DELETE /api/v1/documents/{id}/presentation documents read
+GET /api/v1/documents/{id}/presentation documents read
+PUT /api/v1/documents/{id}/presentation documents read
+DELETE /api/v1/documents/{id}/presentation/viewers documents read
+PUT /api/v1/documents/{id}/presentation/viewers documents read
 GET /api/v1/documents/{id}/shares shares read
 POST /api/v1/documents/{id}/shares shares write
 DELETE /api/v1/documents/{id}/shares/{sid} shares write
@@ -130,6 +136,7 @@ GET /api/v1/documents/{id}/views documents read
 POST /api/v1/documents/{id}/views documents read
 GET /api/v1/emojis emojis read
 GET /api/v1/emojis/{name} emojis read
+GET /api/v1/events events read session
 DELETE /api/v1/me me self session
 GET /api/v1/me me self
 PATCH /api/v1/me me self
@@ -188,6 +195,8 @@ PUT /api/v1/projects/{id}/permissions/{role_id} projects write
 GET /api/v1/public/shares/{token} public public
 GET /api/v1/public/shares/{token}/attachments/{name} public public
 GET /api/v1/public/shares/{token}/emojis/{name} public public
+DELETE /api/v1/public/shares/{token}/presence public public
+PUT /api/v1/public/shares/{token}/presence public public
 GET /api/v1/search search read
 GET /api/v1/tags tags read
 GET /api/v1/tags/documents tags read

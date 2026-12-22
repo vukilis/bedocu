@@ -7,15 +7,20 @@ import { useAbout } from "@/lib/api/about";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { usePreferences } from "@/lib/api/preferences";
 import { formatDateTime } from "@/lib/datetime";
-
-const AUTHOR = "vukilis";
-const AUTHOR_URL = `https://github.com/${AUTHOR}`;
-const REPO_URL = `${AUTHOR_URL}/bedocu`;
+import {
+  AUTHOR,
+  AUTHOR_URL,
+  ISSUES_URL,
+  isReleaseVersion,
+  RELEASES_URL,
+  REPO_URL,
+  releaseUrl,
+} from "@/lib/project-links";
 
 const LINKS = [
   { label: "Source code", href: REPO_URL },
-  { label: "Report an issue", href: `${REPO_URL}/issues` },
-  { label: "Releases", href: `${REPO_URL}/releases` },
+  { label: "Report an issue", href: ISSUES_URL },
+  { label: "Releases", href: RELEASES_URL },
   { label: "Package", href: `${REPO_URL}/pkgs/container/bedocu` },
 ] as const;
 
@@ -67,9 +72,9 @@ export function AboutPage() {
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
               <Row label="Version">
-                {/^v\d+\.\d+\.\d+$/.test(about.data.version) ? (
+                {isReleaseVersion(about.data.version) ? (
                   <a
-                    href={`${REPO_URL}/releases/tag/${about.data.version}`}
+                    href={releaseUrl(about.data.version)}
                     target="_blank"
                     rel="noreferrer noopener"
                     className="underline-offset-4 hover:underline"

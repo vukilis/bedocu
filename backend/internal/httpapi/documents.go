@@ -69,6 +69,9 @@ type DocumentResponse struct {
 	Missing   bool     `json:"missing"` // the file is gone from disk (reconcile); content is ""
 	// CanRead is always true here (a view-only caller gets 403 view_only).
 	CanRead bool `json:"can_read"`
+	// ExternalEditAt: when the file was found changed outside bedocu (its
+	// mtime, unix ms); null once the app saved the note again.
+	ExternalEditAt *int64 `json:"external_edit_at"`
 }
 
 // ViewOnlyBody is the 403 body of GET /documents/{id} for a user who can see
@@ -205,6 +208,8 @@ func documentResponse(doc notes.Document, canWrite bool) DocumentResponse {
 		CreatedBy: userRef(doc.CreatedBy, doc.CreatedByUsername),
 		Missing:   doc.Missing,
 		CanRead:   true,
+
+		ExternalEditAt: doc.ExternalEditAt,
 	}
 }
 
@@ -235,6 +240,7 @@ func registerDocumentRoutes(api *routeTable, d Deps) {
 	api.handleFunc("POST /api/v1/documents", ResDocuments, Write, handleCreateDocument(d))
 	api.handleFunc("PUT /api/v1/documents/{id}", ResDocuments, Write, handleUpdateDocument(d))
 	api.handleFunc("POST /api/v1/documents/{id}/move", ResDocuments, Write, handleMoveDocument(d))
+	api.handleFunc("POST /api/v1/documents/{id}/duplicate", ResDocuments, Write, handleDuplicateDocument(d))
 	api.handleFunc("DELETE /api/v1/documents/{id}", ResDocuments, Write, handleArchiveDocument(d))
 }
 
@@ -369,6 +375,29 @@ func handleCreateDocument(d Deps) http.HandlerFunc {
 		record(d, r, audit.Entry{
 			Category: audit.CatDocument, Action: "create", TargetType: "document", TargetID: audit.ID(doc.ID),
 			Meta: meta,
+		})
+		logContentFlags(d, r, doc)
+		writeDocument(w, http.StatusCreated, doc, true)
+	}
+}
+
+// POST /api/v1/documents/{id}/duplicate: copies the note into its own
+// location (read access to it and write there); 201 with the new document.
+func handleDuplicateDocument(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, src, ok := authorizeDocument(w, r, d, rbac.Write)
+		if !ok {
+			return
+		}
+		u := auth.UserFromContext(r.Context())
+		doc, err := d.Notes.DuplicateDocument(r.Context(), u.ID, id)
+		if err != nil {
+			writeNotesError(w, r, d, "duplicate document", err)
+			return
+		}
+		record(d, r, audit.Entry{
+			Category: audit.CatDocument, Action: "duplicate", TargetType: "document", TargetID: audit.ID(doc.ID),
+			Meta: map[string]any{"from_id": id, "from_title": src.Title, "title": doc.Title},
 		})
 		logContentFlags(d, r, doc)
 		writeDocument(w, http.StatusCreated, doc, true)

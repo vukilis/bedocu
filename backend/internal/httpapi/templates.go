@@ -51,6 +51,11 @@ type CreateTemplateRequest struct {
 	// (Templatize); null/absent = the project root or no source note. It
 	// must belong to project_id, and the user needs write there too.
 	CollectionID *int64 `json:"collection_id"`
+	// AttachmentsFrom is the project the content's attachment links were
+	// uploaded into while the new template's scope was still undecided; its
+	// linked attachments are copied into project_id (read access to it
+	// needed). Ignored for a workspace template or the same project.
+	AttachmentsFrom *int64 `json:"attachments_from"`
 }
 
 // UpdateTemplateRequest is the body of PATCH /api/v1/templates/{id}; absent
@@ -219,7 +224,7 @@ func canManageTemplate(r *http.Request, d Deps, projectID *int64) bool {
 	return err == nil && ok
 }
 
-// POST /api/v1/templates: {project_id, name, type, content} → 201.
+// POST /api/v1/templates: {project_id, name, type, content, attachments_from} → 201.
 func handleCreateTemplate(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req CreateTemplateRequest
@@ -240,12 +245,18 @@ func handleCreateTemplate(d Deps) http.HandlerFunc {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		var pid int64
+		var pid, from int64
 		if req.ProjectID != nil {
 			pid = *req.ProjectID
 		}
+		if req.AttachmentsFrom != nil && pid != 0 && *req.AttachmentsFrom != pid {
+			from = *req.AttachmentsFrom
+			if !authorizeAnywhere(w, r, d, rbac.Read, from) {
+				return
+			}
+		}
 		t, err := d.Notes.CreateTemplate(r.Context(), u.ID, notes.TemplateInput{
-			ProjectID: pid, Name: req.Name, Type: typ, Content: req.Content,
+			ProjectID: pid, Name: req.Name, Type: typ, Content: req.Content, AttachmentsFrom: from,
 		})
 		if err != nil {
 			writeTemplateError(w, r, d, "create template", err)

@@ -121,7 +121,9 @@ func (s *Service) RenameFolder(ctx context.Context, collectionID int64, folder, 
 		}
 		return "", 0, fmt.Errorf("rename folder: %w", err)
 	}
-	s.relinkSources(ctx, newRel, true)
+	s.relinkSources(ctx, newRel, true, linkChange{
+		Reason: LinkReasonRename, TargetType: "folder", Name: seg, From: oldRel, To: newRel,
+	})
 	s.publish(events.Event{
 		Type: events.FolderRenamed, ActorID: actorID(ctx, 0), ProjectID: proj.ID, CollectionID: collectionID,
 		Meta: map[string]any{"folder": old, "new_folder": newFolder, "documents": moved},
@@ -388,7 +390,9 @@ func (s *Service) MoveFolder(ctx context.Context, uid, collectionID int64, folde
 		return FolderMove{}, fmt.Errorf("move folder: %w", err)
 	}
 	s.pruneEmptyFolders(ctx, oldRel)
-	s.relinkSources(ctx, newRel, true)
+	s.relinkSources(ctx, newRel, true, linkChange{
+		Actor: uid, Reason: LinkReasonMove, TargetType: "folder", Name: newFolder[strings.LastIndexByte(newFolder, '/')+1:], From: oldRel, To: newRel,
+	})
 	s.logger.DebugContext(ctx, "folder moved", "user_id", uid, "from", oldRel, "to", newRel, "documents", moved)
 	s.publish(events.Event{
 		Type: events.FolderMoved, ActorID: actorID(ctx, uid), ProjectID: dst.ID, CollectionID: dstColl.ID,

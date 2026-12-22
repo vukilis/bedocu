@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/blacklist"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
@@ -55,6 +56,9 @@ type Options struct {
 	// Events receives what changed, after each commit (nil: no events).
 	// The startup reconcile publishes nothing.
 	Events *events.Bus
+	// Audit records system-side changes to notes, e.g. the links a rename
+	// rewrote in other notes (nil: none).
+	Audit  *audit.Service
 	Logger *slog.Logger     // nil: slog.Default()
 	Now    func() time.Time // nil: time.Now
 }
@@ -377,7 +381,9 @@ func (s *Service) RenameProject(ctx context.Context, id int64, name string) (gen
 		undo()
 		return gen.Project{}, fmt.Errorf("rename project: %w", err)
 	}
-	s.relinkSources(ctx, newSlug, true)
+	s.relinkSources(ctx, newSlug, true, linkChange{
+		Reason: LinkReasonRename, TargetType: "project", Name: name, From: c.Slug, To: newSlug,
+	})
 	c.Name, c.Slug, c.UpdatedAt = name, newSlug, now
 	s.publishProjectRenamed(ctx, c)
 	return c, nil
@@ -655,6 +661,9 @@ type CreateInput struct {
 	// for the new note, and attachments of another project are copied into
 	// the note's project. The caller has checked read access to it.
 	FromTemplate int64
+	// duplicateOf, if not 0, is the note this one copies (DuplicateDocument);
+	// the document.created event carries it as meta.duplicate_of.
+	duplicateOf int64
 }
 
 // CreateDocument writes a new document file and its row (version 1, with a
@@ -756,7 +765,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 		}
 		if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 			DocumentID: id, Version: 1, Title: title, Content: in.Content, ContentHash: hash, UserID: uid, Now: now,
-			ProjectID: &p.project.ID, Dir: &p.dir,
+			ProjectID: &p.project.ID, Dir: &p.dir, Type: ptr(string(typ)),
 		}); err != nil {
 			return err
 		}
@@ -785,7 +794,7 @@ func (s *Service) createDocument(ctx context.Context, userID int64, in CreateInp
 	}
 	s.publish(events.Event{
 		Type: events.DocumentCreated, ActorID: userID, ProjectID: p.project.ID, CollectionID: idOf(p.collectionID()),
-		DocumentID: id, Meta: map[string]any{"title": title, "type": string(typ)},
+		DocumentID: id, Meta: createdMeta(title, typ, in.duplicateOf),
 	})
 	s.publishMentions(userID, p.project.ID, id, mentioned)
 	doc, err := s.loadDocument(ctx, s.db.Write, id)
@@ -917,12 +926,19 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		// snapshot if autosaves skipped this content (snapshotVersion dedups).
 		if !in.Autosave {
 			err := s.db.WithTx(ctx, func(q gen.Querier) error {
-				return s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false,
-					Origin{ProjectID: cur.ProjectID, Dir: cur.Dir})
+				if err := s.snapshotVersion(ctx, q, id, cur.Version, cur.Title, cur.Content, hash, &userID, s.now().UnixMilli(), false,
+					Origin{ProjectID: cur.ProjectID, Dir: cur.Dir}, typ, cur.ExternalEditAt); err != nil {
+					return err
+				}
+				if cur.ExternalEditAt != nil { // saved from the app now: the version above marks the outside edit
+					return q.ClearDocumentExternalEdit(ctx, id)
+				}
+				return nil
 			})
 			if err != nil {
 				return Document{}, fmt.Errorf("update document: snapshot: %w", err)
 			}
+			cur.ExternalEditAt = nil
 		}
 		return cur, nil
 	}
@@ -1037,7 +1053,7 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 		if flagged, err = recordFlags(ctx, q, id, userID, flags, now); err != nil {
 			return err
 		}
-		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave, p.origin())
+		return s.snapshotVersion(ctx, q, id, newVersion, title, in.Content, hash, uid, now, in.Autosave, p.origin(), typ, cur.ExternalEditAt)
 	})
 	if err != nil {
 		restore()
@@ -1056,7 +1072,13 @@ func (s *Service) UpdateDocument(ctx context.Context, userID, id, expectedVersio
 			}
 		}
 		s.pruneEmptyFolders(ctx, cur.Path)
-		s.relinkSources(ctx, rel, false)
+		reason := LinkReasonMove
+		if path.Dir(cur.Path) == path.Dir(rel) {
+			reason = LinkReasonRename
+		}
+		s.relinkSources(ctx, rel, false, linkChange{
+			Actor: userID, Reason: reason, TargetType: "document", Name: title, From: cur.Path, To: rel,
+		})
 	}
 	s.publishSaved(cur, userID, p, in, savedState{title: title, typ: typ, hash: hash, id: id}, sameLocation, followersNotified)
 	s.publishMentions(userID, p.project.ID, id, mentioned)
@@ -1178,8 +1200,12 @@ var errStaleRow = errors.New("document row changed concurrently")
 // snapshotVersion records a document_versions row per AGENTS.md: skip if the
 // content equals the newest version; on autosave also skip if the newest
 // version is younger than VersionInterval. Then prune to MaxVersionsPerDoc.
-// at is where content was written, so a restore can rebase its links.
-func (s *Service) snapshotVersion(ctx context.Context, q gen.Querier, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, at Origin) error {
+// at is where content was written, so a restore can rebase its links; typ
+// is the note's type then. external is the note's external_edit_at before
+// this save: the first save after an edit outside bedocu always records a
+// version (autosave interval ignored), marked with it, so version history
+// can show where the outside edit lies.
+func (s *Service) snapshotVersion(ctx context.Context, q gen.Querier, docID, version int64, title, content, hash string, uid *int64, now int64, autosave bool, at Origin, typ DocType, external *int64) error {
 	last, err := q.LatestDocumentVersion(ctx, docID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -1189,13 +1215,13 @@ func (s *Service) snapshotVersion(ctx context.Context, q gen.Querier, docID, ver
 		if last.ContentHash == hash {
 			return nil
 		}
-		if autosave && now-last.CreatedAt < s.opts.VersionInterval.Milliseconds() {
+		if autosave && external == nil && now-last.CreatedAt < s.opts.VersionInterval.Milliseconds() {
 			return nil
 		}
 	}
 	if err := q.CreateDocumentVersion(ctx, gen.CreateDocumentVersionParams{
 		DocumentID: docID, Version: version, Title: title, Content: content, ContentHash: hash, UserID: uid, Now: now,
-		ProjectID: &at.ProjectID, Dir: &at.Dir,
+		ProjectID: &at.ProjectID, Dir: &at.Dir, Type: ptr(string(typ)), ExternalEditAt: external,
 	}); err != nil {
 		return err
 	}

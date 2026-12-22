@@ -71,6 +71,19 @@ const (
 	NotificationSeen    Type = "notification.seen"
 )
 
+// Presence: a note's online users or public-link guest count changed
+// (document ids only; clients refetch the presence list).
+const PresenceChanged Type = "presence.changed"
+
+// Live presentations (v8.0.0 Present). Started and ended are project-scoped
+// like document events; slide is user-scoped (UserIDs = the followers).
+// A session that lapses emits nothing.
+const (
+	PresentationStarted Type = "presentation.started"
+	PresentationEnded   Type = "presentation.ended"
+	PresentationSlide   Type = "presentation.slide"
+)
+
 // Types lists every event type, in catalogue order.
 var Types = []Type{
 	DocumentCreated, DocumentUpdated, DocumentMoved, DocumentArchived, DocumentRestored, DocumentDeleted,
@@ -83,6 +96,8 @@ var Types = []Type{
 	ShareCreated, ShareUpdated, ShareRevoked, ShareExpired,
 	LockAcquired, LockReleased,
 	NotificationCreated, NotificationRead, NotificationDeleted, NotificationSeen,
+	PresenceChanged,
+	PresentationStarted, PresentationEnded, PresentationSlide,
 }
 
 // Event is one change. It carries ids and changed field names only, never

@@ -1,9 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
 import { HashIcon, LoaderIcon, SearchIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
 import { DOC_TYPES } from "@/features/documents/doc-types";
+import { useOpenNote } from "@/features/documents/split-nav";
 import { splitSearchTags } from "@/features/tags/parse";
 import { suggestTags, tagSuggestTerm } from "@/features/tags/tree";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -113,7 +113,7 @@ export function SearchPalette({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const navigate = useNavigate();
+  const openNote = useOpenNote();
   const [q, setQ] = useState("");
   const debounced = useDebounced(q, SEARCH_DEBOUNCE_MS);
   const [type, setType] = useState<DocType | undefined>();
@@ -172,7 +172,8 @@ export function SearchPalette({
       return;
     }
     onOpenChange(false);
-    void navigate({ to: "/d/$docId", params: { docId: String(opt.hit.id) } });
+    // While split view is open, the note goes into the selected pane.
+    openNote(opt.hit.id);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {

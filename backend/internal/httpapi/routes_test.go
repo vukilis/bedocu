@@ -23,12 +23,14 @@ import (
 	"github.com/vukilis/bedocu/internal/diskusage"
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/insights"
+	"github.com/vukilis/bedocu/internal/live"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/notify"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
+	"github.com/vukilis/bedocu/internal/present"
 	"github.com/vukilis/bedocu/internal/qrlogin"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
@@ -57,6 +59,7 @@ func allRoutes(t *testing.T) []routeInfo {
 		Emojis: &emojis.Service{}, Branding: &branding.Service{}, Mail: &mail.Sender{},
 		SSO: &ssoproviders.Service{}, Passkeys: &passkeys.Service{}, QRLogin: &qrlogin.Store{},
 		TOTP: &totp.Service{}, Blacklist: &blacklist.Service{}, DiskUsage: &diskusage.Service{},
+		Live: &live.Hub{}, Present: &present.Manager{},
 	}
 	_, rt := buildRouter(d)
 	return rt.routes()
@@ -147,7 +150,7 @@ func TestRoutesClassified(t *testing.T) {
 
 // verbs may be the last path segment, and only on POST (AGENTS.md v7.1.0).
 var verbs = []string{
-	"move", "rename", "restore", "remove", "revoke", "read", "seen", "import", "test",
+	"move", "duplicate", "rename", "restore", "remove", "revoke", "read", "seen", "import", "test",
 	"resolve", "discover", "verify", "start", "finish", "approve", "deny", "poll", "setup",
 	"enable", "disable", "invite", "password", "bulk", "register",
 }
@@ -176,6 +179,7 @@ var resourceSegments = map[string][]Resource{
 	"config":      {ResMeta},
 	"branding":    {ResMeta},
 	"directory":   {ResMeta},
+	"events":      {ResEvents},
 }
 
 // namingExceptions are today's routes that break the naming rules. They
@@ -225,6 +229,13 @@ var namingExceptions = map[string]string{
 	"DELETE /api/v1/documents/{id}/lock":                 "singleton lock",
 	"PUT /api/v1/documents/{id}/presence":                "singleton presence",
 	"DELETE /api/v1/documents/{id}/presence":             "singleton presence",
+	"PUT /api/v1/public/shares/{token}/presence":         "singleton presence (guest)",
+	"DELETE /api/v1/public/shares/{token}/presence":      "singleton presence (guest)",
+	"GET /api/v1/documents/{id}/presentation":            "singleton presentation",
+	"PUT /api/v1/documents/{id}/presentation":            "singleton presentation",
+	"DELETE /api/v1/documents/{id}/presentation":         "singleton presentation",
+	"PUT /api/v1/documents/{id}/presentation/viewers":    "singleton presentation (followers)",
+	"DELETE /api/v1/documents/{id}/presentation/viewers": "singleton presentation (followers)",
 	"GET /api/v1/documents/{id}/subscription":            "singleton subscription",
 	"PUT /api/v1/documents/{id}/subscription":            "singleton subscription",
 	"DELETE /api/v1/documents/{id}/subscription":         "singleton subscription",

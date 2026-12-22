@@ -21,6 +21,26 @@ type VersionSummary struct {
 	SizeBytes  int64    `json:"size_bytes"`
 	CreatedAt  int64    `json:"created_at"`
 	CreatedBy  *UserRef `json:"created_by"`
+	// Type is the note's type when the version was written; null for
+	// versions from before v8.0.0 (use the note's current type).
+	Type *string `json:"type"`
+	// ExternalEditAt is set on the first version saved after the file was
+	// edited outside bedocu (when that edit was found, unix ms).
+	ExternalEditAt *int64 `json:"external_edit_at"`
+}
+
+// LinkMarker is an entry between versions: the note's links were rewritten
+// because a note, folder, collection or project it links to was renamed or
+// moved (no version was made). Keep in sync with LinkMarker in
+// frontend/src/lib/api/types.ts.
+type LinkMarker struct {
+	At         int64    `json:"at"`
+	Reason     string   `json:"reason"`      // rename | move
+	TargetType string   `json:"target_type"` // document | folder | collection | project
+	Name       string   `json:"name"`
+	From       string   `json:"from"` // notes/-relative paths
+	To         string   `json:"to"`
+	User       *UserRef `json:"user"`
 }
 
 // VersionResponse is one version with its content.
@@ -31,8 +51,12 @@ type VersionResponse struct {
 
 // VersionPage is the cursor-paginated version list (newest first).
 type VersionPage struct {
-	Items      []VersionSummary `json:"items"`
-	NextCursor *string          `json:"next_cursor"`
+	Items []VersionSummary `json:"items"`
+	// Markers are the link rewrites that fall on this page (newest first):
+	// after the previous page's last version and, unless this is the last
+	// page, not older than this page's last version.
+	Markers    []LinkMarker `json:"markers"`
+	NextCursor *string      `json:"next_cursor"`
 }
 
 func registerVersionRoutes(api *routeTable, d Deps) {
@@ -59,16 +83,29 @@ func handleListVersions(d Deps) http.HandlerFunc {
 			return
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		rows, next, err := d.Notes.ListVersions(r.Context(), id, r.URL.Query().Get("cursor"), limit)
+		cursor := r.URL.Query().Get("cursor")
+		rows, next, err := d.Notes.ListVersions(r.Context(), id, cursor, limit)
 		if err != nil {
 			writeNotesError(w, r, d, "list versions", err)
 			return
 		}
-		page := VersionPage{Items: make([]VersionSummary, len(rows))}
+		markers, err := d.Notes.LinkMarkers(r.Context(), id, cursor, next, rows)
+		if err != nil {
+			writeNotesError(w, r, d, "list versions", err)
+			return
+		}
+		page := VersionPage{Items: make([]VersionSummary, len(rows)), Markers: make([]LinkMarker, len(markers))}
 		for i, v := range rows {
 			page.Items[i] = VersionSummary{
 				ID: v.ID, DocumentID: v.DocumentID, Version: v.Version, Title: v.Title, SizeBytes: v.SizeBytes,
 				CreatedAt: v.CreatedAt, CreatedBy: userRef(v.CreatedBy, v.CreatedByUsername),
+				Type: v.Type, ExternalEditAt: v.ExternalEditAt,
+			}
+		}
+		for i, m := range markers {
+			page.Markers[i] = LinkMarker{
+				At: m.At, Reason: m.Reason, TargetType: m.TargetType, Name: m.Name, From: m.From, To: m.To,
+				User: userRef(m.UserID, m.Username),
 			}
 		}
 		if next != "" {
@@ -101,6 +138,7 @@ func handleGetVersion(d Deps) http.HandlerFunc {
 			VersionSummary: VersionSummary{
 				ID: v.ID, DocumentID: v.DocumentID, Version: v.Version, Title: v.Title,
 				SizeBytes: int64(len(v.Content)), CreatedAt: v.CreatedAt, CreatedBy: userRef(v.CreatedBy, v.CreatedByUsername),
+				Type: v.Type, ExternalEditAt: v.ExternalEditAt,
 			},
 			Content: v.Content,
 		})

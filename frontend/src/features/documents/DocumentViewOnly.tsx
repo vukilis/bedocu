@@ -5,6 +5,7 @@ import { useProjects } from "@/lib/api/projects";
 import type { DocumentSummary } from "@/lib/api/types";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { LastModified } from "./LastModified";
+import { useSplitPane } from "./split-pane";
 
 /**
  * A note in a view-only project: the user's role shows the project and its
@@ -15,10 +16,12 @@ export function DocumentViewOnly({ doc }: { doc: DocumentSummary }) {
   const project = useProjects().data?.find((c) => c.id === doc.project_id);
   const prefs = usePreferences().data;
   const title = doc.title || "Untitled";
+  // The right pane of split view leaves the page title to the left one.
+  const rightPane = useSplitPane()?.side === "right";
 
   return (
     <>
-      <PageTitle>{title}</PageTitle>
+      {!rightPane && <PageTitle>{title}</PageTitle>}
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex flex-col border-b px-3 py-2 md:px-4">
           <DocumentBreadcrumb doc={doc} />

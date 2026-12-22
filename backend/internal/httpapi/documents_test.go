@@ -29,6 +29,7 @@ type notesEnv struct {
 	cookies map[string]string // username → session cookie value
 	ids     map[string]int64
 	audit   *audit.Service // flush before reading audit_logs
+	ns      *notes.Service
 }
 
 func newNotesEnv(t *testing.T) *notesEnv {
@@ -48,9 +49,9 @@ func newNotesEnv(t *testing.T) *notesEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	notesSvc := notes.NewService(d, store, notes.Options{MaxVersionsPerDoc: 10, Logger: logger})
 	auditLog := audit.New(d, audit.Options{Logger: logger, FlushInterval: time.Hour})
 	t.Cleanup(func() { _ = auditLog.Close(context.Background()) })
+	notesSvc := notes.NewService(d, store, notes.Options{MaxVersionsPerDoc: 10, Logger: logger, Audit: auditLog})
 
 	e := &notesEnv{
 		authEnv: &authEnv{
@@ -59,7 +60,7 @@ func newNotesEnv(t *testing.T) *notesEnv {
 			}),
 			db: d, svc: svc,
 		},
-		root: root, cookies: map[string]string{}, ids: map[string]int64{}, audit: auditLog,
+		root: root, cookies: map[string]string{}, ids: map[string]int64{}, audit: auditLog, ns: notesSvc,
 	}
 	hash, err := hasher.Hash(testPassword)
 	if err != nil {

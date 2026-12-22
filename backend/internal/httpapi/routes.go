@@ -31,6 +31,8 @@ const (
 	ResAuth          Resource = "auth"
 	ResAdmin         Resource = "admin"
 	ResPublic        Resource = "public"
+	// ResEvents: the live event stream (GET /api/v1/events).
+	ResEvents Resource = "events"
 	// ResMeta: about, config, branding, directory.
 	ResMeta Resource = "meta"
 )
@@ -39,7 +41,7 @@ const (
 var Resources = []Resource{
 	ResDocuments, ResProjects, ResCollections, ResTemplates, ResTags, ResAttachments,
 	ResShares, ResNotifications, ResSearch, ResArchive, ResEmojis, ResUsers, ResMe,
-	ResAuth, ResAdmin, ResPublic, ResMeta,
+	ResAuth, ResAdmin, ResPublic, ResEvents, ResMeta,
 }
 
 // Access is the kind of access a route needs: what a v8 API-key scope must

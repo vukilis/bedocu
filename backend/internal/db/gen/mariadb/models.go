@@ -148,24 +148,25 @@ type CustomEmoji struct {
 }
 
 type Document struct {
-	ID           int64  `json:"id"`
-	ProjectID    int64  `json:"project_id"`
-	Slug         string `json:"slug"`
-	Title        string `json:"title"`
-	Path         string `json:"path"`
-	CreatedBy    *int64 `json:"created_by"`
-	UpdatedBy    *int64 `json:"updated_by"`
-	CreatedAt    int64  `json:"created_at"`
-	UpdatedAt    int64  `json:"updated_at"`
-	ArchivedAt   *int64 `json:"archived_at"`
-	ContentHash  string `json:"content_hash"`
-	Version      int64  `json:"version"`
-	MissingAt    *int64 `json:"missing_at"`
-	FileSize     int64  `json:"file_size"`
-	FileMtime    int64  `json:"file_mtime"`
-	Folder       string `json:"folder"`
-	CollectionID *int64 `json:"collection_id"`
-	Type         string `json:"type"`
+	ID             int64  `json:"id"`
+	ProjectID      int64  `json:"project_id"`
+	Slug           string `json:"slug"`
+	Title          string `json:"title"`
+	Path           string `json:"path"`
+	CreatedBy      *int64 `json:"created_by"`
+	UpdatedBy      *int64 `json:"updated_by"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+	ArchivedAt     *int64 `json:"archived_at"`
+	ContentHash    string `json:"content_hash"`
+	Version        int64  `json:"version"`
+	MissingAt      *int64 `json:"missing_at"`
+	FileSize       int64  `json:"file_size"`
+	FileMtime      int64  `json:"file_mtime"`
+	Folder         string `json:"folder"`
+	CollectionID   *int64 `json:"collection_id"`
+	Type           string `json:"type"`
+	ExternalEditAt *int64 `json:"external_edit_at"`
 }
 
 type DocumentLink struct {
@@ -210,16 +211,18 @@ type DocumentTag struct {
 }
 
 type DocumentVersion struct {
-	ID          int64   `json:"id"`
-	DocumentID  int64   `json:"document_id"`
-	Version     int64   `json:"version"`
-	Title       string  `json:"title"`
-	Content     string  `json:"content"`
-	ContentHash string  `json:"content_hash"`
-	CreatedBy   *int64  `json:"created_by"`
-	CreatedAt   int64   `json:"created_at"`
-	Dir         *string `json:"dir"`
-	ProjectID   *int64  `json:"project_id"`
+	ID             int64   `json:"id"`
+	DocumentID     int64   `json:"document_id"`
+	Version        int64   `json:"version"`
+	Title          string  `json:"title"`
+	Content        string  `json:"content"`
+	ContentHash    string  `json:"content_hash"`
+	CreatedBy      *int64  `json:"created_by"`
+	CreatedAt      int64   `json:"created_at"`
+	Dir            *string `json:"dir"`
+	ProjectID      *int64  `json:"project_id"`
+	Type           *string `json:"type"`
+	ExternalEditAt *int64  `json:"external_edit_at"`
 }
 
 type DocumentView struct {

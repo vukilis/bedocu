@@ -2,6 +2,7 @@ package insights
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -80,5 +81,33 @@ func TestPresenceLapses(t *testing.T) {
 	s.LeaveAll(alice.ID)
 	if got := s.Online(7); len(got) != 0 {
 		t.Fatalf("after LeaveAll: %+v", got)
+	}
+}
+
+// Guests are counted apart from users, lapse like them and are capped.
+func TestGuestPresence(t *testing.T) {
+	clock := time.Unix(1_700_000_000, 0)
+	s := NewService(nil, true)
+	s.now = func() time.Time { return clock }
+	s.Touch(1, "user-token-0000000000", OnlineUser{ID: 7, Username: "alice"})
+	s.TouchGuest(1, "guest-a")
+	s.TouchGuest(1, "guest-a")
+	s.TouchGuest(1, "guest-b")
+	if g, on := s.Guests(1), s.Online(1); g != 2 || len(on) != 1 || on[0].ID != 7 {
+		t.Fatalf("guests %d, online %+v", g, on)
+	}
+	s.LeaveGuest(1, "guest-a")
+	if g := s.Guests(1); g != 1 {
+		t.Fatalf("after leave: %d", g)
+	}
+	clock = clock.Add(PresenceTTL)
+	if g := s.Guests(1); g != 0 {
+		t.Fatalf("after TTL: %d", g)
+	}
+	for i := range MaxGuestsPerDocument + 10 {
+		s.TouchGuest(2, fmt.Sprint("g", i))
+	}
+	if g := s.Guests(2); g != MaxGuestsPerDocument {
+		t.Fatalf("cap: %d", g)
 	}
 }

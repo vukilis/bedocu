@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/events"
@@ -17,7 +18,7 @@ import (
 // projects found on disk, and before the server listens). The returned
 // close func releases the notes root handle. content checks saves against
 // the content blacklist; bus receives its events (nil: none).
-func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, content notes.ContentChecker, bus *events.Bus, logger *slog.Logger) (*notes.Service, func() error, error) {
+func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, content notes.ContentChecker, bus *events.Bus, auditLog *audit.Service, logger *slog.Logger) (*notes.Service, func() error, error) {
 	store, err := notes.OpenStore(cfg.Paths.Notes)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open notes directory %s: %w", cfg.Paths.Notes, err)
@@ -30,6 +31,7 @@ func newNotesService(ctx context.Context, cfg *config.Config, database *db.DB, c
 		NotifyChangeOff:   cfg.Defaults.NotifyChange == "off",
 		Content:           content,
 		Events:            bus,
+		Audit:             auditLog,
 		Logger:            logger,
 	})
 	start := time.Now()

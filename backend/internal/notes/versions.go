@@ -3,7 +3,9 @@ package notes
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -60,6 +62,65 @@ func (s *Service) ListVersions(ctx context.Context, docID int64, cursor string, 
 	return rows, next, nil
 }
 
+// maxLinkMarkers caps the link markers of one version page.
+const maxLinkMarkers = 200
+
+// LinkMarker is a links_rewrite audit entry of a note: its links were
+// rewritten because something it links to was renamed or moved (no version
+// was made). Version history shows it between the versions.
+type LinkMarker struct {
+	At         int64
+	UserID     *int64
+	Username   string
+	Reason     string // LinkReasonRename | LinkReasonMove
+	TargetType string // document | folder | collection | project
+	Name       string
+	From, To   string // notes/-relative paths
+}
+
+// LinkMarkers returns the link markers that fall on the version page rows
+// (from ListVersions with cursor; next is its next cursor), newest first:
+// those after the previous page's last version and, unless this is the last
+// page, not older than this page's last version. Markers older than the
+// audit log retention are gone with the log.
+func (s *Service) LinkMarkers(ctx context.Context, docID int64, cursor, next string, rows []gen.ListDocumentVersionsRow) ([]LinkMarker, error) {
+	lo, hi := int64(0), int64(math.MaxInt64)
+	if cursor != "" {
+		at, _, err := decodeVersionCursor(cursor)
+		if err != nil {
+			return nil, err
+		}
+		hi = at
+	}
+	if next != "" && len(rows) > 0 {
+		lo = rows[len(rows)-1].CreatedAt
+	}
+	ms, err := s.db.Read.ListDocumentLinkRewrites(ctx, gen.ListDocumentLinkRewritesParams{
+		TargetID: strconv.FormatInt(docID, 10), FromAt: lo, ToAt: hi, Lim: maxLinkMarkers,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("link markers: %w", err)
+	}
+	out := make([]LinkMarker, 0, len(ms))
+	for _, m := range ms {
+		var meta struct {
+			Reason     string `json:"reason"`
+			TargetType string `json:"target_type"`
+			Name       string `json:"name"`
+			From       string `json:"from"`
+			To         string `json:"to"`
+		}
+		if err := json.Unmarshal([]byte(m.MetaJson), &meta); err != nil {
+			continue
+		}
+		out = append(out, LinkMarker{
+			At: m.CreatedAt, UserID: m.UserID, Username: m.Username,
+			Reason: meta.Reason, TargetType: meta.TargetType, Name: meta.Name, From: meta.From, To: meta.To,
+		})
+	}
+	return out, nil
+}
+
 // GetVersion returns one version (with content) of document docID.
 func (s *Service) GetVersion(ctx context.Context, docID, versionID int64) (gen.GetDocumentVersionRow, error) {
 	v, err := s.db.Read.GetDocumentVersion(ctx, gen.GetDocumentVersionParams{ID: versionID, DocumentID: docID})
@@ -95,3 +156,6 @@ func (s *Service) RestoreVersion(ctx context.Context, userID, docID, versionID, 
 	}
 	return s.UpdateDocument(ctx, userID, docID, expectedVersion, in)
 }
+
+// ptr returns a pointer to a copy of v.
+func ptr[T any](v T) *T { return &v }

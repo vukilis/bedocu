@@ -1,4 +1,4 @@
-import { HistoryIcon, RotateCcwIcon } from "lucide-react";
+import { FilePenLineIcon, HistoryIcon, LinkIcon, RotateCcwIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import type { Document, VersionSummary } from "@/lib/api/types";
 import { useRestoreVersion, useVersion, useVersions } from "@/lib/api/versions";
 import { type DateTimePrefs, formatDateTime } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { historyEntries, linkMarkerLabel } from "./version-entries";
 
 const Preview = lazy(() => import("./Preview"));
 const VersionDiff = lazy(() => import("./VersionDiff"));
@@ -52,6 +53,8 @@ export function VersionHistory(props: VersionHistoryProps) {
   const versions = useVersions(doc.id, { enabled: open });
   const [selected, setSelected] = useState<VersionSummary | null>(null);
   const items = versions.data?.pages.flatMap((p) => p.items) ?? [];
+  const markers = versions.data?.pages.flatMap((p) => p.markers ?? []) ?? [];
+  const entries = historyEntries(items, markers, doc.external_edit_at);
 
   return (
     <>
@@ -82,31 +85,64 @@ export function VersionHistory(props: VersionHistoryProps) {
               <p className="p-2 text-muted-foreground text-sm">No versions yet.</p>
             )}
             <ul className="flex flex-col">
-              {items.map((v, i) => (
-                <li key={v.id}>
-                  <button
-                    type="button"
-                    onClick={() => setSelected(v)}
-                    className={cn(
-                      "flex w-full flex-col items-start rounded-md px-2 py-2 text-left text-sm hover:bg-accent",
-                      selected?.id === v.id && "bg-accent",
-                    )}
-                  >
-                    <span className="font-medium">
-                      {formatDateTime(v.created_at, prefs)}
-                      {i === 0 && v.version === doc.version && (
-                        <span className="ml-2 font-normal text-muted-foreground text-xs">
-                          current
+              {entries.map((e) => {
+                if (e.kind === "links") {
+                  const m = e.marker;
+                  return (
+                    <li
+                      key={`links-${m.at}-${m.from}`}
+                      className="flex items-start gap-2 px-2 py-1.5 text-muted-foreground text-xs"
+                      title={`${m.from} → ${m.to}`}
+                    >
+                      <LinkIcon className="mt-0.5 size-3 shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block truncate">{linkMarkerLabel(m)}</span>
+                        <span>
+                          {formatDateTime(m.at, prefs)}
+                          {m.user && <> · {m.user.username}</>}
                         </span>
+                      </span>
+                    </li>
+                  );
+                }
+                if (e.kind === "external") {
+                  return (
+                    <li
+                      key={`external-${e.at}`}
+                      className="flex items-start gap-2 px-2 py-1.5 text-muted-foreground text-xs"
+                    >
+                      <FilePenLineIcon className="mt-0.5 size-3 shrink-0" />
+                      <span>Edited outside bedocu · {formatDateTime(e.at, prefs)}</span>
+                    </li>
+                  );
+                }
+                const { version: v, index: i } = e;
+                return (
+                  <li key={v.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(v)}
+                      className={cn(
+                        "flex w-full flex-col items-start rounded-md px-2 py-2 text-left text-sm hover:bg-accent",
+                        selected?.id === v.id && "bg-accent",
                       )}
-                    </span>
-                    <span className="text-muted-foreground text-xs">
-                      v{v.version} · {v.created_by?.username ?? "deleted user"} ·{" "}
-                      {formatSize(v.size_bytes)}
-                    </span>
-                  </button>
-                </li>
-              ))}
+                    >
+                      <span className="font-medium">
+                        {formatDateTime(v.created_at, prefs)}
+                        {i === 0 && v.version === doc.version && (
+                          <span className="ml-2 font-normal text-muted-foreground text-xs">
+                            current
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        v{v.version} · {v.created_by?.username ?? "deleted user"} ·{" "}
+                        {formatSize(v.size_bytes)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
             {versions.hasNextPage && (
               <Button
@@ -222,7 +258,7 @@ function VersionDialog({
                   source={full.data.content}
                   projectId={doc.project_id}
                   dir={doc.dir}
-                  docType={doc.type}
+                  docType={full.data.type ?? doc.type}
                   emojis={emojis}
                   syntaxTheme={syntaxTheme}
                   fontSize={fontSize}

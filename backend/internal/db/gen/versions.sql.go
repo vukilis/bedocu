@@ -11,7 +11,7 @@ import (
 
 const getDocumentVersion = `-- name: GetDocumentVersion :one
 SELECT v.id, v.document_id, v.version, v.title, v.content, v.content_hash, v.created_by, v.created_at,
-       v.project_id, v.dir,
+       v.project_id, v.dir, v.type, v.external_edit_at,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username
 FROM document_versions v
 LEFT JOIN users u ON u.id = v.created_by
@@ -34,6 +34,8 @@ type GetDocumentVersionRow struct {
 	CreatedAt         int64   `json:"created_at"`
 	ProjectID         *int64  `json:"project_id"`
 	Dir               *string `json:"dir"`
+	Type              *string `json:"type"`
+	ExternalEditAt    *int64  `json:"external_edit_at"`
 	CreatedByUsername string  `json:"created_by_username"`
 }
 
@@ -53,14 +55,82 @@ func (q *Queries) GetDocumentVersion(ctx context.Context, arg GetDocumentVersion
 		&i.CreatedAt,
 		&i.ProjectID,
 		&i.Dir,
+		&i.Type,
+		&i.ExternalEditAt,
 		&i.CreatedByUsername,
 	)
 	return i, err
 }
 
+const listDocumentLinkRewrites = `-- name: ListDocumentLinkRewrites :many
+SELECT a.id, a.created_at, a.user_id, a.meta_json,
+       CAST(COALESCE(u.username, '') AS TEXT) AS username
+FROM audit_logs a
+LEFT JOIN users u ON u.id = a.user_id
+WHERE a.target_type = 'document' AND a.target_id = ?1
+  AND a.created_at >= ?2 AND a.created_at < ?3
+  AND a.category = 'document' AND a.action = 'links_rewrite'
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT ?4
+`
+
+type ListDocumentLinkRewritesParams struct {
+	TargetID string `json:"target_id"`
+	FromAt   int64  `json:"from_at"`
+	ToAt     int64  `json:"to_at"`
+	Lim      int64  `json:"lim"`
+}
+
+type ListDocumentLinkRewritesRow struct {
+	ID        int64  `json:"id"`
+	CreatedAt int64  `json:"created_at"`
+	UserID    *int64 `json:"user_id"`
+	MetaJson  string `json:"meta_json"`
+	Username  string `json:"username"`
+}
+
+// The links_rewrite audit entries of a note (its links were rewritten because
+// a note, folder, collection or project it links to was renamed or moved),
+// newest first, created in [from_at, to_at). Version history shows them
+// between the versions (index audit_logs_target).
+func (q *Queries) ListDocumentLinkRewrites(ctx context.Context, arg ListDocumentLinkRewritesParams) ([]ListDocumentLinkRewritesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDocumentLinkRewrites,
+		arg.TargetID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDocumentLinkRewritesRow{}
+	for rows.Next() {
+		var i ListDocumentLinkRewritesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.UserID,
+			&i.MetaJson,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDocumentVersions = `-- name: ListDocumentVersions :many
 
 SELECT v.id, v.document_id, v.version, v.title, v.content_hash, v.created_by, v.created_at,
+       v.type, v.external_edit_at,
        CAST(LENGTH(CAST(v.content AS BLOB)) AS INTEGER) AS size_bytes,
        CAST(COALESCE(u.username, '') AS TEXT) AS created_by_username
 FROM document_versions v
@@ -81,15 +151,17 @@ type ListDocumentVersionsParams struct {
 }
 
 type ListDocumentVersionsRow struct {
-	ID                int64  `json:"id"`
-	DocumentID        int64  `json:"document_id"`
-	Version           int64  `json:"version"`
-	Title             string `json:"title"`
-	ContentHash       string `json:"content_hash"`
-	CreatedBy         *int64 `json:"created_by"`
-	CreatedAt         int64  `json:"created_at"`
-	SizeBytes         int64  `json:"size_bytes"`
-	CreatedByUsername string `json:"created_by_username"`
+	ID                int64   `json:"id"`
+	DocumentID        int64   `json:"document_id"`
+	Version           int64   `json:"version"`
+	Title             string  `json:"title"`
+	ContentHash       string  `json:"content_hash"`
+	CreatedBy         *int64  `json:"created_by"`
+	CreatedAt         int64   `json:"created_at"`
+	Type              *string `json:"type"`
+	ExternalEditAt    *int64  `json:"external_edit_at"`
+	SizeBytes         int64   `json:"size_bytes"`
+	CreatedByUsername string  `json:"created_by_username"`
 }
 
 // Document versions: snapshots in document_versions (created by notes.Service).
@@ -116,6 +188,8 @@ func (q *Queries) ListDocumentVersions(ctx context.Context, arg ListDocumentVers
 			&i.ContentHash,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.Type,
+			&i.ExternalEditAt,
 			&i.SizeBytes,
 			&i.CreatedByUsername,
 		); err != nil {

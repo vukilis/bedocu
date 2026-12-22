@@ -6,6 +6,7 @@ import { SearchButton } from "@/features/search/SearchButton";
 import { SIDEBAR_ID, useSidebar } from "@/features/sidebar/sidebar-context";
 import type { User } from "@/lib/api/types";
 import { NotificationBell } from "./NotificationBell";
+import { ShortcutsHelpHost } from "./shortcuts-help";
 import { useTopNavSlotRef } from "./slot";
 import { UserMenu } from "./UserMenu";
 
@@ -47,6 +48,7 @@ export function TopNav({ user }: { user: User }) {
       <SearchButton />
       <NotificationBell />
       <UserMenu user={user} />
+      <ShortcutsHelpHost />
     </header>
   );
 }

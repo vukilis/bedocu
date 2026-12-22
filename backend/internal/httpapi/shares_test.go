@@ -14,7 +14,10 @@ import (
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/emojis"
+	"github.com/vukilis/bedocu/internal/insights"
+	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/rbac"
 	"github.com/vukilis/bedocu/internal/shares"
 )
@@ -58,6 +61,7 @@ func newShareEnv(t *testing.T, sharing bool, perMin int) *shareEnv {
 	e.h = NewRouter(Deps{
 		Logger: logger, DB: e.db, Auth: e.svc, Notes: ns, RBAC: rbac.New(e.db), Attachments: att,
 		Config: &cfg, Shares: sh, SPA: spa, Emojis: em, Audit: e.audit,
+		Locks: locks.New(), Prefs: prefs.NewService(e.db, cfg.Defaults), Insights: insights.NewService(e.db, true),
 	})
 	return &shareEnv{notesEnv: e, shares: sh, clock: &clock}
 }
@@ -303,4 +307,48 @@ func TestSearchAPI(t *testing.T) {
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/search?q=x&limit=0", ""), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, e.as("alice", http.MethodGet, "/api/v1/search?q=x&project=abc", ""), http.StatusBadRequest, CodeBadRequest)
 	wantStatus(t, e.do(http.MethodGet, "/api/v1/search?q=x", ""), http.StatusUnauthorized, "")
+}
+
+// Guests on the public share page count in the writers' presence answer
+// (guests), never in the online users; leaving, a revoked link and a bad
+// token behave.
+func TestPublicSharePresence(t *testing.T) {
+	e := newShareEnv(t, true, 1000)
+	cat := e.createProject(t, "alice", "Docs")
+	doc := e.createDocument(t, "alice", cat.ID, "Guide", "# Guide")
+	e.grant(t, "bob", cat.ID, false)
+	sh := decodeBody[ShareResponse](t, e.as("alice", http.MethodPost, fmt.Sprintf("/api/v1/documents/%d/shares", doc.ID), `{}`))
+	pub := "/api/v1/public/shares/" + sh.Token + "/presence"
+	presence := fmt.Sprintf("/api/v1/documents/%d/presence", doc.ID)
+	beat := func(user string) PresenceResponse {
+		t.Helper()
+		rec := e.as(user, http.MethodPut, presence, `{"token":"`+strings.Repeat(user[:1], 20)+`"}`)
+		wantStatus(t, rec, http.StatusOK, "")
+		return decodeBody[PresenceResponse](t, rec)
+	}
+	g1, g2 := strings.Repeat("g", 20), strings.Repeat("h", 20)
+
+	wantStatus(t, e.do(http.MethodPut, pub, `{"token":"`+g1+`"}`), http.StatusNoContent, "")
+	wantStatus(t, e.do(http.MethodPut, pub, `{"token":"`+g1+`"}`), http.StatusNoContent, "") // same guest
+	wantStatus(t, e.do(http.MethodPut, pub, `{"token":"`+g2+`"}`), http.StatusNoContent, "")
+	wantStatus(t, e.do(http.MethodPut, pub, `{"token":"x"}`), http.StatusBadRequest, CodeBadRequest)
+	wantStatus(t, e.do(http.MethodPut, "/api/v1/public/shares/nope/presence", `{"token":"`+g1+`"}`), http.StatusNotFound, CodeNotFound)
+	// CSRF: a cross-site page can't add guests.
+	wantStatus(t, e.do(http.MethodPut, pub, `{"token":"`+g1+`"}`, withHeader("Origin", "https://evil.example")), http.StatusForbidden, "")
+
+	if got := beat("alice"); got.Guests != 2 || len(got.Online) != 0 {
+		t.Fatalf("writer sees %+v, want 2 guests and no users", got)
+	}
+	if got := beat("bob"); got.Guests != 0 {
+		t.Fatalf("reader sees guests: %+v", got)
+	}
+
+	wantStatus(t, e.do(http.MethodDelete, pub, "", withHeader(PresenceTokenHeader, g1)), http.StatusNoContent, "")
+	if got := beat("alice"); got.Guests != 1 {
+		t.Fatalf("after a guest left: %d guests", got.Guests)
+	}
+
+	// A revoked link takes no more heartbeats.
+	wantStatus(t, e.as("alice", http.MethodDelete, fmt.Sprintf("/api/v1/documents/%d/shares/%d", doc.ID, sh.ID), ""), http.StatusNoContent, "")
+	wantStatus(t, e.do(http.MethodPut, pub, `{"token":"`+g2+`"}`), http.StatusNotFound, CodeNotFound)
 }

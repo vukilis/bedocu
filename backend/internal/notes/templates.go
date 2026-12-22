@@ -51,6 +51,11 @@ type TemplateInput struct {
 	Name      string
 	Type      DocType // "" = documentation
 	Content   string
+	// AttachmentsFrom, if not 0 and not ProjectID, is a project the content's
+	// attachment links ("../_attachments/<name>") were uploaded into: the
+	// linked files and rows are copied into ProjectID (the originals stay).
+	// Ignored for a workspace template. The caller has checked read access.
+	AttachmentsFrom int64
 }
 
 // TemplatePatch changes a template; nil fields are kept.
@@ -218,12 +223,61 @@ func (s *Service) CreateTemplate(ctx context.Context, uid int64, in TemplateInpu
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var attachments, copied []string
+	var from gen.Project
+	if in.AttachmentsFrom != 0 && in.ProjectID != 0 && in.AttachmentsFrom != in.ProjectID {
+		if _, names := RebaseAttachmentLinks(in.Content, TemplatesDir, TemplatesDir); len(names) > 0 {
+			if from, err = s.db.Read.GetProject(ctx, in.AttachmentsFrom); err != nil {
+				return Template{}, notFound(err)
+			}
+			to, err := s.db.Read.GetProject(ctx, in.ProjectID)
+			if err != nil {
+				return Template{}, notFound(err)
+			}
+			if attachments, copied, err = s.copyLinkedAttachments(ctx, from, to, names); err != nil {
+				return Template{}, fmt.Errorf("create template: %w", err)
+			}
+		}
+	}
 	id, err := s.insertTemplate(ctx, uid, in.ProjectID, "", name, typ, []byte(in.Content), 0)
 	if err != nil {
+		s.removeFiles(ctx, copied)
 		return Template{}, err
+	}
+	if len(attachments) > 0 {
+		now := s.now().UnixMilli()
+		err := s.db.WithTx(ctx, func(q gen.Querier) error {
+			for _, n := range attachments {
+				if err := q.CopyAttachmentToProject(ctx, gen.CopyAttachmentToProjectParams{
+					ToProjectID: in.ProjectID, Now: now, FromProjectID: from.ID, StoredName: n,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			s.removeFiles(ctx, copied)
+			s.dropTemplate(ctx, id)
+			return Template{}, fmt.Errorf("create template: %w", err)
+		}
 	}
 	s.publishTemplate(events.TemplateCreated, uid, in.ProjectID, id, name, nil)
 	return s.loadTemplate(ctx, id)
+}
+
+// dropTemplate removes a just-created template (row and file) after a later
+// step of its creation failed. Best effort: failures are logged.
+func (s *Service) dropTemplate(ctx context.Context, id int64) {
+	t, err := s.TemplateMeta(ctx, id)
+	if err == nil {
+		if rel, rerr := TemplateRel(t.ProjectSlug, t.Slug); rerr == nil {
+			s.removeFiles(ctx, []string{rel})
+		}
+	}
+	if err := s.db.Write.DeleteTemplate(ctx, id); err != nil {
+		s.logger.ErrorContext(ctx, "create template: drop row", "id", id, "err", err)
+	}
 }
 
 // insertTemplate writes a template file and its row in project projectID

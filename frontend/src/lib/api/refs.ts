@@ -8,6 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useLiveConnected } from "../live";
 import { api } from "./client";
 import { queryKeys } from "./keys";
 import type {
@@ -23,8 +24,9 @@ const UNREAD_POLL_MS = 15_000;
 const PAGE_SIZE = 30;
 
 /** Notes that link to docId, in projects I can read (read access needed). */
-export function useBacklinks(docId: number) {
+export function useBacklinks(docId: number, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.backlinks(docId),
     queryFn: async ({ signal }) =>
       (await api.get<{ items: Backlink[] }>(`documents/${docId}/backlinks`, { signal })).items,
@@ -49,12 +51,16 @@ export function useProjectMembers(projectId: number | null, enabled = true) {
   });
 }
 
-/** The bell's counts (unread, unseen), polled every minute. */
+/**
+ * The bell's counts (unread, unseen): polled while the event stream is down,
+ * else refreshed by notification events (and on window focus either way).
+ */
 export function useUnreadNotifications() {
+  const live = useLiveConnected();
   return useQuery({
     queryKey: queryKeys.notificationsUnread,
     queryFn: ({ signal }) => api.get<NotificationCounts>("me/notifications/unread", { signal }),
-    refetchInterval: UNREAD_POLL_MS,
+    refetchInterval: live ? false : UNREAD_POLL_MS,
     refetchOnWindowFocus: true,
   });
 }

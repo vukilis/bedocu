@@ -1,6 +1,4 @@
-import { Link } from "@tanstack/react-router";
 import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
-import FilePlusIcon from "lucide-react/icons/file-plus";
 import LayersIcon from "lucide-react/icons/layers";
 import LayoutTemplateIcon from "lucide-react/icons/layout-template";
 import PencilIcon from "lucide-react/icons/pencil";
@@ -30,6 +28,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { NewNoteItems } from "@/features/sidebar/NewNoteItems";
 import { NewFromTemplateDialog } from "@/features/templates/lazy";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useDeleteProject } from "@/lib/api/projects";
@@ -97,11 +96,8 @@ export function ProjectActionsMenu({
                 <PlusIcon /> New
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuItem asChild>
-                  <Link to="/new" search={{ project: project.id }}>
-                    <FilePlusIcon /> Note
-                  </Link>
-                </DropdownMenuItem>
+                <NewNoteItems location={{ project: project.id }} />
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setDialog("template")}>
                   <LayoutTemplateIcon /> From template…
                 </DropdownMenuItem>

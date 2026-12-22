@@ -17,7 +17,9 @@ import { useMoveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { lockHolder } from "@/lib/api/locks";
 import type { Collection, DocumentSummary } from "@/lib/api/types";
+import { moveExpandedFolder } from "./expanded";
 import { type FolderPlace, folderMoveProblem, lastSegment } from "./folder-move";
+import { treeKey } from "./folder-tree";
 
 /** dataTransfer type of a dragged sidebar document (its id). */
 const MIME = "application/x-bedocu-document";
@@ -182,7 +184,14 @@ export function DocumentDndProvider({ children }: { children: ReactNode }) {
               parent: target.folder,
             },
             {
-              onSuccess: () => toast.success(`Moved folder “${name}” to ${target.label}`),
+              onSuccess: (res) => {
+                // Keep it (and its sub-folders) expanded where it landed.
+                moveExpandedFolder(
+                  { projectId: f.projectId, key: treeKey(f.collectionId, f.folder) },
+                  { projectId: res.project_id, key: treeKey(res.collection_id, res.folder) },
+                );
+                toast.success(`Moved folder “${name}” to ${target.label}`);
+              },
               onError: (err) => toast.error(moveErrorMessage(err, `Could not move “${name}”.`)),
             },
           );

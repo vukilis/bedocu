@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { appendBlock, isInlineUpload, rebaseAttachmentLinks, resolveAttachmentUrl } from "./links";
+import {
+  appendBlock,
+  attachmentNames,
+  isInlineUpload,
+  rebaseAttachmentLinks,
+  resolveAttachmentUrl,
+} from "./links";
 
 describe("resolveAttachmentUrl", () => {
   it.each([
@@ -108,5 +114,22 @@ describe("isInlineUpload", () => {
     expect(isInlineUpload("image/png")).toBe(true);
     expect(isInlineUpload("application/pdf")).toBe(false);
     expect(isInlineUpload("")).toBe(false);
+  });
+});
+
+describe("attachmentNames", () => {
+  it.each([
+    ["no links", "_templates", []],
+    [
+      "![a](../_attachments/a.png) [b](../_attachments/b.pdf#p) ![a](../_attachments/a.png)",
+      "_templates",
+      ["a.png", "b.pdf"],
+    ],
+    ["```\n![a](../_attachments/a.png)\n```\n", "_templates", []],
+    ["[x](_attachments/a.png)", "", ["a.png"]],
+    ["[x](../_attachments/a.png)", "", []],
+    ["[x](https://e.com/_attachments/a.png)", "_templates", []],
+  ])("%j from %j", (content, dir, want) => {
+    expect(attachmentNames(content, dir)).toEqual(want);
   });
 });

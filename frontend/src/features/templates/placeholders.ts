@@ -26,3 +26,12 @@ export function hasPlaceholder(content: string, names: readonly Placeholder[]): 
   }
   return false;
 }
+
+/**
+ * {{title}} and {{project}} of a note made from a template: the title
+ * (trimmed, "Untitled" when empty) and the project's name (left as written
+ * while unknown).
+ */
+export function notePlaceholders(title: string, project: string | undefined): PlaceholderValues {
+  return { title: title.trim() || "Untitled", project };
+}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/vukilis/bedocu/internal/auth"
+	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/rbac"
@@ -27,6 +28,9 @@ type PresenceRequest struct {
 // Keep in sync with PresenceResponse in frontend/src/lib/api/types.ts.
 type PresenceResponse struct {
 	Online []UserRef `json:"online"`
+	// Guests is how many people have the note open through its public link
+	// right now (0 unless the caller may see its insights).
+	Guests int `json:"guests"`
 }
 
 // Viewer is one user in a note's viewer insights. Timestamps are unix ms.
@@ -171,13 +175,18 @@ func handlePresence(d Deps) http.HandlerFunc {
 			return
 		}
 		u := auth.UserFromContext(r.Context())
-		d.Insights.Touch(id, req.Token, insights.OnlineUser{ID: u.ID, Username: u.Username})
+		if d.Insights.Touch(id, req.Token, insights.OnlineUser{ID: u.ID, Username: u.Username}) {
+			emit(d, r, events.Event{
+				Type: events.PresenceChanged, ProjectID: meta.ProjectID, CollectionID: idOf(meta.CollectionID), DocumentID: id,
+			})
+		}
 		canWrite, err := d.RBAC.CanAt(r.Context(), u, rbac.Write, meta.ProjectID, meta.CollectionID)
 		if err != nil {
 			internalError(w, r, d, "rbac", err)
 			return
 		}
 		if canWrite {
+			out.Guests = d.Insights.Guests(id)
 			for _, o := range d.Insights.Online(id) {
 				if o.ID != u.ID {
 					out.Online = append(out.Online, UserRef{ID: o.ID, Username: o.Username})
@@ -199,7 +208,9 @@ func handleLeavePresence(d Deps) http.HandlerFunc {
 			return
 		}
 		if t := r.Header.Get(PresenceTokenHeader); t != "" {
-			d.Insights.Leave(id, t, auth.UserFromContext(r.Context()).ID)
+			if d.Insights.Leave(id, t, auth.UserFromContext(r.Context()).ID) {
+				emit(d, r, documentEvent(d, r, events.PresenceChanged, id))
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
