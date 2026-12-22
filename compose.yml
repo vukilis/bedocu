@@ -25,7 +25,8 @@ services:
     user: "${UID:-65532}:${GID:-65532}"
     ports:
       # Follows BEDOCU_PORT from .env (host:container); change the left side
-      # to publish on another host port.
+      # to publish on another host port. Behind the optional reverse proxy
+      # below, comment out this whole `ports:` block.
       - "${BEDOCU_PORT:-8080}:${BEDOCU_PORT:-8080}"
     env_file: .env
     # With PostgreSQL or MariaDB (one of the db services below), wait until it
@@ -99,9 +100,66 @@ services:
   #     retries: 5
   #   restart: unless-stopped
 
+  # Optional HTTPS reverse proxy in front of bedocu. Uncomment ONE of the two
+  # services below (for Caddy also the `volumes:` section at the end of this
+  # file), then:
+  #   - get its config: proxy/Caddyfile or proxy/nginx.conf from the repository,
+  #     into a proxy/ directory next to this file;
+  #   - comment out the `ports:` block of the bedocu service, so it is reachable
+  #     only through the proxy;
+  #   - in .env set BEDOCU_BASE_URL=https://<your domain>,
+  #     BEDOCU_COOKIE_SECURE=true and
+  #     BEDOCU_TRUSTED_PROXIES=172.16.0.0/12,192.168.0.0/16 (Docker's networks).
+  # Details: "Behind a reverse proxy" in DOCUMENTATION.md.
+  #
+  # Caddy. Gets and renews the certificate itself (Let's Encrypt): the domain
+  # must point to this server, with ports 80 and 443 open to the internet.
+  # caddy:
+  #   container_name: bedocu-caddy
+  #   image: caddy:2-alpine
+  #   depends_on:
+  #     - bedocu
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #     - "443:443/udp"
+  #   environment:
+  #     BEDOCU_BASE_URL: ${BEDOCU_BASE_URL:?set BEDOCU_BASE_URL in .env}
+  #     BEDOCU_PORT: ${BEDOCU_PORT:-8080}
+  #   volumes:
+  #     - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   restart: unless-stopped
+  #
+  # nginx. Uses your own certificate: ./certs/fullchain.pem and
+  # ./certs/privkey.pem.
+  # nginx:
+  #   container_name: bedocu-nginx
+  #   image: nginx:stable-alpine
+  #   depends_on:
+  #     - bedocu
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   environment:
+  #     BEDOCU_PORT: ${BEDOCU_PORT:-8080}
+  #     BEDOCU_MAX_IMPORT_MB: ${BEDOCU_MAX_IMPORT_MB:-512}
+  #     # Fill in only these variables, not nginx's own ($host, ...).
+  #     NGINX_ENVSUBST_FILTER: "^BEDOCU_"
+  #   volumes:
+  #     - ./proxy/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+  #     - ./certs:/etc/nginx/certs:ro
+  #   restart: unless-stopped
+
 # Files behind the commented-out `secrets:` of the bedocu service.
 # secrets:
 #   bedocu_secret_key:
 #     file: ./secrets/bedocu_secret_key
 #   smtp_password:
 #     file: ./secrets/smtp_password
+
+# Certificates of the optional caddy service.
+# volumes:
+#   caddy_data:
+#   caddy_config:

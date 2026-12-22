@@ -2,6 +2,7 @@
 .env
 /data/
 /notes/
+/certs/
 
 # Toolchain / build output
 .go/

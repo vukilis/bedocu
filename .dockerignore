@@ -10,6 +10,8 @@ backend/internal/web/dist
 frontend/dist
 data
 notes
+certs
+proxy
 .env
 .env.*
 *.md

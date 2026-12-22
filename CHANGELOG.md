@@ -8,6 +8,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v8.1.0]
+
+### Added
+
+- **HTTPS out of the box:** `compose.yml` now has two optional reverse proxies
+  to choose from. **Caddy** gets and renews the certificate for your domain by
+  itself; **nginx** uses a certificate you already have. The documentation
+  explains how to turn either one on, and how to make your own certificate for
+  a test or an internal network.
+- The documentation explains how to run bedocu on a network that reaches the
+  internet only through an HTTP proxy.
+
+**Technical details:**
+
+- `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `.env` apply to requests to SSO
+  providers (they already worked, now documented); SMTP and the database
+  connect directly.
+- Both proxies are commented out, so existing installs don't change. Their
+  example configs are `proxy/Caddyfile` and `proxy/nginx.conf`; the settings are
+  `BEDOCU_BASE_URL`, `BEDOCU_COOKIE_SECURE` and `BEDOCU_TRUSTED_PROXIES` in
+  `.env`. See "Behind a reverse proxy" in DOCUMENTATION.md.
+
 ## [v8.0.0]
 
 ### Added
@@ -1274,6 +1296,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v8.1.0]: https://github.com/vukilis/bedocu/compare/v8.0.0...v8.1.0
 [v8.0.0]: https://github.com/vukilis/bedocu/compare/v7.1.0...v8.0.0
 [v7.1.0]: https://github.com/vukilis/bedocu/compare/v7.0.0...v7.1.0
 [v7.0.0]: https://github.com/vukilis/bedocu/compare/v6.0.0...v7.0.0

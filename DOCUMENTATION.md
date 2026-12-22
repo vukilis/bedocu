@@ -29,6 +29,9 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
     - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Administration](#administration)
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
+    - [Proxy from `compose.yml`](#proxy-from-composeyml)
+    - [Your own proxy](#your-own-proxy)
+  - [Outgoing HTTP proxy](#outgoing-http-proxy)
   - [Sign-in methods](#sign-in-methods)
     - [Passkeys](#passkeys)
     - [QR code sign-in](#qr-code-sign-in)
@@ -447,7 +450,114 @@ account from this page.
 
 ## Behind a reverse proxy (HTTPS)
 
-Terminate TLS at a reverse proxy (Caddy, nginx, Traefik) and forward to port 8080.
+Serve BeDocu over HTTPS with a reverse proxy in front of it. `compose.yml`
+carries two ready-made ones, [Caddy](#caddy-in-compose) and
+[nginx](#nginx-in-compose); a proxy you already run works too, see
+[Your own proxy](#your-own-proxy).
+
+### Proxy from `compose.yml`
+
+| Service | Choose it when |
+| --- | --- |
+| `caddy` | The server is reachable from the internet and you want certificates handled for you. |
+| `nginx` | You have your own certificate (company CA, wildcard, internal network). |
+
+Both need free ports 80 and 443 on the host. Use one, not both. Their configs
+are the example files `proxy/Caddyfile` and `proxy/nginx.conf`; they work as
+they are, and you can edit them. The steps both services share:
+
+1. If you downloaded only `compose.yml`, get the config next to it (a checkout
+   already has it). Do this before the first start: Docker creates a directory
+   in place of a missing file.
+
+   ```sh
+   mkdir -p proxy
+   # Caddy
+   curl -fsSL -o proxy/Caddyfile https://raw.githubusercontent.com/vukilis/bedocu/main/proxy/Caddyfile
+   # or nginx
+   curl -fsSL -o proxy/nginx.conf https://raw.githubusercontent.com/vukilis/bedocu/main/proxy/nginx.conf
+   ```
+
+2. In `compose.yml`, uncomment the service, and comment out the `ports:` block
+   of the `bedocu` service. The proxy reaches it over the Docker network, and
+   nobody can go around the proxy.
+3. In `.env`, set:
+
+   ```sh
+   BEDOCU_BASE_URL=https://docs.example.com
+   BEDOCU_COOKIE_SECURE=true
+   BEDOCU_TRUSTED_PROXIES=172.16.0.0/12,192.168.0.0/16
+   ```
+
+   The last line covers the networks Docker uses by default, so sessions, logs
+   and login rate limiting see the visitor's address instead of the proxy's. If
+   you changed Docker's address pools, use your own range.
+4. Do the service's own step below, then run `docker compose up -d`.
+
+After editing a config file, run `docker compose restart caddy` (or `nginx`).
+
+The proxy configs also redirect HTTP to HTTPS and send HSTS, which tells
+browsers to use only HTTPS for this domain for a year. Remove the
+`Strict-Transport-Security` line if you may go back to plain HTTP.
+
+#### Caddy in Compose
+
+Uncomment the `volumes:` section at the end of `compose.yml` too: it keeps the
+certificates when the container is recreated. Point the domain's DNS record to
+the server and open ports 80 and 443 to the internet; Caddy then gets a
+certificate from Let's Encrypt on the first start and renews it. If the browser
+shows a certificate error, `docker compose logs caddy` says why.
+
+Caddy takes the domain from `BEDOCU_BASE_URL`, so write it without a path or a
+trailing slash.
+
+On an internal network without a public domain, uncomment `tls internal` in
+`proxy/Caddyfile`: Caddy then signs the certificate itself. Browsers warn until
+you add its root certificate to the trusted certificates of each device; copy
+it out with
+`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-root.crt`.
+
+#### nginx in Compose
+
+Put the certificate next to `compose.yml`:
+
+| File | Contents |
+| --- | --- |
+| `certs/fullchain.pem` | The certificate followed by any intermediate certificates. |
+| `certs/privkey.pem` | Its private key, without a passphrase. |
+
+Copy the files themselves: links, such as those in `/etc/letsencrypt/live/`,
+don't work inside the container. After renewing the certificate, copy it again
+and run `docker compose exec nginx nginx -s reload`.
+
+No certificate yet? For a test or an internal network, generate a self-signed
+one (needs OpenSSL 1.1.1 or newer). Replace `docs.example.com` with the domain
+from `BEDOCU_BASE_URL`:
+
+```sh
+mkdir -p certs
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -keyout certs/privkey.pem -out certs/fullchain.pem \
+  -subj "/CN=docs.example.com" \
+  -addext "subjectAltName=DNS:docs.example.com"
+```
+
+To open BeDocu by IP address, use `subjectAltName=IP:192.168.1.10` instead, or
+list both: `DNS:docs.example.com,IP:192.168.1.10`.
+
+Browsers warn about a self-signed certificate until you add
+`certs/fullchain.pem` to the trusted certificates of each device; passkeys may
+not work before that. Never share `privkey.pem`. The certificate is valid for
+365 days: run the command again before it expires, reload nginx and trust the
+new file. For a site open to the internet, use Caddy or a certificate from a
+public authority.
+
+The upload limit follows `BEDOCU_MAX_IMPORT_MB` from `.env` (default 512 MB),
+and live updates are passed on without buffering.
+
+### Your own proxy
+
+Terminate TLS at the proxy (Caddy, nginx, Traefik) and forward to port 8080.
 
 1. Set `BEDOCU_BASE_URL=https://docs.example.com` and `BEDOCU_COOKIE_SECURE=true`.
 2. Pass the original `Host` header through. Mutating requests are accepted only when
@@ -512,6 +622,25 @@ The image does not declare a fixed port (no `EXPOSE`): the server listens on
 `BEDOCU_PORT` (default 8080), and `compose.yml` publishes the same port from
 `.env`. With `docker run`, publish the port you set (`-p 9000:9000` for
 `BEDOCU_PORT=9000`).
+
+## Outgoing HTTP proxy
+
+If the server reaches the internet only through a proxy, set the usual
+variables in `.env` and run `docker compose up -d`:
+
+```sh
+HTTP_PROXY=http://proxy.example.com:3128
+HTTPS_PROXY=http://proxy.example.com:3128
+NO_PROXY=localhost,127.0.0.1,id.example.internal
+```
+
+BeDocu uses the proxy when it talks to SSO providers (Google, GitHub, GitLab,
+OpenID Connect). List internal providers, such as your own Keycloak, in
+`NO_PROXY` to reach them directly. Lowercase names (`https_proxy`) work too.
+
+Mail (SMTP) and the database always connect directly, so use a mail server that
+the host can reach. Pulling images is done by Docker, which has its own proxy
+settings.
 
 ## Sign-in methods
 

@@ -48,6 +48,7 @@ bedocu/
 ├── justfile                    # task runner
 ├── compose.yml, Dockerfile     # compose.yml pulls the published image
 ├── compose.build.yml           # override: build the image from the checkout
+├── proxy/                      # example Caddyfile and nginx.conf for the optional compose services
 ├── .github/workflows/docker.yml  # multi-arch image → ghcr.io + Docker Hub
 ├── .env.example                # copy to .env; admin bootstrap + key settings
 ├── notes/                      # RUNTIME DATA: <project>/[<collection>/[<folder>/...]]<doc>.md (gitignored)
@@ -482,6 +483,7 @@ Precedence: **code defaults < environment (`.env`)** (decided 2026-12-13: no com
 
 - **Published image (decided 2026-12-08):** `.github/workflows/docker.yml` builds `linux/amd64` + `linux/arm64` and pushes to `ghcr.io/vukilis/bedocu` and `docker.io/vukilis97/bedocu` (repository variable `DOCKERHUB_IMAGE` overrides it). A `vX.Y.Z` tag publishes `X.Y.Z`, `X.Y`, `X` (from 1.0) and `latest`; `main` publishes `latest`, `edge` and `sha-<commit>` (so the GHCR package page, which shows the newest version's tag, always offers `:latest`); PRs only build. The stamped app version (About page, `bedocu version`) is the pushed tag, else the latest `vX.Y.Z` tag reachable from the commit (`git describe --tags --abbrev=0`), so it matches the latest release. The Dockerfile's frontend and Go stages run on `$BUILDPLATFORM` and Go cross-compiles (`TARGETOS`/`TARGETARCH`), so no stage runs under QEMU; keep it that way (no `RUN` in the runtime stage, no cgo). The Dockerfile needs BuildKit (cache mounts, `--platform`).
 - `compose.yml` runs the published image (`BEDOCU_IMAGE`, default `ghcr.io/vukilis/bedocu:latest`) and needs only `.env` next to it. `compose.build.yml` is the override that builds from the checkout.
+- **Reverse proxy examples (decided 2026-12-22, v8.1.0):** `compose.yml` carries commented-out `caddy` and `nginx` services (pick one, like `db`). Their configs are the example files `proxy/Caddyfile` and `proxy/nginx.conf`, bind-mounted; values come from `.env` (`BEDOCU_BASE_URL`, `BEDOCU_PORT`, `BEDOCU_MAX_IMPORT_MB`) through the service's `environment:` (Caddy's `{$VAR}`, the nginx image's envsubst templates limited to `BEDOCU_*`). `compose.yml` is also downloaded on its own, so DOCUMENTATION.md tells how to fetch them. Caddy's certificates live in named volumes, not in `data/` (root-only files would break a plain `tar` of it); nginx reads `./certs/` (gitignored).
 - `cp .env.example .env`, edit it, then `docker compose up -d`. The image runs as distroless `nonroot` (**UID/GID 65532**), with the binary at `/app/bedocu`, data in `/app/notes` and `/app/data`.
 - Bind mounts must be writable by that user: `mkdir -p notes data && sudo chown -R 65532:65532 notes data`. Or uncomment `user: "${UID:-65532}:${GID:-65532}"` in `compose.yml` and set `UID`/`GID` in `.env`.
 - Startup fails fast with a clear message if the config is invalid or `notes/`/`data/` aren't writable. SIGTERM stops HTTP, runs shutdown hooks (audit flush), then closes the DB.

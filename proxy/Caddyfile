@@ -1,0 +1,19 @@
+# Example for the `caddy` service in compose.yml: HTTPS with an automatic
+# certificate. {$...} values come from .env through compose.yml.
+# After an edit: docker compose restart caddy
+
+{$BEDOCU_BASE_URL} {
+	# Internal network without a public domain: Caddy's own certificate instead
+	# of Let's Encrypt (browsers warn until its root certificate is trusted).
+	# tls internal
+
+	# Browsers use only HTTPS for this domain for a year.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Compress API answers; bedocu's scripts and styles already are. The live
+	# update stream is left alone.
+	@compress not path /api/v1/events
+	encode @compress zstd gzip
+
+	reverse_proxy bedocu:{$BEDOCU_PORT}
+}
