@@ -424,6 +424,9 @@ Settings and Admin).
 - Drag tabs to reorder them.
 - Up to 20 tabs stay open; after that the one you used least recently closes.
   Tabs are kept per browser, not shared between devices.
+- Settings → Preferences → **Tabs** turns them off: notes then open one at a
+  time and Mod+click opens a browser tab. Your tabs are back when you turn it on
+  again.
 
 ### Keyboard shortcuts
 

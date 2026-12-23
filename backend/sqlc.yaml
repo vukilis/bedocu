@@ -67,3 +67,8 @@ sql:
               type: bool
               pointer: true
             nullable: true
+          - column: user_preferences.show_tabs
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true

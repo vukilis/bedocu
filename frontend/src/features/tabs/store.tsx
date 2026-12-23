@@ -17,6 +17,7 @@ import { parseDocumentSearch, parseNoteHref } from "@/features/documents/split";
 import { useResolveNotePath } from "@/features/documents/split-nav";
 import { sectionAreaOf } from "@/features/sidebar/sections";
 import { useSidebar } from "@/features/sidebar/sidebar-context";
+import { usePreferences } from "@/lib/api/preferences";
 import { DOCS_PREFIX } from "@/lib/doc-path";
 import { isMac } from "@/lib/shortcuts";
 import { loadJSON, loadSessionJSON, saveJSON, saveSessionJSON } from "@/lib/storage";
@@ -112,7 +113,7 @@ class TabStore {
 }
 
 interface TabActions {
-  /** False on phones: no tab bar, notes open as plain pages. */
+  /** False on phones and with tabs turned off: no tab bar, notes open as plain pages. */
   enabled: boolean;
   store: TabStore;
   /** Opens a note in its own tab; in the background unless `show`. */
@@ -153,7 +154,11 @@ export function tabLink(tab: Pick<NoteTab, "id" | "split" | "pane">) {
 }
 
 export function TabsProvider({ userId, children }: { userId: number; children: ReactNode }) {
-  const enabled = useSidebar().isDesktop;
+  // Off until the preferences are known, so that someone without tabs never
+  // sees the bar flash; a failed request means the default, on.
+  const prefs = usePreferences();
+  const on = !prefs.isPending && prefs.data?.show_tabs !== false;
+  const enabled = useSidebar().isDesktop && on;
   const navigate = useNavigate();
   const store = useMemo(() => new TabStore(userId), [userId]);
   useFollowRoute(store, enabled);

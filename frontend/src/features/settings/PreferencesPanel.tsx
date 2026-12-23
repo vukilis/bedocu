@@ -213,6 +213,13 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
             </SelectContent>
           </Select>
         </Row>
+        <CheckRow
+          id={`${id}-tabs`}
+          label="Tabs"
+          hint="Shows open notes as tabs above the note. Turn it off to see one note at a time; your tabs are back when you turn it on again. Phones never show tabs."
+          checked={prefs.show_tabs}
+          onChange={(c) => save({ show_tabs: c })}
+        />
         <Row
           label="Pinned tabs"
           htmlFor={`${id}-pinned`}
@@ -220,6 +227,7 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
         >
           <Select
             value={pinnedTabs(prefs.pinned_tabs)}
+            disabled={!prefs.show_tabs}
             onValueChange={(v) => save({ pinned_tabs: pinnedTabs(v) })}
           >
             <SelectTrigger id={`${id}-pinned`} className="w-56">

@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v8.3.0]
+
+### Added
+
+- **Tabs can be turned off:** Settings → Preferences → **Tabs**. Notes then open
+  one at a time, without the tab bar, and Ctrl/Cmd+click on a note link opens a
+  browser tab again. Your tabs are back when you turn it on.
+
+**Technical details:**
+
+- New preference `show_tabs`; its default is `BEDOCU_DEFAULT_SHOW_TABS`
+  (`true`). Database migration: SQLite `00043` (there is no `00042`), PostgreSQL
+  and MariaDB `00022`.
+
 ## [v8.2.0]
 
 ### Added
@@ -1339,6 +1353,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v8.3.0]: https://github.com/vukilis/bedocu/compare/v8.2.0...v8.3.0
 [v8.2.0]: https://github.com/vukilis/bedocu/compare/v8.1.0...v8.2.0
 [v8.1.0]: https://github.com/vukilis/bedocu/compare/v8.0.0...v8.1.0
 [v8.0.0]: https://github.com/vukilis/bedocu/compare/v7.1.0...v8.0.0

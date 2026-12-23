@@ -114,6 +114,7 @@ defaults:
 				"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "Sunday",
 				"BEDOCU_DEFAULT_TOC_POSITION":      "Left",
 				"BEDOCU_DEFAULT_PINNED_TABS":       "Icon",
+				"BEDOCU_DEFAULT_SHOW_TABS":         "false",
 				"BEDOCU_MAX_EMOJI_KB":              "64",
 				"BEDOCU_MAX_LOGO_KB":               "512",
 				"BEDOCU_DEFAULT_COLOR_THEME":       "Ocean",
@@ -158,6 +159,9 @@ defaults:
 				if c.Uploads.MaxLogoBytes() != 512<<10 || c.Defaults.ColorTheme != "ocean" || c.Defaults.StartView != "project:4" ||
 					c.Defaults.NotifyMention != "off" || c.Defaults.NotifyChange != "in_app" {
 					t.Errorf("v4 defaults = %+v, logo %d", c.Defaults, c.Uploads.MaxLogoKB)
+				}
+				if c.Defaults.ShowTabs {
+					t.Error("show tabs = true")
 				}
 				if c.Defaults.PinnedTabs != "icon" {
 					t.Errorf("pinned tabs = %q", c.Defaults.PinnedTabs)

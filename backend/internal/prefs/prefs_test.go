@@ -47,7 +47,7 @@ func TestGet(t *testing.T) {
 				*p = Preferences{
 					Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h",
 					FirstDayOfWeek: "sunday", Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
-					ViewerInsights: false, SilentNotifications: true, TocPosition: "left", PinnedTabs: "short",
+					ViewerInsights: false, SilentNotifications: true, TocPosition: "left", PinnedTabs: "short", ShowTabs: true,
 					Shortcuts: map[string]string{}, ColorTheme: "neutral", StartView: "home",
 					NotifyMention: "in_app", NotifyChange: "in_app", BrandName: DefaultBrandName,
 					BrandDescription: DefaultBrandDescription,
@@ -143,6 +143,13 @@ func TestUpdate(t *testing.T) {
 	p, changed, err = s.Update(ctx, uid, Patch{PinnedTabs: ptr("full")})
 	if err != nil || p.PinnedTabs != "full" || p.TocPosition != "off" || strings.Join(changed, ",") != "pinned_tabs" {
 		t.Fatalf("pinned_tabs update: %v %+v %v", err, p, changed)
+	}
+	p, changed, err = s.Update(ctx, uid, Patch{ShowTabs: ptr(false)})
+	if err != nil || p.ShowTabs || strings.Join(changed, ",") != "show_tabs" {
+		t.Fatalf("show_tabs update: %v %+v %v", err, p, changed)
+	}
+	if (Patch{ShowTabs: ptr(false)}).Empty() {
+		t.Fatal("patch with show_tabs is empty")
 	}
 	if (Patch{PinnedTabs: ptr("icon")}).Empty() {
 		t.Fatal("patch with pinned_tabs is empty")
@@ -250,7 +257,7 @@ func TestAppearancePrecedence(t *testing.T) {
 
 	// Config only.
 	p, err := s.Get(ctx, uid)
-	if err != nil || p.ColorTheme != "neutral" || p.StartView != "home" || p.TocPosition != "right" || p.PinnedTabs != "short" ||
+	if err != nil || p.ColorTheme != "neutral" || p.StartView != "home" || p.TocPosition != "right" || p.PinnedTabs != "short" || !p.ShowTabs ||
 		p.AccentColor != "" || p.NotifyMention != "in_app" || p.NotifyChange != "in_app" {
 		t.Fatalf("config defaults: %v %+v", err, p)
 	}

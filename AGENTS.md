@@ -327,6 +327,7 @@ Client only (`frontend/src/features/tabs/`), no API of its own; the backend only
 - **Shortcuts** (global): `tab_next` Alt+., `tab_prev` Alt+`,`, `tab_close` Alt+X, `tab_reopen` Alt+Z, `tab_pin` Alt+I; ignored while a dialog or a presentation is open. Not Alt+W/P/C/R/L: Monaco's Find takes them while the editor is focused.
 - **Settings and Admin** hide the tab bar (decided 2026-12-22); the tabs stay and are back on any other page. A note link opened in a background tab there says so in a toast.
 - **Phones (below `md`):** no tab bar and no tab tracking.
+- **Turning tabs off (decided 2026-12-23, v8.3.0):** the user preference `show_tabs` (Settings → Preferences → **Tabs**, default on; `defaults.show_tabs`, env `BEDOCU_DEFAULT_SHOW_TABS`, migration SQLite `00043_show_tabs`, Postgres/MariaDB `00022`; SQLite has no `00042`, an unshipped draft). Off = `enabled` false in `TabsProvider`, the same as on phones: no bar, tracking, shortcuts or **Open in new tab**, and Ctrl/Cmd+click is the browser's. Stored tabs stay and are back when it is turned on.
 
 ## Architecture rules
 

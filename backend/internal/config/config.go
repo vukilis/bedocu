@@ -162,6 +162,8 @@ type Defaults struct {
 	TocPosition string `yaml:"toc_position"`
 	// PinnedTabs: how pinned tabs show (icon|short|full).
 	PinnedTabs string `yaml:"pinned_tabs"`
+	// ShowTabs: open notes are tabs above the note.
+	ShowTabs bool `yaml:"show_tabs"`
 	// ColorTheme: the colour palette (see ColorThemes).
 	ColorTheme string `yaml:"color_theme"`
 	// StartView: what / opens (see ValidStartView).
@@ -303,6 +305,7 @@ func Default() Config {
 			ViewerInsights: true,
 			TocPosition:    "right",
 			PinnedTabs:     "short",
+			ShowTabs:       true,
 			ColorTheme:     "neutral",
 			StartView:      "home",
 			NotifyMention:  "in_app",

@@ -160,6 +160,8 @@ export interface Preferences {
   /** Where a note's table of contents sits (read view); "off" hides it. */
   toc_position: TocPosition;
   pinned_tabs: PinnedTabs;
+  /** Open notes are tabs above the note; off = one note at a time, no tab bar. */
+  show_tabs: boolean;
   /**
    * Keyboard shortcut overrides: action id → combo ("" = disabled), see
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.
