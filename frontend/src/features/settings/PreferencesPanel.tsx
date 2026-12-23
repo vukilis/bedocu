@@ -24,7 +24,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { tocPosition } from "@/features/documents/toc";
 import { getHighlighter, resolveTheme, SYNTAX_THEMES } from "@/features/editor/highlight";
-import { PINNED_TAB_OPTIONS, pinnedTabs } from "@/features/tabs/pinned";
+import {
+  PINNED_TAB_OPTIONS,
+  pinnedTabs,
+  TABS_MODE_OPTIONS,
+  tabsMode,
+} from "@/features/tabs/options";
 import { COLOR_THEMES } from "@/features/theme/palettes";
 import { isTheme } from "@/features/theme/theme";
 import { useThemePreference } from "@/features/theme/theme-provider";
@@ -220,6 +225,28 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
           checked={prefs.show_tabs}
           onChange={(c) => save({ show_tabs: c })}
         />
+        <Row
+          label="Tab size"
+          htmlFor={`${id}-tabs-mode`}
+          hint="Compact makes the tab bar lower and the tabs narrower, so more of them fit."
+        >
+          <Select
+            value={tabsMode(prefs.tabs_mode)}
+            disabled={!prefs.show_tabs}
+            onValueChange={(v) => save({ tabs_mode: tabsMode(v) })}
+          >
+            <SelectTrigger id={`${id}-tabs-mode`} className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TABS_MODE_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
         <Row
           label="Pinned tabs"
           htmlFor={`${id}-pinned`}

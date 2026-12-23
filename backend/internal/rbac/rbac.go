@@ -268,6 +268,23 @@ func (c *Checker) ReadableIDs(ctx context.Context, u *auth.User) ([]int64, error
 	return ids, nil
 }
 
+// CanSeeAvatar reports whether u may see the avatar of user targetID: their
+// own, any for admins, else that of an active user who can read some project
+// that u can read too.
+func (c *Checker) CanSeeAvatar(ctx context.Context, u *auth.User, targetID int64) (bool, error) {
+	if u == nil {
+		return false, nil
+	}
+	if u.ID == targetID || u.IsAdmin() {
+		return true, nil
+	}
+	n, err := c.q.CountSharedReadableProjects(ctx, gen.CountSharedReadableProjectsParams{TargetID: targetID, ViewerID: u.ID})
+	if err != nil {
+		return false, fmt.Errorf("rbac: shared readable projects: %w", err)
+	}
+	return n > 0, nil
+}
+
 // VisibleOne returns project id from u's visible set, or ok=false when it
 // does not exist or is hidden from u.
 func (c *Checker) VisibleOne(ctx context.Context, u *auth.User, id int64) (rc VisibleProject, ok bool, err error) {

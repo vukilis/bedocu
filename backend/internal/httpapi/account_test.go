@@ -280,9 +280,33 @@ func TestAvatarAPI(t *testing.T) {
 	if err != nil || cfg.Width != 256 {
 		t.Fatalf("served avatar: %v %dx%d", err, cfg.Width, cfg.Height)
 	}
-	// Other users get 404, admins may look.
-	wantStatus(t, e.as("bob", http.MethodGet, *me.AvatarURL, ""), http.StatusNotFound, CodeNotFound)
+	// Admins may look; other users only when both can read some project.
 	wantStatus(t, e.as("admin", http.MethodGet, *me.AvatarURL, ""), http.StatusOK, "")
+	wantStatus(t, e.as("bob", http.MethodGet, *me.AvatarURL, ""), http.StatusNotFound, CodeNotFound)
+	docs := e.createProject(t, "alice", "Docs")
+	e.grantView(t, "bob", docs.ID) // titles only: still hidden
+	wantStatus(t, e.as("bob", http.MethodGet, *me.AvatarURL, ""), http.StatusNotFound, CodeNotFound)
+	e.grant(t, "bob", docs.ID, false)
+	wantStatus(t, e.as("bob", http.MethodGet, *me.AvatarURL, ""), http.StatusOK, "")
+	rec = e.as("bob", http.MethodGet, fmt.Sprintf("/api/v1/projects/%d/members", docs.ID), "")
+	wantStatus(t, rec, http.StatusOK, "")
+	for _, m := range decodeBody[ProjectMembersResponse](t, rec).Items {
+		switch {
+		case m.Username == "alice" && (m.AvatarURL == nil || *m.AvatarURL != *me.AvatarURL):
+			t.Errorf("alice's member avatar_url = %v, want %s", m.AvatarURL, *me.AvatarURL)
+		case m.Username != "alice" && m.AvatarURL != nil:
+			t.Errorf("%s has avatar_url %s", m.Username, *m.AvatarURL)
+		}
+	}
+	// A disabled user is no member any more, and neither is their avatar visible.
+	setState := func(action string) {
+		t.Helper()
+		wantStatus(t, e.as("admin", http.MethodPost, fmt.Sprintf("/api/v1/admin/users/%d/%s", e.ids["alice"], action), ""), http.StatusOK, "")
+	}
+	setState("disable")
+	wantStatus(t, e.as("bob", http.MethodGet, *me.AvatarURL, ""), http.StatusNotFound, CodeNotFound)
+	setState("enable")
+	e.cookies["alice"] = e.login(t, "alice", testPassword)
 
 	// Bad uploads.
 	body, ct = multipartBody(t, "file", "x.txt", []byte("not an image at all"))

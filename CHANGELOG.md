@@ -8,6 +8,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v8.4.0]
+
+### Added
+
+- **Who is that?** Point at an `@username` in a note (or tap it, or reach it
+  with Tab) to see a small card with the user's picture, name and username.
+  If you can edit the note, the card also says when that user is reading it
+  right now.
+- **Compact tabs:** Settings → Preferences → **Tab size** switches the tabs
+  above the note between **Normal** and **Compact**. Compact tabs are lower and
+  narrower, so more of them fit and the note gets more room.
+
+### Changed
+
+- Your profile picture is now also visible to people who can read a project you
+  can read too. Until now only you and admins saw it.
+
+### Fixed
+
+- Link previews now also work in a note that was empty when you opened it.
+
+**Technical details:**
+
+- `GET /api/v1/projects/{id}/members` answers `avatar_url`, and
+  `GET /api/v1/users/{id}/avatar` also serves users who share a readable project
+  with the avatar's owner.
+- New preference `tabs_mode` (`normal` or `compact`); its default is
+  `BEDOCU_DEFAULT_TABS_MODE` (`normal`). Database migration: SQLite `00044`,
+  PostgreSQL and MariaDB `00023`.
+
 ## [v8.3.0]
 
 ### Added
@@ -1353,6 +1383,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v8.4.0]: https://github.com/vukilis/bedocu/compare/v8.3.0...v8.4.0
 [v8.3.0]: https://github.com/vukilis/bedocu/compare/v8.2.0...v8.3.0
 [v8.2.0]: https://github.com/vukilis/bedocu/compare/v8.1.0...v8.2.0
 [v8.1.0]: https://github.com/vukilis/bedocu/compare/v8.0.0...v8.1.0

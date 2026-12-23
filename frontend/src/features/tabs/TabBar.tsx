@@ -27,7 +27,7 @@ import { locationLabel } from "@/lib/location-label";
 import { formatCombo } from "@/lib/shortcuts";
 import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
 import { cn } from "@/lib/utils";
-import { pinnedTabs } from "./pinned";
+import { pinnedTabs, tabsMode } from "./options";
 import { tabLink, useTabs, useTabsState } from "./store";
 import { closable, type NoteTab } from "./tabs";
 
@@ -47,6 +47,7 @@ export function TabBar() {
   const inSection = useRouterState({
     select: (s) => sectionAreaOf(s.location.pathname) !== null,
   });
+  const compact = tabsMode(usePreferences().data?.tabs_mode) === "compact";
   useTabShortcuts();
   if (!enabled || inSection || tabs.length === 0) return null;
 
@@ -63,7 +64,10 @@ export function TabBar() {
   return (
     <nav aria-label="Open notes" data-tab-bar className="shrink-0 border-b bg-muted/40">
       <ul
-        className="flex h-9 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+        className={cn(
+          "flex overflow-x-auto overflow-y-hidden [scrollbar-width:none]",
+          compact ? "h-7" : "h-9",
+        )}
         onWheel={(e) => {
           if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY;
         }}
@@ -72,6 +76,7 @@ export function TabBar() {
           <TabItem
             key={tab.id}
             tab={tab}
+            compact={compact}
             active={tab.id === active}
             dragging={tab.id === dragged}
             dropSide={
@@ -171,12 +176,14 @@ function useTabNote(tab: NoteTab): { doc?: DocumentSummary; gone: boolean } {
 
 function TabItem({
   tab,
+  compact,
   active,
   dragging,
   dropSide,
   ...drag
 }: {
   tab: NoteTab;
+  compact: boolean;
   active: boolean;
   dragging: boolean;
   dropSide: "before" | "after" | null;
@@ -188,6 +195,7 @@ function TabItem({
   const { close } = useTabs();
   const { doc, gone } = useTabNote(tab);
   const pinned = pinnedTabs(usePreferences().data?.pinned_tabs);
+  const iconSize = compact ? "size-3.5" : "size-4";
   const iconOnly = tab.pinned === true && pinned === "icon";
   const project = useProjects().data?.find((p) => p.id === doc?.project_id);
   const collections = useCollections(project?.id ?? 0, {
@@ -224,8 +232,13 @@ function TabItem({
             if (!tab.pinned) close([tab.id]);
           }}
           className={cn(
-            "group/tab relative flex shrink-0 items-center border-r text-sm",
-            !tab.pinned ? "w-44" : pinned === "short" && "max-w-32",
+            "group/tab relative flex shrink-0 items-center border-r",
+            compact ? "text-xs" : "text-sm",
+            !tab.pinned
+              ? compact
+                ? "w-32"
+                : "w-44"
+              : pinned === "short" && (compact ? "max-w-24" : "max-w-32"),
             active
               ? "bg-background text-foreground shadow-[inset_0_2px_0_var(--primary)]"
               : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -247,25 +260,32 @@ function TabItem({
               if (e.key === "Delete" && !tab.pinned) close([tab.id]);
             }}
             className={cn(
-              "flex h-full min-w-0 flex-1 items-center gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-              tab.pinned ? "px-2.5" : "pl-2.5",
+              "flex h-full min-w-0 flex-1 items-center outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              compact ? "gap-1" : "gap-1.5",
+              compact ? (tab.pinned ? "px-2" : "pl-2") : tab.pinned ? "px-2.5" : "pl-2.5",
             )}
           >
             {gone ? (
-              <FileQuestionIcon className="size-4 shrink-0" aria-hidden="true" />
+              <FileQuestionIcon className={cn(iconSize, "shrink-0")} aria-hidden="true" />
             ) : iconOnly ? (
               // The type icon tells notes apart a little; the pin is its badge.
               <span className="relative">
-                <DocTypeIcon type={doc?.type ?? "documentation"} className="size-4" />
+                <DocTypeIcon type={doc?.type ?? "documentation"} className={iconSize} />
                 <PinIcon
                   className="absolute -right-1.5 -bottom-1.5 size-2.5 fill-current"
                   aria-hidden="true"
                 />
               </span>
             ) : tab.pinned ? (
-              <PinIcon className="size-3.5 shrink-0" aria-hidden="true" />
+              <PinIcon
+                className={cn(compact ? "size-3" : "size-3.5", "shrink-0")}
+                aria-hidden="true"
+              />
             ) : (
-              <DocTypeIcon type={doc?.type ?? "documentation"} className="size-4 shrink-0" />
+              <DocTypeIcon
+                type={doc?.type ?? "documentation"}
+                className={cn(iconSize, "shrink-0")}
+              />
             )}
             <span className={cn(iconOnly ? "sr-only" : "truncate", gone && "line-through")}>
               {title}
@@ -278,11 +298,12 @@ function TabItem({
               aria-label={`Close ${title}`}
               onClick={() => close([tab.id])}
               className={cn(
-                "mx-1 rounded-sm p-0.5 outline-none hover:bg-foreground/10 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/tab:opacity-100 pointer-coarse:opacity-100",
+                "rounded-sm p-0.5 outline-none hover:bg-foreground/10 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/tab:opacity-100 pointer-coarse:opacity-100",
+                compact ? "mx-0.5" : "mx-1",
                 !active && "opacity-0",
               )}
             >
-              <XIcon className="size-3.5" />
+              <XIcon className={compact ? "size-3" : "size-3.5"} />
             </button>
           )}
         </li>

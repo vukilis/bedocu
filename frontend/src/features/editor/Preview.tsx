@@ -48,6 +48,8 @@ export interface PreviewProps {
   noteDir?: string;
   /** Lower-case usernames shown as mention chips. */
   mentions?: ReadonlySet<string>;
+  /** Mention chips are focusable buttons: the caller shows a user card for them (useUserCard). */
+  mentionCards?: boolean;
   /** My username (lower case), highlighted when mentioned. */
   me?: string;
   /** The note's type (install: numbered shell steps; diagram: labelled diagram sources). */
@@ -108,6 +110,7 @@ export default function Preview({
   attachmentBase,
   noteDir,
   mentions,
+  mentionCards = false,
   me,
   docType,
   emojis,
@@ -281,6 +284,17 @@ export default function Preview({
       box.disabled = tasksBusy || box.dataset.taskLine === undefined;
     }
   }, [html, tasksOn, tasksBusy]);
+
+  // Mention chips with a user card are reachable by keyboard.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger (new chips)
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || !mentionCards) return;
+    for (const chip of el.querySelectorAll<HTMLElement>(".mention")) {
+      chip.tabIndex = 0;
+      chip.setAttribute("role", "button");
+    }
+  }, [html, mentionCards]);
 
   // New HTML, or a block changed size (an image loaded, the pane resized):
   // the measured block positions are stale.

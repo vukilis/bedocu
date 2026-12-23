@@ -43,6 +43,8 @@ type Preferences struct {
 	PinnedTabs string `json:"pinned_tabs"`
 	// ShowTabs: open notes are tabs above the note.
 	ShowTabs bool `json:"show_tabs"`
+	// TabsMode: how large the tabs are (normal|compact).
+	TabsMode string `json:"tabs_mode"`
 	// Shortcuts are the user's keyboard shortcut overrides (action id →
 	// combo, "" = disabled); never nil. The client merges them over its
 	// built-in defaults.
@@ -111,7 +113,7 @@ func (s *Service) Defaults() Preferences {
 		Theme: d.Theme, DateFormat: d.DateFormat, TimeFormat: d.TimeFormat,
 		FirstDayOfWeek: d.FirstDayOfWeek, Autosave: d.Autosave,
 		NoteTextSize: d.NoteTextSize, SyntaxTheme: d.SyntaxTheme, ViewerInsights: d.ViewerInsights,
-		SilentNotifications: d.SilentNotifications, TocPosition: d.TocPosition, PinnedTabs: d.PinnedTabs, ShowTabs: d.ShowTabs,
+		SilentNotifications: d.SilentNotifications, TocPosition: d.TocPosition, PinnedTabs: d.PinnedTabs, ShowTabs: d.ShowTabs, TabsMode: d.TabsMode,
 		Shortcuts:  map[string]string{},
 		ColorTheme: d.ColorTheme, StartView: d.StartView,
 		NotifyMention: d.NotifyMention, NotifyChange: d.NotifyChange,
@@ -153,6 +155,7 @@ type Patch struct {
 	TocPosition         *string `json:"toc_position"`
 	PinnedTabs          *string `json:"pinned_tabs"`
 	ShowTabs            *bool   `json:"show_tabs"`
+	TabsMode            *string `json:"tabs_mode"`
 	// Shortcuts, when set, replaces the whole override map ({} clears it).
 	Shortcuts *map[string]string `json:"shortcuts"`
 	// ColorTheme, AccentColor, AccentTextColor, StartView: "" stores NULL
@@ -173,7 +176,7 @@ type Patch struct {
 func (p Patch) Empty() bool {
 	return p.Theme == nil && p.DateFormat == nil && p.TimeFormat == nil && p.FirstDayOfWeek == nil &&
 		p.Autosave == nil && p.NoteTextSize == nil && p.SyntaxTheme == nil && p.ViewerInsights == nil &&
-		p.SilentNotifications == nil && p.TocPosition == nil && p.PinnedTabs == nil && p.ShowTabs == nil && p.Shortcuts == nil &&
+		p.SilentNotifications == nil && p.TocPosition == nil && p.PinnedTabs == nil && p.ShowTabs == nil && p.TabsMode == nil && p.Shortcuts == nil &&
 		p.ColorTheme == nil && p.AccentColor == nil && p.AccentTextColor == nil && p.StartView == nil &&
 		p.NotifyMention == nil && p.NotifyChange == nil && p.BrandName == nil && p.BrandDescription == nil
 }
@@ -214,6 +217,9 @@ func (p Patch) Validate() error {
 		return err
 	}
 	if err := oneOf("toc_position", p.TocPosition, config.TocPositions); err != nil {
+		return err
+	}
+	if err := oneOf("tabs_mode", p.TabsMode, config.TabsModes); err != nil {
 		return err
 	}
 	if err := oneOf("pinned_tabs", p.PinnedTabs, config.PinnedTabModes); err != nil {
@@ -337,7 +343,7 @@ func (s *Service) UpdateDiff(ctx context.Context, userID int64, p Patch) (before
 			UserID: userID, Theme: p.Theme, DateFormat: p.DateFormat, TimeFormat: p.TimeFormat,
 			FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: size, SyntaxTheme: p.SyntaxTheme,
 			ViewerInsights: p.ViewerInsights, SilentNotifications: p.SilentNotifications, TocPosition: p.TocPosition,
-			PinnedTabs: p.PinnedTabs, ShowTabs: p.ShowTabs,
+			PinnedTabs: p.PinnedTabs, ShowTabs: p.ShowTabs, TabsMode: p.TabsMode,
 			Shortcuts: shortcuts, ColorTheme: set(p.ColorTheme), AccentColor: set(p.AccentColor),
 			AccentTextColor: set(p.AccentTextColor), StartView: set(p.StartView),
 			NotifyMention: p.NotifyMention, NotifyChange: p.NotifyChange,
@@ -403,6 +409,7 @@ func changed(a, b Preferences) []string {
 	add("toc_position", a.TocPosition != b.TocPosition)
 	add("pinned_tabs", a.PinnedTabs != b.PinnedTabs)
 	add("show_tabs", a.ShowTabs != b.ShowTabs)
+	add("tabs_mode", a.TabsMode != b.TabsMode)
 	add("shortcuts", !maps.Equal(a.Shortcuts, b.Shortcuts))
 	add("color_theme", a.ColorTheme != b.ColorTheme)
 	add("accent_color", a.AccentColor != b.AccentColor)
@@ -449,6 +456,9 @@ func merge(p Preferences, row gen.UserPreference) Preferences {
 	}
 	if row.PinnedTabs != nil {
 		p.PinnedTabs = *row.PinnedTabs
+	}
+	if row.TabsMode != nil {
+		p.TabsMode = *row.TabsMode
 	}
 	if row.ShowTabs != nil {
 		p.ShowTabs = *row.ShowTabs

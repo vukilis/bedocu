@@ -43,6 +43,9 @@ var (
 	// PinnedTabModes: how pinned tabs show. Keep in sync with the CHECK on
 	// user_preferences.pinned_tabs.
 	PinnedTabModes = []string{"icon", "short", "full"}
+	// TabsModes: how large document tabs are. Keep in sync with the CHECK on
+	// user_preferences.tabs_mode.
+	TabsModes = []string{"normal", "compact"}
 	// ColorThemes are the colour palettes the frontend ships (CSS variable
 	// sets, [data-palette=...] in frontend/src/index.css).
 	ColorThemes = []string{"neutral", "slate", "ocean", "forest", "rose", "amber", "violet"}
@@ -164,6 +167,8 @@ type Defaults struct {
 	PinnedTabs string `yaml:"pinned_tabs"`
 	// ShowTabs: open notes are tabs above the note.
 	ShowTabs bool `yaml:"show_tabs"`
+	// TabsMode: how large the tabs are (normal|compact).
+	TabsMode string `yaml:"tabs_mode"`
 	// ColorTheme: the colour palette (see ColorThemes).
 	ColorTheme string `yaml:"color_theme"`
 	// StartView: what / opens (see ValidStartView).
@@ -306,6 +311,7 @@ func Default() Config {
 			TocPosition:    "right",
 			PinnedTabs:     "short",
 			ShowTabs:       true,
+			TabsMode:       "normal",
 			ColorTheme:     "neutral",
 			StartView:      "home",
 			NotifyMention:  "in_app",

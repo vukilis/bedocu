@@ -29,8 +29,67 @@ gen:
 # Run all tests. -race needs cgo; the Nix shell ships a C compiler, so enable it just for tests
 # (the shipped binary stays CGO_ENABLED=0).
 test:
-    cd backend && CGO_ENABLED=1 go test -race ./...
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export CGO_ENABLED=1
     pnpm -C frontend test
+    cd backend
+    # The race detector makes the pure-Go SQLite driver ~25x slower, so the two
+    # slowest packages are split into shards that run at the same time.
+    # `go test -run` keeps the test cache, so unchanged packages stay instant.
+    cores=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+    jobs=$(( cores / 2 > 1 ? cores / 2 : 1 ))
+    module=$(go list -m)
+    shards() { # <package> <count>: one "<package> <-run regex>" line per shard
+      local tests
+      # Listing also compiles the package once, before the shards need it.
+      tests=$(go test -race -list . "$1" | grep -E '^(Test|Fuzz|Example)')
+      awk -v pkg="$1" -v n="$2" '{ r[NR % n] = r[NR % n] sep[NR % n] $0; sep[NR % n] = "|" }
+        END { for (i in r) print pkg, "^(" r[i] ")$" }' <<<"$tests"
+    }
+    httpapi=$(shards ./internal/httpapi 8)
+    notes=$(shards ./internal/notes 4)
+    rest=$(go list ./... | grep -vxF -e "$module/internal/httpapi" -e "$module/internal/notes" | paste -sd' ')
+    # xargs exits non-zero when any line fails, after the others have finished.
+    printf '%s\n' "$rest" "$httpapi" "$notes" |
+      xargs -P "$jobs" -I{} bash -c '
+        read -r first second <<<"$1"
+        if [[ $second == ^* ]]; then
+          GOMAXPROCS=4 go test -race -run "$second" "$first"
+        else
+          go test -race -p 4 $1
+        fi' _ {}
+
+# Quick check while working: every test, without the race detector. Not a replacement for `test`.
+test-fast:
+    cd backend && go test ./...
+    pnpm -C frontend test
+
+# Everything at once: lint, test, test-pg and test-mariadb. Prints the output of whatever failed.
+test-all:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    logs=$(mktemp -d)
+    pids=()
+    trap 'rm -rf "$logs"' EXIT
+    trap 'kill "${pids[@]}" 2>/dev/null || true; wait; exit 130' INT TERM
+    checks=(lint test test-pg test-mariadb)
+    for c in "${checks[@]}"; do
+      ( s=$SECONDS; rc=0; just "$c" >"$logs/$c" 2>&1 || rc=$?; echo "$((SECONDS - s))s" >"$logs/$c.time"; exit "$rc" ) &
+      pids+=($!)
+    done
+    failed=0
+    for i in "${!checks[@]}"; do
+      c=${checks[$i]}
+      if wait "${pids[$i]}"; then
+        echo "ok    $c  $(cat "$logs/$c.time")"
+      else
+        failed=1
+        echo "FAIL  $c"
+        cat "$logs/$c"
+      fi
+    done
+    exit "$failed"
 
 # Backend tests against a throwaway PostgreSQL container (each test gets its own database).
 test-pg *args:
@@ -38,7 +97,9 @@ test-pg *args:
     set -euo pipefail
     name=bedocu-test-pg-$$
     trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT INT TERM
-    docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=bedocu -p 127.0.0.1::5432 postgres:19-alpine >/dev/null
+    # Data on tmpfs and no durability, like test-mariadb: each test creates its own database.
+    docker run -d --rm --name "$name" --tmpfs /var/lib/postgresql -e POSTGRES_PASSWORD=bedocu -p 127.0.0.1::5432 postgres:19-alpine \
+      -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
     port=$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')
     # pg_isready over TCP: the image's init phase only listens on the socket.
     for _ in $(seq 1 60); do

@@ -35,12 +35,14 @@ type BacklinksResponse struct {
 	Items []Backlink `json:"items"`
 }
 
-// ProjectMember is a user who can read a project (@mention autocomplete).
+// ProjectMember is a user who can read a project (@mention autocomplete,
+// user hover card).
 // Keep in sync with ProjectMember in frontend/src/lib/api/types.ts.
 type ProjectMember struct {
-	ID          int64  `json:"id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
+	ID          int64   `json:"id"`
+	Username    string  `json:"username"`
+	DisplayName string  `json:"display_name"`
+	AvatarURL   *string `json:"avatar_url"` // null = generated initials
 }
 
 // ProjectMembersResponse is the body of GET /api/v1/projects/{id}/members.
@@ -183,7 +185,7 @@ func handleProjectMembers(d Deps) http.HandlerFunc {
 		}
 		out := ProjectMembersResponse{Items: make([]ProjectMember, len(rows))}
 		for i, m := range rows {
-			out.Items[i] = ProjectMember{ID: m.ID, Username: m.Username, DisplayName: m.DisplayName}
+			out.Items[i] = ProjectMember{ID: m.ID, Username: m.Username, DisplayName: m.DisplayName, AvatarURL: avatarURL(m.ID, m.AvatarPath)}
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, out)

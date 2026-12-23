@@ -3,9 +3,6 @@
 // else the server's path lookup for old paths) and reads the note through
 // the normal document query, so its cache is shared with opening the note.
 import { useQuery } from "@tanstack/react-query";
-import { Popover as PopoverPrimitive } from "radix-ui";
-import { useRef } from "react";
-import { Popover, PopoverContent } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isApiError } from "@/lib/api/client";
 import { useCollections } from "@/lib/api/collections";
@@ -19,7 +16,9 @@ import type { DocumentSummary } from "@/lib/api/types";
 import { documentSplat, findDocumentAt, parseDocumentPath } from "@/lib/doc-path";
 import { locationLabel } from "@/lib/location-label";
 import { docTypeInfo } from "./doc-types";
+import { HoverCardPopover } from "./HoverCardPopover";
 import { parseLinkTarget, previewExcerpt } from "./link-target";
+import type { HoverCard } from "./use-hover-card";
 
 /** The note id a link names; null = no such note (or none visible); undefined = still looking. */
 function useLinkedId(href: string): number | null | undefined {
@@ -118,42 +117,10 @@ function Body({ href }: { href: string }) {
   );
 }
 
-export default function LinkPreviewCard({
-  anchor,
-  href,
-  onPointerEnter,
-  onPointerLeave,
-  onClose,
-}: {
-  anchor: HTMLAnchorElement;
-  href: string;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
-  onClose: () => void;
-}) {
-  const anchorRef = useRef<HTMLElement>(anchor);
-  anchorRef.current = anchor;
+export default function LinkPreviewCard({ card, href }: { card: HoverCard; href: string }) {
   return (
-    <Popover
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <PopoverPrimitive.Anchor virtualRef={anchorRef} />
-      <PopoverContent
-        side="bottom"
-        align="start"
-        className="w-80 p-3 text-sm"
-        role="tooltip"
-        // A hover card: the focus stays on the page (and on a focused link).
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onCloseAutoFocus={(e) => e.preventDefault()}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
-      >
-        <Body href={href} />
-      </PopoverContent>
-    </Popover>
+    <HoverCardPopover card={card}>
+      <Body href={href} />
+    </HoverCardPopover>
   );
 }

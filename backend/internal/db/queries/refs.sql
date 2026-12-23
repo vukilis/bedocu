@@ -89,7 +89,7 @@ SELECT id FROM users WHERE username = sqlc.arg(username) AND disabled_at IS NULL
 -- Active users who can read in the project (the @mention autocomplete).
 -- at_location = 1: at one location (collection_id, 0 = the project root);
 -- at_location = 0: at any location (the root or any collection).
-SELECT u.id, u.username, u.display_name
+SELECT u.id, u.username, u.display_name, u.avatar_path
 FROM users u, projects c
 WHERE c.id = sqlc.arg(project_id) AND u.disabled_at IS NULL
   AND (c.owner_id = u.id

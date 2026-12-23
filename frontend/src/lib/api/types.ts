@@ -128,6 +128,9 @@ export type Theme = "light" | "dark" | "system";
 /** How pinned tabs show: the type icon only, a shortened or the whole title. */
 export type PinnedTabs = "icon" | "short" | "full";
 
+/** How large the tabs are; compact = a lower bar with narrower tabs. */
+export type TabsMode = "normal" | "compact";
+
 export type TocPosition = "right" | "left" | "off";
 
 /** Colour theme (palette); light/dark stays `theme`. Go: config.ColorThemes. */
@@ -162,6 +165,7 @@ export interface Preferences {
   pinned_tabs: PinnedTabs;
   /** Open notes are tabs above the note; off = one note at a time, no tab bar. */
   show_tabs: boolean;
+  tabs_mode: TabsMode;
   /**
    * Keyboard shortcut overrides: action id → combo ("" = disabled), see
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.
@@ -1523,6 +1527,8 @@ export interface ProjectMember {
   id: number;
   username: string;
   display_name: string;
+  /** Uploaded avatar; null = generated initials. */
+  avatar_url: string | null;
 }
 
 /** One notification (Go: httpapi.Notification). Timestamps are unix ms. */

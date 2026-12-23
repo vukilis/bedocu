@@ -306,7 +306,7 @@ func (q *Queries) ListPendingRefs(ctx context.Context, lim int64) ([]ListPending
 }
 
 const listProjectReaders = `-- name: ListProjectReaders :many
-SELECT u.id, u.username, u.display_name
+SELECT u.id, u.username, u.display_name, u.avatar_path
 FROM users u, projects c
 WHERE c.id = $1 AND u.disabled_at IS NULL
   AND (c.owner_id = u.id
@@ -339,6 +339,7 @@ type ListProjectReadersRow struct {
 	ID          int64  `json:"id"`
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
+	AvatarPath  string `json:"avatar_path"`
 }
 
 // Active users who can read in the project (the @mention autocomplete).
@@ -358,7 +359,12 @@ func (q *Queries) ListProjectReaders(ctx context.Context, arg ListProjectReaders
 	items := []ListProjectReadersRow{}
 	for rows.Next() {
 		var i ListProjectReadersRow
-		if err := rows.Scan(&i.ID, &i.Username, &i.DisplayName); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarPath,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

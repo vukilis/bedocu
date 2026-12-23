@@ -58,6 +58,8 @@ function useMeMutation<TVars>(fn: (vars: TVars) => Promise<User>) {
     mutationFn: fn,
     onSuccess: (user) => {
       qc.setQueryData(queryKeys.me, user);
+      // My name and avatar in the user hover cards.
+      void qc.invalidateQueries({ queryKey: ["projectMembers"] });
       void qc.invalidateQueries({ queryKey: queryKeys.logsAll });
     },
   });

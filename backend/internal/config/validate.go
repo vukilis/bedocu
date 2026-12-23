@@ -102,6 +102,7 @@ func (c *Config) validate() []string {
 	}
 	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
 	oneOf("defaults.pinned_tabs / BEDOCU_DEFAULT_PINNED_TABS", c.Defaults.PinnedTabs, PinnedTabModes)
+	oneOf("defaults.tabs_mode / BEDOCU_DEFAULT_TABS_MODE", c.Defaults.TabsMode, TabsModes)
 	oneOf("defaults.toc_position / BEDOCU_DEFAULT_TOC_POSITION", c.Defaults.TocPosition, TocPositions)
 	oneOf("defaults.color_theme / BEDOCU_DEFAULT_COLOR_THEME", c.Defaults.ColorTheme, ColorThemes)
 	if !ValidStartView(c.Defaults.StartView) {

@@ -9,6 +9,41 @@ import (
 	"context"
 )
 
+const countSharedReadableProjects = `-- name: CountSharedReadableProjects :one
+SELECT COUNT(*)
+FROM projects c, users t
+WHERE t.id = ?1 AND t.disabled_at IS NULL
+  AND (c.owner_id = ?2 OR COALESCE((SELECT MAX(MAX(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = ?2 AND pg.project_id = c.id), 0) >= 2)
+  AND (c.owner_id = t.id
+       OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = t.id AND ur.role_id = 1)
+       OR COALESCE((SELECT MAX(MAX(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = t.id AND pg.project_id = c.id), 0) >= 2)
+`
+
+type CountSharedReadableProjectsParams struct {
+	TargetID int64 `json:"target_id"`
+	ViewerID int64 `json:"viewer_id"`
+}
+
+// Projects that both the (non-admin) viewer and the active user target_id
+// can read somewhere (ANY >= 2): the viewer may see the target's avatar when
+// there is one. The target's side is the rule of ListProjectReaders.
+func (q *Queries) CountSharedReadableProjects(ctx context.Context, arg CountSharedReadableProjectsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSharedReadableProjects, arg.TargetID, arg.ViewerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const listCollectionAccess = `-- name: ListCollectionAccess :many
 SELECT co.id, co.project_id, co.name, co.slug, co.icon, co.color, co.position, co.created_at, co.updated_at,
     CAST(CASE WHEN 1 = CAST(?1 AS INTEGER) OR p.owner_id = ?2 THEN 4

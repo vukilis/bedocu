@@ -113,3 +113,25 @@ FROM collections co
 JOIN projects p ON p.id = co.project_id
 WHERE co.project_id = sqlc.arg(project_id)
 ORDER BY co.position, co.name, co.id;
+
+-- name: CountSharedReadableProjects :one
+-- Projects that both the (non-admin) viewer and the active user target_id
+-- can read somewhere (ANY >= 2): the viewer may see the target's avatar when
+-- there is one. The target's side is the rule of ListProjectReaders.
+SELECT COUNT(*)
+FROM projects c, users t
+WHERE t.id = sqlc.arg(target_id) AND t.disabled_at IS NULL
+  AND (c.owner_id = sqlc.arg(viewer_id) OR COALESCE((SELECT MAX(GREATEST(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = sqlc.arg(viewer_id) AND pg.project_id = c.id), 0) >= 2)
+  AND (c.owner_id = t.id
+       OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = t.id AND ur.role_id = 1)
+       OR COALESCE((SELECT MAX(GREATEST(pg.lvl,
+            COALESCE((SELECT MAX(cg.lvl) FROM acl_collection_grants cg
+                      WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
+                        AND cg.project_id = pg.project_id), 0)))
+          FROM acl_project_grants pg
+          WHERE pg.user_id = t.id AND pg.project_id = c.id), 0) >= 2);

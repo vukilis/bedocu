@@ -75,6 +75,7 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_SYNTAX_THEME", func(c *Config, v string) error { c.Defaults.SyntaxTheme = v; return nil }},
 	{"BEDOCU_DEFAULT_PINNED_TABS", func(c *Config, v string) error { c.Defaults.PinnedTabs = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_SHOW_TABS", boolVar(func(c *Config) *bool { return &c.Defaults.ShowTabs })},
+	{"BEDOCU_DEFAULT_TABS_MODE", func(c *Config, v string) error { c.Defaults.TabsMode = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_TOC_POSITION", func(c *Config, v string) error { c.Defaults.TocPosition = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_COLOR_THEME", func(c *Config, v string) error { c.Defaults.ColorTheme = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_START_VIEW", func(c *Config, v string) error { c.Defaults.StartView = strings.ToLower(v); return nil }},

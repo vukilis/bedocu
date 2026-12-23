@@ -47,7 +47,7 @@ func TestGet(t *testing.T) {
 				*p = Preferences{
 					Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h",
 					FirstDayOfWeek: "sunday", Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
-					ViewerInsights: false, SilentNotifications: true, TocPosition: "left", PinnedTabs: "short", ShowTabs: true,
+					ViewerInsights: false, SilentNotifications: true, TocPosition: "left", PinnedTabs: "short", ShowTabs: true, TabsMode: "normal",
 					Shortcuts: map[string]string{}, ColorTheme: "neutral", StartView: "home",
 					NotifyMention: "in_app", NotifyChange: "in_app", BrandName: DefaultBrandName,
 					BrandDescription: DefaultBrandDescription,
@@ -130,7 +130,7 @@ func TestUpdate(t *testing.T) {
 	var inv *InvalidError
 	for _, patch := range []Patch{
 		{DateFormat: ptr("YY")}, {TimeFormat: ptr("13h")}, {FirstDayOfWeek: ptr("friday")},
-		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")}, {TocPosition: ptr("top")}, {PinnedTabs: ptr("tiny")}, {TocPosition: ptr("")},
+		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")}, {TocPosition: ptr("top")}, {PinnedTabs: ptr("tiny")}, {TabsMode: ptr("tiny")}, {TocPosition: ptr("")},
 	} {
 		if _, _, err := s.Update(ctx, uid, patch); !errors.As(err, &inv) || !errors.Is(err, ErrInvalid) {
 			t.Errorf("Update(%+v) err = %v, want InvalidError", patch, err)
@@ -147,6 +147,13 @@ func TestUpdate(t *testing.T) {
 	p, changed, err = s.Update(ctx, uid, Patch{ShowTabs: ptr(false)})
 	if err != nil || p.ShowTabs || strings.Join(changed, ",") != "show_tabs" {
 		t.Fatalf("show_tabs update: %v %+v %v", err, p, changed)
+	}
+	p, changed, err = s.Update(ctx, uid, Patch{TabsMode: ptr("compact")})
+	if err != nil || p.TabsMode != "compact" || p.PinnedTabs != "full" || strings.Join(changed, ",") != "tabs_mode" {
+		t.Fatalf("tabs_mode update: %v %+v %v", err, p, changed)
+	}
+	if (Patch{TabsMode: ptr("normal")}).Empty() {
+		t.Fatal("patch with tabs_mode is empty")
 	}
 	if (Patch{ShowTabs: ptr(false)}).Empty() {
 		t.Fatal("patch with show_tabs is empty")
@@ -257,7 +264,7 @@ func TestAppearancePrecedence(t *testing.T) {
 
 	// Config only.
 	p, err := s.Get(ctx, uid)
-	if err != nil || p.ColorTheme != "neutral" || p.StartView != "home" || p.TocPosition != "right" || p.PinnedTabs != "short" || !p.ShowTabs ||
+	if err != nil || p.ColorTheme != "neutral" || p.StartView != "home" || p.TocPosition != "right" || p.PinnedTabs != "short" || !p.ShowTabs || p.TabsMode != "normal" ||
 		p.AccentColor != "" || p.NotifyMention != "in_app" || p.NotifyChange != "in_app" {
 		t.Fatalf("config defaults: %v %+v", err, p)
 	}

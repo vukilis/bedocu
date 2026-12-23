@@ -253,8 +253,8 @@ func handleRemoveAvatar(d Deps) http.HandlerFunc {
 	}
 }
 
-// GET /api/v1/users/{id}/avatar: the user's own avatar, or any for admins
-// (404 otherwise, and when there is no uploaded avatar). The URL carries a
+// GET /api/v1/users/{id}/avatar: the user's own avatar, any for admins, and
+// that of an active user the caller shares a readable project with (404 otherwise, and when there is no uploaded avatar). The URL carries a
 // version (?v=), so the response may be cached for good.
 func handleGetAvatar(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +263,12 @@ func handleGetAvatar(d Deps) http.HandlerFunc {
 			return
 		}
 		cur := auth.UserFromContext(r.Context())
-		if cur.ID != id && !cur.IsAdmin() {
+		seen, err := d.RBAC.CanSeeAvatar(r.Context(), cur, id)
+		if err != nil {
+			internalError(w, r, d, "avatar access", err)
+			return
+		}
+		if !seen {
 			WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return
 		}

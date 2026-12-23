@@ -49,6 +49,7 @@ import { taskProgress } from "./tasks";
 import { tocPosition } from "./toc";
 import { useLinkPreview } from "./use-link-preview";
 import { useTaskToggle } from "./use-task-toggle";
+import { useUserCard } from "./use-user-card";
 import { OnlineViewers, ViewerInsightsButton } from "./ViewerInsights";
 
 const Preview = lazy(loadPreview);
@@ -180,14 +181,10 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const refs = useNoteRefs(doc.project_id, doc.dir);
   const emojis = useEmojiMap();
   useMarkNoteNotificationsRead(doc.id);
-  const body = useRef<HTMLDivElement | null>(null);
-  // The body as state too: it mounts only once the note has content.
+  // The body as state: it mounts only once the note has content.
   const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
-  const bodyRef = useCallback((el: HTMLDivElement | null) => {
-    body.current = el;
-    setBodyEl(el);
-  }, []);
-  const linkPreview = useLinkPreview(body);
+  const linkPreview = useLinkPreview(bodyEl);
+  const userCard = useUserCard(bodyEl, doc.project_id, presence.users);
   const tocSide = tocPosition(prefs?.toc_position);
   const toc = useToc(bodyEl, doc.id, { enabled: tocSide !== "off", hash: !rightPane });
   const tasks = useTaskToggle(doc);
@@ -335,7 +332,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
             )}
           </div>
         ) : (
-          <div ref={bodyRef} className="flex min-h-0 flex-1">
+          <div ref={setBodyEl} className="flex min-h-0 flex-1">
             <Suspense fallback={<ContentSkeleton />}>
               <Preview
                 className="min-h-0 min-w-0 flex-1"
@@ -344,6 +341,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 dir={doc.dir}
                 noteDir={refs.dir}
                 mentions={refs.mentions}
+                mentionCards
                 me={refs.me}
                 docType={doc.type}
                 emojis={emojis}
@@ -356,6 +354,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
             </Suspense>
             {tocSide !== "off" && !splitPane && <TocColumn toc={toc} side={tocSide} />}
             {linkPreview}
+            {userCard}
           </div>
         )}
         <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">

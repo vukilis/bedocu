@@ -129,6 +129,15 @@
   white-space: nowrap;
 }
 
+.markdown-body .mention[role="button"] {
+  cursor: pointer;
+}
+
+.markdown-body .mention:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 .markdown-body .mention-me {
   background: color-mix(in oklab, var(--primary) 24%, transparent);
 }

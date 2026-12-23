@@ -88,7 +88,9 @@ Run everything inside `nix develop`, or use direnv with `use flake`.
 ```sh
 just dev          # backend with air (hot reload, :8080) + Vite dev server (:5173, proxies /api to :8080)
 just gen          # sqlc generate (run after editing backend/internal/db/queries or migrations)
-just test         # go test -race ./... && pnpm -C frontend test
+just test         # go test -race (httpapi and notes in parallel shards) + pnpm -C frontend test
+just test-fast    # the same tests without -race (~10 s), for quick checks while working
+just test-all     # lint, test, test-pg and test-mariadb at the same time
 just test-pg      # go test ./... against a throwaway postgres:19-alpine container (also just test-mariadb)
 just lint         # golangci-lint run && pnpm -C frontend biome check
 just build        # pnpm build → backend/internal/web/dist, then go build → ./bin/bedocu
@@ -102,7 +104,7 @@ nix build         # ./result/bin/bedocu (frontend via fetchPnpmDeps + buildGoMod
 
 Until the `justfile` exists, run the underlying commands directly.
 After changing `frontend/pnpm-lock.yaml` or `backend/go.sum`, update the matching hash in `flake.nix` (`fetchPnpmDeps.hash`, `vendorHash`): set it to `""`, run `nix build`, and copy the hash Nix prints.
-**Before you say a task is done, run `just lint` and `just test`.** If you changed SQL, change it for all three engines (a schema change is one new migration per engine), run `just gen` (sqlc + adaptgen) and commit the generated code, and run `just test-pg` and `just test-mariadb`.
+**Before you say a task is done, run `just lint` and `just test`** (`just test-fast` is only for checks along the way; `just test-all` runs everything at once, use it when SQL changed). If you changed SQL, change it for all three engines (a schema change is one new migration per engine), run `just gen` (sqlc + adaptgen) and commit the generated code, and run `just test-pg` and `just test-mariadb`.
 **Before every commit, update [CHANGELOG.md](CHANGELOG.md)** with the commit's user-visible changes (Added / Changed / Fixed / Removed / Breaking changes). They go under the section of the version the task belongs to (`## [vX.Y.Z]`, the version in [TODO.md](TODO.md)), never under `[Unreleased]`: create that section at the top if it doesn't exist yet, together with its compare link at the bottom (`[vX.Y.Z]: https://github.com/vukilis/bedocu/compare/<previous tag>...vX.Y.Z`). Write the entries for users in plain language (what they see and can do; no endpoints, migrations or code names). Settings, upgrade steps and short technical notes (env vars, migrations, API changes, audit actions, new dependencies) go in a bulleted list under a `**Technical details:**` line at the end of the version (decided 2026-12-15). Internal-only changes (refactors, tests) need no entry.
 
 ## v2.0.0 decisions (decided 2026-12-10)
@@ -328,6 +330,15 @@ Client only (`frontend/src/features/tabs/`), no API of its own; the backend only
 - **Settings and Admin** hide the tab bar (decided 2026-12-22); the tabs stay and are back on any other page. A note link opened in a background tab there says so in a toast.
 - **Phones (below `md`):** no tab bar and no tab tracking.
 - **Turning tabs off (decided 2026-12-23, v8.3.0):** the user preference `show_tabs` (Settings → Preferences → **Tabs**, default on; `defaults.show_tabs`, env `BEDOCU_DEFAULT_SHOW_TABS`, migration SQLite `00043_show_tabs`, Postgres/MariaDB `00022`; SQLite has no `00042`, an unshipped draft). Off = `enabled` false in `TabsProvider`, the same as on phones: no bar, tracking, shortcuts or **Open in new tab**, and Ctrl/Cmd+click is the browser's. Stored tabs stay and are back when it is turned on.
+- **Tab size (decided 2026-12-23, v8.4.0):** the user preference `tabs_mode` (Settings → Preferences → **Tab size**) = `normal` (default) | `compact` (a lower bar, narrower tabs, smaller text and icons; same behaviour); `defaults.tabs_mode`, env `BEDOCU_DEFAULT_TABS_MODE`, migration SQLite `00044_tabs_mode`, Postgres/MariaDB `00023`. Independent of `pinned_tabs`; the choices of both are in `features/tabs/options.ts`.
+
+## v8.4.0 decisions: user hover card (decided 2026-12-23)
+
+- **What it is:** hovering an `@username` chip (400 ms), focusing it with the keyboard, or clicking / tapping it shows a card about that user. Read view, split view and editor preview only; not on the public share page (it has no chips), in Present or in exports.
+- **Fields:** avatar (initials without one), display name, `@username`, "Viewing this note now" and a "You" mark. Never the email, roles or last sign-in. Online comes from the presence the read view already has, so only its writers see it (viewer insights rules); the editor has no presence and doesn't show it.
+- **Data:** `avatar_url` in `GET /api/v1/projects/{id}/members`; the card makes no request of its own.
+- **Avatar access:** see Auth & security → Avatars. Seeing titles only (view level) is not enough.
+- **Code:** `use-hover-card.tsx` (delegated listeners, delays) and `HoverCardPopover.tsx` (the popover) are shared by the link preview (`use-link-preview.tsx`) and the user card (`use-user-card.tsx`, `UserCard.tsx`, lazy). `Preview` makes the chips focusable with `mentionCards`.
 
 ## Architecture rules
 
@@ -380,7 +391,7 @@ Client only (`frontend/src/features/tabs/`), no API of its own; the backend only
 - Serve attachments with `X-Content-Type-Options: nosniff`. Serve non-images with `Content-Disposition: attachment`.
 - **Security headers (Phase 10):** `securityHeaders` (`internal/httpapi/security.go`) wraps the whole router: CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` (public share routes tighten it to `no-referrer`), COOP/CORP `same-origin`, a restrictive `Permissions-Policy`. The CSP allows scripts only from `'self'`: never add an inline `<script>`, `eval`/`new Function`, or a WASM engine (that is why the theme bootstrap is `/theme-init.js` and shiki uses its JS regex engine). Styles keep `'unsafe-inline'` (Monaco, Radix). Images allow any `https:` origin so notes can embed external images. HSTS belongs on the TLS-terminating proxy.
 - **pprof:** `BEDOCU_PPROF=true` (env-only, off by default) mounts `net/http/pprof` at `/api/v1/admin/debug/pprof/`, admins only. Never register it on `http.DefaultServeMux`.
-- **Avatars:** never store the uploaded bytes. `users.ProcessAvatar` decodes (JPEG/PNG/GIF/WebP, refusing images over 40 MP), applies EXIF orientation, center-crops, scales to 256×256 and re-encodes (JPEG if opaque, else PNG), which also strips metadata. Files live in `data/avatars/` under a random name per upload, opened through `os.Root`. URLs carry `?v=` and are served `private, immutable`, only to the owner and admins (others get 404). Decoding uses `golang.org/x/image` (WebP + high-quality scaling).
+- **Avatars:** never store the uploaded bytes. `users.ProcessAvatar` decodes (JPEG/PNG/GIF/WebP, refusing images over 40 MP), applies EXIF orientation, center-crops, scales to 256×256 and re-encodes (JPEG if opaque, else PNG), which also strips metadata. Files live in `data/avatars/` under a random name per upload, opened through `os.Root`. URLs carry `?v=` and are served `private, immutable`, to the owner, admins and users who can read a project the (active) owner can read too (`rbac.CanSeeAvatar`, v8.4.0; others get 404). Decoding uses `golang.org/x/image` (WebP + high-quality scaling).
 - Self-service actions that need the current password (password change, account delete) go through `auth.CheckPassword`, which shares the login rate limiter. A password change revokes the user's other sessions.
 
 ### Permissions (RBAC)

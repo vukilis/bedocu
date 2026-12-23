@@ -257,7 +257,9 @@ Press **Edit** (or **E**) to open the editor, if you may write the project:
 editing; their editor opens read-only with a **Take over** button. If two saves
 still cross, the second one gets a conflict message instead of overwriting the
 first. Avatars with a green ring in the read view show who else is reading the
-note right now.
+note right now. Pointing at an `@username` in a note shows a card with that
+user's picture and name; profile pictures are visible to people who can read a
+project that user can read too.
 
 **Live updates:** changes by others (new, renamed, moved or archived notes, edit
 locks, who is reading, notifications) show up at once, without reloading. The

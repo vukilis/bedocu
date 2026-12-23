@@ -185,6 +185,10 @@ func (a mariadbQuerier) CountProjectTemplates(ctx context.Context, projectID *in
 	return a.q.CountProjectTemplates(ctx, projectID)
 }
 
+func (a mariadbQuerier) CountSharedReadableProjects(ctx context.Context, arg gen.CountSharedReadableProjectsParams) (int64, error) {
+	return a.q.CountSharedReadableProjects(ctx, mariadb.CountSharedReadableProjectsParams(arg))
+}
+
 func (a mariadbQuerier) CountTOTPRecoveryCodesLeft(ctx context.Context, userID int64) (int64, error) {
 	return a.q.CountTOTPRecoveryCodesLeft(ctx, userID)
 }

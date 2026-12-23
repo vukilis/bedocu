@@ -82,6 +82,10 @@ type Querier interface {
 	// x carries id so the parameter is bound once (sqlc mysql).
 	CountProjectContent(ctx context.Context, id int64) (int64, error)
 	CountProjectTemplates(ctx context.Context, projectID *int64) (int64, error)
+	// Projects that both the (non-admin) viewer and the active user target_id
+	// can read somewhere (ANY >= 2): the viewer may see the target's avatar when
+	// there is one. The target's side is the rule of ListProjectReaders.
+	CountSharedReadableProjects(ctx context.Context, arg CountSharedReadableProjectsParams) (int64, error)
 	CountTOTPRecoveryCodesLeft(ctx context.Context, userID int64) (int64, error)
 	// Unread ones, and unseen ones (arrived since the panel was last opened,
 	// read or not: opening the note does not clear the bell's badge).

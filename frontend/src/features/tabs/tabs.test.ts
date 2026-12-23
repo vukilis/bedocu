@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pinnedTabs } from "./pinned";
+import { pinnedTabs, tabsMode } from "./options";
 import {
   addTab,
   closable,
@@ -151,6 +151,15 @@ it.each([
   [undefined, "short"],
 ])("pinnedTabs(%j) is %s", (v, want) => {
   expect(pinnedTabs(v)).toBe(want);
+});
+
+it.each([
+  ["normal", "normal"],
+  ["compact", "compact"],
+  ["tiny", "normal"],
+  [undefined, "normal"],
+])("tabsMode(%j) is %s", (v, want) => {
+  expect(tabsMode(v)).toBe(want);
 });
 
 describe("parseTabs", () => {

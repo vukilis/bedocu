@@ -185,6 +185,10 @@ func (a postgresQuerier) CountProjectTemplates(ctx context.Context, projectID *i
 	return a.q.CountProjectTemplates(ctx, projectID)
 }
 
+func (a postgresQuerier) CountSharedReadableProjects(ctx context.Context, arg gen.CountSharedReadableProjectsParams) (int64, error) {
+	return a.q.CountSharedReadableProjects(ctx, postgres.CountSharedReadableProjectsParams(arg))
+}
+
 func (a postgresQuerier) CountTOTPRecoveryCodesLeft(ctx context.Context, userID int64) (int64, error) {
 	return a.q.CountTOTPRecoveryCodesLeft(ctx, userID)
 }

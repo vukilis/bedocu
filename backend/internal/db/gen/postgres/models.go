@@ -413,6 +413,7 @@ type UserPreference struct {
 	BrandLogo           *string `json:"brand_logo"`
 	PinnedTabs          *string `json:"pinned_tabs"`
 	ShowTabs            *bool   `json:"show_tabs"`
+	TabsMode            *string `json:"tabs_mode"`
 }
 
 type UserRole struct {

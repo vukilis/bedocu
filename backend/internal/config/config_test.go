@@ -115,6 +115,7 @@ defaults:
 				"BEDOCU_DEFAULT_TOC_POSITION":      "Left",
 				"BEDOCU_DEFAULT_PINNED_TABS":       "Icon",
 				"BEDOCU_DEFAULT_SHOW_TABS":         "false",
+				"BEDOCU_DEFAULT_TABS_MODE":         "Compact",
 				"BEDOCU_MAX_EMOJI_KB":              "64",
 				"BEDOCU_MAX_LOGO_KB":               "512",
 				"BEDOCU_DEFAULT_COLOR_THEME":       "Ocean",
@@ -159,6 +160,9 @@ defaults:
 				if c.Uploads.MaxLogoBytes() != 512<<10 || c.Defaults.ColorTheme != "ocean" || c.Defaults.StartView != "project:4" ||
 					c.Defaults.NotifyMention != "off" || c.Defaults.NotifyChange != "in_app" {
 					t.Errorf("v4 defaults = %+v, logo %d", c.Defaults, c.Uploads.MaxLogoKB)
+				}
+				if c.Defaults.TabsMode != "compact" {
+					t.Errorf("tabs mode = %q", c.Defaults.TabsMode)
 				}
 				if c.Defaults.ShowTabs {
 					t.Error("show tabs = true")
@@ -248,6 +252,7 @@ func TestLoadErrors(t *testing.T) {
 		{name: "bad theme", env: map[string]string{"BEDOCU_DEFAULT_THEME": "blue"}, want: []string{"defaults.theme"}},
 		{name: "unknown syntax theme", env: map[string]string{"BEDOCU_DEFAULT_SYNTAX_THEME": "neon"}, want: []string{"defaults.syntax_theme"}},
 		{name: "unknown pinned tabs", env: map[string]string{"BEDOCU_DEFAULT_PINNED_TABS": "tiny"}, want: []string{"defaults.pinned_tabs"}},
+		{name: "unknown tabs mode", env: map[string]string{"BEDOCU_DEFAULT_TABS_MODE": "tiny"}, want: []string{"defaults.tabs_mode"}},
 		{name: "unknown toc position", env: map[string]string{"BEDOCU_DEFAULT_TOC_POSITION": "top"}, want: []string{"defaults.toc_position"}},
 		{name: "zero emoji limit", env: map[string]string{"BEDOCU_MAX_EMOJI_KB": "0"}, want: []string{"uploads.max_emoji_kb"}},
 		{name: "zero logo limit", env: map[string]string{"BEDOCU_MAX_LOGO_KB": "0"}, want: []string{"uploads.max_logo_kb"}},

@@ -108,6 +108,7 @@ import { type DocumentSearch, withoutEdit } from "./split";
 import { TocButton, useToc } from "./TableOfContents";
 import { tocPosition } from "./toc";
 import { useLinkPreview } from "./use-link-preview";
+import { useUserCard } from "./use-user-card";
 
 // Monaco and the preview (markdown-it, DOMPurify, shiki) live in their own chunks.
 const MarkdownEditor = lazy(loadMarkdownEditor);
@@ -341,15 +342,10 @@ function EditorShell({
   // Latest draft for the editor's onChange (Monaco calls it outside React's render).
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  // Hover cards for note links in the preview.
-  const panes = useRef<HTMLDivElement | null>(null);
-  const linkPreview = useLinkPreview(panes);
   // "On this page" of the live preview (a popover: the split view has no room for a column).
   const [panesEl, setPanesEl] = useState<HTMLDivElement | null>(null);
-  const panesRef = useCallback((el: HTMLDivElement | null) => {
-    panes.current = el;
-    setPanesEl(el);
-  }, []);
+  // Hover cards for note links in the preview (mentioned users: userCard below).
+  const linkPreview = useLinkPreview(panesEl);
   const toc = useToc(panesEl, docId ?? 0, {
     enabled: tocPosition(ep.prefs?.toc_position) !== "off",
   });
@@ -360,6 +356,7 @@ function EditorShell({
   const fileInput = useRef<HTMLInputElement>(null);
   const accept = useClientConfig().data?.allowed_upload_types.join(",");
   const at = useLinkBase(draft, linkBase);
+  const userCard = useUserCard(panesEl, at.projectId);
   const refs = useNoteRefs(at.projectId, at.dir, docId, at.noteDir);
   const emojiList = useEmojis().data;
   const tagsClient = useQueryClient();
@@ -513,7 +510,7 @@ function EditorShell({
         }
       />
       <div
-        ref={panesRef}
+        ref={setPanesEl}
         className={cn("grid min-h-0 flex-1", showEditor && showPreview && "grid-cols-2")}
       >
         {showEditor && (
@@ -549,6 +546,7 @@ function EditorShell({
               dir={at.dir}
               noteDir={refs.dir}
               mentions={refs.mentions}
+              mentionCards
               me={refs.me}
               docType={draft.type}
               emojis={emojis}
@@ -560,6 +558,7 @@ function EditorShell({
           </Suspense>
         )}
         {linkPreview}
+        {userCard}
       </div>
       {footer && (
         <div className="flex min-h-8 items-center gap-x-3 border-t px-3 py-1 text-muted-foreground text-xs md:px-4">
