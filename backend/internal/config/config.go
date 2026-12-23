@@ -40,6 +40,9 @@ var (
 	// TocPositions: where the table of contents shows. Keep in sync with
 	// the CHECK on user_preferences.toc_position.
 	TocPositions = []string{"right", "left", "off"}
+	// PinnedTabModes: how pinned tabs show. Keep in sync with the CHECK on
+	// user_preferences.pinned_tabs.
+	PinnedTabModes = []string{"icon", "short", "full"}
 	// ColorThemes are the colour palettes the frontend ships (CSS variable
 	// sets, [data-palette=...] in frontend/src/index.css).
 	ColorThemes = []string{"neutral", "slate", "ocean", "forest", "rose", "amber", "violet"}
@@ -157,6 +160,8 @@ type Defaults struct {
 	SilentNotifications bool `yaml:"silent_notifications"`
 	// TocPosition: where the table of contents shows (right|left|off).
 	TocPosition string `yaml:"toc_position"`
+	// PinnedTabs: how pinned tabs show (icon|short|full).
+	PinnedTabs string `yaml:"pinned_tabs"`
 	// ColorTheme: the colour palette (see ColorThemes).
 	ColorTheme string `yaml:"color_theme"`
 	// StartView: what / opens (see ValidStartView).
@@ -297,6 +302,7 @@ func Default() Config {
 			SyntaxTheme:    "github-dark",
 			ViewerInsights: true,
 			TocPosition:    "right",
+			PinnedTabs:     "short",
 			ColorTheme:     "neutral",
 			StartView:      "home",
 			NotifyMention:  "in_app",

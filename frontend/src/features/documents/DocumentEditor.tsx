@@ -895,7 +895,10 @@ export function NewDocumentEditor({
       />
       <LeaveGuard
         shouldBlock={(next, current) =>
-          dirty && !leaving.current && !create.isPending && next !== current
+          !untouched(unrendered.current ?? latest.current) &&
+          !leaving.current &&
+          !create.isPending &&
+          next !== current
         }
       />
       <DiscardDialog open={confirmClose} onOpenChange={setConfirmClose} onDiscard={discard} />
@@ -1330,8 +1333,9 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         shouldBlock={(next, current) => {
           // Autosave saves on the way out (unmount flush), unless locked;
           // Close/Esc asked already.
-          const { dirty: d, readOnly: ro, locked: lk } = latest.current;
-          if (!d || ro || discarding.current || next === current) return false;
+          const { draft: shown, base: b, readOnly: ro, locked: lk } = latest.current;
+          const changed = !sameDraft(unrendered.current ?? shown, b.draft);
+          if (!changed || ro || discarding.current || next === current) return false;
           if (autosaveRef.current && !lk) return false;
           // The URL following this note after a rename or move is not leaving it.
           return next !== herePath;

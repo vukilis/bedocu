@@ -125,6 +125,9 @@ export interface PasswordChangeRequest {
 
 export type Theme = "light" | "dark" | "system";
 
+/** How pinned tabs show: the type icon only, a shortened or the whole title. */
+export type PinnedTabs = "icon" | "short" | "full";
+
 export type TocPosition = "right" | "left" | "off";
 
 /** Colour theme (palette); light/dark stays `theme`. Go: config.ColorThemes. */
@@ -156,6 +159,7 @@ export interface Preferences {
   silent_notifications: boolean;
   /** Where a note's table of contents sits (read view); "off" hides it. */
   toc_position: TocPosition;
+  pinned_tabs: PinnedTabs;
   /**
    * Keyboard shortcut overrides: action id → combo ("" = disabled), see
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.

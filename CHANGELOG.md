@@ -8,6 +8,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v8.2.0]
+
+### Added
+
+- **Tabs:** open notes are now tabs above the note, so you can jump between
+  them quickly. A click opens a note in the current tab. A middle click or
+  Ctrl/Cmd+click on a link to a note opens it in a new tab in the background.
+  **Open in new tab** in a sidebar row's ⋯ menu, or Ctrl/Cmd+Enter in the
+  search, opens a new tab and goes to it.
+- **Pinned tabs** come first and stay open. Settings → Preferences →
+  **Pinned tabs** chooses what they show: only an icon, a short title or the
+  full title.
+- **Right-click a tab** to pin it, copy its link, move it, or close it, the
+  others, those to the right or all. You can also drag tabs to reorder them.
+- Tabs survive a reload and remember their split view. A tab whose note was
+  archived or deleted is marked. Up to 20 tabs stay open; after that the one
+  you used least recently closes, but never a pinned one.
+- **Keyboard shortcuts** for tabs: next (Alt+.), previous (Alt+,), close
+  (Alt+X), reopen the last closed one (Alt+Z), pin or unpin (Alt+I). Change them
+  in Settings → Shortcuts.
+- Phones have no tabs and work as before; Settings and Admin don't show the tab
+  bar.
+
+### Changed
+
+- Ctrl/Cmd+click and middle click on a note link open a tab inside bedocu, not
+  a browser tab. Ctrl/Cmd+Shift+click still opens a browser tab.
+
+### Fixed
+
+- With autosave off, leaving the editor right after typing now always asks
+  before dropping the changes.
+
+**Technical details:**
+
+- Tabs are kept in the browser, separately for each user, and are not shared
+  between devices; only note ids are stored.
+- New preference `pinned_tabs` (`icon`, `short`, `full`); its default is
+  `BEDOCU_DEFAULT_PINNED_TABS` (`short`). Database migration: SQLite `00041`,
+  PostgreSQL and MariaDB `00021`.
+- New shortcut ids in the `shortcuts` preference: `tab_next`, `tab_prev`,
+  `tab_close`, `tab_reopen`, `tab_pin`.
+
 ## [v8.1.0]
 
 ### Added
@@ -1296,6 +1339,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v8.2.0]: https://github.com/vukilis/bedocu/compare/v8.1.0...v8.2.0
 [v8.1.0]: https://github.com/vukilis/bedocu/compare/v8.0.0...v8.1.0
 [v8.0.0]: https://github.com/vukilis/bedocu/compare/v7.1.0...v8.0.0
 [v7.1.0]: https://github.com/vukilis/bedocu/compare/v7.0.0...v7.1.0

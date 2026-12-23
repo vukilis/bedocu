@@ -1,9 +1,10 @@
 import { HashIcon, LoaderIcon, SearchIcon } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DocTypeIcon } from "@/features/documents/DocTypeBadge";
 import { DOC_TYPES } from "@/features/documents/doc-types";
 import { useOpenNote } from "@/features/documents/split-nav";
+import { useTabs } from "@/features/tabs/store";
 import { splitSearchTags } from "@/features/tags/parse";
 import { suggestTags, tagSuggestTerm } from "@/features/tags/tree";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -114,6 +115,7 @@ export function SearchPalette({
   onOpenChange: (open: boolean) => void;
 }) {
   const openNote = useOpenNote();
+  const tabs = useTabs();
   const [q, setQ] = useState("");
   const debounced = useDebounced(q, SEARCH_DEBOUNCE_MS);
   const [type, setType] = useState<DocType | undefined>();
@@ -163,7 +165,8 @@ export function SearchPalette({
     document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
   });
 
-  function pick(opt: Option | undefined) {
+  /** `newTab`: Ctrl/Cmd+Enter, Ctrl/Cmd+click or a middle click. */
+  function pick(opt: Option | undefined, newTab = false) {
     if (!opt) return;
     if (opt.kind === "tag") {
       const at = term?.start ?? q.length;
@@ -172,6 +175,10 @@ export function SearchPalette({
       return;
     }
     onOpenChange(false);
+    if (newTab) {
+      tabs.open(opt.hit.id, true);
+      return;
+    }
     // While split view is open, the note goes into the selected pane.
     openNote(opt.hit.id);
   }
@@ -196,7 +203,7 @@ export function SearchPalette({
         break;
       case "Enter":
         e.preventDefault();
-        pick(options[active]);
+        pick(options[active], e.ctrlKey || e.metaKey);
         break;
     }
   }
@@ -275,7 +282,10 @@ export function SearchPalette({
                 "aria-selected": i === active,
                 tabIndex: -1,
                 onMouseMove: () => setActive(i),
-                onClick: () => pick(opt),
+                onClick: (e: MouseEvent) => pick(opt, e.ctrlKey || e.metaKey),
+                onAuxClick: (e: MouseEvent) => {
+                  if (e.button === 1) pick(opt, true);
+                },
                 onKeyDown: () => {},
                 className: cn(
                   "flex cursor-pointer gap-2 rounded-md px-3 py-2",

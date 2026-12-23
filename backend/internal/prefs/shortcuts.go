@@ -11,6 +11,7 @@ import (
 // Keep in sync with the shortcut table in the frontend.
 var ShortcutActions = []string{
 	"save", "search", "toggle_sidebar", "tags", "shortcuts_help", "edit", "rename",
+	"tab_next", "tab_prev", "tab_close", "tab_reopen", "tab_pin",
 	"bold", "italic", "strike", "code", "link", "codeblock",
 	"h1", "h2", "h3", "numbered", "bullet", "task", "quote",
 }

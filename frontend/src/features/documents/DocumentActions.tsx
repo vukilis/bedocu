@@ -14,6 +14,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useTabs } from "@/features/tabs/store";
 import { useClientConfig } from "@/lib/api/config";
 import { useArchiveDocument } from "@/lib/api/documents";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -89,6 +90,7 @@ export function ArchiveDialog({
 }) {
   const navigate = useNavigate();
   const archive = useArchiveDocument();
+  const tabs = useTabs();
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       {children && <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>}
@@ -106,6 +108,7 @@ export function ArchiveDialog({
               archive.mutate(doc, {
                 onSuccess: () => {
                   toast.success(`Archived “${doc.title}”`);
+                  tabs.forget(doc.id);
                   void navigate({ to: "/" });
                 },
                 onError: (err) => toast.error(apiErrorMessage(err, "Could not archive the note.")),

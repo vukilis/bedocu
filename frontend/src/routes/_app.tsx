@@ -1,7 +1,10 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { AppSidebar } from "@/features/sidebar/AppSidebar";
 import { SidebarProvider } from "@/features/sidebar/sidebar-context";
 import { takeFirstLanding } from "@/features/start-view/start-view";
+import { TabsProvider, useTabLinkClicks } from "@/features/tabs/store";
+import { TabBar } from "@/features/tabs/TabBar";
 import { ThemeSync } from "@/features/theme/theme-provider";
 import { TopNavSlotProvider } from "@/features/topnav/slot";
 import { TopNav } from "@/features/topnav/TopNav";
@@ -46,20 +49,32 @@ function AppLayout() {
   useLiveEvents(true);
   return (
     <SidebarProvider>
-      <TopNavSlotProvider>
-        <ThemeSync />
-        <div className="flex h-svh overflow-hidden">
-          <AppSidebar />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <TopNav user={user} />
-            {/* relative: absolutely positioned content (e.g. sr-only tables)
-                stays inside this scroller instead of growing the page. */}
-            <main className="relative min-h-0 flex-1 overflow-y-auto">
-              <Outlet />
-            </main>
-          </div>
-        </div>
-      </TopNavSlotProvider>
+      <TabsProvider userId={user.id}>
+        <TopNavSlotProvider>
+          <ThemeSync />
+          <Shell>
+            <AppSidebar />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <TopNav user={user} />
+              <TabBar />
+              {/* relative: absolutely positioned content (e.g. sr-only tables)
+                  stays inside this scroller instead of growing the page. */}
+              <main className="relative min-h-0 flex-1 overflow-y-auto">
+                <Outlet />
+              </main>
+            </div>
+          </Shell>
+        </TopNavSlotProvider>
+      </TabsProvider>
     </SidebarProvider>
+  );
+}
+
+/** The app's frame; note links in it (menus and popovers too) open in tabs on a middle or Ctrl/Cmd click. */
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex h-svh overflow-hidden" {...useTabLinkClicks()}>
+      {children}
+    </div>
   );
 }

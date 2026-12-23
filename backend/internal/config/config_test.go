@@ -113,6 +113,7 @@ defaults:
 				"BEDOCU_DEFAULT_DATE_FORMAT":       "YYYY-MM-DD",
 				"BEDOCU_DEFAULT_FIRST_DAY_OF_WEEK": "Sunday",
 				"BEDOCU_DEFAULT_TOC_POSITION":      "Left",
+				"BEDOCU_DEFAULT_PINNED_TABS":       "Icon",
 				"BEDOCU_MAX_EMOJI_KB":              "64",
 				"BEDOCU_MAX_LOGO_KB":               "512",
 				"BEDOCU_DEFAULT_COLOR_THEME":       "Ocean",
@@ -157,6 +158,9 @@ defaults:
 				if c.Uploads.MaxLogoBytes() != 512<<10 || c.Defaults.ColorTheme != "ocean" || c.Defaults.StartView != "project:4" ||
 					c.Defaults.NotifyMention != "off" || c.Defaults.NotifyChange != "in_app" {
 					t.Errorf("v4 defaults = %+v, logo %d", c.Defaults, c.Uploads.MaxLogoKB)
+				}
+				if c.Defaults.PinnedTabs != "icon" {
+					t.Errorf("pinned tabs = %q", c.Defaults.PinnedTabs)
 				}
 				if c.Defaults.TocPosition != "left" || c.Uploads.MaxEmojiBytes() != 64<<10 {
 					t.Errorf("toc/emoji = %q %d", c.Defaults.TocPosition, c.Uploads.MaxEmojiKB)
@@ -239,6 +243,7 @@ func TestLoadErrors(t *testing.T) {
 		{name: "bad log level", env: map[string]string{"BEDOCU_LOG_LEVEL": "trace"}, want: []string{"BEDOCU_LOG_LEVEL must be one of debug|info|warn|error"}},
 		{name: "bad theme", env: map[string]string{"BEDOCU_DEFAULT_THEME": "blue"}, want: []string{"defaults.theme"}},
 		{name: "unknown syntax theme", env: map[string]string{"BEDOCU_DEFAULT_SYNTAX_THEME": "neon"}, want: []string{"defaults.syntax_theme"}},
+		{name: "unknown pinned tabs", env: map[string]string{"BEDOCU_DEFAULT_PINNED_TABS": "tiny"}, want: []string{"defaults.pinned_tabs"}},
 		{name: "unknown toc position", env: map[string]string{"BEDOCU_DEFAULT_TOC_POSITION": "top"}, want: []string{"defaults.toc_position"}},
 		{name: "zero emoji limit", env: map[string]string{"BEDOCU_MAX_EMOJI_KB": "0"}, want: []string{"uploads.max_emoji_kb"}},
 		{name: "zero logo limit", env: map[string]string{"BEDOCU_MAX_LOGO_KB": "0"}, want: []string{"uploads.max_logo_kb"}},

@@ -47,7 +47,7 @@ func TestGet(t *testing.T) {
 				*p = Preferences{
 					Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h",
 					FirstDayOfWeek: "sunday", Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
-					ViewerInsights: false, SilentNotifications: true, TocPosition: "left",
+					ViewerInsights: false, SilentNotifications: true, TocPosition: "left", PinnedTabs: "short",
 					Shortcuts: map[string]string{}, ColorTheme: "neutral", StartView: "home",
 					NotifyMention: "in_app", NotifyChange: "in_app", BrandName: DefaultBrandName,
 					BrandDescription: DefaultBrandDescription,
@@ -130,7 +130,7 @@ func TestUpdate(t *testing.T) {
 	var inv *InvalidError
 	for _, patch := range []Patch{
 		{DateFormat: ptr("YY")}, {TimeFormat: ptr("13h")}, {FirstDayOfWeek: ptr("friday")},
-		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")}, {TocPosition: ptr("top")}, {TocPosition: ptr("")},
+		{NoteTextSize: ptr(100)}, {SyntaxTheme: ptr("")}, {TocPosition: ptr("top")}, {PinnedTabs: ptr("tiny")}, {TocPosition: ptr("")},
 	} {
 		if _, _, err := s.Update(ctx, uid, patch); !errors.As(err, &inv) || !errors.Is(err, ErrInvalid) {
 			t.Errorf("Update(%+v) err = %v, want InvalidError", patch, err)
@@ -139,6 +139,13 @@ func TestUpdate(t *testing.T) {
 	p, changed, err = s.Update(ctx, uid, Patch{TocPosition: ptr("off")})
 	if err != nil || p.TocPosition != "off" || strings.Join(changed, ",") != "toc_position" {
 		t.Fatalf("toc_position update: %v %+v %v", err, p, changed)
+	}
+	p, changed, err = s.Update(ctx, uid, Patch{PinnedTabs: ptr("full")})
+	if err != nil || p.PinnedTabs != "full" || p.TocPosition != "off" || strings.Join(changed, ",") != "pinned_tabs" {
+		t.Fatalf("pinned_tabs update: %v %+v %v", err, p, changed)
+	}
+	if (Patch{PinnedTabs: ptr("icon")}).Empty() {
+		t.Fatal("patch with pinned_tabs is empty")
 	}
 	if !(Patch{}).Empty() || (Patch{Autosave: ptr(true)}).Empty() || (Patch{TocPosition: ptr("left")}).Empty() {
 		t.Error("Empty")
@@ -243,7 +250,7 @@ func TestAppearancePrecedence(t *testing.T) {
 
 	// Config only.
 	p, err := s.Get(ctx, uid)
-	if err != nil || p.ColorTheme != "neutral" || p.StartView != "home" || p.TocPosition != "right" ||
+	if err != nil || p.ColorTheme != "neutral" || p.StartView != "home" || p.TocPosition != "right" || p.PinnedTabs != "short" ||
 		p.AccentColor != "" || p.NotifyMention != "in_app" || p.NotifyChange != "in_app" {
 		t.Fatalf("config defaults: %v %+v", err, p)
 	}

@@ -407,6 +407,24 @@ Settings (from the user menu) has:
 read the note and when. Turning viewer insights off in Preferences stops
 recording your views and hides you from these lists.
 
+### Tabs
+
+On screens wider than a phone, open notes are tabs above the note (not shown in
+Settings and Admin).
+
+- A click opens a note in the current tab. A **middle click** or
+  **Mod+click** on any link to a note opens it in a new tab in the background;
+  **Open in new tab** in a sidebar row's ⋯ menu opens it and goes there. In the
+  search, use Mod+Enter.
+- To open a note in a new browser tab instead, use Mod+Shift+click.
+- Right-click a tab to pin it, copy its link, move it or close it, others, those
+  to the right or all. Pinned tabs come first and stay open.
+  Settings → Preferences → **Pinned tabs** chooses what they show: only an icon,
+  a short title or the full title.
+- Drag tabs to reorder them.
+- Up to 20 tabs stay open; after that the one you used least recently closes.
+  Tabs are kept per browser, not shared between devices.
+
 ### Keyboard shortcuts
 
 Defaults (**Mod** is Cmd on macOS and Ctrl elsewhere); change them in Settings →
@@ -416,6 +434,9 @@ Shortcuts.
 | --- | --- | --- |
 | Anywhere | Mod+K | Search |
 | Anywhere | Mod+B | Show or hide the sidebar |
+| Anywhere | Alt+. / Alt+, | Next / previous tab |
+| Anywhere | Alt+X / Alt+Z | Close the tab / reopen the last closed one |
+| Anywhere | Alt+I | Pin or unpin the tab |
 | Read view | E | Edit the note |
 | Sidebar | F2 | Rename the focused row |
 | Editor | Mod+S | Save |

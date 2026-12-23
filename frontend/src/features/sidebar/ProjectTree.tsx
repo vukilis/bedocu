@@ -3,6 +3,7 @@ import BriefcaseIcon from "lucide-react/icons/briefcase";
 import ChevronRightIcon from "lucide-react/icons/chevron-right";
 import MoreHorizontalIcon from "lucide-react/icons/ellipsis";
 import EyeIcon from "lucide-react/icons/eye";
+import FilePlusIcon from "lucide-react/icons/file-plus";
 import FolderIcon from "lucide-react/icons/folder";
 import FolderInputIcon from "lucide-react/icons/folder-input";
 import FolderOpenIcon from "lucide-react/icons/folder-open";
@@ -35,6 +36,7 @@ import { MoveDocumentDialog } from "@/features/documents/MoveDocumentDialog";
 import type { DocumentSearch } from "@/features/documents/split";
 import { useSplitDocLink } from "@/features/documents/split-nav";
 import { ProjectActionsMenu } from "@/features/projects/ProjectActionsMenu";
+import { useTabs } from "@/features/tabs/store";
 import { useMe } from "@/lib/api/auth";
 import { useCollections, useCreateCollection, useRenameCollection } from "@/lib/api/collections";
 import { useOtherEditor } from "@/lib/api/locks";
@@ -806,6 +808,7 @@ function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
   // would refuse with 423).
   const editor = useOtherEditor(doc.editing);
   const writable = doc.can_write;
+  const hasMenu = useTabs().enabled || writable;
   const drag = useDocumentDrag(doc, writable && !editor);
   // While split view is open the note goes into the selected pane.
   const link = useSplitDocLink(doc, slug);
@@ -823,13 +826,14 @@ function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
       <Link
         {...link}
         {...drag}
+        data-doc-id={doc.id}
         aria-current={current ? "page" : undefined}
         className={cn(
           "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50",
           current === undefined
             ? "data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
             : current && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
-          writable && "pr-8",
+          hasMenu && "pr-8",
         )}
       >
         <DocTypeIcon type={doc.type} />
@@ -841,7 +845,7 @@ function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
           </span>
         )}
       </Link>
-      {writable && (
+      {hasMenu && (
         <div className="absolute inset-y-0 right-0.5 flex items-center opacity-0 transition-opacity group-hover/doc:opacity-100 group-focus-within/doc:opacity-100 group-has-data-[state=open]/doc:opacity-100 pointer-coarse:opacity-100">
           <DocumentRowMenu doc={doc} editor={editor} />
         </div>
@@ -850,9 +854,10 @@ function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
   );
 }
 
-/** "⋯" menu of a document row the user can write: Move to… */
+/** "⋯" menu of a document row: Open in new tab (md+) and, with write access, Move to… */
 function DocumentRowMenu({ doc, editor }: { doc: DocumentSummary; editor: UserRef | null }) {
   const [moving, setMoving] = useState(false);
+  const tabs = useTabs();
   const title = doc.title || "Untitled";
   return (
     <>
@@ -868,9 +873,16 @@ function DocumentRowMenu({ doc, editor }: { doc: DocumentSummary; editor: UserRe
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setMoving(true)} disabled={!!editor}>
-            <FolderInputIcon /> {editor ? `Move to… (${editor.username} is editing)` : "Move to…"}
-          </DropdownMenuItem>
+          {tabs.enabled && (
+            <DropdownMenuItem onSelect={() => tabs.open(doc.id, true)}>
+              <FilePlusIcon /> Open in new tab
+            </DropdownMenuItem>
+          )}
+          {doc.can_write && (
+            <DropdownMenuItem onSelect={() => setMoving(true)} disabled={!!editor}>
+              <FolderInputIcon /> {editor ? `Move to… (${editor.username} is editing)` : "Move to…"}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <MoveDocumentDialog doc={doc} open={moving} onOpenChange={setMoving} />

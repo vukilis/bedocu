@@ -37,6 +37,8 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The note a /docs/... entry shows; survives renames and moves (see features/documents/links.ts). */
     docId?: number;
+    /** Closes tabs once this navigation went through (see features/tabs/store.tsx). */
+    closeTabs?: string;
   }
 }
 

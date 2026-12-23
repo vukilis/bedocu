@@ -28,6 +28,12 @@ export const SHORTCUTS = [
     scope: "global",
     combo: "Mod+/",
   },
+  // Not Alt+W/P/C/R/L: the editor's Find takes those while it is focused.
+  { id: "tab_next", label: "Next tab", scope: "global", combo: "Alt+." },
+  { id: "tab_prev", label: "Previous tab", scope: "global", combo: "Alt+," },
+  { id: "tab_close", label: "Close the tab", scope: "global", combo: "Alt+X" },
+  { id: "tab_reopen", label: "Reopen the last closed tab", scope: "global", combo: "Alt+Z" },
+  { id: "tab_pin", label: "Pin or unpin the tab", scope: "global", combo: "Alt+I" },
   { id: "edit", label: "Edit the note", scope: "read", combo: "E" },
   { id: "rename", label: "Rename the focused row", scope: "sidebar", combo: "F2" },
   { id: "save", label: "Save", scope: "editor", combo: "Mod+S" },

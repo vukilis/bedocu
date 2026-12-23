@@ -101,6 +101,7 @@ func (c *Config) validate() []string {
 		add("defaults.note_text_size / BEDOCU_DEFAULT_NOTE_TEXT_SIZE must be between %d and %d (got %d)", MinNoteTextPx, MaxNoteTextPx, s)
 	}
 	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
+	oneOf("defaults.pinned_tabs / BEDOCU_DEFAULT_PINNED_TABS", c.Defaults.PinnedTabs, PinnedTabModes)
 	oneOf("defaults.toc_position / BEDOCU_DEFAULT_TOC_POSITION", c.Defaults.TocPosition, TocPositions)
 	oneOf("defaults.color_theme / BEDOCU_DEFAULT_COLOR_THEME", c.Defaults.ColorTheme, ColorThemes)
 	if !ValidStartView(c.Defaults.StartView) {

@@ -233,8 +233,8 @@
   color-scheme: dark;
 }
 
-/* Editor fullscreen (features/editor/view-state.ts) hides the top nav. */
-html[data-editor-fullscreen] [data-topnav] {
+/* Editor fullscreen (features/editor/view-state.ts) hides the top nav and the tab bar. */
+html[data-editor-fullscreen] :is([data-topnav], [data-tab-bar]) {
   display: none;
 }
 

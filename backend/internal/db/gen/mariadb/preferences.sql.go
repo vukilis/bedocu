@@ -11,7 +11,7 @@ import (
 
 const getUserPreferences = `-- name: GetUserPreferences :one
 
-SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo FROM user_preferences WHERE user_id = ?
+SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo, pinned_tabs FROM user_preferences WHERE user_id = ?
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
@@ -42,6 +42,7 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 		&i.BrandName,
 		&i.BrandDescription,
 		&i.BrandLogo,
+		&i.PinnedTabs,
 	)
 	return i, err
 }
@@ -169,7 +170,7 @@ const resetUserPreferences = `-- name: ResetUserPreferences :exec
 UPDATE user_preferences SET
     theme = NULL, date_format = NULL, time_format = NULL, first_day_of_week = NULL, autosave = NULL,
     note_text_size = NULL, syntax_theme = NULL, viewer_insights = NULL, silent_notifications = NULL,
-    toc_position = NULL, color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
+    toc_position = NULL, pinned_tabs = NULL, color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
     start_view = NULL, notify_mention = NULL, notify_change = NULL, brand_name = NULL,
     brand_description = NULL, updated_at = ?
 WHERE user_id = ?
@@ -209,12 +210,12 @@ func (q *Queries) SetUserPreferenceBrandLogo(ctx context.Context, arg SetUserPre
 
 const updateUserPreferences = `-- name: UpdateUserPreferences :exec
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
-                              note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, shortcuts,
+                              note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, pinned_tabs, shortcuts,
                               color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change,
                               brand_name, brand_description, updated_at)
 VALUES (?, ?, ?, ?,
         ?, ?, ?, ?,
-        ?, ?, ?, ?,
+        ?, ?, ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?,
         ?)
@@ -229,6 +230,7 @@ ON DUPLICATE KEY UPDATE
     viewer_insights   = COALESCE(VALUES(viewer_insights), user_preferences.viewer_insights),
     silent_notifications = COALESCE(VALUES(silent_notifications), user_preferences.silent_notifications),
     toc_position      = COALESCE(VALUES(toc_position), user_preferences.toc_position),
+    pinned_tabs       = COALESCE(VALUES(pinned_tabs), user_preferences.pinned_tabs),
     shortcuts         = COALESCE(VALUES(shortcuts), user_preferences.shortcuts),
     color_theme       = COALESCE(VALUES(color_theme), user_preferences.color_theme),
     accent_color      = COALESCE(VALUES(accent_color), user_preferences.accent_color),
@@ -253,6 +255,7 @@ type UpdateUserPreferencesParams struct {
 	ViewerInsights      *bool   `json:"viewer_insights"`
 	SilentNotifications *bool   `json:"silent_notifications"`
 	TocPosition         *string `json:"toc_position"`
+	PinnedTabs          *string `json:"pinned_tabs"`
 	Shortcuts           *string `json:"shortcuts"`
 	ColorTheme          *string `json:"color_theme"`
 	AccentColor         *string `json:"accent_color"`
@@ -279,6 +282,7 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		arg.ViewerInsights,
 		arg.SilentNotifications,
 		arg.TocPosition,
+		arg.PinnedTabs,
 		arg.Shortcuts,
 		arg.ColorTheme,
 		arg.AccentColor,

@@ -24,6 +24,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { tocPosition } from "@/features/documents/toc";
 import { getHighlighter, resolveTheme, SYNTAX_THEMES } from "@/features/editor/highlight";
+import { PINNED_TAB_OPTIONS, pinnedTabs } from "@/features/tabs/pinned";
 import { COLOR_THEMES } from "@/features/theme/palettes";
 import { isTheme } from "@/features/theme/theme";
 import { useThemePreference } from "@/features/theme/theme-provider";
@@ -205,6 +206,27 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
             </SelectTrigger>
             <SelectContent>
               {TOC_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
+        <Row
+          label="Pinned tabs"
+          htmlFor={`${id}-pinned`}
+          hint="What a pinned tab above the note shows. Its full title is always in the tooltip."
+        >
+          <Select
+            value={pinnedTabs(prefs.pinned_tabs)}
+            onValueChange={(v) => save({ pinned_tabs: pinnedTabs(v) })}
+          >
+            <SelectTrigger id={`${id}-pinned`} className="w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PINNED_TAB_OPTIONS.map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>

@@ -31,6 +31,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v7.1.0**: groundwork for v8/v9: internal event bus (services and handlers publish domain events after commit) and a route registry (resource, access, session-only, naming test, golden route list).
 - **v8.0.0**: live updates over an event stream (`GET /api/v1/events`; load test: ~43 MB for 1000 idle streams), Present with live sessions, split view, duplicate, export (Markdown, HTML, TextBundle, print), public-link guests in Viewers, outside-edit and link-rewrite markers in version history, new notes by type from the sidebar, editor breadcrumb, redesigned table of contents, user menu quick settings.
 - **v8.1.0**: optional HTTPS reverse proxies in `compose.yml` (`caddy` with automatic certificates, `nginx` with your own).
+- **v8.2.0**: document tabs above the note (background tabs, pinning, reordering, split view per tab, reopen, shortcuts), kept per browser and user.
 
 ## v9.0.0 — Track 6: Developer platform & integrations
 
