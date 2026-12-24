@@ -46,6 +46,14 @@ var (
 	// TabsModes: how large document tabs are. Keep in sync with the CHECK on
 	// user_preferences.tabs_mode.
 	TabsModes = []string{"normal", "compact"}
+	// NoteWidths, NoteFonts, SidebarDensities: keep in sync with the CHECKs on
+	// user_preferences.note_width / note_font / sidebar_density.
+	NoteWidths       = []string{"normal", "wide", "full"}
+	NoteFonts        = []string{"sans", "serif", "mono"}
+	SidebarDensities = []string{"normal", "compact"}
+	// NoteTypes are the document types a new note can start with. Keep in
+	// sync with notes.DocType.
+	NoteTypes = []string{"documentation", "install", "diagram", "todo"}
 	// ColorThemes are the colour palettes the frontend ships (CSS variable
 	// sets, [data-palette=...] in frontend/src/index.css).
 	ColorThemes = []string{"neutral", "slate", "ocean", "forest", "rose", "amber", "violet"}
@@ -56,6 +64,13 @@ var (
 	MaxNoteTextPx  = 32
 	MinPasswordLen = 8
 )
+
+// ValidEditorTextSize reports whether px is 0 (the same as the note text
+// size) or within the note text size range. Keep in sync with the CHECK on
+// user_preferences.editor_text_size.
+func ValidEditorTextSize(px int) bool {
+	return px == 0 || (px >= MinNoteTextPx && px <= MaxNoteTextPx)
+}
 
 // envConfigPath names the config file to load.
 const envConfigPath = "BEDOCU_CONFIG"
@@ -169,6 +184,23 @@ type Defaults struct {
 	ShowTabs bool `yaml:"show_tabs"`
 	// TabsMode: how large the tabs are (normal|compact).
 	TabsMode string `yaml:"tabs_mode"`
+	// NoteWidth: how wide the read view's text is (normal|wide|full).
+	NoteWidth string `yaml:"note_width"`
+	// NoteFont: the font of rendered notes (sans|serif|mono).
+	NoteFont string `yaml:"note_font"`
+	// EditorTextSize: px in the editor; 0 = the same as NoteTextSize.
+	EditorTextSize int `yaml:"editor_text_size"`
+	// EditorLineNumbers: the editor shows line numbers.
+	EditorLineNumbers bool `yaml:"editor_line_numbers"`
+	// EditorWordWrap: the editor wraps long lines.
+	EditorWordWrap bool `yaml:"editor_word_wrap"`
+	// NewNoteType: the type a new note starts with (NoteTypes).
+	NewNoteType string `yaml:"new_note_type"`
+	// SidebarCalendar, SidebarTemplates: the sidebar shows these sections.
+	SidebarCalendar  bool `yaml:"sidebar_calendar"`
+	SidebarTemplates bool `yaml:"sidebar_templates"`
+	// SidebarDensity: how tall the sidebar's rows are (normal|compact).
+	SidebarDensity string `yaml:"sidebar_density"`
 	// ColorTheme: the colour palette (see ColorThemes).
 	ColorTheme string `yaml:"color_theme"`
 	// StartView: what / opens (see ValidStartView).
@@ -300,22 +332,29 @@ func Default() Config {
 		},
 		Logs: Logs{RetentionDays: 90},
 		Defaults: Defaults{
-			Theme:          "system",
-			DateFormat:     "DD.MM.YYYY",
-			TimeFormat:     "24h",
-			FirstDayOfWeek: "monday",
-			Autosave:       true,
-			NoteTextSize:   16,
-			SyntaxTheme:    "github-dark",
-			ViewerInsights: true,
-			TocPosition:    "right",
-			PinnedTabs:     "short",
-			ShowTabs:       true,
-			TabsMode:       "normal",
-			ColorTheme:     "neutral",
-			StartView:      "home",
-			NotifyMention:  "in_app",
-			NotifyChange:   "in_app",
+			Theme:            "system",
+			DateFormat:       "DD.MM.YYYY",
+			TimeFormat:       "24h",
+			FirstDayOfWeek:   "monday",
+			Autosave:         true,
+			NoteTextSize:     16,
+			SyntaxTheme:      "github-dark",
+			ViewerInsights:   true,
+			TocPosition:      "right",
+			PinnedTabs:       "short",
+			ShowTabs:         true,
+			TabsMode:         "normal",
+			NoteWidth:        "normal",
+			NoteFont:         "sans",
+			EditorWordWrap:   true,
+			NewNoteType:      "documentation",
+			SidebarCalendar:  true,
+			SidebarTemplates: true,
+			SidebarDensity:   "normal",
+			ColorTheme:       "neutral",
+			StartView:        "home",
+			NotifyMention:    "in_app",
+			NotifyChange:     "in_app",
 		},
 		Database: Database{
 			Driver:         DriverSQLite,

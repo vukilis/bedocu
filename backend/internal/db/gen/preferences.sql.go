@@ -11,7 +11,7 @@ import (
 
 const getUserPreferences = `-- name: GetUserPreferences :one
 
-SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo, pinned_tabs, show_tabs, tabs_mode FROM user_preferences WHERE user_id = ?
+SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo, pinned_tabs, show_tabs, tabs_mode, note_width, note_font, editor_text_size, editor_line_numbers, editor_word_wrap, new_note_type, sidebar_calendar, sidebar_templates, sidebar_density FROM user_preferences WHERE user_id = ?
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
@@ -45,6 +45,15 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 		&i.PinnedTabs,
 		&i.ShowTabs,
 		&i.TabsMode,
+		&i.NoteWidth,
+		&i.NoteFont,
+		&i.EditorTextSize,
+		&i.EditorLineNumbers,
+		&i.EditorWordWrap,
+		&i.NewNoteType,
+		&i.SidebarCalendar,
+		&i.SidebarTemplates,
+		&i.SidebarDensity,
 	)
 	return i, err
 }
@@ -172,7 +181,10 @@ const resetUserPreferences = `-- name: ResetUserPreferences :exec
 UPDATE user_preferences SET
     theme = NULL, date_format = NULL, time_format = NULL, first_day_of_week = NULL, autosave = NULL,
     note_text_size = NULL, syntax_theme = NULL, viewer_insights = NULL, silent_notifications = NULL,
-    toc_position = NULL, pinned_tabs = NULL, show_tabs = NULL, tabs_mode = NULL, color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
+    toc_position = NULL, pinned_tabs = NULL, show_tabs = NULL, tabs_mode = NULL,
+    note_width = NULL, note_font = NULL, editor_text_size = NULL, editor_line_numbers = NULL, editor_word_wrap = NULL,
+    new_note_type = NULL, sidebar_calendar = NULL, sidebar_templates = NULL, sidebar_density = NULL,
+    color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
     start_view = NULL, notify_mention = NULL, notify_change = NULL, brand_name = NULL,
     brand_description = NULL, updated_at = ?1
 WHERE user_id = ?2
@@ -213,14 +225,18 @@ func (q *Queries) SetUserPreferenceBrandLogo(ctx context.Context, arg SetUserPre
 const updateUserPreferences = `-- name: UpdateUserPreferences :exec
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
                               note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, pinned_tabs, show_tabs, tabs_mode, shortcuts,
+                              note_width, note_font, editor_text_size, editor_line_numbers, editor_word_wrap,
+                              new_note_type, sidebar_calendar, sidebar_templates, sidebar_density,
                               color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change,
                               brand_name, brand_description, updated_at)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?6, ?7, ?8,
         ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-        ?16, ?17, ?18, ?19,
-        ?20, ?21, ?22, ?23,
-        ?24)
+        ?16, ?17, ?18, ?19, ?20,
+        ?21, ?22, ?23, ?24,
+        ?25, ?26, ?27, ?28,
+        ?29, ?30, ?31, ?32,
+        ?33)
 ON CONFLICT (user_id) DO UPDATE SET
     theme             = COALESCE(excluded.theme, user_preferences.theme),
     date_format       = COALESCE(excluded.date_format, user_preferences.date_format),
@@ -235,6 +251,15 @@ ON CONFLICT (user_id) DO UPDATE SET
     pinned_tabs       = COALESCE(excluded.pinned_tabs, user_preferences.pinned_tabs),
     show_tabs         = COALESCE(excluded.show_tabs, user_preferences.show_tabs),
     tabs_mode         = COALESCE(excluded.tabs_mode, user_preferences.tabs_mode),
+    note_width        = COALESCE(excluded.note_width, user_preferences.note_width),
+    note_font         = COALESCE(excluded.note_font, user_preferences.note_font),
+    editor_text_size  = COALESCE(excluded.editor_text_size, user_preferences.editor_text_size),
+    editor_line_numbers = COALESCE(excluded.editor_line_numbers, user_preferences.editor_line_numbers),
+    editor_word_wrap  = COALESCE(excluded.editor_word_wrap, user_preferences.editor_word_wrap),
+    new_note_type     = COALESCE(excluded.new_note_type, user_preferences.new_note_type),
+    sidebar_calendar  = COALESCE(excluded.sidebar_calendar, user_preferences.sidebar_calendar),
+    sidebar_templates = COALESCE(excluded.sidebar_templates, user_preferences.sidebar_templates),
+    sidebar_density   = COALESCE(excluded.sidebar_density, user_preferences.sidebar_density),
     shortcuts         = COALESCE(excluded.shortcuts, user_preferences.shortcuts),
     color_theme       = COALESCE(excluded.color_theme, user_preferences.color_theme),
     accent_color      = COALESCE(excluded.accent_color, user_preferences.accent_color),
@@ -263,6 +288,15 @@ type UpdateUserPreferencesParams struct {
 	ShowTabs            *bool   `json:"show_tabs"`
 	TabsMode            *string `json:"tabs_mode"`
 	Shortcuts           *string `json:"shortcuts"`
+	NoteWidth           *string `json:"note_width"`
+	NoteFont            *string `json:"note_font"`
+	EditorTextSize      *int64  `json:"editor_text_size"`
+	EditorLineNumbers   *bool   `json:"editor_line_numbers"`
+	EditorWordWrap      *bool   `json:"editor_word_wrap"`
+	NewNoteType         *string `json:"new_note_type"`
+	SidebarCalendar     *bool   `json:"sidebar_calendar"`
+	SidebarTemplates    *bool   `json:"sidebar_templates"`
+	SidebarDensity      *string `json:"sidebar_density"`
 	ColorTheme          *string `json:"color_theme"`
 	AccentColor         *string `json:"accent_color"`
 	AccentTextColor     *string `json:"accent_text_color"`
@@ -292,6 +326,15 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		arg.ShowTabs,
 		arg.TabsMode,
 		arg.Shortcuts,
+		arg.NoteWidth,
+		arg.NoteFont,
+		arg.EditorTextSize,
+		arg.EditorLineNumbers,
+		arg.EditorWordWrap,
+		arg.NewNoteType,
+		arg.SidebarCalendar,
+		arg.SidebarTemplates,
+		arg.SidebarDensity,
 		arg.ColorTheme,
 		arg.AccentColor,
 		arg.AccentTextColor,

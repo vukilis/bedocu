@@ -4,9 +4,10 @@ import { useRouter } from "@tanstack/react-router";
 import DOMPurify from "dompurify";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
+import { NOTE_FONT_CLASS, NOTE_WIDTH_CLASS } from "@/features/documents/reading";
 import { applyHeadingIds } from "@/features/documents/toc";
 import { openTag } from "@/features/tags/store";
-import type { DocType } from "@/lib/api/types";
+import type { DocType, NoteFont, NoteWidth } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import { hasDiagrams, renderDiagrams, toggleDiagramSource } from "./diagrams";
 import { copyText } from "./fences";
@@ -31,6 +32,10 @@ export interface PreviewProps {
   syntaxTheme: string;
   /** px (note_text_size preference). */
   fontSize: number;
+  /** note_font preference. */
+  font?: NoteFont;
+  /** note_width preference (read view only). */
+  width?: NoteWidth;
   /**
    * Synced scroll: Preview puts a "scroll to the editor's position" function
    * here; the editor calls it on scroll (no React re-render per scroll event).
@@ -103,6 +108,8 @@ export default function Preview({
   dir,
   syntaxTheme,
   fontSize,
+  font = "sans",
+  width = "normal",
   scrollRef,
   onScrollSync,
   className,
@@ -265,15 +272,15 @@ export default function Preview({
   // so cached diagrams don't flash their source on each re-render.
   // Heading ids too, so #hash links and the table of contents work in every
   // preview (editor, version history, public share), not only the read view.
-  // A new fontSize alone re-lays them out: the cache is keyed by source + font,
-  // so the new size draws fresh SVGs (the style is applied before this runs).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fontSize is a trigger (read through getComputedStyle)
+  // A new fontSize or font alone re-lays them out: the cache is keyed by source + font,
+  // so the new one draws fresh SVGs (the style is applied before this runs).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fontSize and font are triggers (read through getComputedStyle)
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
     applyHeadingIds(el);
     if (hasDiagrams(html)) renderDiagrams(el);
-  }, [html, fontSize]);
+  }, [html, fontSize, font]);
 
   // Task checkboxes render disabled; the read view of a writer enables them.
   // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger (new checkboxes)
@@ -381,7 +388,11 @@ export default function Preview({
     >
       <div
         ref={contentRef}
-        className="markdown-body mx-auto max-w-3xl px-6 py-4"
+        className={cn(
+          "markdown-body mx-auto px-6 py-4",
+          NOTE_WIDTH_CLASS[width],
+          NOTE_FONT_CLASS[font],
+        )}
         // biome-ignore lint/security/noDangerouslySetInnerHtml: markdown-it with html:false, then DOMPurify
         dangerouslySetInnerHTML={{ __html: html }}
       />

@@ -8,6 +8,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v8.5.0]
+
+### Added
+
+- **Note width:** open notes can be **Normal** (as before), **Wide** or **Full**,
+  which uses all the room there is.
+- **Note font:** read your notes in a **Sans**, **Serif** or **Mono** font. Code
+  and the editor keep their own font.
+- **Editor text size:** the text you type can now have its own size. Until you
+  choose one, it stays the same as the note text size.
+- **Line numbers and word wrap** in the editor can be turned on and off.
+- **Default note type:** choose what **New Note** starts with, for example a
+  to-do list.
+- **A sidebar your way:** hide the Calendar or Templates section, and switch
+  **Sidebar density** to **Compact** to fit more projects and notes.
+
+### Changed
+
+- Settings → Preferences has two new sections, **Reading & editor** and
+  **Tabs**, so related settings are together.
+
+**Technical details:**
+
+- New preferences and their defaults in `.env`: `note_width`
+  (`BEDOCU_DEFAULT_NOTE_WIDTH`), `note_font` (`BEDOCU_DEFAULT_NOTE_FONT`),
+  `editor_text_size` (`BEDOCU_DEFAULT_EDITOR_TEXT_SIZE`, `0` = the same as the
+  note text size), `editor_line_numbers` (`BEDOCU_DEFAULT_EDITOR_LINE_NUMBERS`),
+  `editor_word_wrap` (`BEDOCU_DEFAULT_EDITOR_WORD_WRAP`), `new_note_type`
+  (`BEDOCU_DEFAULT_NEW_NOTE_TYPE`), `sidebar_calendar`
+  (`BEDOCU_DEFAULT_SIDEBAR_CALENDAR`), `sidebar_templates`
+  (`BEDOCU_DEFAULT_SIDEBAR_TEMPLATES`) and `sidebar_density`
+  (`BEDOCU_DEFAULT_SIDEBAR_DENSITY`).
+- Database migration: SQLite `00045`, PostgreSQL and MariaDB `00024`.
+
 ## [v8.4.0]
 
 ### Added
@@ -1383,6 +1417,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v8.5.0]: https://github.com/vukilis/bedocu/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/vukilis/bedocu/compare/v8.3.0...v8.4.0
 [v8.3.0]: https://github.com/vukilis/bedocu/compare/v8.2.0...v8.3.0
 [v8.2.0]: https://github.com/vukilis/bedocu/compare/v8.1.0...v8.2.0

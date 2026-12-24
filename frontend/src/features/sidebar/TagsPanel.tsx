@@ -53,7 +53,7 @@ function sortTags(items: readonly TagCount[], sort: TagsSort): TagCount[] {
 }
 
 const rowClass =
-  "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+  "flex h-(--sidebar-row) min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring";
 
 const tileClass =
   "group/tag flex max-w-full items-center gap-1 rounded-md border bg-sidebar py-0.5 pr-0.5 pl-1.5 outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring";
@@ -177,7 +177,7 @@ export default function TagsPanel({ typeFilter }: { typeFilter: DocType | null }
           ref={listRef}
           className={cn(
             "mt-0.5",
-            view === "grid" ? "flex flex-wrap gap-1" : "flex flex-col gap-0.5",
+            view === "grid" ? "flex flex-wrap gap-1" : "flex flex-col gap-(--sidebar-gap)",
           )}
         >
           {items.map((t) => (

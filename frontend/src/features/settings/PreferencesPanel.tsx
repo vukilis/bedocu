@@ -1,5 +1,5 @@
 import { RotateCcwIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -22,14 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { tocPosition } from "@/features/documents/toc";
-import { getHighlighter, resolveTheme, SYNTAX_THEMES } from "@/features/editor/highlight";
-import {
-  PINNED_TAB_OPTIONS,
-  pinnedTabs,
-  TABS_MODE_OPTIONS,
-  tabsMode,
-} from "@/features/tabs/options";
+import { DOC_TYPES } from "@/features/documents/doc-types";
 import { COLOR_THEMES } from "@/features/theme/palettes";
 import { isTheme } from "@/features/theme/theme";
 import { useThemePreference } from "@/features/theme/theme-provider";
@@ -41,28 +34,26 @@ import { AccentFields } from "./AccentFields";
 import { BrandingFields } from "./BrandingFields";
 import { ColorThemePicker } from "./ColorThemePicker";
 import { NotificationSettings } from "./NotificationSettings";
-import { CheckRow, onSaveError, Row, Section } from "./pref-ui";
+import { CheckRow, onSaveError, Row, Section, SelectRow } from "./pref-ui";
+import { ReadingSection } from "./ReadingSection";
 import { StartViewPicker } from "./StartViewPicker";
-import { TOC_OPTIONS } from "./toc-options";
+import { TabsSection } from "./TabsSection";
 
-// Keep in sync with config.DateFormats / TimeFormats / FirstDays and the
-// note_text_size range (10-32) in the Go backend.
+// Keep in sync with config.DateFormats / TimeFormats / FirstDays in the Go backend.
 const DATE_FORMATS = ["DD.MM.YYYY", "YYYY-MM-DD", "MM/DD/YYYY"] as const;
-const TEXT_SIZES = Array.from({ length: 23 }, (_, i) => i + 10);
+
+const SIDEBAR_DENSITY_OPTIONS = [
+  { value: "normal", label: "Normal" },
+  { value: "compact", label: "Compact" },
+] as const;
+
+const NOTE_TYPE_OPTIONS = DOC_TYPES.map(({ type, label }) => ({ value: type, label }));
 
 const THEME_OPTIONS = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" },
 ] as const;
-
-/** "github-dark" → "GitHub Dark", "one-dark-pro" → "One Dark Pro". */
-export function syntaxThemeLabel(name: string): string {
-  return name
-    .split("-")
-    .map((w) => (w === "github" ? "GitHub" : w.charAt(0).toUpperCase() + w.slice(1)))
-    .join(" ");
-}
 
 export function PreferencesPanel() {
   const prefs = usePreferences();
@@ -154,121 +145,27 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
           pending={update.isPending}
           resetLabel="Use the default"
         />
-        <Row label="Note text size" htmlFor={`${id}-size`} hint="Editor and preview.">
-          <Select
-            value={String(prefs.note_text_size)}
-            onValueChange={(v) => save({ note_text_size: Number(v) })}
-          >
-            <SelectTrigger id={`${id}-size`} className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TEXT_SIZES.map((n) => (
-                <SelectItem key={n} value={String(n)}>
-                  {n} px{n === 16 ? " (default)" : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Row>
-        <div className="flex flex-col gap-3 py-3">
-          <Row
-            label="Markdown syntax theme"
-            htmlFor={`${id}-syntax`}
-            hint="Colors of the editor and of code blocks in the preview."
-          >
-            <Select
-              value={resolveTheme(prefs.syntax_theme)}
-              onValueChange={(v) => save({ syntax_theme: v })}
-            >
-              <SelectTrigger id={`${id}-syntax`} className="w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SYNTAX_THEMES.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {syntaxThemeLabel(t)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Row>
-          <ThemePreview theme={prefs.syntax_theme} size={prefs.note_text_size} />
-        </div>
-        <Row
-          label="Table of contents"
-          htmlFor={`${id}-toc`}
-          hint="Beside notes with 3 or more headings, on wide screens."
-        >
-          <Select
-            value={tocPosition(prefs.toc_position)}
-            onValueChange={(v) => {
-              if (v === "right" || v === "left" || v === "off") save({ toc_position: v });
-            }}
-          >
-            <SelectTrigger id={`${id}-toc`} className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TOC_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Row>
         <CheckRow
-          id={`${id}-tabs`}
-          label="Tabs"
-          hint="Shows open notes as tabs above the note. Turn it off to see one note at a time; your tabs are back when you turn it on again. Phones never show tabs."
-          checked={prefs.show_tabs}
-          onChange={(c) => save({ show_tabs: c })}
+          id={`${id}-sidebar-calendar`}
+          label="Calendar in the sidebar"
+          hint="Shows the small month calendar above your projects."
+          checked={prefs.sidebar_calendar}
+          onChange={(c) => save({ sidebar_calendar: c })}
         />
-        <Row
-          label="Tab size"
-          htmlFor={`${id}-tabs-mode`}
-          hint="Compact makes the tab bar lower and the tabs narrower, so more of them fit."
-        >
-          <Select
-            value={tabsMode(prefs.tabs_mode)}
-            disabled={!prefs.show_tabs}
-            onValueChange={(v) => save({ tabs_mode: tabsMode(v) })}
-          >
-            <SelectTrigger id={`${id}-tabs-mode`} className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TABS_MODE_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Row>
-        <Row
-          label="Pinned tabs"
-          htmlFor={`${id}-pinned`}
-          hint="What a pinned tab above the note shows. Its full title is always in the tooltip."
-        >
-          <Select
-            value={pinnedTabs(prefs.pinned_tabs)}
-            disabled={!prefs.show_tabs}
-            onValueChange={(v) => save({ pinned_tabs: pinnedTabs(v) })}
-          >
-            <SelectTrigger id={`${id}-pinned`} className="w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PINNED_TAB_OPTIONS.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Row>
+        <CheckRow
+          id={`${id}-sidebar-templates`}
+          label="Templates in the sidebar"
+          hint="Shows the list of templates below your projects. Templates also stay in Settings → Templates and in the New Note menu."
+          checked={prefs.sidebar_templates}
+          onChange={(c) => save({ sidebar_templates: c })}
+        />
+        <SelectRow
+          label="Sidebar density"
+          hint="Compact makes the rows lower, so more projects and notes fit."
+          value={prefs.sidebar_density}
+          options={SIDEBAR_DENSITY_OPTIONS}
+          onChange={(v) => save({ sidebar_density: v })}
+        />
         <Row label="Date format" htmlFor={`${id}-date`}>
           <Select value={prefs.date_format} onValueChange={(v) => save({ date_format: v })}>
             <SelectTrigger id={`${id}-date`} className="w-56">
@@ -322,7 +219,10 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
         </Row>
       </Section>
 
-      <Section title="Behavior" description="What the app opens and how notes are saved.">
+      <ReadingSection prefs={prefs} save={save} />
+      <TabsSection prefs={prefs} save={save} />
+
+      <Section title="Behavior" description="What the app opens, new notes and viewer insights.">
         <Row label="Start view" htmlFor={`${id}-start`} hint="What opening the app shows.">
           <StartViewPicker
             id={`${id}-start`}
@@ -330,12 +230,12 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
             onChange={(v) => save({ start_view: v })}
           />
         </Row>
-        <CheckRow
-          id={`${id}-autosave`}
-          label="Autosave"
-          hint="Saves your note as you type. Turn it off to save only when you press Save or Ctrl/Cmd+S."
-          checked={prefs.autosave}
-          onChange={(c) => save({ autosave: c })}
+        <SelectRow
+          label="Default note type"
+          hint="What New Note starts with. You can still change the type in the editor."
+          value={prefs.new_note_type}
+          options={NOTE_TYPE_OPTIONS}
+          onChange={(v) => save({ new_note_type: v })}
         />
         <CheckRow
           id={`${id}-insights`}
@@ -360,7 +260,7 @@ function ResetCard() {
         <div className="flex flex-col gap-1.5">
           <CardTitle>Preferences</CardTitle>
           <CardDescription>
-            Your appearance, behavior and notification settings. They follow you to every device.
+            How the app looks and behaves for you. They follow you to every device.
           </CardDescription>
         </div>
         <AlertDialog>
@@ -395,39 +295,5 @@ function ResetCard() {
         </AlertDialog>
       </CardHeader>
     </Card>
-  );
-}
-
-const SAMPLE = `# Release notes
-const greet = (name: string) => \`Hello, \${name}!\`;
-export default { version: 2, tags: ["docs", "md"] };`;
-
-/** The sample rendered with the chosen theme (shiki loads lazily, like in the preview). */
-function ThemePreview({ theme, size }: { theme: string; size: number }) {
-  const [html, setHtml] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    getHighlighter(theme, ["typescript"]).then(
-      (h) => {
-        if (live) setHtml(h.codeToHtml(SAMPLE, { lang: "typescript", theme: resolveTheme(theme) }));
-      },
-      () => {
-        if (live) setHtml(null);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [theme]);
-  if (html === null) return <Skeleton className="h-20" />;
-  return (
-    <div
-      className="overflow-x-auto rounded-md border [&_pre]:p-3"
-      style={{ fontSize: `${Math.min(size, 18)}px` }}
-      role="img"
-      aria-label="Syntax theme preview"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: shiki output for a constant sample
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
   );
 }

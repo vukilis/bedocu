@@ -45,7 +45,20 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* Compact sidebar: lower rows without gaps and slightly smaller text. The
+   attribute sits on the sidebar's list area, so menus and buttons keep their size. */
+[data-density="compact"] {
+  --sidebar-head: 1.75rem;
+  --sidebar-row: 1.5rem;
+  --sidebar-gap: 0rem;
+  --text-sm: 0.8125rem;
+}
+
 :root {
+  /* Sidebar rows (sidebar_density preference; compact below). */
+  --sidebar-head: 2rem;
+  --sidebar-row: 1.75rem;
+  --sidebar-gap: 0.125rem;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);

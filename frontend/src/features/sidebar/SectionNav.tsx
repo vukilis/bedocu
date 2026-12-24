@@ -12,9 +12,10 @@ import {
   SETTINGS_SECTIONS,
   type SettingsTab,
 } from "./sections";
+import { useSidebarPrefs } from "./sidebar-prefs";
 
 const rowClass =
-  "flex h-8 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[current=true]:bg-sidebar-accent data-[current=true]:font-medium data-[current=true]:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex h-(--sidebar-head) items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[current=true]:bg-sidebar-accent data-[current=true]:font-medium data-[current=true]:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0";
 
 const groupLabelClass =
   "mb-1 px-2 font-medium text-[0.7rem] text-muted-foreground uppercase tracking-wide";
@@ -30,11 +31,12 @@ export function SectionNav({ area }: { area: "settings" | "admin" }) {
   const tab = useRouterState({
     select: (s) => (s.location.search as { tab?: string }).tab,
   });
+  const { density } = useSidebarPrefs();
   const isAdmin = useMe().data?.is_admin === true;
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div data-density={density} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="border-b px-2 py-2">
           <Link to="/" className={rowClass}>
             <ArrowLeftIcon /> <span className="truncate">Back to notes</span>
@@ -119,7 +121,7 @@ function Group({
   return (
     <nav aria-label={label} className={separated ? "border-t px-2 py-2" : "px-2 py-2"}>
       <p className={groupLabelClass}>{label}</p>
-      <ul className="flex flex-col gap-0.5">{children}</ul>
+      <ul className="flex flex-col gap-(--sidebar-gap)">{children}</ul>
     </nav>
   );
 }

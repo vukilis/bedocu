@@ -78,7 +78,7 @@ export function TemplatesSection() {
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((o) => !o)}
-          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 text-left font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="flex h-(--sidebar-head) min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 text-left font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <ChevronRightIcon
             aria-hidden="true"
@@ -129,7 +129,7 @@ export function TemplatesSection() {
                 <p className="truncate px-2 pl-7 text-[0.7rem] text-muted-foreground uppercase tracking-wide">
                   {g.label}
                 </p>
-                <ul className="flex flex-col gap-0.5">
+                <ul className="flex flex-col gap-(--sidebar-gap)">
                   {g.items.map((t) => (
                     <TemplateRow key={t.id} template={t} />
                   ))}
@@ -149,7 +149,7 @@ function TemplateRow({ template: t }: { template: Template }) {
   const update = useUpdateTemplate();
   if (renaming) {
     return (
-      <li className="flex h-7 items-center gap-2 pr-1 pl-5">
+      <li className="flex h-(--sidebar-row) items-center gap-2 pr-1 pl-5">
         <DocTypeIcon type={t.type} className="text-muted-foreground" />
         <InlineRename
           initial={t.name}
@@ -168,7 +168,7 @@ function TemplateRow({ template: t }: { template: Template }) {
       <Link
         to="/templates/$templateId"
         params={{ templateId: String(t.id) }}
-        className="flex h-7 items-center gap-2 rounded-md pr-8 pl-5 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
+        className="flex h-(--sidebar-row) items-center gap-2 rounded-md pr-8 pl-5 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
       >
         <DocTypeIcon type={t.type} />
         <span className="truncate">{t.name}</span>

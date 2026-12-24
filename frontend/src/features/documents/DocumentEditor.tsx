@@ -103,6 +103,7 @@ import { LocationPicker, type LocationPickerClasses } from "./LocationPicker";
 import { LockBanner } from "./LockBanner";
 import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
+import { editorTextSize, noteFont } from "./reading";
 import { ShareMenu } from "./ShareMenu";
 import { type DocumentSearch, withoutEdit } from "./split";
 import { TocButton, useToc } from "./TableOfContents";
@@ -197,6 +198,10 @@ function useEditorPrefs() {
   return {
     prefs,
     fontSize: prefs?.note_text_size ?? 16,
+    font: noteFont(prefs?.note_font),
+    editorFontSize: editorTextSize(prefs),
+    lineNumbers: prefs?.editor_line_numbers ?? false,
+    wordWrap: prefs?.editor_word_wrap ?? true,
     syntaxTheme: prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME,
     autosave: prefs?.autosave ?? true,
     dark: resolvedTheme === "dark",
@@ -520,7 +525,9 @@ function EditorShell({
                 value={draft.content}
                 onChange={(content) => onChange({ ...draftRef.current, content })}
                 readOnly={readOnly}
-                fontSize={ep.fontSize}
+                fontSize={ep.editorFontSize}
+                lineNumbers={ep.lineNumbers}
+                wordWrap={ep.wordWrap}
                 syntaxTheme={ep.syntaxTheme}
                 dark={ep.dark}
                 handleRef={handle}
@@ -552,6 +559,7 @@ function EditorShell({
               emojis={emojis}
               syntaxTheme={ep.syntaxTheme}
               fontSize={ep.fontSize}
+              font={ep.font}
               scrollRef={showEditor ? previewScroll : undefined}
               onScrollSync={showEditor ? (p) => handle.current?.scrollTo(p) : undefined}
             />
@@ -1319,7 +1327,6 @@ export function DocumentEditor({ doc }: { doc: Document }) {
         readOnly={readOnly || locked}
         prefs={ep.prefs}
         syntaxTheme={ep.syntaxTheme}
-        fontSize={ep.fontSize}
         dark={ep.dark}
         onRestored={(saved) => {
           setBase(baseOf(saved));

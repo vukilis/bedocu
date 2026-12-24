@@ -48,6 +48,8 @@ func TestGet(t *testing.T) {
 					Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h",
 					FirstDayOfWeek: "sunday", Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord",
 					ViewerInsights: false, SilentNotifications: true, TocPosition: "left", PinnedTabs: "short", ShowTabs: true, TabsMode: "normal",
+					NoteWidth: "normal", NoteFont: "sans", EditorWordWrap: true, NewNoteType: "documentation",
+					SidebarCalendar: true, SidebarTemplates: true, SidebarDensity: "normal",
 					Shortcuts: map[string]string{}, ColorTheme: "neutral", StartView: "home",
 					NotifyMention: "in_app", NotifyChange: "in_app", BrandName: DefaultBrandName,
 					BrandDescription: DefaultBrandDescription,
@@ -163,6 +165,57 @@ func TestUpdate(t *testing.T) {
 	}
 	if !(Patch{}).Empty() || (Patch{Autosave: ptr(true)}).Empty() || (Patch{TocPosition: ptr("left")}).Empty() {
 		t.Error("Empty")
+	}
+}
+
+func TestUpdateReadingAndSidebar(t *testing.T) {
+	ctx := context.Background()
+	s, uid := newTestService(t)
+	set := Patch{
+		NoteWidth: ptr("full"), NoteFont: ptr("mono"), EditorTextSize: ptr(14), EditorLineNumbers: ptr(true),
+		EditorWordWrap: ptr(false), NewNoteType: ptr("todo"), SidebarCalendar: ptr(false),
+		SidebarTemplates: ptr(false), SidebarDensity: ptr("compact"),
+	}
+	names := "note_width,note_font,editor_text_size,editor_line_numbers,editor_word_wrap,new_note_type,sidebar_calendar,sidebar_templates,sidebar_density"
+	want := s.Defaults()
+	want.NoteWidth, want.NoteFont, want.EditorTextSize, want.EditorLineNumbers = "full", "mono", 14, true
+	want.EditorWordWrap, want.NewNoteType, want.SidebarCalendar = false, "todo", false
+	want.SidebarTemplates, want.SidebarDensity = false, "compact"
+	p, changed, err := s.Update(ctx, uid, set)
+	if err != nil || !reflect.DeepEqual(p, want) || strings.Join(changed, ",") != names {
+		t.Fatalf("update: %v %+v %v", err, p, changed)
+	}
+	// Another preference keeps them; 0 makes the editor follow the note text size again.
+	p, changed, err = s.Update(ctx, uid, Patch{EditorTextSize: ptr(0)})
+	if want.EditorTextSize = 0; err != nil || !reflect.DeepEqual(p, want) || strings.Join(changed, ",") != "editor_text_size" {
+		t.Fatalf("editor_text_size 0: %v %+v %v", err, p, changed)
+	}
+	for _, one := range []Patch{
+		{NoteWidth: set.NoteWidth}, {NoteFont: set.NoteFont}, {EditorTextSize: set.EditorTextSize},
+		{EditorLineNumbers: set.EditorLineNumbers}, {EditorWordWrap: set.EditorWordWrap}, {NewNoteType: set.NewNoteType},
+		{SidebarCalendar: set.SidebarCalendar}, {SidebarTemplates: set.SidebarTemplates}, {SidebarDensity: set.SidebarDensity},
+	} {
+		if one.Empty() {
+			t.Errorf("Empty(%+v)", one)
+		}
+	}
+	for _, bad := range []Patch{
+		{NoteWidth: ptr("huge")}, {NoteFont: ptr("")}, {EditorTextSize: ptr(9)}, {EditorTextSize: ptr(33)},
+		{EditorTextSize: ptr(-1)}, {NewNoteType: ptr("recipe")}, {SidebarDensity: ptr("tiny")},
+	} {
+		if _, _, err := s.Update(ctx, uid, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("Update(%+v) err = %v, want ErrInvalid", bad, err)
+		}
+	}
+	// A stored type that no longer exists falls back.
+	if _, err := s.db.Writer().ExecContext(ctx, `UPDATE user_preferences SET new_note_type = 'gone' WHERE user_id = ?`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = s.Get(ctx, uid); err != nil || p.NewNoteType != "documentation" {
+		t.Fatalf("stale type: %v %q", err, p.NewNoteType)
+	}
+	if _, p, _, err = s.Reset(ctx, uid); err != nil || !reflect.DeepEqual(p, s.Defaults()) {
+		t.Fatalf("reset: %v %+v", err, p)
 	}
 }
 

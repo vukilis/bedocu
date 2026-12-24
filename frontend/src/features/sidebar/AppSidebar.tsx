@@ -34,6 +34,7 @@ import { SectionHeading } from "./SectionHeading";
 import { SectionNav } from "./SectionNav";
 import { sectionAreaOf } from "./sections";
 import { SIDEBAR_ID, useSidebar } from "./sidebar-context";
+import { useSidebarPrefs } from "./sidebar-prefs";
 import { TemplatesSection } from "./TemplatesSection";
 import { TypeFilterMenu, useTypeFilter } from "./type-filter";
 
@@ -133,6 +134,7 @@ function NotesSidebarBody() {
   useExpandActiveProject(expand);
   const [typeFilter, setTypeFilter] = useTypeFilter();
   const mode = useSidebarMode();
+  const show = useSidebarPrefs();
   const projectsHeadingId = useId();
   const tagsCombo = useShortcuts().tags;
   const tagsTitle = `Show tags${tagsCombo ? ` (${formatCombo(tagsCombo)})` : ""}`;
@@ -163,8 +165,11 @@ function NotesSidebarBody() {
         </Button>
       </SidebarHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <CalendarSection />
+      <div
+        data-density={show.density}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        {show.calendar && <CalendarSection />}
         {mode === "tags" ? (
           <Suspense
             fallback={<p className="px-4 py-2 text-muted-foreground text-sm">Loading tags…</p>}
@@ -185,7 +190,7 @@ function NotesSidebarBody() {
             />
           </nav>
         )}
-        <TemplatesSection />
+        {show.templates && <TemplatesSection />}
       </div>
 
       <div className="flex shrink-0 gap-px border-t p-2">

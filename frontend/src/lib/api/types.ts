@@ -131,6 +131,15 @@ export type PinnedTabs = "icon" | "short" | "full";
 /** How large the tabs are; compact = a lower bar with narrower tabs. */
 export type TabsMode = "normal" | "compact";
 
+/** Text width of the read view. */
+export type NoteWidth = "normal" | "wide" | "full";
+
+/** Font of rendered notes (system fonts). */
+export type NoteFont = "sans" | "serif" | "mono";
+
+/** How tall the sidebar's rows are. */
+export type SidebarDensity = "normal" | "compact";
+
 export type TocPosition = "right" | "left" | "off";
 
 /** Colour theme (palette); light/dark stays `theme`. Go: config.ColorThemes. */
@@ -166,6 +175,18 @@ export interface Preferences {
   /** Open notes are tabs above the note; off = one note at a time, no tab bar. */
   show_tabs: boolean;
   tabs_mode: TabsMode;
+  note_width: NoteWidth;
+  note_font: NoteFont;
+  /** px, 10–32; 0 = the same as note_text_size. */
+  editor_text_size: number;
+  editor_line_numbers: boolean;
+  editor_word_wrap: boolean;
+  /** The type /new starts with when none is asked for. */
+  new_note_type: DocType;
+  /** The sidebar shows the Calendar / Templates section. */
+  sidebar_calendar: boolean;
+  sidebar_templates: boolean;
+  sidebar_density: SidebarDensity;
   /**
    * Keyboard shortcut overrides: action id → combo ("" = disabled), see
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.

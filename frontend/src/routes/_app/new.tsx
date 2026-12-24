@@ -22,7 +22,7 @@ interface NewSearch {
   collection?: number;
   /** Preselected folder inside the collection, e.g. "api/v2". */
   folder?: string;
-  /** The new note's type (omitted: documentation). */
+  /** The new note's type (omitted: the new_note_type preference). */
   type?: DocType;
   /** Start from this template (its content, type and name). */
   template?: number;
@@ -71,13 +71,16 @@ function NewPage() {
   const { project, collection, folder, type, template } = Route.useSearch();
   // Remount on any search change so the preselection applies.
   const key = `${project ?? 0}:${collection ?? 0}:${folder ?? ""}:${type ?? ""}:${template ?? 0}`;
+  const prefs = usePreferences();
+  // The type is only read when the editor mounts, so wait for the preference.
+  if (type === undefined && prefs.isPending) return <NewSkeleton />;
   const editor = (initial?: NoteStart) => (
     <NewDocumentEditor
       key={key}
       defaultProjectId={project}
       defaultCollectionId={collection}
       defaultFolder={folder}
-      defaultType={type}
+      defaultType={type ?? prefs.data?.new_note_type}
       initial={initial}
     />
   );
@@ -109,15 +112,19 @@ function FromTemplate({ id, editor }: { id: number; editor: (initial?: NoteStart
   }, [failed, tpl.error]);
   if (failed) return editor();
   if (!initial) {
-    return (
-      <div className="flex flex-col gap-2 p-4">
-        <Skeleton className="h-8 w-1/2" />
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
-      </div>
-    );
+    return <NewSkeleton />;
   }
   return editor(initial);
+}
+
+function NewSkeleton() {
+  return (
+    <div className="flex flex-col gap-2 p-4">
+      <Skeleton className="h-8 w-1/2" />
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-4 w-1/2" />
+    </div>
+  );
 }
 
 function fromTemplate(t: Template, prefs: DateTimePrefs | undefined, author: string): NoteStart {

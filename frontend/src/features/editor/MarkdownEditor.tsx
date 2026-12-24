@@ -30,8 +30,12 @@ export interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
   readOnly?: boolean;
-  /** px (note_text_size preference). */
+  /** px (editor_text_size preference). */
   fontSize: number;
+  /** editor_line_numbers preference. */
+  lineNumbers?: boolean;
+  /** editor_word_wrap preference. */
+  wordWrap?: boolean;
   /** shiki theme name (syntax_theme preference). */
   syntaxTheme: string;
   /** Fallback Monaco theme while the syntax theme loads. */
@@ -362,6 +366,8 @@ export default function MarkdownEditor({
   onChange,
   readOnly,
   fontSize,
+  lineNumbers = false,
+  wordWrap = true,
   syntaxTheme,
   dark,
   handleRef,
@@ -607,10 +613,11 @@ export default function MarkdownEditor({
         fontSize,
         lineHeight: Math.round(fontSize * 1.6),
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
-        wordWrap: "on",
+        wordWrap: wordWrap ? "on" : "off",
         wrappingIndent: "same",
         minimap: { enabled: false },
-        lineNumbers: "off",
+        lineNumbers: lineNumbers ? "on" : "off",
+        lineNumbersMinChars: 3,
         glyphMargin: false,
         folding: false,
         lineDecorationsWidth: 12,

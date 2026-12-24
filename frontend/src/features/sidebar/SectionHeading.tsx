@@ -16,7 +16,7 @@ export function SectionHeading({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex h-8 items-center gap-1.5 pr-1 pl-1.5">
+    <div className="flex h-(--sidebar-head) items-center gap-1.5 pr-1 pl-1.5">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <h2 id={id} className="min-w-0 flex-1 truncate font-medium text-sm">
         {title}

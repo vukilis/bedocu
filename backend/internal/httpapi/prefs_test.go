@@ -116,6 +116,7 @@ func TestPatchPreferencesAllFields(t *testing.T) {
 	e, cookie := newPrefsEnv(t)
 	body := `{"theme":"dark","date_format":"YYYY-MM-DD","time_format":"12h","first_day_of_week":"sunday",` +
 		`"autosave":false,"note_text_size":20,"syntax_theme":"nord","viewer_insights":false,"silent_notifications":true,"toc_position":"left","pinned_tabs":"icon","show_tabs":true,"tabs_mode":"compact",` +
+		`"note_width":"wide","note_font":"serif","editor_text_size":14,"editor_line_numbers":true,"editor_word_wrap":false,"new_note_type":"install","sidebar_calendar":false,"sidebar_templates":true,"sidebar_density":"compact",` +
 		`"brand_name":"Mine","brand_description":"About"}`
 	rec := e.do(http.MethodPatch, "/api/v1/me/preferences", body, withCookie(cookie))
 	if rec.Code != http.StatusOK {
@@ -124,6 +125,7 @@ func TestPatchPreferencesAllFields(t *testing.T) {
 	want := prefs.Preferences{
 		Theme: "dark", DateFormat: "YYYY-MM-DD", TimeFormat: "12h", FirstDayOfWeek: "sunday",
 		Autosave: false, NoteTextSize: 20, SyntaxTheme: "nord", SilentNotifications: true, TocPosition: "left", PinnedTabs: "icon", ShowTabs: true, TabsMode: "compact",
+		NoteWidth: "wide", NoteFont: "serif", EditorTextSize: 14, EditorLineNumbers: true, NewNoteType: "install", SidebarTemplates: true, SidebarDensity: "compact",
 		Shortcuts: map[string]string{}, ColorTheme: "neutral", StartView: "home",
 		NotifyMention: "in_app", NotifyChange: "in_app", BrandName: "Mine", BrandDescription: "About",
 	}

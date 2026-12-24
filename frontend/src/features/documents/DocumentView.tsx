@@ -17,7 +17,7 @@ import { useDocumentLock, useOtherEditor } from "@/lib/api/locks";
 import { usePreferences } from "@/lib/api/preferences";
 import { useProjects } from "@/lib/api/projects";
 import { useMarkNotificationsRead, useUnreadNotifications } from "@/lib/api/refs";
-import type { Document } from "@/lib/api/types";
+import type { Document, NoteWidth } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/datetime";
 import { ariaCombo, formatCombo } from "@/lib/shortcuts";
 import { useShortcut, useShortcuts } from "@/lib/use-shortcuts";
@@ -32,6 +32,7 @@ import { ExportMenu } from "./ExportMenu";
 import { LastModified } from "./LastModified";
 import { documentLink } from "./links";
 import { useNoteRefs } from "./note-refs";
+import { NOTE_WIDTH_CLASS, noteFont, noteWidth } from "./reading";
 import { ShareMenu } from "./ShareMenu";
 import { useSplitMenu } from "./SplitPicker";
 import { SubscribeButton } from "./SubscribeButton";
@@ -77,9 +78,9 @@ function useEditShortcut(combo: string, enabled: boolean, onEdit: () => void) {
   );
 }
 
-function ContentSkeleton() {
+function ContentSkeleton({ width }: { width: NoteWidth }) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-4">
+    <div className={cn("mx-auto flex w-full flex-col gap-3 px-6 py-4", NOTE_WIDTH_CLASS[width])}>
       <Skeleton className="h-6 w-1/2" />
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-5/6" />
@@ -148,6 +149,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const canTemplatize = canWrite && (project?.can_write ?? false);
   const syntaxTheme = prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME;
   const fontSize = prefs?.note_text_size ?? 16;
+  const width = noteWidth(prefs?.note_width);
   const insights = prefs?.viewer_insights === true;
   useRecordView(doc.id, insights);
   // The "last opened note" start view (per browser).
@@ -333,7 +335,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
           </div>
         ) : (
           <div ref={setBodyEl} className="flex min-h-0 flex-1">
-            <Suspense fallback={<ContentSkeleton />}>
+            <Suspense fallback={<ContentSkeleton width={width} />}>
               <Preview
                 className="min-h-0 min-w-0 flex-1"
                 source={doc.content}
@@ -347,6 +349,8 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 emojis={emojis}
                 syntaxTheme={syntaxTheme}
                 fontSize={fontSize}
+                font={noteFont(prefs?.note_font)}
+                width={width}
                 delay={0}
                 onTaskToggle={canWrite ? tasks.toggle : undefined}
                 tasksBusy={tasks.busy}
@@ -386,7 +390,6 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
         readOnly={!canWrite}
         prefs={prefs}
         syntaxTheme={syntaxTheme}
-        fontSize={fontSize}
         dark={resolvedTheme === "dark"}
         // The restore mutation puts the restored note into the query cache.
         onRestored={() => {}}

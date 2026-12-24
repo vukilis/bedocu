@@ -8,6 +8,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db/gen"
 )
 
@@ -29,6 +30,15 @@ func TestParseDocType(t *testing.T) {
 		got, err := ParseDocType(tt.in)
 		if got != tt.want || (err == nil) != tt.ok || (err != nil && !errors.Is(err, ErrInvalidType)) {
 			t.Errorf("ParseDocType(%q) = %q, %v", tt.in, got, err)
+		}
+	}
+}
+
+// config.NoteTypes (the new_note_type preference) lists only valid types.
+func TestConfigNoteTypes(t *testing.T) {
+	for _, s := range config.NoteTypes {
+		if got, err := ParseDocType(s); err != nil || string(got) != s {
+			t.Errorf("ParseDocType(%q) = %q, %v", s, got, err)
 		}
 	}
 }

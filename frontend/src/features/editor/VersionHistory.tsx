@@ -18,12 +18,13 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { editorTextSize, noteFont } from "@/features/documents/reading";
 import { conflictCurrent } from "@/lib/api/documents";
 import { useEmojiMap } from "@/lib/api/emojis";
 import { apiErrorMessage } from "@/lib/api/errors";
-import type { Document, VersionSummary } from "@/lib/api/types";
+import type { Document, Preferences, VersionSummary } from "@/lib/api/types";
 import { useRestoreVersion, useVersion, useVersions } from "@/lib/api/versions";
-import { type DateTimePrefs, formatDateTime } from "@/lib/datetime";
+import { formatDateTime } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { historyEntries, linkMarkerLabel } from "./version-entries";
 
@@ -40,9 +41,8 @@ export interface VersionHistoryProps {
   current: string;
   dirty: boolean;
   readOnly: boolean;
-  prefs: DateTimePrefs | undefined;
+  prefs: Preferences | undefined;
   syntaxTheme: string;
-  fontSize: number;
   dark: boolean;
   onRestored: (doc: Document) => void;
 }
@@ -179,7 +179,6 @@ function VersionDialog({
   readOnly,
   prefs,
   syntaxTheme,
-  fontSize,
   dark,
   onRestored,
   onOpenChange,
@@ -261,7 +260,8 @@ function VersionDialog({
                   docType={full.data.type ?? doc.type}
                   emojis={emojis}
                   syntaxTheme={syntaxTheme}
-                  fontSize={fontSize}
+                  fontSize={prefs?.note_text_size ?? 16}
+                  font={noteFont(prefs?.note_font)}
                 />
               ) : (
                 <VersionDiff
@@ -269,7 +269,7 @@ function VersionDialog({
                   modified={current}
                   syntaxTheme={syntaxTheme}
                   dark={dark}
-                  fontSize={fontSize}
+                  fontSize={editorTextSize(prefs)}
                 />
               )}
             </Suspense>

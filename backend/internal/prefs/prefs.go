@@ -45,6 +45,23 @@ type Preferences struct {
 	ShowTabs bool `json:"show_tabs"`
 	// TabsMode: how large the tabs are (normal|compact).
 	TabsMode string `json:"tabs_mode"`
+	// NoteWidth: how wide the read view's text is (normal|wide|full).
+	NoteWidth string `json:"note_width"`
+	// NoteFont: the font of rendered notes (sans|serif|mono).
+	NoteFont string `json:"note_font"`
+	// EditorTextSize: px in the editor; 0 = the same as NoteTextSize.
+	EditorTextSize int `json:"editor_text_size"`
+	// EditorLineNumbers: the editor shows line numbers.
+	EditorLineNumbers bool `json:"editor_line_numbers"`
+	// EditorWordWrap: the editor wraps long lines.
+	EditorWordWrap bool `json:"editor_word_wrap"`
+	// NewNoteType: the type a new note starts with (config.NoteTypes).
+	NewNoteType string `json:"new_note_type"`
+	// SidebarCalendar, SidebarTemplates: the sidebar shows these sections.
+	SidebarCalendar  bool `json:"sidebar_calendar"`
+	SidebarTemplates bool `json:"sidebar_templates"`
+	// SidebarDensity: how tall the sidebar's rows are (normal|compact).
+	SidebarDensity string `json:"sidebar_density"`
 	// Shortcuts are the user's keyboard shortcut overrides (action id →
 	// combo, "" = disabled); never nil. The client merges them over its
 	// built-in defaults.
@@ -114,8 +131,17 @@ func (s *Service) Defaults() Preferences {
 		FirstDayOfWeek: d.FirstDayOfWeek, Autosave: d.Autosave,
 		NoteTextSize: d.NoteTextSize, SyntaxTheme: d.SyntaxTheme, ViewerInsights: d.ViewerInsights,
 		SilentNotifications: d.SilentNotifications, TocPosition: d.TocPosition, PinnedTabs: d.PinnedTabs, ShowTabs: d.ShowTabs, TabsMode: d.TabsMode,
-		Shortcuts:  map[string]string{},
-		ColorTheme: d.ColorTheme, StartView: d.StartView,
+		NoteWidth:         d.NoteWidth,
+		NoteFont:          d.NoteFont,
+		EditorTextSize:    d.EditorTextSize,
+		EditorLineNumbers: d.EditorLineNumbers,
+		EditorWordWrap:    d.EditorWordWrap,
+		NewNoteType:       d.NewNoteType,
+		SidebarCalendar:   d.SidebarCalendar,
+		SidebarTemplates:  d.SidebarTemplates,
+		SidebarDensity:    d.SidebarDensity,
+		Shortcuts:         map[string]string{},
+		ColorTheme:        d.ColorTheme, StartView: d.StartView,
 		NotifyMention: d.NotifyMention, NotifyChange: d.NotifyChange,
 		BrandName: DefaultBrandName, BrandDescription: DefaultBrandDescription,
 	}
@@ -156,6 +182,15 @@ type Patch struct {
 	PinnedTabs          *string `json:"pinned_tabs"`
 	ShowTabs            *bool   `json:"show_tabs"`
 	TabsMode            *string `json:"tabs_mode"`
+	NoteWidth           *string `json:"note_width"`
+	NoteFont            *string `json:"note_font"`
+	EditorTextSize      *int    `json:"editor_text_size"`
+	EditorLineNumbers   *bool   `json:"editor_line_numbers"`
+	EditorWordWrap      *bool   `json:"editor_word_wrap"`
+	NewNoteType         *string `json:"new_note_type"`
+	SidebarCalendar     *bool   `json:"sidebar_calendar"`
+	SidebarTemplates    *bool   `json:"sidebar_templates"`
+	SidebarDensity      *string `json:"sidebar_density"`
 	// Shortcuts, when set, replaces the whole override map ({} clears it).
 	Shortcuts *map[string]string `json:"shortcuts"`
 	// ColorTheme, AccentColor, AccentTextColor, StartView: "" stores NULL
@@ -177,6 +212,8 @@ func (p Patch) Empty() bool {
 	return p.Theme == nil && p.DateFormat == nil && p.TimeFormat == nil && p.FirstDayOfWeek == nil &&
 		p.Autosave == nil && p.NoteTextSize == nil && p.SyntaxTheme == nil && p.ViewerInsights == nil &&
 		p.SilentNotifications == nil && p.TocPosition == nil && p.PinnedTabs == nil && p.ShowTabs == nil && p.TabsMode == nil && p.Shortcuts == nil &&
+		p.NoteWidth == nil && p.NoteFont == nil && p.EditorTextSize == nil && p.EditorLineNumbers == nil && p.EditorWordWrap == nil &&
+		p.NewNoteType == nil && p.SidebarCalendar == nil && p.SidebarTemplates == nil && p.SidebarDensity == nil &&
 		p.ColorTheme == nil && p.AccentColor == nil && p.AccentTextColor == nil && p.StartView == nil &&
 		p.NotifyMention == nil && p.NotifyChange == nil && p.BrandName == nil && p.BrandDescription == nil
 }
@@ -222,6 +259,18 @@ func (p Patch) Validate() error {
 	if err := oneOf("tabs_mode", p.TabsMode, config.TabsModes); err != nil {
 		return err
 	}
+	if err := oneOf("note_width", p.NoteWidth, config.NoteWidths); err != nil {
+		return err
+	}
+	if err := oneOf("note_font", p.NoteFont, config.NoteFonts); err != nil {
+		return err
+	}
+	if err := oneOf("new_note_type", p.NewNoteType, config.NoteTypes); err != nil {
+		return err
+	}
+	if err := oneOf("sidebar_density", p.SidebarDensity, config.SidebarDensities); err != nil {
+		return err
+	}
 	if err := oneOf("pinned_tabs", p.PinnedTabs, config.PinnedTabModes); err != nil {
 		return err
 	}
@@ -259,6 +308,9 @@ func (p Patch) Validate() error {
 	if n := p.NoteTextSize; n != nil && (*n < config.MinNoteTextPx || *n > config.MaxNoteTextPx) {
 		return &InvalidError{Field: "note_text_size", Msg: fmt.Sprintf("must be between %d and %d", config.MinNoteTextPx, config.MaxNoteTextPx)}
 	}
+	if n := p.EditorTextSize; n != nil && !config.ValidEditorTextSize(*n) {
+		return &InvalidError{Field: "editor_text_size", Msg: fmt.Sprintf("must be 0 (same as the note text size) or between %d and %d", config.MinNoteTextPx, config.MaxNoteTextPx)}
+	}
 	return nil
 }
 
@@ -288,10 +340,12 @@ func (s *Service) UpdateDiff(ctx context.Context, userID int64, p Patch) (before
 	if err != nil {
 		return Preferences{}, Preferences{}, nil, err
 	}
-	var size *int64
-	if p.NoteTextSize != nil {
-		n := int64(*p.NoteTextSize)
-		size = &n
+	px := func(v *int) *int64 {
+		if v == nil {
+			return nil
+		}
+		n := int64(*v)
+		return &n
 	}
 	var shortcuts *string
 	if p.Shortcuts != nil {
@@ -341,10 +395,19 @@ func (s *Service) UpdateDiff(ctx context.Context, userID int64, p Patch) (before
 	err = s.db.WithTx(ctx, func(q gen.Querier) error {
 		if err := q.UpdateUserPreferences(ctx, gen.UpdateUserPreferencesParams{
 			UserID: userID, Theme: p.Theme, DateFormat: p.DateFormat, TimeFormat: p.TimeFormat,
-			FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: size, SyntaxTheme: p.SyntaxTheme,
+			FirstDayOfWeek: p.FirstDayOfWeek, Autosave: p.Autosave, NoteTextSize: px(p.NoteTextSize), SyntaxTheme: p.SyntaxTheme,
 			ViewerInsights: p.ViewerInsights, SilentNotifications: p.SilentNotifications, TocPosition: p.TocPosition,
 			PinnedTabs: p.PinnedTabs, ShowTabs: p.ShowTabs, TabsMode: p.TabsMode,
-			Shortcuts: shortcuts, ColorTheme: set(p.ColorTheme), AccentColor: set(p.AccentColor),
+			NoteWidth:         p.NoteWidth,
+			NoteFont:          p.NoteFont,
+			EditorTextSize:    px(p.EditorTextSize),
+			EditorLineNumbers: p.EditorLineNumbers,
+			EditorWordWrap:    p.EditorWordWrap,
+			NewNoteType:       p.NewNoteType,
+			SidebarCalendar:   p.SidebarCalendar,
+			SidebarTemplates:  p.SidebarTemplates,
+			SidebarDensity:    p.SidebarDensity,
+			Shortcuts:         shortcuts, ColorTheme: set(p.ColorTheme), AccentColor: set(p.AccentColor),
 			AccentTextColor: set(p.AccentTextColor), StartView: set(p.StartView),
 			NotifyMention: p.NotifyMention, NotifyChange: p.NotifyChange,
 			BrandName: set(p.BrandName), BrandDescription: set(p.BrandDescription), Now: now,
@@ -410,6 +473,15 @@ func changed(a, b Preferences) []string {
 	add("pinned_tabs", a.PinnedTabs != b.PinnedTabs)
 	add("show_tabs", a.ShowTabs != b.ShowTabs)
 	add("tabs_mode", a.TabsMode != b.TabsMode)
+	add("note_width", a.NoteWidth != b.NoteWidth)
+	add("note_font", a.NoteFont != b.NoteFont)
+	add("editor_text_size", a.EditorTextSize != b.EditorTextSize)
+	add("editor_line_numbers", a.EditorLineNumbers != b.EditorLineNumbers)
+	add("editor_word_wrap", a.EditorWordWrap != b.EditorWordWrap)
+	add("new_note_type", a.NewNoteType != b.NewNoteType)
+	add("sidebar_calendar", a.SidebarCalendar != b.SidebarCalendar)
+	add("sidebar_templates", a.SidebarTemplates != b.SidebarTemplates)
+	add("sidebar_density", a.SidebarDensity != b.SidebarDensity)
 	add("shortcuts", !maps.Equal(a.Shortcuts, b.Shortcuts))
 	add("color_theme", a.ColorTheme != b.ColorTheme)
 	add("accent_color", a.AccentColor != b.AccentColor)
@@ -463,9 +535,36 @@ func merge(p Preferences, row gen.UserPreference) Preferences {
 	if row.ShowTabs != nil {
 		p.ShowTabs = *row.ShowTabs
 	}
+	if row.NoteWidth != nil {
+		p.NoteWidth = *row.NoteWidth
+	}
+	if row.NoteFont != nil {
+		p.NoteFont = *row.NoteFont
+	}
+	if row.EditorTextSize != nil {
+		p.EditorTextSize = int(*row.EditorTextSize)
+	}
+	if row.EditorLineNumbers != nil {
+		p.EditorLineNumbers = *row.EditorLineNumbers
+	}
+	if row.EditorWordWrap != nil {
+		p.EditorWordWrap = *row.EditorWordWrap
+	}
+	if row.SidebarCalendar != nil {
+		p.SidebarCalendar = *row.SidebarCalendar
+	}
+	if row.SidebarTemplates != nil {
+		p.SidebarTemplates = *row.SidebarTemplates
+	}
+	if row.SidebarDensity != nil {
+		p.SidebarDensity = *row.SidebarDensity
+	}
 	// Stored values no longer valid (e.g. a removed palette) fall back.
 	if v := row.ColorTheme; v != nil && slices.Contains(config.ColorThemes, *v) {
 		p.ColorTheme = *v
+	}
+	if v := row.NewNoteType; v != nil && slices.Contains(config.NoteTypes, *v) {
+		p.NewNoteType = *v
 	}
 	if v := row.AccentColor; v != nil && config.ValidColor(*v) {
 		p.AccentColor = *v

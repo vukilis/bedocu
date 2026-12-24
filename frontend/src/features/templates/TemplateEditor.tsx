@@ -38,6 +38,7 @@ import { DocTypeSelect } from "@/features/documents/DocTypeSelect";
 import { IconButton } from "@/features/documents/DocumentActions";
 import { isStarterOrEmpty, starterContent } from "@/features/documents/doc-types";
 import { LeaveGuard } from "@/features/documents/LeaveGuard";
+import { editorTextSize, noteFont } from "@/features/documents/reading";
 import type { FormatAction } from "@/features/editor/format";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { attachmentNames, relativeFromDir, uploadMarkdown } from "@/features/editor/links";
@@ -459,7 +460,9 @@ export function TemplateEditor({
                 value={draft.content}
                 onChange={(content) => setDraft({ ...draftRef.current, content })}
                 readOnly={readOnly}
-                fontSize={fontSize}
+                fontSize={editorTextSize(prefs)}
+                lineNumbers={prefs?.editor_line_numbers}
+                wordWrap={prefs?.editor_word_wrap}
                 syntaxTheme={syntaxTheme}
                 dark={resolvedTheme === "dark"}
                 handleRef={handle}
@@ -482,6 +485,7 @@ export function TemplateEditor({
               emojis={emojis}
               syntaxTheme={syntaxTheme}
               fontSize={fontSize}
+              font={noteFont(prefs?.note_font)}
             />
           </Suspense>
         )}

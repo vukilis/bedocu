@@ -1,9 +1,16 @@
 // Building blocks of Settings → Preferences (sections, rows, checkboxes).
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { apiErrorMessage } from "@/lib/api/errors";
 
 export const onSaveError = (e: unknown) =>
@@ -50,6 +57,48 @@ export function Row({
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  );
+}
+
+/** A Row whose control is a select of fixed choices. */
+export function SelectRow<T extends string>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hint?: ReactNode;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <Row label={label} hint={hint} htmlFor={id}>
+      <Select
+        value={value}
+        disabled={disabled}
+        onValueChange={(v) => {
+          const o = options.find((x) => x.value === v);
+          if (o) onChange(o.value);
+        }}
+      >
+        <SelectTrigger id={id} className="w-56">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Row>
   );
 }
 

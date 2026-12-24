@@ -414,6 +414,15 @@ type UserPreference struct {
 	PinnedTabs          *string `json:"pinned_tabs"`
 	ShowTabs            *bool   `json:"show_tabs"`
 	TabsMode            *string `json:"tabs_mode"`
+	NoteWidth           *string `json:"note_width"`
+	NoteFont            *string `json:"note_font"`
+	EditorTextSize      *int64  `json:"editor_text_size"`
+	EditorLineNumbers   *bool   `json:"editor_line_numbers"`
+	EditorWordWrap      *bool   `json:"editor_word_wrap"`
+	NewNoteType         *string `json:"new_note_type"`
+	SidebarCalendar     *bool   `json:"sidebar_calendar"`
+	SidebarTemplates    *bool   `json:"sidebar_templates"`
+	SidebarDensity      *string `json:"sidebar_density"`
 }
 
 type UserRole struct {

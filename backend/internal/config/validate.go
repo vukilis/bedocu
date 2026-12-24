@@ -103,6 +103,13 @@ func (c *Config) validate() []string {
 	oneOf("defaults.syntax_theme / BEDOCU_DEFAULT_SYNTAX_THEME", c.Defaults.SyntaxTheme, SyntaxThemes)
 	oneOf("defaults.pinned_tabs / BEDOCU_DEFAULT_PINNED_TABS", c.Defaults.PinnedTabs, PinnedTabModes)
 	oneOf("defaults.tabs_mode / BEDOCU_DEFAULT_TABS_MODE", c.Defaults.TabsMode, TabsModes)
+	oneOf("defaults.note_width / BEDOCU_DEFAULT_NOTE_WIDTH", c.Defaults.NoteWidth, NoteWidths)
+	oneOf("defaults.note_font / BEDOCU_DEFAULT_NOTE_FONT", c.Defaults.NoteFont, NoteFonts)
+	oneOf("defaults.new_note_type / BEDOCU_DEFAULT_NEW_NOTE_TYPE", c.Defaults.NewNoteType, NoteTypes)
+	oneOf("defaults.sidebar_density / BEDOCU_DEFAULT_SIDEBAR_DENSITY", c.Defaults.SidebarDensity, SidebarDensities)
+	if s := c.Defaults.EditorTextSize; !ValidEditorTextSize(s) {
+		add("defaults.editor_text_size / BEDOCU_DEFAULT_EDITOR_TEXT_SIZE must be 0 (same as the note text size) or between %d and %d (got %d)", MinNoteTextPx, MaxNoteTextPx, s)
+	}
 	oneOf("defaults.toc_position / BEDOCU_DEFAULT_TOC_POSITION", c.Defaults.TocPosition, TocPositions)
 	oneOf("defaults.color_theme / BEDOCU_DEFAULT_COLOR_THEME", c.Defaults.ColorTheme, ColorThemes)
 	if !ValidStartView(c.Defaults.StartView) {

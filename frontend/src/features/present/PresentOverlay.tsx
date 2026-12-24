@@ -26,6 +26,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useNoteRefs } from "@/features/documents/note-refs";
+import { noteFont } from "@/features/documents/reading";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { loadPreview } from "@/features/editor/preload";
 import { useMe } from "@/lib/api/auth";
@@ -503,6 +504,7 @@ export default function PresentOverlay({
             emojis={emojis}
             syntaxTheme={prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME}
             fontSize={Math.round(baseSize * scale)}
+            font={noteFont(prefs?.note_font)}
             delay={0}
           />
         </Suspense>

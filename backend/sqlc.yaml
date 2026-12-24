@@ -72,3 +72,23 @@ sql:
               type: bool
               pointer: true
             nullable: true
+          - column: user_preferences.editor_line_numbers
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true
+          - column: user_preferences.editor_word_wrap
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true
+          - column: user_preferences.sidebar_calendar
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true
+          - column: user_preferences.sidebar_templates
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true

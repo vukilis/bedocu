@@ -102,7 +102,7 @@ export function ProjectTree({
     return (
       <div className="flex flex-col gap-1 p-2" role="status" aria-label="Loading projects">
         {["w-3/4", "w-1/2", "w-4/5", "w-2/5"].map((w) => (
-          <div key={w} className="flex h-8 items-center gap-2 px-2">
+          <div key={w} className="flex h-(--sidebar-head) items-center gap-2 px-2">
             <Skeleton className="size-4" />
             <Skeleton className={cn("h-4", w)} />
           </div>
@@ -140,7 +140,7 @@ export function ProjectTree({
   return (
     <TypeFilterContext.Provider value={typeFilter}>
       <DocumentDndProvider>
-        <ul className="flex flex-col gap-0.5 px-2 pt-0.5 pb-2">
+        <ul className="flex flex-col gap-(--sidebar-gap) px-2 pt-0.5 pb-2">
           {projects.data.map((c) => (
             <ProjectItem
               key={c.id}
@@ -220,7 +220,7 @@ const revealRowMenu =
 
 /** Row button of a collection or folder. */
 const nodeRowClass =
-  "flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 text-left text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50";
+  "flex h-(--sidebar-row) w-full items-center gap-1.5 rounded-md px-1.5 text-left text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50";
 
 function ProjectItem({
   project,
@@ -290,7 +290,7 @@ function ProjectItem({
     <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
       <div className="group/cat flex items-center rounded-md hover:bg-sidebar-accent has-focus-visible:bg-sidebar-accent">
         {rename.editing ? (
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 pl-1.5">
+          <div className="flex h-(--sidebar-head) min-w-0 flex-1 items-center gap-1.5 pl-1.5">
             {chevron}
             {icon}
             <InlineRename
@@ -309,7 +309,7 @@ function ProjectItem({
             aria-expanded={open}
             aria-controls={listId}
             {...rename.rowProps(onToggle)}
-            className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 text-left font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            className="flex h-(--sidebar-head) min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1.5 text-left font-medium text-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             {chevron}
             {icon}
@@ -415,7 +415,7 @@ function DocumentList({
 
   const createCollection = useCreateCollection();
   const newRow = creating && (
-    <li className="flex h-7 items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+    <li className="flex h-(--sidebar-row) items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
       <LayersIcon className="size-3.5 shrink-0" aria-hidden="true" />
       <InlineRename
         initial=""
@@ -435,7 +435,7 @@ function DocumentList({
   if (docs.isPending || (collections.isPending && !creating)) {
     body = Array.from({ length: Math.min(Math.max(count, 1), 3) }, (_, i) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-      <li key={i} className="flex h-7 items-center gap-2 px-2">
+      <li key={i} className="flex h-(--sidebar-row) items-center gap-2 px-2">
         <Skeleton className="size-3.5" />
         <Skeleton className="h-3.5 w-3/4" />
       </li>
@@ -481,7 +481,7 @@ function DocumentList({
   }
 
   return (
-    <ul id={id} className="mt-0.5 mb-1 ml-3.5 flex flex-col gap-0.5 border-l pl-2">
+    <ul id={id} className="mt-0.5 mb-1 ml-3.5 flex flex-col gap-(--sidebar-gap) border-l pl-2">
       {body}
     </ul>
   );
@@ -518,7 +518,7 @@ function NewFolderRow({
   const navigate = useNavigate();
   const where = node.folder ? `folder ${node.folder}` : `collection ${node.name}`;
   return (
-    <li className="flex h-7 items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+    <li className="flex h-(--sidebar-row) items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
       <FolderPlusIcon className="size-3.5 shrink-0" aria-hidden="true" />
       <InlineRename
         initial=""
@@ -645,7 +645,7 @@ function CollectionItem({ node, ...props }: NodeRowProps & { node: CollectionNod
   return (
     <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
       {rename.editing ? (
-        <div className="flex h-7 w-full items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+        <div className="flex h-(--sidebar-row) w-full items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
           {icons}
           <InlineRename
             initial={node.name}
@@ -686,7 +686,7 @@ function CollectionItem({ node, ...props }: NodeRowProps & { node: CollectionNod
         </div>
       )}
       {open && (
-        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-(--sidebar-gap) border-l pl-2">
           <NodeContents
             node={node}
             creatingFolder={newFolder.creating}
@@ -732,7 +732,7 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
   return (
     <li {...drop.props} className={cn(drop.isOver && dropOverClass)}>
       {rename.editing ? (
-        <div className="flex h-7 w-full items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
+        <div className="flex h-(--sidebar-row) w-full items-center gap-1.5 px-1.5 text-muted-foreground text-sm">
           {icons}
           <InlineRename
             initial={node.name}
@@ -788,7 +788,7 @@ function FolderItem({ node, ...rest }: NodeRowProps & { node: TreeNode }) {
         </div>
       )}
       {open && (
-        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l pl-2">
+        <ul id={listId} className="mt-0.5 ml-3 flex flex-col gap-(--sidebar-gap) border-l pl-2">
           <NodeContents
             node={node}
             creatingFolder={newFolder.creating}
@@ -829,7 +829,7 @@ function DocumentItem({ doc, slug }: { doc: DocumentSummary; slug: string }) {
         data-doc-id={doc.id}
         aria-current={current ? "page" : undefined}
         className={cn(
-          "flex h-7 items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50",
+          "flex h-(--sidebar-row) items-center gap-2 rounded-md px-2 text-muted-foreground text-sm outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[dragging=true]:opacity-50",
           current === undefined
             ? "data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
             : current && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",

@@ -34,6 +34,7 @@ Roadmap: one major release per track (see AGENTS.md → Deployment → Releases)
 - **v8.2.0**: document tabs above the note (background tabs, pinning, reordering, split view per tab, reopen, shortcuts), kept per browser and user.
 - **v8.3.0**: **Tabs** on/off in Settings → Preferences.
 - **v8.4.0**: user hover card on `@username` chips (avatar, name, online in this note), avatars visible to users who share a readable project; **Tab size** (normal, compact) in Settings → Preferences.
+- **v8.5.0**: more preferences: note width and font, editor text size, line numbers, word wrap, default note type, sidebar sections and density; Settings → Preferences regrouped (**Reading & editor**, **Tabs**).
 
 ## v9.0.0 — Track 6: Developer platform & integrations
 

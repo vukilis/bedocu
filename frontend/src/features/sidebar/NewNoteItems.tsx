@@ -5,7 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { DEFAULT_DOC_TYPE, DOC_TYPES } from "@/features/documents/doc-types";
+import { DOC_TYPES } from "@/features/documents/doc-types";
 
 /** Where a new note goes: /new's location search params. */
 export interface NewNoteLocation {
@@ -16,8 +16,8 @@ export interface NewNoteLocation {
 
 /**
  * The "Note" group of a row's New submenu: one item per document type, each
- * a link to /new with the location and the type filled in (the default type
- * leaves ?type= out).
+ * a link to /new with the location and the type filled in (always explicit:
+ * without ?type= the new_note_type preference decides).
  */
 export function NewNoteItems({ location }: { location: NewNoteLocation }) {
   const labelId = useId();
@@ -28,7 +28,7 @@ export function NewNoteItems({ location }: { location: NewNoteLocation }) {
       </DropdownMenuLabel>
       {DOC_TYPES.map(({ type, label, Icon }) => (
         <DropdownMenuItem key={type} asChild>
-          <Link to="/new" search={type === DEFAULT_DOC_TYPE ? location : { ...location, type }}>
+          <Link to="/new" search={{ ...location, type }}>
             <Icon /> {label}
           </Link>
         </DropdownMenuItem>
