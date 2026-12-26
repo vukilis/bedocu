@@ -13,16 +13,19 @@ const countUnreadNotifications = `-- name: CountUnreadNotifications :one
 SELECT CAST(COALESCE(SUM(n.read_at IS NULL), 0) AS SIGNED) AS unread,
        CAST(COALESCE(SUM(n.seen_at IS NULL), 0) AS SIGNED) AS unseen
 FROM notifications n
-JOIN documents d ON d.id = n.document_id
-JOIN projects c ON c.id = d.project_id
-WHERE n.user_id = ? AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
-  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
+LEFT JOIN documents d ON d.id = n.document_id
+LEFT JOIN projects c ON c.id = d.project_id
+LEFT JOIN webhooks w ON w.id = n.webhook_id
+WHERE n.user_id = ? AND (n.read_at IS NULL OR n.seen_at IS NULL)
+  AND ((n.document_id IS NOT NULL AND d.archived_at IS NULL
+        AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
                AND cg.collection_id = d.collection_id),
             pg.lvl))
           FROM acl_project_grants pg
-          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2)
+          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2))
+       OR w.user_id = n.user_id OR (w.id IS NOT NULL AND w.user_id IS NULL AND 1 = CAST(? AS SIGNED)))
 `
 
 type CountUnreadNotificationsParams struct {
@@ -43,6 +46,7 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, arg CountUnreadN
 		arg.UserID,
 		arg.IsAdmin,
 		arg.UserID,
+		arg.IsAdmin,
 	)
 	var i CountUnreadNotificationsRow
 	err := row.Scan(&i.Unread, &i.Unseen)
@@ -136,6 +140,8 @@ type CreateMentionNotificationParams struct {
 
 // In-app notifications (migration 00011). A notification is shown only while
 // its note is active and the user can still read it (at its location, permissions.sql).
+// One about a webhook (kind 'webhook_disabled', v9.0.0) has a webhook_id instead of
+// a document_id and is shown to the webhook's owner, for an instance-wide one to admins.
 // Notifies user_id that actor_id mentioned them in document_id, if the user
 // is active and can read the note at its location, and has no unread mention
 // notification for the note yet (autosaves must not stack them). Users whose
@@ -189,7 +195,7 @@ const deleteStaleChangeNotifications = `-- name: DeleteStaleChangeNotifications 
 DELETE FROM notifications
 WHERE id IN (
     SELECT o.id FROM notifications o
-    WHERE o.document_id = ? AND o.kind = 'change' AND o.read_at IS NULL
+    WHERE o.document_id = CAST(? AS SIGNED) AND o.kind = 'change' AND o.read_at IS NULL
       AND o.id < (SELECT MAX(m.id) FROM notifications m
                   WHERE m.user_id = o.user_id AND m.document_id = o.document_id
                     AND m.kind = 'change' AND m.read_at IS NULL)
@@ -204,7 +210,7 @@ func (q *Queries) DeleteStaleChangeNotifications(ctx context.Context, documentID
 
 const deleteUnreadMentionNotifications = `-- name: DeleteUnreadMentionNotifications :exec
 DELETE FROM notifications
-WHERE user_id = ? AND document_id = ?
+WHERE user_id = ? AND document_id = CAST(? AS SIGNED)
   AND kind = 'mention' AND read_at IS NULL
 `
 
@@ -239,23 +245,26 @@ func (q *Queries) IsSubscribed(ctx context.Context, arg IsSubscribedParams) (boo
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, d.title AS document_title,
+SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, COALESCE(d.title, '') AS document_title,
+       n.webhook_id, COALESCE(w.name, '') AS webhook_name, w.user_id AS webhook_user_id,
        n.actor_id, COALESCE(a.username, '') AS actor_username
 FROM notifications n
-JOIN documents d ON d.id = n.document_id
-JOIN projects c ON c.id = d.project_id
+LEFT JOIN documents d ON d.id = n.document_id
+LEFT JOIN projects c ON c.id = d.project_id
+LEFT JOIN webhooks w ON w.id = n.webhook_id
 LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = ?
   AND (0 = CAST(? AS SIGNED) OR n.id < ?)
   AND n.created_at >= ? AND n.created_at < ?
-  AND d.archived_at IS NULL
-  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
+  AND ((n.document_id IS NOT NULL AND d.archived_at IS NULL
+        AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
                AND cg.collection_id = d.collection_id),
             pg.lvl))
           FROM acl_project_grants pg
-          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2)
+          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2))
+       OR w.user_id = n.user_id OR (w.id IS NOT NULL AND w.user_id IS NULL AND 1 = CAST(? AS SIGNED)))
 ORDER BY n.id DESC
 LIMIT ?
 `
@@ -274,8 +283,11 @@ type ListNotificationsRow struct {
 	Kind          string `json:"kind"`
 	CreatedAt     int64  `json:"created_at"`
 	ReadAt        *int64 `json:"read_at"`
-	DocumentID    int64  `json:"document_id"`
+	DocumentID    *int64 `json:"document_id"`
 	DocumentTitle string `json:"document_title"`
+	WebhookID     *int64 `json:"webhook_id"`
+	WebhookName   string `json:"webhook_name"`
+	WebhookUserID *int64 `json:"webhook_user_id"`
 	ActorID       *int64 `json:"actor_id"`
 	ActorUsername string `json:"actor_username"`
 }
@@ -292,6 +304,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 		arg.UserID,
 		arg.IsAdmin,
 		arg.UserID,
+		arg.IsAdmin,
 		arg.Lim,
 	)
 	if err != nil {
@@ -308,6 +321,9 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.ReadAt,
 			&i.DocumentID,
 			&i.DocumentTitle,
+			&i.WebhookID,
+			&i.WebhookName,
+			&i.WebhookUserID,
 			&i.ActorID,
 			&i.ActorUsername,
 		); err != nil {
@@ -327,17 +343,20 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 const listUnreadNotificationTimes = `-- name: ListUnreadNotificationTimes :many
 SELECT n.created_at
 FROM notifications n
-JOIN documents d ON d.id = n.document_id
-JOIN projects c ON c.id = d.project_id
-WHERE n.user_id = ? AND n.read_at IS NULL AND d.archived_at IS NULL
+LEFT JOIN documents d ON d.id = n.document_id
+LEFT JOIN projects c ON c.id = d.project_id
+LEFT JOIN webhooks w ON w.id = n.webhook_id
+WHERE n.user_id = ? AND n.read_at IS NULL
   AND n.created_at >= ? AND n.created_at < ?
-  AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
+  AND ((n.document_id IS NOT NULL AND d.archived_at IS NULL
+        AND (c.owner_id = ? OR 1 = CAST(? AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
                AND cg.collection_id = d.collection_id),
             pg.lvl))
           FROM acl_project_grants pg
-          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2)
+          WHERE pg.user_id = ? AND pg.project_id = c.id), 0) >= 2))
+       OR w.user_id = n.user_id OR (w.id IS NOT NULL AND w.user_id IS NULL AND 1 = CAST(? AS SIGNED)))
 `
 
 type ListUnreadNotificationTimesParams struct {
@@ -357,6 +376,7 @@ func (q *Queries) ListUnreadNotificationTimes(ctx context.Context, arg ListUnrea
 		arg.UserID,
 		arg.IsAdmin,
 		arg.UserID,
+		arg.IsAdmin,
 	)
 	if err != nil {
 		return nil, err
@@ -381,7 +401,7 @@ func (q *Queries) ListUnreadNotificationTimes(ctx context.Context, arg ListUnrea
 
 const markDocumentNotificationsRead = `-- name: MarkDocumentNotificationsRead :exec
 UPDATE notifications SET read_at = ?
-WHERE user_id = ? AND document_id = ? AND read_at IS NULL
+WHERE user_id = ? AND document_id = CAST(? AS SIGNED) AND read_at IS NULL
 `
 
 type MarkDocumentNotificationsReadParams struct {

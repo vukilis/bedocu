@@ -50,6 +50,9 @@ type Querier interface {
 	AdminStatsFolders(ctx context.Context) ([]AdminStatsFoldersRow, error)
 	ArchiveDocument(ctx context.Context, arg ArchiveDocumentParams) (int64, error)
 	BlacklistFlagExists(ctx context.Context, id int64) (bool, error)
+	BumpWebhookFailures(ctx context.Context, id int64) error
+	// Gives up on everything a webhook still had to send.
+	CancelWebhookDeliveries(ctx context.Context, arg CancelWebhookDeliveriesParams) (int64, error)
 	// An explicit save from the app that changed nothing after an edit outside
 	// bedocu: the version it recorded marks the outside edit, so the note no
 	// longer counts as edited outside (UpdateDocument clears it on a real save).
@@ -89,10 +92,14 @@ type Querier interface {
 	// Unread ones, and unseen ones (arrived since the panel was last opened,
 	// read or not: opening the note does not clear the bell's badge).
 	CountUnreadNotifications(ctx context.Context, arg CountUnreadNotificationsParams) (CountUnreadNotificationsRow, error)
+	CountUserAPIKeys(ctx context.Context, userID int64) (int64, error)
 	CountUserPasskeys(ctx context.Context, userID int64) (int64, error)
 	// User queries used by auth (login, bootstrap, reset-admin, /me).
 	// User management (Phase 6) adds its own queries here.
 	CountUsers(ctx context.Context) (int64, error)
+	CountWebhooks(ctx context.Context, ownerID int64) (int64, error)
+	// API keys (v9.0.0, migration api_keys).
+	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (int64, error)
 	// Attachments: files under notes/<project-slug>/_attachments/<stored_name>.
 	CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error)
 	CreateAuthProvider(ctx context.Context, arg CreateAuthProviderParams) (AuthProvider, error)
@@ -130,12 +137,18 @@ type Querier interface {
 	CreateGroup(ctx context.Context, arg CreateGroupParams) error
 	// In-app notifications (migration 00011). A notification is shown only while
 	// its note is active and the user can still read it (at its location, permissions.sql).
+	// One about a webhook (kind 'webhook_disabled', v9.0.0) has a webhook_id instead of
+	// a document_id and is shown to the webhook's owner, for an instance-wide one to admins.
 	// Notifies user_id that actor_id mentioned them in document_id, if the user
 	// is active and can read the note at its location, and has no unread mention
 	// notification for the note yet (autosaves must not stack them). Users whose
 	// notify_mention preference is 'off' are skipped (NULL: notify_default_on,
 	// 1 = in_app).
 	CreateMentionNotification(ctx context.Context, arg CreateMentionNotificationParams) (int64, error)
+	CreateOAuthApp(ctx context.Context, arg CreateOAuthAppParams) (int64, error)
+	CreateOAuthCode(ctx context.Context, arg CreateOAuthCodeParams) error
+	CreateOAuthGrant(ctx context.Context, arg CreateOAuthGrantParams) (int64, error)
+	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) error
 	// Passkeys (WebAuthn, v5.0.0, migration passkeys).
 	CreatePasskey(ctx context.Context, arg CreatePasskeyParams) error
 	// Projects. Access checks live in permissions.sql / internal/rbac.
@@ -150,6 +163,13 @@ type Querier interface {
 	// sign-up codes. email_signups.email is stored lowercased.
 	CreateUserIdentity(ctx context.Context, arg CreateUserIdentityParams) error
 	CreateUserTOTP(ctx context.Context, arg CreateUserTOTPParams) error
+	// Webhooks (v9.0.0, migration webhooks). owner_id 0 = the instance-wide ones
+	// (user_id NULL).
+	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error)
+	// One finished-looking row for a test ping; events are inserted in bulk
+	// (internal/webhooks/queue.go).
+	CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDeliveryParams) (int64, error)
+	CreateWebhookNotification(ctx context.Context, arg CreateWebhookNotificationParams) error
 	// Where the note a link path names lives now: the active note at path, else
 	// the last one that left it (document_paths), like ResolveDocumentPath.
 	CurrentDocumentPath(ctx context.Context, path string) (string, error)
@@ -179,8 +199,11 @@ type Querier interface {
 	DeleteDocumentLinks(ctx context.Context, sourceID int64) error
 	DeleteDocumentMention(ctx context.Context, arg DeleteDocumentMentionParams) error
 	DeleteDocumentTag(ctx context.Context, arg DeleteDocumentTagParams) error
+	DeleteEmbedProvider(ctx context.Context, provider string) (int64, error)
 	DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error)
 	DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error)
+	DeleteExpiredOAuthCodes(ctx context.Context, before int64) (int64, error)
+	DeleteExpiredOAuthTokens(ctx context.Context, before int64) (int64, error)
 	// Absolute TTL passed, or idle for longer than the idle timeout.
 	DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) (int64, error)
 	DeleteGroup(ctx context.Context, id int64) (int64, error)
@@ -189,7 +212,14 @@ type Querier interface {
 	DeleteLinksInRange(ctx context.Context, arg DeleteLinksInRangeParams) error
 	// The user dismissed one notification from the panel.
 	DeleteNotification(ctx context.Context, arg DeleteNotificationParams) (int64, error)
+	DeleteOAuthApp(ctx context.Context, id int64) error
+	DeleteOAuthGrant(ctx context.Context, id int64) error
+	DeleteOAuthToken(ctx context.Context, id int64) error
+	// Every token that goes back to one authorization code.
+	DeleteOAuthTokensOfCode(ctx context.Context, arg DeleteOAuthTokensOfCodeParams) (int64, error)
 	DeleteOldNotifications(ctx context.Context, cutoff int64) (int64, error)
+	// Retention: deletes at most lim rows created before cutoff.
+	DeleteOldWebhookDeliveries(ctx context.Context, arg DeleteOldWebhookDeliveriesParams) (int64, error)
 	DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error)
 	DeletePendingRef(ctx context.Context, documentID int64) error
 	DeleteProject(ctx context.Context, id int64) error
@@ -216,6 +246,7 @@ type Querier interface {
 	// A deleted provider takes its linked identities along (same transaction).
 	DeleteUserIdentitiesByProvider(ctx context.Context, provider string) (int64, error)
 	DeleteUserIdentity(ctx context.Context, arg DeleteUserIdentityParams) (int64, error)
+	DeleteUserOAuthGrants(ctx context.Context, userID int64) (int64, error)
 	// Removes a role only when the given source granted it.
 	DeleteUserRoleFromSource(ctx context.Context, arg DeleteUserRoleFromSourceParams) (int64, error)
 	DeleteUserRoles(ctx context.Context, userID int64) error
@@ -224,7 +255,10 @@ type Querier interface {
 	// Revoke every session of a user except keep_id (0 = revoke all).
 	DeleteUserSessionsExcept(ctx context.Context, arg DeleteUserSessionsExceptParams) (int64, error)
 	DeleteUserTOTP(ctx context.Context, userID int64) (int64, error)
+	DeleteWebhook(ctx context.Context, id int64) error
 	DisableUser(ctx context.Context, arg DisableUserParams) (int64, error)
+	// Switched off by bedocu (reason failures or gone).
+	DisableWebhook(ctx context.Context, arg DisableWebhookParams) (int64, error)
 	DocumentPathTaken(ctx context.Context, path string) (bool, error)
 	// collection_key: the collection id, 0 = the project root (index documents_location_slug).
 	DocumentSlugTaken(ctx context.Context, arg DocumentSlugTakenParams) (bool, error)
@@ -246,6 +280,9 @@ type Querier interface {
 	FirstAdminID(ctx context.Context) (int64, error)
 	// New owner of a deleted user's projects: the first admin, active ones first.
 	FirstAdminIDExcept(ctx context.Context, excludeID int64) (int64, error)
+	// One round trip per Bearer request: key, user and role names (joined with
+	// the unit separator 0x1f), like GetSessionWithUser.
+	GetAPIKeyWithUser(ctx context.Context, prefix string) (GetAPIKeyWithUserRow, error)
 	// The active document at (project, collection, folder, slug), for backup
 	// import. collection_key: the collection id, 0 = the project root.
 	GetActiveDocumentBySlug(ctx context.Context, arg GetActiveDocumentBySlugParams) (GetActiveDocumentBySlugRow, error)
@@ -285,6 +322,14 @@ type Querier interface {
 	GetLiveEmailSignup(ctx context.Context, arg GetLiveEmailSignupParams) (EmailSignup, error)
 	// The public endpoint: a live link and its active document.
 	GetLiveShareByToken(ctx context.Context, arg GetLiveShareByTokenParams) (GetLiveShareByTokenRow, error)
+	GetOAuthApp(ctx context.Context, id int64) (OauthApp, error)
+	GetOAuthAppByClientID(ctx context.Context, clientID string) (OauthApp, error)
+	GetOAuthCode(ctx context.Context, codeHash []byte) (GetOAuthCodeRow, error)
+	GetOAuthGrant(ctx context.Context, arg GetOAuthGrantParams) (OauthGrant, error)
+	GetOAuthToken(ctx context.Context, tokenHash []byte) (GetOAuthTokenRow, error)
+	// One round trip per Bearer request: token, grant, app, user and role names
+	// (joined with the unit separator 0x1f), like GetAPIKeyWithUser.
+	GetOAuthTokenWithUser(ctx context.Context, tokenHash []byte) (GetOAuthTokenWithUserRow, error)
 	GetPasskey(ctx context.Context, arg GetPasskeyParams) (Passkey, error)
 	GetPasskeyByCredentialID(ctx context.Context, credentialID []byte) (Passkey, error)
 	GetProject(ctx context.Context, id int64) (Project, error)
@@ -307,6 +352,7 @@ type Querier interface {
 	// notes/<project>/_templates/<slug>.md. Access control: internal/httpapi
 	// (rbac) and the readable filter of ListTemplates.
 	GetTemplate(ctx context.Context, id int64) (GetTemplateRow, error)
+	GetUserAPIKey(ctx context.Context, arg GetUserAPIKeyParams) (ApiKey, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
 	// username is case-insensitive (lower(), like SQLite NOCASE).
 	GetUserByUsername(ctx context.Context, username string) (User, error)
@@ -318,6 +364,11 @@ type Querier interface {
 	GetUserRoleSource(ctx context.Context, arg GetUserRoleSourceParams) (string, error)
 	// TOTP second factor (v5.1.0, migration totp).
 	GetUserTOTP(ctx context.Context, userID int64) (UserTotp, error)
+	GetWebhook(ctx context.Context, arg GetWebhookParams) (Webhook, error)
+	GetWebhookDelivery(ctx context.Context, arg GetWebhookDeliveryParams) (WebhookDelivery, error)
+	GetWebhookFailures(ctx context.Context, id int64) (int64, error)
+	// What a delivery needs, read right before sending.
+	GetWebhookTarget(ctx context.Context, id int64) (GetWebhookTargetRow, error)
 	GroupNameTaken(ctx context.Context, arg GroupNameTakenParams) (bool, error)
 	// Audit log (User Logs). Writes come in batches from internal/audit's
 	// buffered writer; reads are keyset-paginated by (created_at, id) descending.
@@ -342,6 +393,8 @@ type Querier interface {
 	ListAdminShares(ctx context.Context, arg ListAdminSharesParams) ([]ListAdminSharesRow, error)
 	// Every template with its file location (reconcile).
 	ListAllTemplates(ctx context.Context) ([]ListAllTemplatesRow, error)
+	// The users who authorized an app.
+	ListAppOAuthGrants(ctx context.Context, appID int64) ([]ListAppOAuthGrantsRow, error)
 	// Archive: archived documents (notes/.archive/...), restore and permanent delete.
 	// Archived documents in the user's readable set (the predicate of
 	// permissions.sql), newest archived first, keyset-paginated by
@@ -423,6 +476,12 @@ type Querier interface {
 	// One page of viewers, last view first, keyset-paginated by
 	// (last_viewed_at, user_id) descending. before_user = 0 means the first page.
 	ListDocumentViewers(ctx context.Context, arg ListDocumentViewersParams) ([]ListDocumentViewersRow, error)
+	ListDueWebhookDeliveries(ctx context.Context, arg ListDueWebhookDeliveriesParams) ([]ListDueWebhookDeliveriesRow, error)
+	// Embed providers switched by an admin (v9.0.0, migration embeds).
+	ListEmbedProviders(ctx context.Context) ([]ListEmbedProvidersRow, error)
+	ListEnabledWebhookIDs(ctx context.Context) ([]int64, error)
+	// What events are matched against (cached in memory).
+	ListEnabledWebhooks(ctx context.Context) ([]ListEnabledWebhooksRow, error)
 	// Archived documents archived before the cutoff, oldest first (index
 	// documents_archived), for the archive retention job.
 	ListExpiredArchivedDocuments(ctx context.Context, arg ListExpiredArchivedDocumentsParams) ([]int64, error)
@@ -444,6 +503,11 @@ type Querier interface {
 	// One page of a user's notifications, newest first (before_id = 0: first page),
 	// that arrived in [from_ms, to_ms) (0 and the max int64 when unbounded).
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
+	ListOAuthAppLogos(ctx context.Context) ([]*string, error)
+	// How many users authorized each app and when it was last used (0 = never).
+	ListOAuthAppStats(ctx context.Context) ([]ListOAuthAppStatsRow, error)
+	// OAuth applications (v9.0.0, migration oauth): bedocu as the provider.
+	ListOAuthApps(ctx context.Context) ([]ListOAuthAppsRow, error)
 	// Project ownership (Phase 6): admin transfer and the transfer of a deleted
 	// user's projects to the first admin.
 	ListOwnedProjects(ctx context.Context, ownerID int64) ([]Project, error)
@@ -517,6 +581,8 @@ type Querier interface {
 	// created_at of user_id's unread notifications in [from_ms, to_ms) whose
 	// note is active and readable: the calendar marks those days (v7.0.0).
 	ListUnreadNotificationTimes(ctx context.Context, arg ListUnreadNotificationTimesParams) ([]int64, error)
+	// Keys that are not revoked (expired ones included), newest first.
+	ListUserAPIKeys(ctx context.Context, userID int64) ([]ApiKey, error)
 	// One user's entries, newest first. Uses audit_logs_user_created.
 	ListUserAuditLogs(ctx context.Context, arg ListUserAuditLogsParams) ([]ListUserAuditLogsRow, error)
 	// Every stored personal logo file name (unused files in <data>/branding are
@@ -525,6 +591,8 @@ type Querier interface {
 	// The groups of one user (index group_members_user_id), for the SSO group sync.
 	ListUserGroupMemberships(ctx context.Context, userID int64) ([]ListUserGroupMembershipsRow, error)
 	ListUserIdentities(ctx context.Context, userID int64) ([]UserIdentity, error)
+	// The apps a user authorized, newest first.
+	ListUserOAuthGrants(ctx context.Context, userID int64) ([]ListUserOAuthGrantsRow, error)
 	ListUserRoleIDs(ctx context.Context, userID int64) ([]int64, error)
 	ListUserRoleNames(ctx context.Context, userID int64) ([]string, error)
 	// Live sessions of one user, most recently active first (admin panel, settings).
@@ -538,6 +606,21 @@ type Querier interface {
 	// (0 = all) restricts it to one project. Sorted owned first, then by name
 	// (lower(), like SQLite NOCASE).
 	ListVisibleProjects(ctx context.Context, arg ListVisibleProjectsParams) ([]ListVisibleProjectsRow, error)
+	// Per webhook of owner_id: deliveries still to be sent, and those of them
+	// that failed before.
+	ListWebhookBacklogs(ctx context.Context, ownerID int64) ([]ListWebhookBacklogsRow, error)
+	// One page of the delivery log, newest first (before_id = 0: first page).
+	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]WebhookDelivery, error)
+	// The owners of enabled webhooks with what decides whether they get events:
+	// account state and role names (joined with 0x1f, like GetSessionWithUser).
+	ListWebhookOwners(ctx context.Context) ([]ListWebhookOwnersRow, error)
+	// Webhooks with deliveries to send and when the first one is due (startup).
+	ListWebhookQueues(ctx context.Context) ([]ListWebhookQueuesRow, error)
+	// Who is told that a webhook was switched off: its active owner, or every
+	// active admin for an instance-wide one; not again while such a
+	// notification is unread.
+	ListWebhookRecipients(ctx context.Context, webhookID int64) ([]int64, error)
+	ListWebhooks(ctx context.Context, ownerID int64) ([]ListWebhooksRow, error)
 	// Opening the note marks its notifications read.
 	MarkDocumentNotificationsRead(ctx context.Context, arg MarkDocumentNotificationsReadParams) error
 	// Only while the address is still the one the code was sent to.
@@ -565,6 +648,8 @@ type Querier interface {
 	MoveFolderDocuments(ctx context.Context, arg MoveFolderDocumentsParams) (int64, error)
 	// Position of a new collection: after the last one of the project.
 	NextCollectionPosition(ctx context.Context, projectID int64) (int64, error)
+	// When the next delivery of a webhook is due; 0 = none waits.
+	NextWebhookAttempt(ctx context.Context, webhookID int64) (int64, error)
 	// RBAC: the visible / readable / writable sets. These are the canonical
 	// access predicates (see AGENTS.md "Permissions"); every list that must be
 	// permission-filtered uses one of them, for a user U with admin flag A.
@@ -619,6 +704,7 @@ type Querier interface {
 	RecordDocumentView(ctx context.Context, arg RecordDocumentViewParams) error
 	// Transparent upgrade of the hash parameters on login; not a password change.
 	RehashUserPassword(ctx context.Context, arg RehashUserPasswordParams) error
+	RenameAPIKey(ctx context.Context, arg RenameAPIKeyParams) (int64, error)
 	RenameCollection(ctx context.Context, arg RenameCollectionParams) error
 	RenameCustomEmoji(ctx context.Context, arg RenameCustomEmojiParams) (int64, error)
 	// After a folder directory rename: move the active documents of a collection
@@ -637,6 +723,8 @@ type Querier interface {
 	// After a project directory rename: rewrite document paths that start with
 	// old_prefix (e.g. "ideas/" or ".archive/ideas/").
 	ReplaceProjectPathPrefix(ctx context.Context, arg ReplaceProjectPathPrefixParams) error
+	// Sends a delivery again from its first attempt.
+	RequeueWebhookDelivery(ctx context.Context, arg RequeueWebhookDeliveryParams) error
 	// Back to the config default (a PATCH with "").
 	ResetUserPreferenceAccentColor(ctx context.Context, arg ResetUserPreferenceAccentColorParams) error
 	// Back to the config default (a PATCH with "").
@@ -652,6 +740,7 @@ type Querier interface {
 	// Settings -> Preferences "Reset to defaults": every preference back to its
 	// default, except shortcuts (reset on their own page) and the logo file.
 	ResetUserPreferences(ctx context.Context, arg ResetUserPreferencesParams) error
+	ResetWebhookFailures(ctx context.Context, id int64) error
 	ResolveBlacklistFlag(ctx context.Context, arg ResolveBlacklistFlagParams) (int64, error)
 	// Readable /docs/... links: where a notes/-relative path points now.
 	// The active document at path: the one there now wins, else the last one that
@@ -665,6 +754,7 @@ type Querier interface {
 	// old directory prefix). NOT EXISTS (SQLite: OR IGNORE): a source that already links to the new
 	// path keeps that row; DeleteLinksInRange drops the leftovers.
 	RetargetLinks(ctx context.Context, arg RetargetLinksParams) error
+	RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) (int64, error)
 	// Archive: every link of the document stops working.
 	RevokeAllDocumentShares(ctx context.Context, arg RevokeAllDocumentSharesParams) (int64, error)
 	// A new code or link replaces the user's earlier unused ones of that purpose.
@@ -672,8 +762,12 @@ type Querier interface {
 	RevokeDocumentShare(ctx context.Context, arg RevokeDocumentShareParams) (int64, error)
 	// A new sign-up code replaces the address's earlier unused ones.
 	RevokeEmailSignups(ctx context.Context, arg RevokeEmailSignupsParams) error
+	RevokeUserAPIKeys(ctx context.Context, arg RevokeUserAPIKeysParams) (int64, error)
 	// name is case-insensitive (lower(), like SQLite NOCASE).
 	RoleNameTaken(ctx context.Context, arg RoleNameTakenParams) (bool, error)
+	// The result of an attempt. A retry (status pending) of a delivery that was
+	// cancelled meanwhile is not queued again.
+	SaveWebhookAttempt(ctx context.Context, arg SaveWebhookAttemptParams) error
 	SearchDirectoryGroups(ctx context.Context, arg SearchDirectoryGroupsParams) ([]SearchDirectoryGroupsRow, error)
 	// Active users whose username or display name contains q (case-insensitive).
 	SearchDirectoryUsers(ctx context.Context, arg SearchDirectoryUsersParams) ([]SearchDirectoryUsersRow, error)
@@ -694,6 +788,10 @@ type Querier interface {
 	// the note back.
 	SetDocumentLocationFromPath(ctx context.Context, arg SetDocumentLocationFromPathParams) error
 	SetDocumentMissing(ctx context.Context, arg SetDocumentMissingParams) error
+	SetEmbedProvider(ctx context.Context, arg SetEmbedProviderParams) error
+	SetOAuthAppLogo(ctx context.Context, arg SetOAuthAppLogoParams) error
+	SetOAuthAppSecret(ctx context.Context, arg SetOAuthAppSecretParams) error
+	SetOAuthGrantScopes(ctx context.Context, arg SetOAuthGrantScopesParams) error
 	SetProjectAppearance(ctx context.Context, arg SetProjectAppearanceParams) error
 	SetProjectOwner(ctx context.Context, arg SetProjectOwnerParams) error
 	// avatar_path is relative to paths.data ('' = generated initials avatar).
@@ -718,6 +816,8 @@ type Querier interface {
 	TemplateNameTaken(ctx context.Context, arg TemplateNameTakenParams) (bool, error)
 	// In the scope of project_id (0 = workspace).
 	TemplateSlugTaken(ctx context.Context, arg TemplateSlugTakenParams) (bool, error)
+	TouchAPIKey(ctx context.Context, arg TouchAPIKeyParams) error
+	TouchOAuthGrant(ctx context.Context, arg TouchOAuthGrantParams) error
 	// A sign-in with the passkey: new signature counter and backup state.
 	TouchPasskey(ctx context.Context, arg TouchPasskeyParams) error
 	TouchSession(ctx context.Context, arg TouchSessionParams) error
@@ -730,6 +830,7 @@ type Querier interface {
 	UpdateDocument(ctx context.Context, arg UpdateDocumentParams) (int64, error)
 	// Admin: change the expiry of a live link (expires_at NULL = never).
 	UpdateDocumentShareExpiry(ctx context.Context, arg UpdateDocumentShareExpiryParams) (int64, error)
+	UpdateOAuthApp(ctx context.Context, arg UpdateOAuthAppParams) error
 	UpdateRole(ctx context.Context, arg UpdateRoleParams) (int64, error)
 	// project_id NULL = workspace (a scope change moves the template).
 	UpdateTemplate(ctx context.Context, arg UpdateTemplateParams) error
@@ -740,6 +841,8 @@ type Querier interface {
 	// A changed address (case-insensitively) is no longer verified. MariaDB
 	// evaluates SET left to right, so email_verified_at comes before email.
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
+	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) error
+	UpdateWebhookSecret(ctx context.Context, arg UpdateWebhookSecretParams) error
 	UpsertCollectionGroupACL(ctx context.Context, arg UpsertCollectionGroupACLParams) error
 	// The row itself is view; can_read = can_write = 0 is a view-only override.
 	UpsertCollectionPermission(ctx context.Context, arg UpsertCollectionPermissionParams) error
@@ -753,6 +856,9 @@ type Querier interface {
 	// Marks a token used; 0 rows = someone else used it first.
 	UseAuthToken(ctx context.Context, arg UseAuthTokenParams) (int64, error)
 	UseEmailSignup(ctx context.Context, arg UseEmailSignupParams) (int64, error)
+	UseOAuthCode(ctx context.Context, arg UseOAuthCodeParams) error
+	// A refresh token exchanged for a new one: the first use counts.
+	UseOAuthToken(ctx context.Context, arg UseOAuthTokenParams) error
 	UseTOTPRecoveryCode(ctx context.Context, arg UseTOTPRecoveryCodeParams) (int64, error)
 	UsernameTaken(ctx context.Context, username string) (bool, error)
 	UsernameTakenByOther(ctx context.Context, arg UsernameTakenByOtherParams) (bool, error)

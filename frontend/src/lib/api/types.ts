@@ -63,7 +63,18 @@ export type ErrorCode =
   | "subject_not_bound"
   | "password_change_required"
   | "no_email"
-  | "mail_failed";
+  | "mail_failed"
+  | "invalid_token"
+  | "insufficient_scope"
+  | "session_required"
+  | "invalid_scope"
+  | "api_key_limit"
+  // OAuth provider (v9.0.0).
+  | "invalid_oauth_request"
+  | "consent_required"
+  // Webhooks (v9.0.0).
+  | "webhook_limit"
+  | "webhook_disabled";
 
 /** Client-side codes for failures that never reached a JSON error body. */
 export type ClientErrorCode = "network_error" | "http_error" | "invalid_response";
@@ -187,6 +198,8 @@ export interface Preferences {
   sidebar_calendar: boolean;
   sidebar_templates: boolean;
   sidebar_density: SidebarDensity;
+  /** Embeds load when they scroll into view, without a click. */
+  embeds_autoload: boolean;
   /**
    * Keyboard shortcut overrides: action id → combo ("" = disabled), see
    * lib/shortcuts.ts. Only the changed ones; a PATCH replaces the whole map.
@@ -311,6 +324,206 @@ export interface Identity {
   created_at: number;
   /** null until it is used to sign in. */
   last_used_at: number | null;
+}
+
+/** An API key (GET /api/v1/me/api-keys item, Go: httpapi.APIKeyResponse); never the key itself. */
+export interface ApiKey {
+  id: number;
+  name: string;
+  /** The public part: the key starts with bdk_<prefix>_. */
+  prefix: string;
+  /** "<resource>:read" | "<resource>:write"; write includes read. */
+  scopes: string[];
+  /** null = never. */
+  expires_at: number | null;
+  expired: boolean;
+  created_at: number;
+  /** null = never used. */
+  last_used_at: number | null;
+  last_used_ip: string;
+}
+
+/** A resource an API key can be limited to (Go: httpapi.ScopeInfo). */
+export interface ScopeInfo {
+  resource: string;
+  /** It has a write scope besides read. */
+  write: boolean;
+}
+
+/** GET /api/v1/me/api-keys (Go: httpapi.APIKeysResponse). */
+export interface ApiKeyList {
+  items: ApiKey[];
+  scopes: ScopeInfo[];
+  max_keys: number;
+  max_expiry_days: number;
+}
+
+/** POST /api/v1/me/api-keys body. */
+export interface CreateApiKeyRequest {
+  name: string;
+  scopes: string[];
+  expires_at: number | null;
+}
+
+/** POST /api/v1/me/api-keys answer: the only time the whole key is shown. */
+export interface CreatedApiKey extends ApiKey {
+  key: string;
+}
+
+// OAuth provider (v9.0.0).
+
+/** An app as its users see it (Go: httpapi.OAuthAppRef). */
+export interface OAuthAppRef {
+  id: number;
+  name: string;
+  logo_url: string | null;
+}
+
+/** GET /api/v1/oauth/authorize: what the consent page shows (Go: httpapi.OAuthRequestResponse). */
+export interface OAuthRequest {
+  app: OAuthAppRef;
+  /** Where the user goes afterwards. */
+  redirect_uri: string;
+  scopes: string[];
+  /** Allowed earlier. */
+  granted: string[];
+  /** Everything was allowed earlier: go on without asking. */
+  consented: boolean;
+  /** Not "": the request is wrong and the app has to hear it; go there. */
+  redirect_to: string;
+}
+
+/** POST /api/v1/oauth/authorize body; "continue" works only while consent is remembered. */
+export interface OAuthDecision {
+  /** The query string of /oauth/authorize as the app sent it. */
+  query: string;
+  decision: "allow" | "deny" | "continue";
+}
+
+/** A registered app (Go: httpapi.OAuthAppResponse); never its secret. */
+export interface OAuthApp {
+  id: number;
+  name: string;
+  client_id: string;
+  redirect_uris: string[];
+  logo_url: string | null;
+  enabled: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+/** GET /api/v1/admin/oauth-apps item (Go: httpapi.OAuthAppListItem). */
+export interface OAuthAppListItem extends OAuthApp {
+  /** null = deleted user. */
+  created_by: UserRef | null;
+  /** How many users authorized it. */
+  users: number;
+  last_used_at: number | null;
+}
+
+/** A new app or a new secret: the only times the client secret is shown. */
+export interface OAuthAppWithSecret extends OAuthApp {
+  client_secret: string;
+}
+
+/** An app a user authorized (Go: httpapi.OAuthGrantResponse). */
+export interface OAuthGrant {
+  id: number;
+  app: OAuthAppRef;
+  app_enabled: boolean;
+  scopes: string[];
+  created_at: number;
+  last_used_at: number | null;
+}
+
+/** A user who authorized an app (Go: httpapi.OAuthAppUserResponse). */
+export interface OAuthAppUser {
+  /** Of the grant. */
+  id: number;
+  user: UserRef;
+  display_name: string;
+  scopes: string[];
+  created_at: number;
+  last_used_at: number | null;
+}
+
+/** A webhook (GET /api/v1/{me,admin}/webhooks item, Go: httpapi.WebhookResponse); never its secret. */
+export interface Webhook {
+  id: number;
+  name: string;
+  url: string;
+  event_types: string[];
+  /** Only the events of one project; project_id is null then when that one is gone. */
+  project_limited: boolean;
+  project_id: number | null;
+  project_name: string;
+  enabled: boolean;
+  /** Why bedocu switched it off; "" = it is on, or was switched off by hand. */
+  disabled_reason: "" | "failures" | "gone";
+  /** What keeps it from sending: its secret can't be read, or its project is gone. */
+  problem: "" | "secret" | "project";
+  /** Failed deliveries in a row. */
+  failure_count: number;
+  /** Deliveries still to be sent. */
+  pending: number;
+  /** Those of them that failed before. */
+  retrying: number;
+  /** Username; "" = deleted user. */
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** GET /api/v1/{me,admin}/webhooks (Go: httpapi.WebhooksResponse). */
+export interface WebhookList {
+  items: Webhook[];
+  /** The event types a webhook here can subscribe to. */
+  event_types: string[];
+  max: number;
+  /** false: BEDOCU_SECRET_KEY is not set, so none can be created. */
+  secret_key_configured: boolean;
+  /** http:// and private addresses are allowed. */
+  allow_private: boolean;
+}
+
+/** POST /api/v1/{me,admin}/webhooks body. */
+export interface CreateWebhookRequest {
+  name: string;
+  url: string;
+  event_types: string[];
+  /** null = every project. */
+  project_id: number | null;
+}
+
+/** PATCH /api/v1/{me,admin}/webhooks/{id} body; absent = keep. */
+export type UpdateWebhookRequest = Partial<CreateWebhookRequest> & { enabled?: boolean };
+
+/** Answer of creating a webhook or rotating its secret: the only times it is shown. */
+export interface WebhookWithSecret extends Webhook {
+  secret: string;
+}
+
+/** One entry of a webhook's delivery log (Go: httpapi.WebhookDeliveryResponse). */
+export interface WebhookDelivery {
+  id: number;
+  /** The X-Bedocu-Delivery header: the same for every attempt. */
+  delivery: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  status: "pending" | "ok" | "failed";
+  attempts: number;
+  /** null when no further attempt is planned. */
+  next_attempt_at: number | null;
+  /** The receiver's last answer; null = none. */
+  status_code: number | null;
+  error: string;
+  created_at: number;
+  delivered_at: number | null;
+}
+
+/** GET /api/v1/{me,admin}/webhooks/{id}/deliveries, newest first. */
+export interface WebhookDeliveryPage extends Page<WebhookDelivery> {
+  max_attempts: number;
 }
 
 /** A passkey of the signed-in user (GET /api/v1/me/passkeys item, Go: httpapi.Passkey). */
@@ -846,6 +1059,8 @@ export interface PublicDocument {
   expires_at: number | null;
   /** Custom emojis the note uses: name → image URL. */
   emojis?: Record<string, string>;
+  /** Ids of the embed providers that are on. */
+  embeds: string[];
 }
 
 /** GET /api/v1/config: server settings the SPA needs (Go: httpapi.ClientConfig). */
@@ -867,6 +1082,21 @@ export interface ClientConfig {
   max_emoji_kb: number;
   /** Size limit of a personal logo upload. */
   max_logo_kb: number;
+  /** Ids of the embed providers that are on (BEDOCU_EMBEDS, Admin → Integrations). */
+  embeds: string[];
+}
+
+/** An embed provider in Admin → Integrations (Go: httpapi.EmbedProviderResponse). */
+export interface EmbedProvider {
+  id: string;
+  label: string;
+  enabled: boolean;
+  /** BEDOCU_EMBEDS lists it: what Reset goes back to. */
+  from_env: boolean;
+  /** An admin switched it by hand; that wins over from_env. */
+  overridden: boolean;
+  updated_at: number | null;
+  updated_by: UserRef | null;
 }
 
 /** What a backup import does with a note that already exists at the same path. */
@@ -1197,7 +1427,8 @@ export type AdminWarningCode =
   | "mail_unavailable"
   | "blacklist_flags_open"
   | "documents_missing"
-  | "single_admin";
+  | "single_admin"
+  | "webhook_events_dropped";
 
 /** A dashboard warning (Go: httpapi.AdminWarning). */
 export interface AdminWarning {
@@ -1557,12 +1788,16 @@ export interface Notification {
   id: number;
   /**
    * mention: I was @mentioned; change: a note I follow was edited; flagged
-   * (admins): a save matched a flagged content blacklist rule.
+   * (admins): a save matched a flagged content blacklist rule;
+   * webhook_disabled: bedocu switched off a webhook that kept failing.
    */
-  kind: "mention" | "change" | "flagged";
-  /** Who caused it; null = deleted user. */
+  kind: "mention" | "change" | "flagged" | "webhook_disabled";
+  /** Who caused it; null = deleted user, or bedocu itself (webhook_disabled). */
   actor: UserRef | null;
-  document: { id: number; title: string };
+  /** The note it is about; null for webhook_disabled. */
+  document: { id: number; title: string } | null;
+  /** The switched-off webhook; null for the other kinds. instance: an instance-wide one. */
+  webhook: { id: number; name: string; instance: boolean } | null;
   created_at: number;
   read_at: number | null;
 }

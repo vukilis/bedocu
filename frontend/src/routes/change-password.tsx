@@ -78,7 +78,7 @@ function ChangePasswordPage() {
           disabled={logout.isPending}
           onClick={() =>
             logout.mutate(undefined, {
-              onSettled: () => void navigate({ to: "/login", replace: true }),
+              onSettled: () => void navigate({ to: "/login", search, replace: true }),
             })
           }
         >

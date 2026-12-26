@@ -115,6 +115,15 @@ const (
 // the labels in frontend/src/features/settings/log-labels.ts in sync.
 const ActionLogsExport = "logs_export"
 
+// ActionEmbedUpdate (v9.0.0, area CatAdmin, target TargetEmbedProvider): an
+// admin switched an embed provider or reset its switch (meta provider,
+// enabled, reset). Keep the label in
+// frontend/src/features/settings/log-labels.ts in sync.
+const (
+	TargetEmbedProvider = "embed_provider"
+	ActionEmbedUpdate   = "embed_update"
+)
+
 // Tuning.
 const (
 	BatchSize     = 100

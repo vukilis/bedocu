@@ -2,7 +2,9 @@
 // notifications, migration 00011; decided 2026-12-08). They are created by
 // internal/notes in the transaction that saves a note (an @mention, see
 // notes/refs.go, kind "mention") or a change to a note the user subscribed to
-// (notes/subscriptions.go, kind "change"; migration 00013). A notification is listed only while its note is active and
+// (notes/subscriptions.go, kind "change"; migration 00013), and by
+// internal/webhooks when it switches a webhook off (kind "webhook_disabled",
+// no note). A notification about a note is listed only while the note is active and
 // its user can still read the note's project.
 package notify
 

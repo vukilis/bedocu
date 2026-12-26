@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vukilis/bedocu/internal/embeds"
 )
 
 // ValidationError lists every configuration problem found, so the operator
@@ -87,6 +89,11 @@ func (c *Config) validate() []string {
 		if mt, _, err := mime.ParseMediaType(t); err != nil || !strings.Contains(mt, "/") {
 			add("uploads.allowed_types: invalid MIME type %q", t)
 		}
+	}
+
+	// Embeds.
+	for _, id := range c.Embeds.Providers {
+		oneOf("embeds.providers / BEDOCU_EMBEDS: every provider", id, embeds.IDs())
 	}
 
 	// Logs.

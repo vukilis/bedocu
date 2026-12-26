@@ -24,21 +24,21 @@ type UserResponse struct {
 	Email    string `json:"email"`
 	// EmailVerified: the email was proven (set by an admin or confirmed
 	// with a code); only a verified email signs in by code or link.
-	EmailVerified bool `json:"email_verified"`
+	EmailVerified bool `json:"email_verified" doc:"The address was confirmed"`
 	// HasPassword: the account has a password. Accounts created by email
 	// code or an SSO provider start without one; setting the first one needs no
 	// current password.
-	HasPassword bool     `json:"has_password"`
+	HasPassword bool     `json:"has_password" doc:"false = signs in another way"`
 	DisplayName string   `json:"display_name"`
 	Roles       []string `json:"roles"`
 	IsAdmin     bool     `json:"is_admin"`
 	// AvatarURL is the uploaded avatar (versioned, cacheable forever); null =
 	// show the generated initials avatar.
-	AvatarURL *string `json:"avatar_url"`
+	AvatarURL *string `json:"avatar_url" doc:"null = no picture"`
 	// MustChangePassword: an admin asked for a new password; until
 	// PUT /me/password succeeds every other API call answers 403
 	// password_change_required (v6.0.0).
-	MustChangePassword bool `json:"must_change_password"`
+	MustChangePassword bool `json:"must_change_password" doc:"An admin asked for a new password"`
 }
 
 func userResponse(u *auth.User) UserResponse {
@@ -93,7 +93,8 @@ func registerAuthRoutes(root, api *routeTable, d Deps) {
 	registerPasskeyRoutes(root, api, d)
 	registerQRLoginRoutes(root, api, d)
 	registerTOTPRoutes(root, api, d)
-	api.handleFunc("GET /api/v1/me", ResMe, Self, handleMe)
+	api.handleFunc("GET /api/v1/me", ResMe, Self, handleMe, passwordChangeOK(),
+		doc("Get your account", returns(UserResponse{}), detail("The user the API key belongs to.")))
 }
 
 // AuthSessionResponse is the GET /api/v1/auth/session body.
@@ -115,13 +116,17 @@ func handleSession(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, body)
 }
 
-// protectAPI wraps the API mux: CSRF guard on mutating requests, session
-// loading and 401 for anonymous requests.
+// protectAPI wraps the API mux: Bearer tokens (bearer.go), or else the CSRF guard
+// on mutating requests, session loading and 401 for anonymous requests.
 func protectAPI(api http.Handler, d Deps) http.Handler {
 	if d.Auth == nil {
 		return api
 	}
-	return auth.CSRF(d.Auth.Options().BaseURL)(d.Auth.LoadSession(auth.RequireUser(auth.RequirePasswordChanged(api))))
+	session := auth.CSRF(d.Auth.Options().BaseURL)(d.Auth.LoadSession(auth.RequireUser(api)))
+	if d.APIKeys == nil && d.OAuthApps == nil {
+		return session
+	}
+	return loadBearer(d, api, session)
 }
 
 func handleLogin(d Deps) http.HandlerFunc {

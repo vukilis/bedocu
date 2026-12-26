@@ -94,7 +94,7 @@ export function formatDay(day: string): string {
 /** Where a dashboard warning is fixed: an Admin tab, if any. */
 export const WARNING_TABS: Record<
   AdminWarningCode,
-  "authentication" | "blacklist" | "users" | null
+  "authentication" | "blacklist" | "users" | "applications" | null
 > = {
   sso_provider_error: "authentication",
   secret_key_missing: "authentication",
@@ -102,4 +102,5 @@ export const WARNING_TABS: Record<
   blacklist_flags_open: "blacklist",
   single_admin: "users",
   documents_missing: null,
+  webhook_events_dropped: "applications",
 };

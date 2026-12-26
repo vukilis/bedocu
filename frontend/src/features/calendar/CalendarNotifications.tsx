@@ -5,9 +5,10 @@ import { useNavigate } from "@tanstack/react-router";
 import AtSignIcon from "lucide-react/icons/at-sign";
 import FlagIcon from "lucide-react/icons/flag";
 import PencilIcon from "lucide-react/icons/pencil";
+import WebhookIcon from "lucide-react/icons/webhook";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { notificationVerb } from "@/features/topnav/notification-text";
+import { notificationParts, notificationVerb } from "@/features/topnav/notification-text";
 import { useNotificationsInRange } from "@/lib/api/calendar";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useMarkNotificationsRead } from "@/lib/api/refs";
@@ -15,6 +16,13 @@ import type { Notification, Preferences } from "@/lib/api/types";
 import type { DayRange } from "@/lib/calendar";
 import { formatDateTime, formatTime } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+
+const ICONS = {
+  mention: AtSignIcon,
+  change: PencilIcon,
+  flagged: FlagIcon,
+  webhook_disabled: WebhookIcon,
+};
 
 export function CalendarNotifications({
   range,
@@ -34,7 +42,13 @@ export function CalendarNotifications({
 
   const open = (n: Notification) => {
     if (n.read_at === null) markRead.mutate({ id: n.id });
-    void navigate({ to: "/d/$docId", params: { docId: String(n.document.id) } });
+    if (n.document) {
+      void navigate({ to: "/d/$docId", params: { docId: String(n.document.id) } });
+    } else if (n.webhook?.instance) {
+      void navigate({ to: "/admin", search: { tab: "applications" } });
+    } else {
+      void navigate({ to: "/settings", search: { tab: "webhooks" } });
+    }
   };
 
   return (
@@ -59,9 +73,8 @@ export function CalendarNotifications({
         <ul className="flex flex-col divide-y rounded-md border">
           {items.map((n) => {
             const unread = n.read_at === null;
-            const title = n.document.title || "Untitled";
-            const Icon =
-              n.kind === "change" ? PencilIcon : n.kind === "flagged" ? FlagIcon : AtSignIcon;
+            const { who, title } = notificationParts(n);
+            const Icon = ICONS[n.kind] ?? AtSignIcon;
             return (
               <li key={n.id}>
                 <button
@@ -79,7 +92,10 @@ export function CalendarNotifications({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-foreground">{title}</span>
                     <span className="block truncate text-muted-foreground text-xs">
-                      {n.actor?.username ?? "A deleted user"} {notificationVerb(n.kind)} this note
+                      {who}{" "}
+                      {n.webhook
+                        ? "switched off this webhook"
+                        : `${notificationVerb(n.kind)} this note`}
                     </span>
                   </span>
                   <span

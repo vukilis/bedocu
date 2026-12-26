@@ -8,10 +8,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/apikeys"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/blacklist"
@@ -20,6 +22,7 @@ import (
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/diskusage"
+	"github.com/vukilis/bedocu/internal/embedproviders"
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/httpapi"
@@ -28,6 +31,7 @@ import (
 	"github.com/vukilis/bedocu/internal/locks"
 	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notify"
+	"github.com/vukilis/bedocu/internal/oauthapps"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/present"
@@ -37,6 +41,7 @@ import (
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/totp"
 	"github.com/vukilis/bedocu/internal/web"
+	"github.com/vukilis/bedocu/internal/webhooks"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -166,6 +171,14 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return fmt.Errorf("%w (check ownership/permissions of %s)", err, cfg.Paths.Data)
 	}
 	defer func() { _ = emojisSvc.Close() }()
+	// OAuth applications (v9.0.0).
+	oauthSvc, err := oauthapps.Open(ctx, oauthapps.Config{
+		DB: database, LogoDir: cfg.OAuthLogosDir(), MaxLogoBytes: cfg.Uploads.MaxLogoBytes(), Logger: logger,
+	})
+	if err != nil {
+		return fmt.Errorf("%w (check ownership/permissions of %s)", err, cfg.Paths.Data)
+	}
+	defer func() { _ = oauthSvc.Close() }()
 	prefsSvc := prefs.NewService(database, cfg.Defaults)
 	// Expired-session cleanup + limiter sweep and audit log retention;
 	// stopped and awaited before the DB closes.
@@ -184,6 +197,7 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 	}
 	notifySvc := notify.NewService(database, logger)
 	bg.Go(func() { notifySvc.RunRetention(bgCtx, notify.Retention, notify.RetentionInterval) })
+	bg.Go(func() { oauthSvc.RunSweep(bgCtx, oauthapps.SweepInterval) })
 	defer func() { stopBG(); bg.Wait() }()
 
 	spa, err := web.Handler()
@@ -211,12 +225,36 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		return fmt.Errorf("totp: %w", err)
 	}
 
+	// Embed providers (v9.0.0): BEDOCU_EMBEDS plus the admins' switches.
+	embedsSvc, err := embedproviders.New(ctx, database, cfg.Embeds.Providers)
+	if err != nil {
+		return err
+	}
+
 	rbacChecker := rbac.New(database)
 	// Live events (v8.0.0): one bus subscription fanned out to SSE streams.
 	// Its streams end when HTTP shutdown starts (RegisterOnShutdown below),
 	// so srv.Shutdown never waits on an open stream.
 	liveHub := live.New(live.Options{Bus: bus, Visible: httpapi.LiveVisible(rbacChecker), Logger: logger})
 	defer liveHub.Close()
+	// Webhooks (v9.0.0): a bus subscriber queues deliveries in the database
+	// and a sender posts them. On shutdown it runs right after the bus is
+	// closed: queues what the bus still held, then stops sending.
+	hooksSvc, err := webhooks.New(webhooks.Options{
+		DB: database, Bus: bus, Visible: httpapi.LiveVisible(rbacChecker), SecretKey: cfg.Auth.SecretKey,
+		AllowPrivate: cfg.Webhooks.AllowPrivate, Version: version, Logger: logger, OnDisabled: logWebhookDisabled(auditLog),
+	})
+	if err != nil {
+		return err
+	}
+	hooksSvc.Start()
+	hooks = slices.Insert(hooks, 1, shutdownHook{name: "webhooks", fn: hooksSvc.Close})
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		_ = hooksSvc.Close(cctx)
+	}()
+	bg.Go(func() { hooksSvc.RunRetention(bgCtx, webhooks.RetentionInterval) })
 
 	router := httpapi.NewRouter(httpapi.Deps{
 		Logger: logger,
@@ -244,12 +282,16 @@ func runServe(ctx context.Context, _ []string, _ *slog.Logger) (err error) {
 		QRLogin:     qrlogin.New(nil),
 		TOTP:        totpSvc,
 		Blacklist:   blacklistSvc,
+		APIKeys:     apikeys.New(database, logger, nil),
+		OAuthApps:   oauthSvc,
+		Webhooks:    hooksSvc,
 		DiskUsage: diskusage.New(diskusage.Options{
 			NotesDir: cfg.Paths.Notes, DataDir: cfg.Paths.Data, SQLitePath: cfg.DBPath(), DB: database,
 		}),
 		Events:  bus,
 		Live:    liveHub,
 		Present: present.New(),
+		Embeds:  embedsSvc,
 		Build:   httpapi.BuildInfo{Version: version, BuildDate: buildDate},
 	})
 
@@ -385,5 +427,22 @@ func logArchiveExpired(log *audit.Service, days int) func(gen.GetDocumentRow) {
 			TargetID: audit.ID(row.ID),
 			Meta:     map[string]any{"title": row.Title, "project_id": row.ProjectID, "collection_id": row.CollectionID, "folder": row.Folder, "retention_days": days},
 		})
+	}
+}
+
+// logWebhookDisabled records a webhook that bedocu switched off itself: for
+// its owner in area settings, or for an instance-wide one in area admin (no
+// user). The URL may hold a token, so only its host is logged.
+func logWebhookDisabled(log *audit.Service) func(webhooks.Disabled) {
+	return func(e webhooks.Disabled) {
+		entry := audit.Entry{
+			UserID: e.Webhook.Owner, Level: audit.Warn, Category: audit.CatSettings, Action: "webhook_auto_disable",
+			TargetType: "webhook", TargetID: audit.ID(e.Webhook.ID),
+			Meta: map[string]any{"name": e.Webhook.Name, "host": e.Webhook.Host(), "reason": e.Reason},
+		}
+		if e.Webhook.Owner == webhooks.Instance {
+			entry.UserID, entry.Category = audit.Anonymous, audit.CatAdmin
+		}
+		log.Log(entry)
 	}
 }

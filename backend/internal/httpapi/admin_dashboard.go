@@ -34,7 +34,8 @@ type AdminActivityDay struct {
 // Keep in sync with AdminWarning in frontend/src/lib/api/types.ts.
 type AdminWarning struct {
 	// Code: sso_provider_error | secret_key_missing | mail_unavailable |
-	// blacklist_flags_open | documents_missing | single_admin.
+	// blacklist_flags_open | documents_missing | single_admin |
+	// webhook_events_dropped.
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Count   *int64 `json:"count,omitempty"`
@@ -48,6 +49,7 @@ const (
 	WarnBlacklistFlagsOpen = "blacklist_flags_open"
 	WarnDocumentsMissing   = "documents_missing"
 	WarnSingleAdmin        = "single_admin"
+	WarnWebhooksDropped    = "webhook_events_dropped"
 )
 
 // dashboardExtras are the v6.0.0 additions to the stats answer.
@@ -211,6 +213,13 @@ func dashboardWarnings(ctx context.Context, d Deps, c gen.AdminDashboardCountsRo
 		out = append(out, AdminWarning{
 			Code: WarnDocumentsMissing, Count: count(n),
 			Message: fmt.Sprintf("%d %s no file under notes/ (removed outside bedocu?).", n, plural(n, "document has", "documents have")),
+		})
+	}
+	if n := d.Webhooks.Dropped(); n > 0 {
+		out = append(out, AdminWarning{
+			Code: WarnWebhooksDropped, Count: count(n),
+			Message: fmt.Sprintf("%d %s never sent to webhooks since the last start: there were too many at once, or the database was busy.",
+				n, plural(n, "event was", "events were")),
 		})
 	}
 	return out, nil

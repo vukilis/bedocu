@@ -16,17 +16,17 @@ import (
 type VersionSummary struct {
 	ID         int64    `json:"id"`
 	DocumentID int64    `json:"document_id"`
-	Version    int64    `json:"version"` // documents.version at snapshot time
+	Version    int64    `json:"version" doc:"Version of the document when this was saved"`
 	Title      string   `json:"title"`
 	SizeBytes  int64    `json:"size_bytes"`
 	CreatedAt  int64    `json:"created_at"`
-	CreatedBy  *UserRef `json:"created_by"`
+	CreatedBy  *UserRef `json:"created_by" doc:"null = a deleted user"`
 	// Type is the note's type when the version was written; null for
 	// versions from before v8.0.0 (use the note's current type).
-	Type *string `json:"type"`
+	Type *string `json:"type" doc:"null for versions from before v8.0.0" enum:"$doctype"`
 	// ExternalEditAt is set on the first version saved after the file was
 	// edited outside bedocu (when that edit was found, unix ms).
-	ExternalEditAt *int64 `json:"external_edit_at"`
+	ExternalEditAt *int64 `json:"external_edit_at" doc:"set on the first version after the file was changed outside bedocu"`
 }
 
 // LinkMarker is an entry between versions: the note's links were rewritten
@@ -35,18 +35,18 @@ type VersionSummary struct {
 // frontend/src/lib/api/types.ts.
 type LinkMarker struct {
 	At         int64    `json:"at"`
-	Reason     string   `json:"reason"`      // rename | move
-	TargetType string   `json:"target_type"` // document | folder | collection | project
-	Name       string   `json:"name"`
-	From       string   `json:"from"` // notes/-relative paths
-	To         string   `json:"to"`
-	User       *UserRef `json:"user"`
+	Reason     string   `json:"reason" enum:"rename,move"`
+	TargetType string   `json:"target_type" doc:"What was renamed or moved" enum:"document,folder,collection,project"`
+	Name       string   `json:"name" doc:"Its name"`
+	From       string   `json:"from" doc:"Its old path"`
+	To         string   `json:"to" doc:"Its new path"`
+	User       *UserRef `json:"user" doc:"null = unknown or deleted user"`
 }
 
 // VersionResponse is one version with its content.
 type VersionResponse struct {
 	VersionSummary
-	Content string `json:"content"`
+	Content string `json:"content" doc:"Markdown"`
 }
 
 // VersionPage is the cursor-paginated version list (newest first).
@@ -55,14 +55,20 @@ type VersionPage struct {
 	// Markers are the link rewrites that fall on this page (newest first):
 	// after the previous page's last version and, unless this is the last
 	// page, not older than this page's last version.
-	Markers    []LinkMarker `json:"markers"`
-	NextCursor *string      `json:"next_cursor"`
+	Markers    []LinkMarker `json:"markers" doc:"Times the links in the document were rewritten because something they point to was renamed or moved"`
+	NextCursor *string      `json:"next_cursor" doc:"null = the last page"`
 }
 
 func registerVersionRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/documents/{id}/versions", ResDocuments, Read, handleListVersions(d))
-	api.handleFunc("GET /api/v1/documents/{id}/versions/{vid}", ResDocuments, Read, handleGetVersion(d))
-	api.handleFunc("POST /api/v1/documents/{id}/versions/{vid}/restore", ResDocuments, Write, handleRestoreVersion(d))
+	api.handleFunc("GET /api/v1/documents/{id}/versions", ResDocuments, Read, handleListVersions(d),
+		doc("List a document's versions", returns(VersionPage{}), paged(notes.MaxPageSize, notes.MaxPageSize),
+			detail("Newest first, without their content.")))
+	api.handleFunc("GET /api/v1/documents/{id}/versions/{vid}", ResDocuments, Read, handleGetVersion(d),
+		doc("Get a version with its content", returns(VersionResponse{}), pathText("vid", "Version id (`id` in the version list)")))
+	api.handleFunc("POST /api/v1/documents/{id}/versions/{vid}/restore", ResDocuments, Write, handleRestoreVersion(d),
+		doc("Restore a version", returns(DocumentResponse{}), needsVersion(), respectsLock(), fails(CodeContentBlocked),
+			pathText("vid", "Version id (`id` in the version list)"),
+			detail("Brings back its title and content as a new version. Needs write access.")))
 }
 
 // versionID parses the {vid} path value; ok=false means a 404 was written.

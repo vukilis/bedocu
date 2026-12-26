@@ -87,7 +87,7 @@ func TestExternalEditMark(t *testing.T) {
 		t.Fatalf("after outside edit = %+v", got)
 	}
 
-	rec = e.as("alice", http.MethodPut, url, `{"title":"Guide","content":"three","autosave":true}`,
+	rec = e.as("alice", http.MethodPut, url+"?autosave=1", `{"title":"Guide","content":"three"}`,
 		withHeader("If-Match", fmt.Sprint(got.Version)))
 	wantStatus(t, rec, http.StatusOK, "")
 	if saved := decodeBody[DocumentResponse](t, rec); saved.ExternalEditAt != nil {

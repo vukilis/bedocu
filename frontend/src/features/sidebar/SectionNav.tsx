@@ -144,7 +144,8 @@ function TabLink({
   return (
     <Link
       to={to}
-      search={isDefault ? {} : { tab }}
+      // The callers pair each tab with its own page; the types can't say so.
+      search={(isDefault ? {} : { tab }) as { tab?: SettingsTab & AdminTab }}
       replace
       // The default match is a search subset, so the default tab (empty
       // search) would match every tab.

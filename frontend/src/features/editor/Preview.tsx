@@ -6,6 +6,7 @@ import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import type { HighlighterCore } from "shiki/core";
 import { NOTE_FONT_CLASS, NOTE_WIDTH_CLASS } from "@/features/documents/reading";
 import { applyHeadingIds } from "@/features/documents/toc";
+import { EmbedHost, type EmbedSettings, setContent } from "@/features/embeds/host";
 import { openTag } from "@/features/tags/store";
 import type { DocType, NoteFont, NoteWidth } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,12 @@ import {
 } from "./scroll-sync";
 import "./preview.css";
 
+/** The embed dialog takes the rules from here: imported there too, they would become a chunk of their own that the public page has to load. */
+export { matchEmbed, PROVIDERS } from "@/features/embeds/providers";
+
 const DEBOUNCE_MS = 150;
+/** While a note is written, an embed's address has to stand still this long before autoload. */
+const EMBED_SETTLE_MS = 1000;
 
 export interface PreviewProps {
   source: string;
@@ -69,6 +75,8 @@ export interface PreviewProps {
   onTaskToggle?: (line: number) => boolean;
   /** Task checkboxes are disabled while true (a toggle is being saved). */
   tasksBusy?: boolean;
+  /** Embeds (useEmbeds); unset = their addresses stay links. */
+  embeds?: EmbedSettings;
 }
 
 /** In-app links (notes) navigate inside the SPA instead of reloading the page. */
@@ -123,6 +131,7 @@ export default function Preview({
   emojis,
   onTaskToggle,
   tasksBusy = false,
+  embeds,
 }: PreviewProps) {
   const router = useRouter();
   const [html, setHtml] = useState("");
@@ -139,6 +148,8 @@ export default function Preview({
   const taskToggle = useRef(onTaskToggle);
   taskToggle.current = onTaskToggle;
   const tasksOn = onTaskToggle !== undefined;
+  const embedHost = useRef<EmbedHost | null>(null);
+  const embedsOn = embeds?.enabled;
   const hl = useRef<HighlightState>({
     h: null,
     theme: resolveTheme(syntaxTheme),
@@ -181,6 +192,7 @@ export default function Preview({
         me,
         docType,
         emojis,
+        embeds: embedsOn,
       };
       setHtml(DOMPurify.sanitize(renderMarkdown(md, source, env), { ADD_ATTR: ["target"] }));
       if (s.missing.size > 0) {
@@ -211,10 +223,34 @@ export default function Preview({
     me,
     docType,
     emojis,
+    embedsOn,
     syntaxTheme,
     loads,
     delay,
   ]);
+
+  // The rendered note, before everything below that works on it. Not
+  // dangerouslySetInnerHTML: loaded embeds must survive a re-render while the
+  // user types (setContent keeps their frames).
+  useLayoutEffect(() => {
+    if (contentRef.current) setContent(contentRef.current, html);
+  }, [html]);
+
+  useLayoutEffect(() => {
+    if (!contentRef.current) return;
+    const host = new EmbedHost(contentRef.current);
+    embedHost.current = host;
+    return () => {
+      embedHost.current = null;
+      host.dispose();
+    };
+  }, []);
+
+  // Cards that load by themselves: again after a re-render, or on scroll.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger (new cards)
+  useLayoutEffect(() => {
+    if (embeds) embedHost.current?.update(embeds, delay > 0 ? EMBED_SETTLE_MS : 0);
+  }, [html, embeds, delay]);
 
   // Links to other notes navigate inside the SPA (a plain click; a
   // modified click opens a tab as usual). Links are focusable themselves, so
@@ -246,6 +282,12 @@ export default function Preview({
       const src = e.target instanceof Element ? e.target.closest("button.diagram-source") : null;
       if (src instanceof HTMLButtonElement) {
         toggleDiagramSource(src);
+        return;
+      }
+      const load = e.target instanceof Element ? e.target.closest("button.embed-load") : null;
+      const card = load?.closest<HTMLElement>("figure.embed");
+      if (card) {
+        embedHost.current?.load(card);
         return;
       }
       if (
@@ -393,8 +435,6 @@ export default function Preview({
           NOTE_WIDTH_CLASS[width],
           NOTE_FONT_CLASS[font],
         )}
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: markdown-it with html:false, then DOMPurify
-        dangerouslySetInnerHTML={{ __html: html }}
       />
     </section>
   );

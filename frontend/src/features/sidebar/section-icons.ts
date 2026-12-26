@@ -1,5 +1,8 @@
 import {
+  AppWindowIcon,
   ArchiveIcon,
+  BlocksIcon,
+  BookOpenIcon,
   BoxesIcon,
   BriefcaseIcon,
   FolderIcon,
@@ -7,6 +10,7 @@ import {
   HashIcon,
   InfoIcon,
   KeyboardIcon,
+  KeyIcon,
   KeyRoundIcon,
   LayersIcon,
   LayoutDashboardIcon,
@@ -15,6 +19,7 @@ import {
   type LucideIcon,
   MonitorSmartphoneIcon,
   PaperclipIcon,
+  PlugIcon,
   ScrollTextIcon,
   ShieldBanIcon,
   ShieldCheckIcon,
@@ -24,6 +29,7 @@ import {
   UserCogIcon,
   UserIcon,
   UsersIcon,
+  WebhookIcon,
 } from "lucide-react";
 import type { AdminTab, SettingsTab } from "./sections";
 
@@ -42,6 +48,10 @@ export const SETTINGS_ICONS: Record<SettingsTab, LucideIcon> = {
   account: UserCogIcon,
   archive: ArchiveIcon,
   attachments: PaperclipIcon,
+  "api-keys": KeyIcon,
+  webhooks: WebhookIcon,
+  apps: BlocksIcon,
+  "api-docs": BookOpenIcon,
   about: InfoIcon,
 };
 
@@ -55,6 +65,8 @@ export const ADMIN_ICONS: Record<AdminTab, LucideIcon> = {
   shares: GlobeIcon,
   emojis: SmileIcon,
   authentication: KeyRoundIcon,
+  applications: AppWindowIcon,
+  integrations: PlugIcon,
   blacklist: ShieldBanIcon,
   logs: ScrollTextIcon,
 };

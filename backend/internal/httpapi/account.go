@@ -22,7 +22,7 @@ import (
 // ProfilePatch is the body of PATCH /api/v1/me; absent fields are kept.
 type ProfilePatch struct {
 	Username    *string `json:"username"`
-	Email       *string `json:"email"`
+	Email       *string `json:"email" doc:"Empty = none; a new address must be confirmed again"`
 	DisplayName *string `json:"display_name"`
 }
 
@@ -38,12 +38,18 @@ type DeleteAccountRequest struct {
 }
 
 func registerAccountRoutes(api *routeTable, d Deps) {
-	api.handleFunc("PATCH /api/v1/me", ResMe, Self, handleUpdateProfile(d))
+	api.handleFunc("PATCH /api/v1/me", ResMe, Self, handleUpdateProfile(d),
+		doc("Change your profile", takes(ProfilePatch{}), returns(UserResponse{}), fails(CodeUsernameTaken, CodeEmailTaken),
+			detail("Fields you leave out stay. A new email has to be verified again.")))
 	api.handleFunc("DELETE /api/v1/me", ResMe, Self, handleDeleteAccount(d), sessionOnly())
-	api.handleFunc("PUT /api/v1/me/password", ResMe, Self, handleChangePassword(d), sessionOnly())
-	api.handleFunc("POST /api/v1/me/avatar", ResMe, Self, handleUploadAvatar(d))
-	api.handleFunc("DELETE /api/v1/me/avatar", ResMe, Self, handleRemoveAvatar(d))
-	api.handleFunc("GET /api/v1/users/{id}/avatar", ResUsers, Read, handleGetAvatar(d))
+	api.handleFunc("PUT /api/v1/me/password", ResMe, Self, handleChangePassword(d), sessionOnly(), passwordChangeOK())
+	api.handleFunc("POST /api/v1/me/avatar", ResMe, Self, handleUploadAvatar(d),
+		doc("Set your avatar", takesUpload("A PNG, JPEG, GIF or WebP image; it is cropped to a square"), returns(UserResponse{}), fails(CodeTooLarge, CodeUnsupportedType)))
+	api.handleFunc("DELETE /api/v1/me/avatar", ResMe, Self, handleRemoveAvatar(d),
+		doc("Remove your avatar", returns(UserResponse{})))
+	api.handleFunc("GET /api/v1/users/{id}/avatar", ResUsers, Read, handleGetAvatar(d),
+		doc("Get a user's avatar", returnsFile("image/png", "image/jpeg"), cacheable(),
+			detail("404 when the user has none or shares no project with you.")))
 	api.handleFunc("GET /api/v1/me/sessions", ResMe, Self, handleListMySessions(d), sessionOnly())
 	api.handleFunc("DELETE /api/v1/me/sessions", ResMe, Self, handleRevokeMyOtherSessions(d), sessionOnly())
 	api.handleFunc("DELETE /api/v1/me/sessions/{sid}", ResMe, Self, handleRevokeMySession(d), sessionOnly())
@@ -374,8 +380,13 @@ func handleRevokeMySession(d Deps) http.HandlerFunc {
 // ---------------------------------------------------------------- backup
 
 func registerBackupRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/me/backup", ResMe, Self, handleBackup(d))
-	api.handleFunc("POST /api/v1/me/backup/import", ResMe, Self, handleBackupImport(d))
+	api.handleFunc("GET /api/v1/me/backup", ResMe, Self, handleBackup(d), alsoScope(auth.ReadScope(string(ResDocuments))),
+		doc("Download a backup", returnsFile("application/zip"),
+			detail("A zip with every document you can read as Markdown, the attachments of those projects and a manifest.")))
+	api.handleFunc("POST /api/v1/me/backup/import", ResMe, Self, handleBackupImport(d), alsoScope(auth.WriteScope(string(ResDocuments))),
+		doc("Import a backup", takesRaw("application/zip", "A backup zip, or any zip with Markdown files in folders"), returns(ImportResponse{}), fails(CodeTooLarge),
+			queryOf("conflict", "skip,overwrite,copy", "What to do with a document that exists (default `skip`)"),
+			detail("Folders become projects you own, or go into a project you can write with the same name. Files that can't be imported are listed in `issues`.")))
 }
 
 // backupFileDeadline is how long writing one file of the backup may take;

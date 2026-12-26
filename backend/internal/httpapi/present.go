@@ -22,16 +22,16 @@ const PresentationTokenHeader = "X-Presentation-Token"
 // 0-based. Keep in sync with PresentationInfo in frontend/src/lib/api/types.ts.
 type PresentationInfo struct {
 	Presenter UserRef `json:"presenter"`
-	Slide     int     `json:"slide"`
-	Slides    int     `json:"slides"`
-	Followers int     `json:"followers"`
+	Slide     int     `json:"slide" doc:"Current slide, the first is 0"`
+	Slides    int     `json:"slides" doc:"Number of slides"`
+	Followers int     `json:"followers" doc:"How many are watching"`
 	StartedAt int64   `json:"started_at"`
 	ExpiresAt int64   `json:"expires_at"`
 }
 
 // PresentationResponse is the body of the presentation routes; null = none.
 type PresentationResponse struct {
-	Presentation *PresentationInfo `json:"presentation"`
+	Presentation *PresentationInfo `json:"presentation" doc:"null = nobody is presenting"`
 }
 
 // PresentationActiveBody is the 409 body when another tab presents.
@@ -42,15 +42,15 @@ type PresentationActiveBody struct {
 
 // PresentRequest is the body of PUT /documents/{id}/presentation.
 type PresentRequest struct {
-	Token  string `json:"token"`
-	Slide  int    `json:"slide"`
-	Slides int    `json:"slides"`
-	Force  bool   `json:"force"` // take over the same user's session from another tab
+	Token  string `json:"token" doc:"Your own random token, 16 to 64 characters of A-Z, a-z, 0-9, _ and -" api:"required"`
+	Slide  int    `json:"slide" doc:"The first is 0"`
+	Slides int    `json:"slides" doc:"Number of slides" api:"required"`
+	Force  bool   `json:"force" doc:"Take over your own presentation from another token"`
 }
 
 // FollowRequest is the body of PUT /documents/{id}/presentation/viewers.
 type FollowRequest struct {
-	Token string `json:"token"`
+	Token string `json:"token" doc:"Your own random token, 16 to 64 characters of A-Z, a-z, 0-9, _ and -" api:"required"`
 }
 
 func presentationInfo(s present.Session) *PresentationInfo {
@@ -71,11 +71,20 @@ func writePresentation(w http.ResponseWriter, s present.Session, ok bool) {
 }
 
 func registerPresentRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/documents/{id}/presentation", ResDocuments, Read, handleGetPresentation(d))
-	api.handleFunc("PUT /api/v1/documents/{id}/presentation", ResDocuments, Read, handlePresent(d))
-	api.handleFunc("DELETE /api/v1/documents/{id}/presentation", ResDocuments, Read, handleEndPresentation(d))
-	api.handleFunc("PUT /api/v1/documents/{id}/presentation/viewers", ResDocuments, Read, handleFollowPresentation(d))
-	api.handleFunc("DELETE /api/v1/documents/{id}/presentation/viewers", ResDocuments, Read, handleUnfollowPresentation(d))
+	api.handleFunc("GET /api/v1/documents/{id}/presentation", ResDocuments, Read, handleGetPresentation(d),
+		doc("Get the live presentation of a document", returns(PresentationResponse{})))
+	api.handleFunc("PUT /api/v1/documents/{id}/presentation", ResDocuments, Read, handlePresent(d),
+		doc("Present a document or change the slide", takes(PresentRequest{}), returns(PresentationResponse{}), fails(CodePresentationActive),
+			detail("Starts a live presentation others can watch. It ends after 2 minutes without a renewal, so send the current slide at least every 30 seconds.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}/presentation", ResDocuments, Read, handleEndPresentation(d),
+		doc("End your presentation", returnsNothing(),
+			param(paramDoc{In: "header", Name: PresentationTokenHeader, Type: "string", Text: "The token it was started with; without it nothing happens"})))
+	api.handleFunc("PUT /api/v1/documents/{id}/presentation/viewers", ResDocuments, Read, handleFollowPresentation(d),
+		doc("Watch a presentation", takes(FollowRequest{}), returns(PresentationResponse{}),
+			detail("Counts you as a viewer for 75 seconds, so repeat it every 30 seconds. The answer has the current slide, or null when the presentation is over.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}/presentation/viewers", ResDocuments, Read, handleUnfollowPresentation(d),
+		doc("Stop watching a presentation", returnsNothing(),
+			param(paramDoc{In: "header", Name: PresentationTokenHeader, Type: "string", Text: "The token you watch with; without it nothing happens"})))
 }
 
 // GET /api/v1/documents/{id}/presentation: the note's live presentation

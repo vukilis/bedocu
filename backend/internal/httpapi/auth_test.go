@@ -75,6 +75,7 @@ func (e *authEnv) do(method, path, body string, opts ...reqOpt) *httptest.Respon
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, r)
+	contract.check(r, body, rec) // openapi_contract_test.go
 	return rec
 }
 

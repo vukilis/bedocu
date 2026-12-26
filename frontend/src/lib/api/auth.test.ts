@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchMe,
   isTotpRequired,
@@ -10,6 +10,8 @@ import {
   sessionUser,
   ssoProviderId,
   ssoStartUrl,
+  stashReturnTo,
+  takeReturnTo,
 } from "./auth";
 import type { User } from "./types";
 
@@ -184,5 +186,42 @@ describe("two-factor answers", () => {
   it("normalizes recovery codes", () => {
     expect(normalizeRecoveryCode(" ABCDE-12345 ")).toBe("abcde12345");
     expect(normalizeRecoveryCode("abcde 12345")).toBe("abcde12345");
+  });
+});
+
+describe("stashReturnTo", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.useFakeTimers();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("gives the target back once", () => {
+    stashReturnTo("/oauth/authorize?params=abc");
+    expect(takeReturnTo()).toBe("/oauth/authorize?params=abc");
+    expect(takeReturnTo()).toBe("/");
+  });
+  it("forgets it for a plain login and after an hour", () => {
+    stashReturnTo("/docs/plan");
+    stashReturnTo("/");
+    expect(takeReturnTo()).toBe("/");
+    stashReturnTo("/docs/plan");
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(takeReturnTo()).toBe("/");
+  });
+  it("never leaves the site", () => {
+    store.set("bedocu:return-to", JSON.stringify({ target: "//evil.example", at: Date.now() }));
+    expect(takeReturnTo()).toBe("/");
+    store.set("bedocu:return-to", "nonsense");
+    expect(takeReturnTo()).toBe("/");
   });
 });

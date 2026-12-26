@@ -25,7 +25,7 @@ type LockInfo struct {
 // LockResponse is the body of GET/PUT /documents/{id}/lock; lock is null
 // when nobody is editing.
 type LockResponse struct {
-	Lock *LockInfo `json:"lock"`
+	Lock *LockInfo `json:"lock" doc:"null = nobody is editing"`
 }
 
 // LockedBody is the 423 body of a lock or save refused because another
@@ -37,8 +37,8 @@ type LockedBody struct {
 
 // AcquireLockRequest is the body of PUT /documents/{id}/lock.
 type AcquireLockRequest struct {
-	Token string `json:"token"`
-	Force bool   `json:"force"` // take the lock over from another editor
+	Token string `json:"token" doc:"Your own random token, 16 to 64 characters of A-Z, a-z, 0-9, _ and -" api:"required"`
+	Force bool   `json:"force" doc:"Take the lock over from someone else"`
 }
 
 func lockInfo(l locks.Lock) LockInfo {
@@ -77,9 +77,14 @@ func checkLock(w http.ResponseWriter, r *http.Request, d Deps, id int64) bool {
 }
 
 func registerLockRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/documents/{id}/lock", ResDocuments, Read, handleGetLock(d))
-	api.handleFunc("PUT /api/v1/documents/{id}/lock", ResDocuments, Write, handleAcquireLock(d))
-	api.handleFunc("DELETE /api/v1/documents/{id}/lock", ResDocuments, Write, handleReleaseLock(d))
+	api.handleFunc("GET /api/v1/documents/{id}/lock", ResDocuments, Read, handleGetLock(d),
+		doc("See who is editing a document", returns(LockResponse{})))
+	api.handleFunc("PUT /api/v1/documents/{id}/lock", ResDocuments, Write, handleAcquireLock(d),
+		doc("Take or renew the edit lock of a document", takes(AcquireLockRequest{}), returns(LockResponse{}), fails(CodeDocumentLocked),
+			detail("While you hold the lock nobody else can save the document. It lapses after 2 minutes, so renew it every 30 seconds with the same token, and send the token as `X-Lock-Token` when you save. A single save needs no lock.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}/lock", ResDocuments, Write, handleReleaseLock(d),
+		doc("Release the edit lock of a document", returnsNothing(),
+			param(paramDoc{In: "header", Name: LockTokenHeader, Type: "string", Text: "The token the lock was taken with; without it nothing happens"})))
 }
 
 // GET /api/v1/documents/{id}/lock: who is editing the note (view access).

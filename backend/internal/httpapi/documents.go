@@ -34,44 +34,44 @@ type DocumentSummary struct {
 	ID        int64 `json:"id"`
 	ProjectID int64 `json:"project_id"`
 	// CollectionID: null = the project root.
-	CollectionID *int64 `json:"collection_id"`
+	CollectionID *int64 `json:"collection_id" doc:"null = the project root"`
 	// Folder is the slug path inside the collection, "" = its root, e.g. "api/v2".
-	Folder string `json:"folder"`
+	Folder string `json:"folder" doc:"Folder path inside the collection, empty = its root"`
 	// Dir is the directory relative to the project: [<collection-slug>/][<folder>].
-	Dir       string   `json:"dir"`
+	Dir       string   `json:"dir" doc:"Directory inside the project: collection and folder slugs"`
 	Title     string   `json:"title"`
-	Slug      string   `json:"slug"`
-	Type      string   `json:"type"` // documentation | install | diagram
-	Version   int64    `json:"version"`
+	Slug      string   `json:"slug" doc:"File name without .md"`
+	Type      string   `json:"type" enum:"$doctype"`
+	Version   int64    `json:"version" doc:"Goes up with every change; send it as If-Match when you save"`
 	UpdatedAt int64    `json:"updated_at"`
-	UpdatedBy *UserRef `json:"updated_by"`
+	UpdatedBy *UserRef `json:"updated_by" doc:"null = a deleted user, or the file was changed outside bedocu"`
 	// Editing is who holds the note's edit lock; set only in project
 	// document lists (the sidebar), omitted when nobody is editing.
-	Editing *UserRef `json:"editing,omitempty"`
+	Editing *UserRef `json:"editing,omitempty" doc:"Who is editing it now; only in the documents of a project, left out when nobody is"`
 	// CanWrite: the caller may edit, move and archive the note (write
 	// access at its location; collection overrides apply).
-	CanWrite bool `json:"can_write"`
+	CanWrite bool `json:"can_write" doc:"You can edit, move and archive it"`
 }
 
 // DocumentPage is the cursor-paginated document list.
 type DocumentPage struct {
 	Items      []DocumentSummary `json:"items"`
-	NextCursor *string           `json:"next_cursor"`
+	NextCursor *string           `json:"next_cursor" doc:"null = the last page"`
 }
 
 // DocumentResponse is a document with its content.
 // Keep in sync with Document in frontend/src/lib/api/types.ts.
 type DocumentResponse struct {
 	DocumentSummary
-	Content   string   `json:"content"`
+	Content   string   `json:"content" doc:"Markdown"`
 	CreatedAt int64    `json:"created_at"`
-	CreatedBy *UserRef `json:"created_by"`
-	Missing   bool     `json:"missing"` // the file is gone from disk (reconcile); content is ""
+	CreatedBy *UserRef `json:"created_by" doc:"null = a deleted user, or the file was found on disk"`
+	Missing   bool     `json:"missing" doc:"The file is gone from disk; content is empty"`
 	// CanRead is always true here (a view-only caller gets 403 view_only).
-	CanRead bool `json:"can_read"`
+	CanRead bool `json:"can_read" doc:"Always true: without read access the answer is 403"`
 	// ExternalEditAt: when the file was found changed outside bedocu (its
 	// mtime, unix ms); null once the app saved the note again.
-	ExternalEditAt *int64 `json:"external_edit_at"`
+	ExternalEditAt *int64 `json:"external_edit_at" doc:"when the file was found changed outside bedocu, null once it is saved here again"`
 }
 
 // ViewOnlyBody is the 403 body of GET /documents/{id} for a user who can see
@@ -91,35 +91,35 @@ type VersionConflictBody struct {
 
 // CreateDocumentRequest is the body of POST /api/v1/documents.
 type CreateDocumentRequest struct {
-	ProjectID    int64  `json:"project_id"`
-	CollectionID *int64 `json:"collection_id"` // absent/null: the project root
-	Folder       string `json:"folder"`        // inside the collection; free text, slugified per segment ("API docs/v2" → "api-docs/v2")
-	Title        string `json:"title"`
-	Content      string `json:"content"`
-	Type         string `json:"type"` // absent/"": documentation
+	ProjectID    int64  `json:"project_id" api:"required"`
+	CollectionID *int64 `json:"collection_id" doc:"Left out or null = the project root" api:"nullable"`
+	Folder       string `json:"folder" doc:"Folder inside the collection, e.g. api/v2; needs a collection"`
+	Title        string `json:"title" api:"required"`
+	Content      string `json:"content" doc:"Markdown"`
+	Type         string `json:"type" doc:"Default: documentation" enum:"$doctype"`
 	// TemplateID: the template the content was made from (read access to
 	// it); its relative links are rebased for the note and linked
 	// attachments of another project are copied along. 0/absent = none.
-	TemplateID int64 `json:"template_id"`
+	TemplateID int64 `json:"template_id" doc:"The template the content was made from: its links and attachments are carried over"`
 }
 
 // UpdateDocumentRequest is the body of PUT /api/v1/documents/{id}.
 type UpdateDocumentRequest struct {
-	ProjectID int64 `json:"project_id"` // 0/absent: keep the current project
+	ProjectID int64 `json:"project_id" doc:"Left out = the current project"`
 	// CollectionID: absent keeps the current collection (when the project
 	// stays); null = the project root.
-	CollectionID optionalID `json:"collection_id"`
-	Folder       *string    `json:"folder"` // absent/null: keep the current folder (when the collection stays); "" = collection root
-	Title        string     `json:"title"`
-	Content      string     `json:"content"`
-	Type         string     `json:"type"` // absent/"": keep the current type
+	CollectionID optionalID `json:"collection_id" doc:"Left out = the current collection, null = the project root"`
+	Folder       *string    `json:"folder" doc:"Left out = the current folder, empty = the root of the collection"`
+	Title        string     `json:"title" api:"required"`
+	Content      string     `json:"content" doc:"Markdown; the whole new content, left out = empty"`
+	Type         string     `json:"type" doc:"Left out = the current type" enum:"$doctype"`
 }
 
 // MoveDocumentRequest is the body of POST /api/v1/documents/{id}/move.
 type MoveDocumentRequest struct {
-	ProjectID    int64      `json:"project_id"`    // 0/absent: keep the current project
-	CollectionID optionalID `json:"collection_id"` // as in UpdateDocumentRequest
-	Folder       string     `json:"folder"`        // target folder inside the collection; "" = its root
+	ProjectID    int64      `json:"project_id" doc:"Left out = the current project"`
+	CollectionID optionalID `json:"collection_id" doc:"Left out = the current collection, null = the project root"`
+	Folder       string     `json:"folder" doc:"Folder inside the collection, empty = its root"`
 }
 
 // optionalID is a JSON id that tells absent (Set false) from null (Set,
@@ -232,16 +232,43 @@ func writeDocument(w http.ResponseWriter, status int, doc notes.Document, canWri
 }
 
 func registerDocumentRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/documents/resolve", ResDocuments, Read, handleResolveDocumentPath(d))
-	api.handleFunc("GET /api/v1/documents/recent", ResDocuments, Read, handleRecentDocuments(d))
-	api.handleFunc("GET /api/v1/documents/calendar", ResDocuments, Read, handleDocumentCalendar(d))
-	api.handleFunc("GET /api/v1/documents/calendar/summary", ResDocuments, Read, handleCalendarSummary(d))
-	api.handleFunc("GET /api/v1/documents/{id}", ResDocuments, Read, handleGetDocument(d))
-	api.handleFunc("POST /api/v1/documents", ResDocuments, Write, handleCreateDocument(d))
-	api.handleFunc("PUT /api/v1/documents/{id}", ResDocuments, Write, handleUpdateDocument(d))
-	api.handleFunc("POST /api/v1/documents/{id}/move", ResDocuments, Write, handleMoveDocument(d))
-	api.handleFunc("POST /api/v1/documents/{id}/duplicate", ResDocuments, Write, handleDuplicateDocument(d))
-	api.handleFunc("DELETE /api/v1/documents/{id}", ResDocuments, Write, handleArchiveDocument(d))
+	api.handleFunc("GET /api/v1/documents/resolve", ResDocuments, Read, handleResolveDocumentPath(d),
+		doc("Find a document by its path", returns(ResolvedDocumentResponse{}), fails(CodeNotFound),
+			param(paramDoc{In: "query", Name: "path", Type: "string", Required: true,
+				Text: "`<project>/[<collection>/[<folder>/...]]<document>` as in a /docs/ link; a path it had before a rename or move works too"})))
+	api.handleFunc("GET /api/v1/documents/recent", ResDocuments, Read, handleRecentDocuments(d),
+		doc("List recently changed documents", returns(RecentList{}), ofProject(), inRange(query, 366),
+			queryOf("field", "created,updated,modified,any", "With a range: which date must be in it (default `created`; `modified` = changed after it was created)"),
+			paged(20, notes.MaxRecent), fails(CodeNotFound),
+			detail("Newest change first. With `from` and `to`, the documents of that time range, and only then more than one page.")))
+	api.handleFunc("GET /api/v1/documents/calendar", ResDocuments, Read, handleDocumentCalendar(d),
+		doc("Count documents per day", returns(CalendarDays{}), inRange(needsQuery, 62), ofProject(),
+			queryOf("field", "created,updated,modified,any", "Which date counts (default `created`; `any` = the day it was created and the day it was last changed)"),
+			query("tz", "string", "Time zone of the days, e.g. `Europe/Belgrade` (default UTC)"), fails(CodeNotFound)))
+	api.handleFunc("GET /api/v1/documents/calendar/summary", ResDocuments, Read, handleCalendarSummary(d),
+		doc("Summarize the activity of a time range", returns(CalendarSummary{}), inRange(needsQuery, 366), ofProject(), fails(CodeNotFound)))
+	api.handleFunc("GET /api/v1/documents/{id}", ResDocuments, Read, handleGetDocument(d),
+		doc("Get a document", returns(DocumentResponse{}), fails(CodeViewOnly),
+			detail("The document with its Markdown content. Keep its `version` for `If-Match` when you change it.")))
+	api.handleFunc("POST /api/v1/documents", ResDocuments, Write, handleCreateDocument(d),
+		doc("Create a document", takes(CreateDocumentRequest{}), creates(DocumentResponse{}),
+			fails(CodeNotFound, CodeInvalidType, CodeInvalidLocation, CodeContentBlocked),
+			detail("Needs write access where it goes. A folder that does not exist yet is made.")))
+	api.handleFunc("PUT /api/v1/documents/{id}", ResDocuments, Write, handleUpdateDocument(d),
+		doc("Save a document", takes(UpdateDocumentRequest{}), returns(DocumentResponse{}), needsVersion(), respectsLock(),
+			query("autosave", "boolean", "`1` = an automatic save: it adds a version to the history only now and then"),
+			fails(CodeInvalidType, CodeInvalidLocation, CodeContentBlocked),
+			detail("Replaces title and content; a new `project_id`, `collection_id` or `folder` also moves it (write access on both sides).")))
+	api.handleFunc("POST /api/v1/documents/{id}/move", ResDocuments, Write, handleMoveDocument(d),
+		doc("Move a document", takes(MoveDocumentRequest{}), returns(DocumentResponse{}), needsVersion(), respectsLock(),
+			fails(CodeInvalidLocation),
+			detail("Needs write access on both sides. Links to it and its attachments keep working.")))
+	api.handleFunc("POST /api/v1/documents/{id}/duplicate", ResDocuments, Write, handleDuplicateDocument(d),
+		doc("Duplicate a document", creates(DocumentResponse{}), fails(CodeContentBlocked),
+			detail("Copies type and content into the same place as `<title> (copy)`. Needs write access.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}", ResDocuments, Write, handleArchiveDocument(d),
+		doc("Archive a document", returnsNothing(), respectsLock(),
+			detail("Moves it to the archive, where it can be restored or deleted for good. Its public links stop working. Needs write access.")))
 }
 
 // authorizeDocument loads document id's metadata and checks act at its

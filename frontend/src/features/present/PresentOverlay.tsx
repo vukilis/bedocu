@@ -29,6 +29,7 @@ import { useNoteRefs } from "@/features/documents/note-refs";
 import { noteFont } from "@/features/documents/reading";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { loadPreview } from "@/features/editor/preload";
+import { useEmbeds } from "@/features/embeds/use-embeds";
 import { useMe } from "@/lib/api/auth";
 import { useEmojiMap } from "@/lib/api/emojis";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -259,6 +260,7 @@ export default function PresentOverlay({
   const me = useMe().data;
   const refs = useNoteRefs(doc.project_id, doc.dir);
   const emojis = useEmojiMap();
+  const embeds = useEmbeds();
   const slides = useMemo(() => splitSlides(doc.content), [doc.content]);
   const count = Math.max(1, slides.length);
   const [own, setOwn] = useState(0);
@@ -305,7 +307,10 @@ export default function PresentOverlay({
     enterFull();
     let was = false;
     const onChange = () => {
-      const now = document.fullscreenElement === root.current;
+      // An embed in a slide went full screen itself: nothing changes here.
+      const el = document.fullscreenElement;
+      if (el !== root.current && root.current?.contains(el)) return;
+      const now = el === root.current;
       setFull(now);
       if (was && !now && !keepOpen.current) close.current();
       keepOpen.current = false;
@@ -502,6 +507,7 @@ export default function PresentOverlay({
             me={refs.me}
             docType={doc.type}
             emojis={emojis}
+            embeds={embeds}
             syntaxTheme={prefs?.syntax_theme ?? DEFAULT_SYNTAX_THEME}
             fontSize={Math.round(baseSize * scale)}
             font={noteFont(prefs?.note_font)}

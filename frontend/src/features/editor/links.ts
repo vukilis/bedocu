@@ -29,6 +29,11 @@ export interface RenderEnv {
   docType?: DocType;
   /** Custom emojis: name → image URL; ":name:" of one renders as its image. */
   emojis?: ReadonlyMap<string, string>;
+  /**
+   * Embed providers that are on: their addresses become cards the Preview
+   * can load. Unset (exports): embeds are plain links.
+   */
+  embeds?: readonly string[];
 }
 
 /**

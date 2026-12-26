@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,7 @@ defaults:
 				"BEDOCU_TRUSTED_PROXIES":             " 172.16.0.0/12, 10.0.0.1 ,,fd00::/8",
 				"BEDOCU_LOG_LEVEL":                   "DEBUG",
 				"BEDOCU_PUBLIC_SHARING":              "false",
+				"BEDOCU_WEBHOOK_ALLOW_PRIVATE":       "true",
 				"BEDOCU_ADMIN_USERNAME":              "root",
 				"BEDOCU_ADMIN_PASSWORD":              "a-long-enough-password",
 				"BEDOCU_ADMIN_EMAIL":                 "root@example.com",
@@ -125,6 +127,8 @@ defaults:
 				"BEDOCU_DEFAULT_SIDEBAR_CALENDAR":    "false",
 				"BEDOCU_DEFAULT_SIDEBAR_TEMPLATES":   "false",
 				"BEDOCU_DEFAULT_SIDEBAR_DENSITY":     "Compact",
+				"BEDOCU_DEFAULT_EMBEDS_AUTOLOAD":     "true",
+				"BEDOCU_EMBEDS":                      " YouTube, figma ,,",
 				"BEDOCU_MAX_EMOJI_KB":                "64",
 				"BEDOCU_MAX_LOGO_KB":                 "512",
 				"BEDOCU_DEFAULT_COLOR_THEME":         "Ocean",
@@ -160,6 +164,9 @@ defaults:
 				if c.Server.LogLevel != "debug" || c.Server.SlogLevel().String() != "DEBUG" {
 					t.Errorf("log level = %q", c.Server.LogLevel)
 				}
+				if !c.Webhooks.AllowPrivate || Default().Webhooks.AllowPrivate {
+					t.Errorf("webhooks = %+v, want allow_private from env, off by default", c.Webhooks)
+				}
 				if c.Sharing.PublicLinks {
 					t.Error("public sharing should be off")
 				}
@@ -176,6 +183,9 @@ defaults:
 				if d := c.Defaults; d.NoteWidth != "wide" || d.NoteFont != "serif" || d.EditorTextSize != 14 || !d.EditorLineNumbers ||
 					d.EditorWordWrap || d.NewNoteType != "todo" || d.SidebarCalendar || d.SidebarTemplates || d.SidebarDensity != "compact" {
 					t.Errorf("v8.5 defaults = %+v", d)
+				}
+				if !c.Defaults.EmbedsAutoload || !slices.Equal(c.Embeds.Providers, []string{"youtube", "figma"}) {
+					t.Errorf("embeds = %v, autoload = %v", c.Embeds.Providers, c.Defaults.EmbedsAutoload)
 				}
 				if c.Defaults.ShowTabs {
 					t.Error("show tabs = true")
@@ -271,6 +281,7 @@ func TestLoadErrors(t *testing.T) {
 		{name: "bad editor_text_size", env: map[string]string{"BEDOCU_DEFAULT_EDITOR_TEXT_SIZE": "9"}, want: []string{"defaults.editor_text_size"}},
 		{name: "bad new_note_type", env: map[string]string{"BEDOCU_DEFAULT_NEW_NOTE_TYPE": "recipe"}, want: []string{"defaults.new_note_type"}},
 		{name: "bad sidebar_density", env: map[string]string{"BEDOCU_DEFAULT_SIDEBAR_DENSITY": "tiny"}, want: []string{"defaults.sidebar_density"}},
+		{name: "unknown embed provider", env: map[string]string{"BEDOCU_EMBEDS": "youtube,tiktok"}, want: []string{"BEDOCU_EMBEDS", "tiktok"}},
 		{name: "unknown toc position", env: map[string]string{"BEDOCU_DEFAULT_TOC_POSITION": "top"}, want: []string{"defaults.toc_position"}},
 		{name: "zero emoji limit", env: map[string]string{"BEDOCU_MAX_EMOJI_KB": "0"}, want: []string{"uploads.max_emoji_kb"}},
 		{name: "zero logo limit", env: map[string]string{"BEDOCU_MAX_LOGO_KB": "0"}, want: []string{"uploads.max_logo_kb"}},

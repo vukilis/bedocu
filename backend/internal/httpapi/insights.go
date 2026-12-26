@@ -20,17 +20,17 @@ const PresenceTokenHeader = "X-Presence-Token"
 
 // PresenceRequest is the body of PUT /api/v1/documents/{id}/presence.
 type PresenceRequest struct {
-	Token string `json:"token"`
+	Token string `json:"token" doc:"Your own random token, 16 to 64 characters of A-Z, a-z, 0-9, _ and -" api:"required"`
 }
 
 // PresenceResponse lists the other users who have the note open right now
 // (empty unless the caller may see viewer insights of the note).
 // Keep in sync with PresenceResponse in frontend/src/lib/api/types.ts.
 type PresenceResponse struct {
-	Online []UserRef `json:"online"`
+	Online []UserRef `json:"online" doc:"Others who have it open, empty without write access"`
 	// Guests is how many people have the note open through its public link
 	// right now (0 unless the caller may see its insights).
-	Guests int `json:"guests"`
+	Guests int `json:"guests" doc:"People who have its public link open, 0 without write access"`
 }
 
 // Viewer is one user in a note's viewer insights. Timestamps are unix ms.
@@ -41,24 +41,32 @@ type Viewer struct {
 	LastViewedAt  int64   `json:"last_viewed_at"`
 	ViewCount     int64   `json:"view_count"`
 	// Online: the user has the note's read view open right now.
-	Online bool `json:"online"`
+	Online bool `json:"online" doc:"Has it open right now"`
 }
 
 // ViewerInsights is the body of GET /api/v1/documents/{id}/views: totals
 // plus one page of viewers (last view first).
 // Keep in sync with ViewerInsights in frontend/src/lib/api/types.ts.
 type ViewerInsights struct {
-	Viewers    int64    `json:"viewers"`
-	Views      int64    `json:"views"`
+	Viewers    int64    `json:"viewers" doc:"Number of readers"`
+	Views      int64    `json:"views" doc:"Number of views"`
 	Items      []Viewer `json:"items"`
-	NextCursor *string  `json:"next_cursor"`
+	NextCursor *string  `json:"next_cursor" doc:"null = the last page"`
 }
 
 func registerInsightsRoutes(api *routeTable, d Deps) {
-	api.handleFunc("POST /api/v1/documents/{id}/views", ResDocuments, Read, handleRecordView(d))
-	api.handleFunc("GET /api/v1/documents/{id}/views", ResDocuments, Read, handleListViews(d))
-	api.handleFunc("PUT /api/v1/documents/{id}/presence", ResDocuments, Read, handlePresence(d))
-	api.handleFunc("DELETE /api/v1/documents/{id}/presence", ResDocuments, Read, handleLeavePresence(d))
+	api.handleFunc("POST /api/v1/documents/{id}/views", ResDocuments, Read, handleRecordView(d),
+		doc("Record that you read a document", returnsNothing(),
+			detail("Counts once per half an hour, and only while viewer insights are on in your preferences.")))
+	api.handleFunc("GET /api/v1/documents/{id}/views", ResDocuments, Read, handleListViews(d),
+		doc("List who read a document", returns(ViewerInsights{}), paged(insights.MaxPageSize, insights.MaxPageSize), fails(CodeInsightsDisabled),
+			detail("Last reader first. Needs write access.")))
+	api.handleFunc("PUT /api/v1/documents/{id}/presence", ResDocuments, Read, handlePresence(d),
+		doc("Show that you have a document open", takes(PresenceRequest{}), returns(PresenceResponse{}),
+			detail("Lasts 75 seconds, so repeat it every 30 seconds. Does nothing while viewer insights are off in your preferences.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}/presence", ResDocuments, Read, handleLeavePresence(d),
+		doc("Show that you closed a document", returnsNothing(),
+			param(paramDoc{In: "header", Name: PresenceTokenHeader, Type: "string", Text: "The token it was opened with; without it nothing happens"})))
 }
 
 // insightsOn reports whether the requesting user has viewer insights on.

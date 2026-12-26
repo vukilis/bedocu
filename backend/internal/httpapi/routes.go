@@ -10,7 +10,7 @@ import (
 
 // Resource is the API area a route belongs to. The set is closed: a new
 // route picks one of these, a new resource needs a decision in AGENTS.md
-// (v7.1.0 route registry). v8 API-key scopes are expressed per resource.
+// (v7.1.0 route registry). API-key scopes (v9.0.0) are expressed per resource.
 type Resource string
 
 // The resources of the /api/v1 routes.
@@ -44,7 +44,7 @@ var Resources = []Resource{
 	ResAuth, ResAdmin, ResPublic, ResEvents, ResMeta,
 }
 
-// Access is the kind of access a route needs: what a v8 API-key scope must
+// Access is the kind of access a route needs: what an API-key scope must
 // grant. It is not the RBAC level the handler checks (a GET listing share
 // links needs write access to the note, but is a Read route).
 type Access int
@@ -86,9 +86,18 @@ type routeInfo struct {
 	Path     string
 	Resource Resource
 	Access   Access
-	// SessionOnly routes need a browser session: an API key (v8) may never
-	// use them (password, sessions, passkeys, TOTP, sign-in, ...).
+	// SessionOnly routes need a browser session: an API key may never use
+	// them (password, sessions, passkeys, TOTP, sign-in, ...).
 	SessionOnly bool
+	// AlsoScopes are scopes an API key needs besides the route's own, for
+	// a route that exposes another resource (the backup holds documents).
+	AlsoScopes []string
+	// PasswordChangeOK routes work for a session that must set a new
+	// password first (v6.0.0).
+	PasswordChangeOK bool
+	// Doc describes the route in the API description (routedoc.go); every
+	// route an API key can use has one.
+	Doc *routeDoc
 }
 
 // routeOpt tunes a route at registration.
@@ -96,6 +105,15 @@ type routeOpt func(*routeInfo)
 
 // sessionOnly marks a route an API key may never use (see routeInfo).
 func sessionOnly() routeOpt { return func(ri *routeInfo) { ri.SessionOnly = true } }
+
+// alsoScope makes a route need another scope too (see routeInfo.AlsoScopes).
+func alsoScope(scope string) routeOpt {
+	return func(ri *routeInfo) { ri.AlsoScopes = append(ri.AlsoScopes, scope) }
+}
+
+// passwordChangeOK marks a route that works before a requested password
+// change (see routeInfo.PasswordChangeOK).
+func passwordChangeOK() routeOpt { return func(ri *routeInfo) { ri.PasswordChangeOK = true } }
 
 // routeTable registers routes on a ServeMux and records them, so every
 // /api/v1 route carries a resource and an access kind. Tables made with on
@@ -116,7 +134,7 @@ func (rt *routeTable) on(mux *http.ServeMux) *routeTable {
 
 // handle registers pattern ("METHOD /api/v1/...") with its resource and
 // access. Admin routes are wrapped in auth.RequireAdmin, every route in
-// requireScope.
+// requirePasswordChanged and requireScope (bearer.go).
 func (rt *routeTable) handle(pattern string, res Resource, acc Access, h http.Handler, opts ...routeOpt) {
 	ri := routeInfo{Method: "*", Path: pattern, Resource: res, Access: acc}
 	if m, p, ok := strings.Cut(pattern, " "); ok {
@@ -128,7 +146,7 @@ func (rt *routeTable) handle(pattern string, res Resource, acc Access, h http.Ha
 	if acc == Admin {
 		h = auth.RequireAdmin(h)
 	}
-	rt.mux.Handle(pattern, requireScope(res, acc)(h))
+	rt.mux.Handle(pattern, requirePasswordChanged(ri, requireScope(ri, h)))
 	*rt.list = append(*rt.list, ri)
 }
 
@@ -153,11 +171,4 @@ func (rt *routeTable) routes() []routeInfo {
 		return out[i].Method < out[j].Method
 	})
 	return out
-}
-
-// requireScope will check a v8 API key's scopes against the route's
-// resource and access. Until API keys exist every request is a session
-// request, so it is a no-op.
-func requireScope(_ Resource, _ Access) func(http.Handler) http.Handler {
-	return func(h http.Handler) http.Handler { return h }
 }

@@ -23,6 +23,10 @@ export const SETTINGS_SECTIONS = [
   { value: "account", label: "Account" },
   { value: "archive", label: "Archive" },
   { value: "attachments", label: "Attachments" },
+  { value: "api-keys", label: "API keys" },
+  { value: "webhooks", label: "Webhooks" },
+  { value: "apps", label: "Authorized apps" },
+  { value: "api-docs", label: "API docs" },
   { value: "about", label: "About" },
 ] as const satisfies readonly Section[];
 
@@ -36,6 +40,8 @@ export const ADMIN_SECTIONS = [
   { value: "shares", label: "Public links" },
   { value: "emojis", label: "Emojis" },
   { value: "authentication", label: "Authentication" },
+  { value: "applications", label: "Applications" },
+  { value: "integrations", label: "Integrations" },
   { value: "blacklist", label: "Blacklist" },
   { value: "logs", label: "Logs" },
 ] as const satisfies readonly Section[];
@@ -45,8 +51,8 @@ export type AdminTab = (typeof ADMIN_SECTIONS)[number]["value"];
 
 /**
  * How the Settings sidebar groups its tabs (decided 2026-12-13): personal
- * settings, then content the user manages, then About on its own
- * (SETTINGS_FOOTER_TAB). "Content", not "Workspace" (decided 2026-12-13).
+ * settings, then content the user manages, then developer tools (v9.0.0),
+ * then About on its own (SETTINGS_FOOTER_TAB). "Content", not "Workspace" (decided 2026-12-13).
  */
 export const SETTINGS_NAV: readonly { label: string; tabs: readonly SettingsTab[] }[] = [
   {
@@ -56,6 +62,10 @@ export const SETTINGS_NAV: readonly { label: string; tabs: readonly SettingsTab[
   {
     label: "Content",
     tabs: ["projects", "collections", "templates", "tags", "archive", "attachments"],
+  },
+  {
+    label: "Developer",
+    tabs: ["api-keys", "webhooks", "apps", "api-docs"],
   },
 ];
 

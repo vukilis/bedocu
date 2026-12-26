@@ -169,7 +169,7 @@ type migrateFixture struct {
 // attachment, a share link, mentions, follows, views, notifications,
 // templates, a custom emoji, preferences with shortcuts, an archived note,
 // auth tokens, a linked identity, an email sign-up code, a passkey, TOTP
-// with recovery codes, an SSO provider and the audit log.
+// with recovery codes, an SSO provider, an OAuth app and the audit log.
 func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 	t.Helper()
 	var f migrateFixture
@@ -263,6 +263,72 @@ func seedForMigration(t *testing.T, e *fullEnv) migrateFixture {
 		t.Fatal(err)
 	}
 	if _, err := e.db.Write.EnableUserTOTP(context.Background(), gen.EnableUserTOTPParams{UserID: e.ids["bob"], Now: &enabledAt, Step: 56_666_666}); err != nil {
+		t.Fatal(err)
+	}
+	// Embed providers switched by hand.
+	embedAdmin := e.ids["admin"]
+	for _, p := range []gen.SetEmbedProviderParams{
+		{Provider: "youtube", Enabled: true, UpdatedBy: &embedAdmin, Now: 1_700_000_000_000},
+		{Provider: "figma", Enabled: false, Now: 1_700_000_000_001},
+	} {
+		if err := e.db.Write.SetEmbedProvider(context.Background(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An API key (bytes, a NULL and a set timestamp).
+	if _, err := e.db.Write.CreateAPIKey(context.Background(), gen.CreateAPIKeyParams{
+		UserID: e.ids["alice"], Name: "CI", Prefix: "abcd1234", KeyHash: []byte{0x00, 0xff, 0x10},
+		Scopes: "documents:read me:write", ExpiresAt: &enabledAt, Now: 1_700_000_000_000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// An OAuth app with a grant, a code and a token (bytes, NULLs).
+	oauthApp, err := e.db.Write.CreateOAuthApp(context.Background(), gen.CreateOAuthAppParams{
+		Name: "Notes app", ClientID: "bdc_1", ClientSecretHash: []byte{0x00, 0xfe}, RedirectUris: "https://app.example.com/cb\nhttp://localhost:3000/cb",
+		Now: enabledAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := e.db.Write.CreateOAuthGrant(context.Background(), gen.CreateOAuthGrantParams{
+		AppID: oauthApp, UserID: e.ids["bob"], Scopes: "documents:read", Now: enabledAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Write.CreateOAuthCode(context.Background(), gen.CreateOAuthCodeParams{
+		CodeHash: []byte{0x03, 0xff}, GrantID: grant, Scopes: "documents:read", RedirectUri: "https://app.example.com/cb",
+		CodeChallenge: "challenge", Now: enabledAt, ExpiresAt: enabledAt + 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Write.CreateOAuthToken(context.Background(), gen.CreateOAuthTokenParams{
+		GrantID: grant, Kind: "refresh", TokenHash: []byte{0x04, 0x00}, CodeHash: []byte{0x03, 0xff}, Scopes: "documents:read",
+		Now: enabledAt, ExpiresAt: enabledAt + 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Webhooks: one limited to a project, an instance-wide one that is off
+	// (NULL user), a delivery and the notification about it (NULL document).
+	alice := e.ids["alice"]
+	hookID, err := e.db.Write.CreateWebhook(context.Background(), gen.CreateWebhookParams{
+		UserID: &alice, Name: "Chat", Url: "https://hooks.example.com/in", Secret: "v1:sealed", EventTypes: "document.created",
+		ProjectID: &f.project, ProjectLimited: true, Enabled: true, CreatedBy: &alice, Now: enabledAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Write.CreateWebhook(context.Background(), gen.CreateWebhookParams{
+		Name: "All", Url: "https://hooks.example.com/all", Secret: "v1:sealed", EventTypes: "document.created", Now: enabledAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Write.CreateWebhookDelivery(context.Background(), gen.CreateWebhookDeliveryParams{
+		WebhookID: hookID, EventType: "ping", Payload: `{"type":"ping"}`, LastError: "interrupted", Now: enabledAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Write.CreateWebhookNotification(context.Background(), gen.CreateWebhookNotificationParams{UserID: alice, WebhookID: &hookID, Now: enabledAt}); err != nil {
 		t.Fatal(err)
 	}
 	for _, h := range [][]byte{{0x01, 0xff}, {0x02, 0x00}} {

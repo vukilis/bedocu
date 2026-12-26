@@ -80,6 +80,10 @@ export function apiErrorMessage(error: unknown, fallback = "Something went wrong
       return "This color can't be used.";
     case "share_exists":
       return "This note already has a public link.";
+    case "webhook_limit":
+      return "You have the most webhooks allowed. Delete one first.";
+    case "webhook_disabled":
+      return "The webhook is switched off. Switch it on first.";
     case "too_many_requests":
       return "Too many attempts. Wait a few minutes and try again.";
     case "too_large":

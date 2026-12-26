@@ -8,7 +8,7 @@ import { FormAlert, LoginLayout } from "@/features/auth/login-layout";
 import { signInErrorMessage } from "@/features/auth/sign-in-errors";
 import { MFA_EXPIRED_MESSAGE, TotpStep } from "@/features/auth/TotpStep";
 import { useDocumentTitle } from "@/features/branding/branding";
-import { isTotpRequired, magicLinkToken, useVerifyMagicLink } from "@/lib/api/auth";
+import { isTotpRequired, magicLinkToken, takeReturnTo, useVerifyMagicLink } from "@/lib/api/auth";
 import { useBranding } from "@/lib/api/branding";
 
 // The mailed sign-in link: /login/magic#<token>. The token sits in the
@@ -37,6 +37,9 @@ function MagicLinkPage() {
   const started = useRef(false);
   useDocumentTitle("Sign in");
 
+  // Where the login page that asked for the link was going (Home elsewhere).
+  const goOn = () => void navigate({ href: takeReturnTo(), replace: true });
+
   const run = (confirm: boolean) => {
     setState({ kind: "verifying" });
     verify.mutate(
@@ -44,7 +47,7 @@ function MagicLinkPage() {
       {
         onSuccess: (res) => {
           if (isTotpRequired(res)) setState({ kind: "totp" });
-          else if (res.user) void navigate({ to: "/", replace: true });
+          else if (res.user) goOn();
           else setState({ kind: "confirm" });
         },
         onError: (error) => setState({ kind: "error", error }),
@@ -93,7 +96,7 @@ function MagicLinkPage() {
         subtitle="One more step to sign in."
       >
         <TotpStep
-          onSignedIn={() => void navigate({ to: "/", replace: true })}
+          onSignedIn={goOn}
           onExpired={() => setState({ kind: "expired" })}
           onCancel={() => void navigate({ to: "/login", replace: true })}
         />

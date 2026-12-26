@@ -59,6 +59,7 @@ var envVars = []envVar{
 	{"BEDOCU_MAX_LOGO_KB", intVar(func(c *Config) *int { return &c.Uploads.MaxLogoKB })},
 	{"BEDOCU_MAX_IMPORT_MB", intVar(func(c *Config) *int { return &c.Uploads.MaxImportMB })},
 	{"BEDOCU_ALLOWED_TYPES", func(c *Config, v string) error { c.Uploads.AllowedTypes = splitList(v); return nil }},
+	{"BEDOCU_EMBEDS", func(c *Config, v string) error { c.Embeds.Providers = splitList(strings.ToLower(v)); return nil }},
 	{"BEDOCU_VERSION_INTERVAL", durationVar(func(c *Config) *time.Duration { return &c.Notes.VersionInterval })},
 	{"BEDOCU_AUTOSAVE_DEBOUNCE_MS", intVar(func(c *Config) *int { return &c.Notes.AutosaveDebounceMS })},
 	{"BEDOCU_SEARCH_MAX_RESULTS", intVar(func(c *Config) *int { return &c.Search.MaxResults })},
@@ -85,6 +86,7 @@ var envVars = []envVar{
 	{"BEDOCU_DEFAULT_SIDEBAR_CALENDAR", boolVar(func(c *Config) *bool { return &c.Defaults.SidebarCalendar })},
 	{"BEDOCU_DEFAULT_SIDEBAR_TEMPLATES", boolVar(func(c *Config) *bool { return &c.Defaults.SidebarTemplates })},
 	{"BEDOCU_DEFAULT_SIDEBAR_DENSITY", func(c *Config, v string) error { c.Defaults.SidebarDensity = strings.ToLower(v); return nil }},
+	{"BEDOCU_DEFAULT_EMBEDS_AUTOLOAD", boolVar(func(c *Config) *bool { return &c.Defaults.EmbedsAutoload })},
 	{"BEDOCU_DEFAULT_TOC_POSITION", func(c *Config, v string) error { c.Defaults.TocPosition = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_COLOR_THEME", func(c *Config, v string) error { c.Defaults.ColorTheme = strings.ToLower(v); return nil }},
 	{"BEDOCU_DEFAULT_START_VIEW", func(c *Config, v string) error { c.Defaults.StartView = strings.ToLower(v); return nil }},
@@ -116,6 +118,9 @@ var envVars = []envVar{
 	{"BEDOCU_SMTP_FROM", func(c *Config, v string) error { c.Mail.From = v; return nil }},
 	{"BEDOCU_SMTP_TLS", func(c *Config, v string) error { c.Mail.TLS = strings.ToLower(v); return nil }},
 	{"BEDOCU_MAIL_DEV", boolVar(func(c *Config) *bool { return &c.Mail.Dev })},
+
+	// Webhooks.
+	{"BEDOCU_WEBHOOK_ALLOW_PRIVATE", boolVar(func(c *Config) *bool { return &c.Webhooks.AllowPrivate })},
 
 	// Database. BEDOCU_DB_URL comes last: it overrides the parts it carries.
 	{"BEDOCU_DB_DRIVER", func(c *Config, v string) error { c.Database.Driver = strings.ToLower(v); return nil }},

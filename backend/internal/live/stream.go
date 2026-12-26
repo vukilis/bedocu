@@ -1,13 +1,10 @@
 package live
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"slices"
 
-	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/events"
 )
 
@@ -25,14 +22,12 @@ type Stream struct {
 	// Overflowed: the stream was closed because its buffer was full.
 	Overflowed bool
 
-	hub    *Hub
-	ch     chan Item
-	userID int64
+	// Filter decides which events the stream's user may receive.
+	*Filter
 
-	user    *auth.User
-	visible map[int64]bool
-	stale   bool
-
+	hub     *Hub
+	ch      chan Item
+	userID  int64
 	removed bool // guarded by hub.mu
 }
 
@@ -45,97 +40,6 @@ func (s *Stream) Close() {
 	s.hub.mu.Lock()
 	defer s.hub.mu.Unlock()
 	s.hub.removeLocked(s)
-}
-
-// SetUser replaces the stream's user (the session was re-checked); the
-// visible set is recomputed on the next event that needs it.
-func (s *Stream) SetUser(u *auth.User) {
-	if u != nil {
-		s.user, s.stale = u, true
-	}
-}
-
-// User is the stream's user.
-func (s *Stream) User() *auth.User { return s.user }
-
-// sees reports whether the user can view project id (recomputing the
-// cached visible set when it is stale).
-func (s *Stream) sees(ctx context.Context, id int64) (bool, error) {
-	if id == 0 {
-		return false, nil
-	}
-	if s.user.IsAdmin() {
-		return true, nil
-	}
-	if s.stale || s.visible == nil {
-		ids, err := s.hub.visible(ctx, s.user)
-		if err != nil {
-			return false, fmt.Errorf("live: visible projects: %w", err)
-		}
-		m := make(map[int64]bool, len(ids))
-		for _, v := range ids {
-			m[v] = true
-		}
-		s.visible, s.stale = m, false
-	}
-	return s.visible[id], nil
-}
-
-// Allow reports whether the stream's user may receive e:
-//   - user-scoped types (notification.*, presentation.slide): only UserIDs;
-//   - tag.*: only the actor;
-//   - project.created: the actor and admins;
-//   - access.changed: UserIDs, plus users who can view its project (before
-//     or after the change); global without users: everyone;
-//   - workspace templates (project 0): everyone;
-//   - everything else: users who can view project_id or prev_project_id.
-//
-// The visible set is cached and recomputed lazily after project.* and
-// access.changed; project.deleted is judged with the set from before.
-func (s *Stream) Allow(ctx context.Context, e *events.Event) (bool, error) {
-	uid := s.user.ID
-	switch e.Type {
-	case events.NotificationCreated, events.NotificationRead, events.NotificationDeleted,
-		events.NotificationSeen, events.PresentationSlide:
-		return slices.Contains(e.UserIDs, uid), nil
-	case events.TagRenamed, events.TagRemoved:
-		return e.ActorID == uid, nil
-	case events.ProjectCreated:
-		s.stale = true
-		return e.ActorID == uid || s.user.IsAdmin(), nil
-	case events.ProjectUpdated, events.ProjectDeleted:
-		ok, err := s.sees(ctx, e.ProjectID)
-		s.stale = true
-		return ok, err
-	case events.AccessChanged:
-		if slices.Contains(e.UserIDs, uid) {
-			s.stale = true
-			return true, nil
-		}
-		if e.ProjectID == 0 {
-			if len(e.UserIDs) == 0 {
-				s.stale = true
-				return true, nil
-			}
-			return false, nil
-		}
-		before, err := s.sees(ctx, e.ProjectID)
-		if err != nil {
-			return false, err
-		}
-		s.stale = true
-		after, err := s.sees(ctx, e.ProjectID)
-		return before || after, err
-	case events.TemplateCreated, events.TemplateUpdated, events.TemplateDeleted:
-		if e.ProjectID == 0 && e.PrevProjectID == 0 {
-			return true, nil
-		}
-	}
-	ok, err := s.sees(ctx, e.ProjectID)
-	if ok || err != nil || e.PrevProjectID == 0 {
-		return ok, err
-	}
-	return s.sees(ctx, e.PrevProjectID)
 }
 
 // Wire is an event as a stream sends it: no user_ids, meta whitelisted.

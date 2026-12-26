@@ -593,9 +593,9 @@ func (s *Service) SetRoles(ctx context.Context, id int64, roleIDs []int64) (User
 }
 
 // SetDisabled disables or enables user id. Disabling revokes all of the
-// user's sessions in the same transaction (and login refuses disabled
-// accounts). actorID can't disable themselves. Errors: ErrNotFound, ErrSelf,
-// ErrLastAdmin.
+// user's sessions, API keys and OAuth app authorizations in the same
+// transaction (and login refuses disabled accounts). actorID can't disable
+// themselves. Errors: ErrNotFound, ErrSelf, ErrLastAdmin.
 func (s *Service) SetDisabled(ctx context.Context, actorID, id int64, disabled bool) (User, error) {
 	if disabled && actorID == id {
 		return User{}, ErrSelf
@@ -616,6 +616,12 @@ func (s *Service) SetDisabled(ctx context.Context, actorID, id int64, disabled b
 		}
 		if _, err := q.DeleteUserSessions(ctx, id); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		if _, err := q.RevokeUserAPIKeys(ctx, gen.RevokeUserAPIKeysParams{Now: &now, UserID: id}); err != nil {
+			return fmt.Errorf("revoke api keys: %w", err)
+		}
+		if _, err := q.DeleteUserOAuthGrants(ctx, id); err != nil {
+			return fmt.Errorf("revoke oauth grants: %w", err)
 		}
 		return nil
 	})

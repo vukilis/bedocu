@@ -26,6 +26,23 @@ describe("log labels", () => {
   });
 
   it.each([
+    [
+      entry("project", "create", { name: "Docs", via: "oauth", via_key: "Notes app" }),
+      "“Docs” · with app “Notes app”",
+    ],
+    [
+      entry("auth", "oauth_failed", { reason: "code_reused", app: "Notes app" }),
+      "code reused · app “Notes app”",
+    ],
+    [
+      entry("admin", "oauth_app_update", {
+        name: "New",
+        old_name: "Old",
+        changed: ["redirect_uris"],
+        enabled: false,
+      }),
+      "“Old” → “New” · redirect uris · turned off",
+    ],
     [entry("document", "update", { title: "Plan", version: 3 }), "“Plan”"],
     [
       entry("document", "update", { title: "B", old_title: "A", autosave: true }),
@@ -187,6 +204,41 @@ describe("log labels", () => {
       "group “ops” · was read",
     ],
     [entry("admin", "group_member_add", { name: "ops", username: "ana" }), "“ops” · @ana"],
+    [
+      entry("settings", "webhook_update", {
+        name: "Chat bot",
+        host: "new.example.com",
+        old_host: "old.example.com",
+        changed: "url, event_types",
+      }),
+      "“Chat bot” · old.example.com → new.example.com · changed url, event types",
+    ],
+    [
+      entry("settings", "webhook_update", {
+        name: "Chat bot",
+        host: "hooks.example.com",
+        changed: "enabled",
+        enabled: true,
+      }),
+      "“Chat bot” · hooks.example.com · switched on",
+    ],
+    [
+      entry("settings", "webhook_test", {
+        name: "Chat bot",
+        host: "hooks.example.com",
+        ok: false,
+        status_code: 500,
+      }),
+      "“Chat bot” · hooks.example.com · failed · HTTP 500",
+    ],
+    [
+      entry("admin", "webhook_auto_disable", {
+        name: "CI",
+        host: "ci.example.com",
+        reason: "gone",
+      }),
+      "“CI” · ci.example.com · the receiver answered 410 Gone",
+    ],
     [entry("auth", "logout"), ""],
   ])("describes %o", (e, want) => {
     expect(logDetails(e)).toBe(want);

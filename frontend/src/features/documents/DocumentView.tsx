@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_SYNTAX_THEME } from "@/features/editor/highlight";
 import { loadPreview, preloadEditor } from "@/features/editor/preload";
 import { VersionHistory } from "@/features/editor/VersionHistory";
+import { useEmbeds } from "@/features/embeds/use-embeds";
 import { PresentBanner } from "@/features/present/PresentBanner";
 import { rememberLastNote } from "@/features/start-view/start-view";
 import { useTheme } from "@/features/theme/theme-provider";
@@ -182,6 +183,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
   const editor = useOtherEditor(lock?.user);
   const refs = useNoteRefs(doc.project_id, doc.dir);
   const emojis = useEmojiMap();
+  const embeds = useEmbeds();
   useMarkNoteNotificationsRead(doc.id);
   // The body as state: it mounts only once the note has content.
   const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
@@ -347,6 +349,7 @@ export function DocumentView({ doc, onEdit }: { doc: Document; onEdit: () => voi
                 me={refs.me}
                 docType={doc.type}
                 emojis={emojis}
+                embeds={embeds}
                 syntaxTheme={syntaxTheme}
                 fontSize={fontSize}
                 font={noteFont(prefs?.note_font)}

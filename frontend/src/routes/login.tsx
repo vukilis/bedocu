@@ -9,7 +9,7 @@ import LockKeyholeIcon from "lucide-react/icons/lock-keyhole";
 import QrCodeIcon from "lucide-react/icons/qr-code";
 import ShieldAlertIcon from "lucide-react/icons/shield-alert";
 import UserRoundIcon from "lucide-react/icons/user-round";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,6 +33,7 @@ import {
   meQueryOptions,
   safeRedirect,
   ssoProviderId,
+  stashReturnTo,
   useLogin,
 } from "@/lib/api/auth";
 import { useBranding } from "@/lib/api/branding";
@@ -118,6 +119,8 @@ function LoginPage() {
   useDocumentTitle("Sign in");
 
   const target = safeRedirect(search.redirect);
+  // For the ways that come back in another tab or page (magic link, SSO).
+  useEffect(() => stashReturnTo(target), [target]);
   const onSignedIn = () => navigate({ href: target, replace: true });
   const external = useExternalSignIn(onSignedIn);
   // Passkey autofill needs the username field of the password form.

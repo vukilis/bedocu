@@ -13,6 +13,7 @@ import {
   lastAuthProvider,
   safeRedirect,
   stashLinkError,
+  takeReturnTo,
   useAdoptSession,
 } from "@/lib/api/auth";
 import { useBranding } from "@/lib/api/branding";
@@ -74,7 +75,14 @@ function DonePage() {
             stashLinkError(code || "unknown");
             void navigate({ href: safeRedirect(search.redirect), replace: true });
           } else {
-            void navigate({ to: "/login", search: code ? { error: code } : {}, replace: true });
+            void navigate({
+              to: "/login",
+              search: {
+                ...(code ? { error: code } : {}),
+                ...(search.redirect ? { redirect: search.redirect } : {}),
+              },
+              replace: true,
+            });
           }
         });
       return;
@@ -83,7 +91,9 @@ function DonePage() {
     // new session in the cache before the app shell checks it.
     adopt()
       .then((user) => {
-        if (user) void navigate({ href: safeRedirect(search.redirect), replace: true });
+        // The server drops a target that is too long for its cookie.
+        const target = search.redirect ? safeRedirect(search.redirect) : takeReturnTo();
+        if (user) void navigate({ href: target, replace: true });
         else setFailed(true);
       })
       .catch(() => setFailed(true));

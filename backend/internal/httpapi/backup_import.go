@@ -29,24 +29,24 @@ const (
 
 // ImportIssueResponse is a file of the backup that was not imported.
 type ImportIssueResponse struct {
-	Path   string `json:"path"`
+	Path   string `json:"path" doc:"Path in the zip"`
 	Reason string `json:"reason"`
 }
 
 // ImportResponse is the result of POST /api/v1/me/backup/import.
 type ImportResponse struct {
 	ProjectsCreated    int                   `json:"projects_created"`
-	ProjectsMatched    int                   `json:"projects_matched"`
+	ProjectsMatched    int                   `json:"projects_matched" doc:"Projects that existed and were used"`
 	CollectionsCreated int                   `json:"collections_created"`
 	DocumentsCreated   int                   `json:"documents_created"`
 	DocumentsUpdated   int                   `json:"documents_updated"`
-	DocumentsUnchanged int                   `json:"documents_unchanged"`
-	DocumentsSkipped   int                   `json:"documents_skipped"`
+	DocumentsUnchanged int                   `json:"documents_unchanged" doc:"Documents that were the same already"`
+	DocumentsSkipped   int                   `json:"documents_skipped" doc:"Documents that existed and were kept"`
 	AttachmentsCreated int                   `json:"attachments_created"`
 	AttachmentsSkipped int                   `json:"attachments_skipped"`
 	TemplatesCreated   int                   `json:"templates_created"`
-	Failed             int                   `json:"failed"`
-	Issues             []ImportIssueResponse `json:"issues"`
+	Failed             int                   `json:"failed" doc:"Files that could not be imported"`
+	Issues             []ImportIssueResponse `json:"issues" doc:"What was not imported and why, at most 200"`
 }
 
 // POST /api/v1/me/backup/import?conflict=skip|overwrite|copy: the body is a

@@ -18,23 +18,29 @@ type ArchivedDocumentResponse struct {
 	ProjectID   int64  `json:"project_id"`
 	ProjectName string `json:"project_name"`
 	// CollectionID: null = the project root; CollectionName is "" then.
-	CollectionID   *int64   `json:"collection_id"`
-	CollectionName string   `json:"collection_name"`
-	Folder         string   `json:"folder"` // inside the collection
-	Dir            string   `json:"dir"`    // relative to the project: [<collection>/][<folder>]
+	CollectionID   *int64   `json:"collection_id" doc:"null = the project root"`
+	CollectionName string   `json:"collection_name" doc:"Empty at the project root"`
+	Folder         string   `json:"folder" doc:"Folder path inside the collection, empty = its root"`
+	Dir            string   `json:"dir" doc:"Directory inside the project: collection and folder slugs"`
 	Title          string   `json:"title"`
 	Slug           string   `json:"slug"`
-	Type           string   `json:"type"` // documentation | install | diagram
+	Type           string   `json:"type" enum:"$doctype"`
 	ArchivedAt     int64    `json:"archived_at"`
-	ArchivedBy     *UserRef `json:"archived_by"` // null = deleted user
+	ArchivedBy     *UserRef `json:"archived_by" doc:"null = a deleted user"`
 	// CanWrite: the user may restore and permanently delete it.
-	CanWrite bool `json:"can_write"`
+	CanWrite bool `json:"can_write" doc:"You can restore it and delete it for good"`
 }
 
 func registerArchiveRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/archive", ResArchive, Read, handleListArchive(d))
-	api.handleFunc("POST /api/v1/archive/{id}/restore", ResArchive, Write, handleRestoreDocument(d))
-	api.handleFunc("DELETE /api/v1/archive/{id}", ResArchive, Write, handlePurgeDocument(d))
+	api.handleFunc("GET /api/v1/archive", ResArchive, Read, handleListArchive(d),
+		doc("List archived documents", returns(Page[ArchivedDocumentResponse]{}), ofProject(), paged(notes.MaxPageSize, notes.MaxPageSize), fails(CodeNotFound),
+			detail("Those you can read, last archived first.")))
+	api.handleFunc("POST /api/v1/archive/{id}/restore", ResArchive, Write, handleRestoreDocument(d),
+		doc("Restore an archived document", returns(DocumentResponse{}), pathText("id", "Document id"),
+			detail("Puts it back where it was. Its public links stay revoked. Needs write access.")))
+	api.handleFunc("DELETE /api/v1/archive/{id}", ResArchive, Write, handlePurgeDocument(d),
+		doc("Delete an archived document for good", returnsNothing(), pathText("id", "Document id"),
+			detail("Its versions go too; attachments stay. This can't be undone. Needs write access.")))
 }
 
 // listQuery parses the shared ?project_id=&cursor=&limit= of the archive and
@@ -95,14 +101,20 @@ func handleListArchive(d Deps) http.HandlerFunc {
 	}
 }
 
-// writePage answers with {"items": [...], "next_cursor": "..." | null}.
+// Page is one page of a cursor-paginated list.
+type Page[T any] struct {
+	Items      []T     `json:"items"`
+	NextCursor *string `json:"next_cursor" doc:"null = the last page"`
+}
+
+// writePage answers with a Page of items; next "" = the last one.
 func writePage[T any](w http.ResponseWriter, items []T, next string) {
 	var nextCursor *string
 	if next != "" {
 		nextCursor = &next
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
+	WriteJSON(w, http.StatusOK, Page[T]{Items: items, NextCursor: nextCursor})
 }
 
 // authorizeArchived loads archived document id and checks act at its

@@ -167,9 +167,9 @@ image platform="":
       echo "docker load -i tmp/image-$arch.tar"
     fi
 
-# Go benchmarks for the hot endpoints (document save, document and project lists).
+# Go benchmarks for the hot endpoints (document save, document and project lists) and webhook fan-out.
 bench:
-    cd backend && go test ./internal/httpapi -run '^$' -bench . -benchmem
+    cd backend && go test ./internal/httpapi ./internal/webhooks -run '^$' -bench . -benchmem
 
 # Load test: 50 editors autosaving at once. `just loadtest 200` for 200 saves each.
 loadtest saves="20":

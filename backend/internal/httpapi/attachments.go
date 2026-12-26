@@ -22,17 +22,17 @@ import (
 type AttachmentResponse struct {
 	ID         int64  `json:"id"`
 	ProjectID  int64  `json:"project_id"`
-	DocumentID *int64 `json:"document_id"`
-	Name       string `json:"name"`        // original file name
-	StoredName string `json:"stored_name"` // <uuid>-<slug>.<ext>
+	DocumentID *int64 `json:"document_id" doc:"The document it was uploaded for, null = none"`
+	Name       string `json:"name" doc:"Original file name"`
+	StoredName string `json:"stored_name" doc:"Unique file name on disk and in links"`
 	MimeType   string `json:"mime_type"`
 	SizeBytes  int64  `json:"size_bytes"`
 	CreatedAt  int64  `json:"created_at"`
 	// Path is relative to the project directory: "_attachments/<stored_name>".
 	// A document in folder a/b links to it as "../../" + Path.
-	Path string `json:"path"`
+	Path string `json:"path" doc:"Path inside the project, for relative links in documents"`
 	// URL serves the file through the API (session + rbac).
-	URL string `json:"url"`
+	URL string `json:"url" doc:"Where to download it"`
 }
 
 func attachmentResponse(a gen.Attachment) AttachmentResponse {
@@ -45,10 +45,17 @@ func attachmentResponse(a gen.Attachment) AttachmentResponse {
 }
 
 func registerAttachmentRoutes(api *routeTable, d Deps) {
-	api.handleFunc("POST /api/v1/projects/{id}/attachments", ResAttachments, Write, handleUploadAttachment(d))
-	api.handleFunc("GET /api/v1/projects/{id}/attachments/{name}", ResAttachments, Read, handleGetAttachment(d))
-	api.handleFunc("GET /api/v1/attachments", ResAttachments, Read, handleListAttachments(d))
-	api.handleFunc("DELETE /api/v1/attachments/{id}", ResAttachments, Write, handleDeleteAttachment(d))
+	api.handleFunc("POST /api/v1/projects/{id}/attachments", ResAttachments, Write, handleUploadAttachment(d),
+		doc("Upload an attachment", creates(AttachmentResponse{}), takesUpload("The file; its name and type are kept"),
+			query("document_id", "integer", "The document it is uploaded for"), fails(CodeTooLarge, CodeUnsupportedType),
+			detail("Link to it from a document with a relative link to `path`: `../` once per level of the document's `dir`, then `path`. The size limit and the allowed types are in `GET /api/v1/config`. Needs write access.")))
+	api.handleFunc("GET /api/v1/projects/{id}/attachments/{name}", ResAttachments, Read, handleGetAttachment(d),
+		doc("Download an attachment", returnsFile("*/*"), pathText("name", "The attachment's `stored_name`")))
+	api.handleFunc("GET /api/v1/attachments", ResAttachments, Read, handleListAttachments(d),
+		doc("List attachments", returns(Page[AttachmentListItem]{}), ofProject(), paged(attachments.MaxPageSize, attachments.MaxPageSize), fails(CodeNotFound),
+			detail("In the projects you can read, newest first.")))
+	api.handleFunc("DELETE /api/v1/attachments/{id}", ResAttachments, Write, handleDeleteAttachment(d),
+		doc("Delete an attachment", returnsNothing(), detail("Links to it in documents break. Needs write access.")))
 }
 
 // AttachmentListItem is one entry of the attachments list.
@@ -58,10 +65,10 @@ type AttachmentListItem struct {
 	ProjectName string `json:"project_name"`
 	// Document is the document it was uploaded from, while that document is
 	// still in the same project; null otherwise.
-	Document   *AttachmentDocument `json:"document"`
-	UploadedBy *UserRef            `json:"uploaded_by"` // null = deleted user
+	Document   *AttachmentDocument `json:"document" doc:"The document it was uploaded for, if it is still in the project"`
+	UploadedBy *UserRef            `json:"uploaded_by" doc:"null = a deleted user"`
 	// CanDelete: the user has write access to the project.
-	CanDelete bool `json:"can_delete"`
+	CanDelete bool `json:"can_delete" doc:"You can delete it"`
 }
 
 // AttachmentDocument names an attachment's document.

@@ -30,13 +30,29 @@ const (
 	CodePasskeyTaken       = "passkey_taken"       // 409: the credential is registered already
 	CodeInvalidProvider    = "invalid_provider"    // 400: SSO provider field invalid (message names it)
 	CodeProviderNameTaken  = "provider_name_taken" // 409: another SSO provider has this name
-	CodeSecretKeyMissing   = "secret_key_missing"  // 409: storing an SSO or TOTP secret without BEDOCU_SECRET_KEY
+	CodeSecretKeyMissing   = "secret_key_missing"  // 409: storing an SSO, TOTP or webhook secret without BEDOCU_SECRET_KEY
 	CodeTOTPEnabled        = "totp_enabled"        // 409: TOTP setup while TOTP is on
 	CodeTOTPNotSetUp       = "totp_not_set_up"     // 409: TOTP enable/disable without a setup
 	CodeMFAExpired         = "mfa_expired"         // 401: no or expired TOTP sign-in challenge: start over
 	// 409: PATCH/DELETE of an SSO provider declared in BEDOCU_SSO_PROVIDERS.
 	CodeProviderManagedByEnv = "provider_managed_by_env"
-	CodeDiscoveryFailed      = "discovery_failed" // 502: OpenID discovery of an SSO issuer failed
+
+	// API keys (v9.0.0).
+	CodeInvalidToken      = "invalid_token"      // 401: API key unknown, expired or revoked
+	CodeInsufficientScope = "insufficient_scope" // 403: the API key lacks the route's scope
+	CodeSessionRequired   = "session_required"   // 403: the route never works with an API key
+	CodeInvalidScope      = "invalid_scope"      // 400: API key create with an unknown scope
+	CodeAPIKeyLimit       = "api_key_limit"      //nolint:gosec // error code, not a credential (409: the user has the maximum number of API keys)
+
+	// OAuth provider (v9.0.0). The token endpoint answers RFC 6749 errors instead.
+	CodeInvalidOAuthRequest = "invalid_oauth_request" // 400: authorization request with a bad client_id or redirect_uri; never redirected
+	CodeConsentRequired     = "consent_required"      // 409: the remembered consent no longer covers the request
+
+	// Webhooks (v9.0.0).
+	CodeWebhookLimit    = "webhook_limit"    // 409: the maximum number of webhooks exists
+	CodeWebhookDisabled = "webhook_disabled" // 409: redelivery of a webhook that is switched off
+
+	CodeDiscoveryFailed = "discovery_failed" // 502: OpenID discovery of an SSO issuer failed
 
 	CodePreconditionRequired = "precondition_required" // 428: document save without If-Match
 	CodeProjectNameTaken     = "project_name_taken"    // 409: owner already has a project with this name
@@ -80,7 +96,7 @@ const (
 	CodeContentBlocked = "content_blocked" // 422: a content blacklist rule (reject) matched; the message names the text
 
 	// 403: an admin asked the user for a new password; only GET /me and
-	// PUT /me/password work until then (v6.0.0; written by auth.RequirePasswordChanged).
+	// PUT /me/password work until then (v6.0.0; written by requirePasswordChanged).
 	CodePasswordChangeRequired = "password_change_required"
 	CodeInvalidPattern         = "invalid_pattern" // 400: blacklist rule pattern doesn't parse (regex, IP/CIDR, email)
 )

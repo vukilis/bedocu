@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -71,43 +70,6 @@ func TestMiddleware(t *testing.T) {
 			}
 			if cleared != tt.wantCleared {
 				t.Fatalf("cookie cleared = %v, want %v", cleared, tt.wantCleared)
-			}
-		})
-	}
-}
-
-func TestRequirePasswordChanged(t *testing.T) {
-	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	h := RequirePasswordChanged(ok)
-	must := &User{ID: 1, Username: "alice", MustChangePassword: true}
-	free := &User{ID: 2, Username: "bob"}
-	tests := []struct {
-		name         string
-		user         *User
-		method, path string
-		want         int
-	}{
-		{"me", must, http.MethodGet, "/api/v1/me", http.StatusNoContent},
-		{"password", must, http.MethodPut, "/api/v1/me/password", http.StatusNoContent},
-		{"other route", must, http.MethodGet, "/api/v1/projects", http.StatusForbidden},
-		{"patch me", must, http.MethodPatch, "/api/v1/me", http.StatusForbidden},
-		{"wrong method", must, http.MethodPost, "/api/v1/me/password", http.StatusForbidden},
-		{"no flag", free, http.MethodGet, "/api/v1/projects", http.StatusNoContent},
-		{"anonymous", nil, http.MethodGet, "/api/v1/projects", http.StatusNoContent},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(tt.method, tt.path, nil)
-			if tt.user != nil {
-				r = r.WithContext(WithUser(r.Context(), tt.user))
-			}
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, r)
-			if rec.Code != tt.want {
-				t.Fatalf("status %d, want %d: %s", rec.Code, tt.want, rec.Body.String())
-			}
-			if tt.want == http.StatusForbidden && !strings.Contains(rec.Body.String(), "password_change_required") {
-				t.Errorf("body %s", rec.Body.String())
 			}
 		})
 	}

@@ -21,10 +21,13 @@ type ClientConfig struct {
 	// ArchiveRetentionDays: archived documents are deleted for good this many
 	// days after archiving; 0 = kept forever.
 	ArchiveRetentionDays int `json:"archive_retention_days"`
+	// Embeds are the ids of the embed providers that are on.
+	Embeds []string `json:"embeds"`
 }
 
 func registerClientConfigRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/config", ResMeta, Read, handleClientConfig(d))
+	api.handleFunc("GET /api/v1/config", ResMeta, Read, handleClientConfig(d),
+		doc("Get the limits and settings of this instance", returns(ClientConfig{})))
 }
 
 // GET /api/v1/config: needs a session like every other API route.
@@ -47,6 +50,8 @@ func handleClientConfig(d Deps) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, body)
+		out := body
+		out.Embeds = d.Embeds.Current().Enabled
+		WriteJSON(w, http.StatusOK, out)
 	}
 }

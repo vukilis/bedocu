@@ -11,7 +11,7 @@ import (
 
 const getUserPreferences = `-- name: GetUserPreferences :one
 
-SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo, pinned_tabs, show_tabs, tabs_mode, note_width, note_font, editor_text_size, editor_line_numbers, editor_word_wrap, new_note_type, sidebar_calendar, sidebar_templates, sidebar_density FROM user_preferences WHERE user_id = ?
+SELECT user_id, theme, date_format, time_format, first_day_of_week, autosave, note_text_size, syntax_theme, updated_at, viewer_insights, silent_notifications, toc_position, shortcuts, color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change, brand_name, brand_description, brand_logo, pinned_tabs, show_tabs, tabs_mode, note_width, note_font, editor_text_size, editor_line_numbers, editor_word_wrap, new_note_type, sidebar_calendar, sidebar_templates, sidebar_density, embeds_autoload FROM user_preferences WHERE user_id = ?
 `
 
 // User preferences. One row per user; NULL columns mean "use the server
@@ -54,6 +54,7 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID int64) (UserPre
 		&i.SidebarCalendar,
 		&i.SidebarTemplates,
 		&i.SidebarDensity,
+		&i.EmbedsAutoload,
 	)
 	return i, err
 }
@@ -183,7 +184,7 @@ UPDATE user_preferences SET
     note_text_size = NULL, syntax_theme = NULL, viewer_insights = NULL, silent_notifications = NULL,
     toc_position = NULL, pinned_tabs = NULL, show_tabs = NULL, tabs_mode = NULL,
     note_width = NULL, note_font = NULL, editor_text_size = NULL, editor_line_numbers = NULL, editor_word_wrap = NULL,
-    new_note_type = NULL, sidebar_calendar = NULL, sidebar_templates = NULL, sidebar_density = NULL,
+    new_note_type = NULL, sidebar_calendar = NULL, sidebar_templates = NULL, sidebar_density = NULL, embeds_autoload = NULL,
     color_theme = NULL, accent_color = NULL, accent_text_color = NULL,
     start_view = NULL, notify_mention = NULL, notify_change = NULL, brand_name = NULL,
     brand_description = NULL, updated_at = ?1
@@ -226,17 +227,17 @@ const updateUserPreferences = `-- name: UpdateUserPreferences :exec
 INSERT INTO user_preferences (user_id, theme, date_format, time_format, first_day_of_week, autosave,
                               note_text_size, syntax_theme, viewer_insights, silent_notifications, toc_position, pinned_tabs, show_tabs, tabs_mode, shortcuts,
                               note_width, note_font, editor_text_size, editor_line_numbers, editor_word_wrap,
-                              new_note_type, sidebar_calendar, sidebar_templates, sidebar_density,
+                              new_note_type, sidebar_calendar, sidebar_templates, sidebar_density, embeds_autoload,
                               color_theme, accent_color, accent_text_color, start_view, notify_mention, notify_change,
                               brand_name, brand_description, updated_at)
 VALUES (?1, ?2, ?3, ?4,
         ?5, ?6, ?7, ?8,
         ?9, ?10, ?11, ?12, ?13, ?14, ?15,
         ?16, ?17, ?18, ?19, ?20,
-        ?21, ?22, ?23, ?24,
-        ?25, ?26, ?27, ?28,
-        ?29, ?30, ?31, ?32,
-        ?33)
+        ?21, ?22, ?23, ?24, ?25,
+        ?26, ?27, ?28, ?29,
+        ?30, ?31, ?32, ?33,
+        ?34)
 ON CONFLICT (user_id) DO UPDATE SET
     theme             = COALESCE(excluded.theme, user_preferences.theme),
     date_format       = COALESCE(excluded.date_format, user_preferences.date_format),
@@ -260,6 +261,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     sidebar_calendar  = COALESCE(excluded.sidebar_calendar, user_preferences.sidebar_calendar),
     sidebar_templates = COALESCE(excluded.sidebar_templates, user_preferences.sidebar_templates),
     sidebar_density   = COALESCE(excluded.sidebar_density, user_preferences.sidebar_density),
+    embeds_autoload   = COALESCE(excluded.embeds_autoload, user_preferences.embeds_autoload),
     shortcuts         = COALESCE(excluded.shortcuts, user_preferences.shortcuts),
     color_theme       = COALESCE(excluded.color_theme, user_preferences.color_theme),
     accent_color      = COALESCE(excluded.accent_color, user_preferences.accent_color),
@@ -297,6 +299,7 @@ type UpdateUserPreferencesParams struct {
 	SidebarCalendar     *bool   `json:"sidebar_calendar"`
 	SidebarTemplates    *bool   `json:"sidebar_templates"`
 	SidebarDensity      *string `json:"sidebar_density"`
+	EmbedsAutoload      *bool   `json:"embeds_autoload"`
 	ColorTheme          *string `json:"color_theme"`
 	AccentColor         *string `json:"accent_color"`
 	AccentTextColor     *string `json:"accent_text_color"`
@@ -335,6 +338,7 @@ func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPrefe
 		arg.SidebarCalendar,
 		arg.SidebarTemplates,
 		arg.SidebarDensity,
+		arg.EmbedsAutoload,
 		arg.ColorTheme,
 		arg.AccentColor,
 		arg.AccentTextColor,

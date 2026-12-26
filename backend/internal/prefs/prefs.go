@@ -62,6 +62,8 @@ type Preferences struct {
 	SidebarTemplates bool `json:"sidebar_templates"`
 	// SidebarDensity: how tall the sidebar's rows are (normal|compact).
 	SidebarDensity string `json:"sidebar_density"`
+	// EmbedsAutoload: embeds load when scrolled into view, without a click.
+	EmbedsAutoload bool `json:"embeds_autoload"`
 	// Shortcuts are the user's keyboard shortcut overrides (action id →
 	// combo, "" = disabled); never nil. The client merges them over its
 	// built-in defaults.
@@ -140,6 +142,7 @@ func (s *Service) Defaults() Preferences {
 		SidebarCalendar:   d.SidebarCalendar,
 		SidebarTemplates:  d.SidebarTemplates,
 		SidebarDensity:    d.SidebarDensity,
+		EmbedsAutoload:    d.EmbedsAutoload,
 		Shortcuts:         map[string]string{},
 		ColorTheme:        d.ColorTheme, StartView: d.StartView,
 		NotifyMention: d.NotifyMention, NotifyChange: d.NotifyChange,
@@ -191,6 +194,7 @@ type Patch struct {
 	SidebarCalendar     *bool   `json:"sidebar_calendar"`
 	SidebarTemplates    *bool   `json:"sidebar_templates"`
 	SidebarDensity      *string `json:"sidebar_density"`
+	EmbedsAutoload      *bool   `json:"embeds_autoload"`
 	// Shortcuts, when set, replaces the whole override map ({} clears it).
 	Shortcuts *map[string]string `json:"shortcuts"`
 	// ColorTheme, AccentColor, AccentTextColor, StartView: "" stores NULL
@@ -213,7 +217,7 @@ func (p Patch) Empty() bool {
 		p.Autosave == nil && p.NoteTextSize == nil && p.SyntaxTheme == nil && p.ViewerInsights == nil &&
 		p.SilentNotifications == nil && p.TocPosition == nil && p.PinnedTabs == nil && p.ShowTabs == nil && p.TabsMode == nil && p.Shortcuts == nil &&
 		p.NoteWidth == nil && p.NoteFont == nil && p.EditorTextSize == nil && p.EditorLineNumbers == nil && p.EditorWordWrap == nil &&
-		p.NewNoteType == nil && p.SidebarCalendar == nil && p.SidebarTemplates == nil && p.SidebarDensity == nil &&
+		p.NewNoteType == nil && p.SidebarCalendar == nil && p.SidebarTemplates == nil && p.SidebarDensity == nil && p.EmbedsAutoload == nil &&
 		p.ColorTheme == nil && p.AccentColor == nil && p.AccentTextColor == nil && p.StartView == nil &&
 		p.NotifyMention == nil && p.NotifyChange == nil && p.BrandName == nil && p.BrandDescription == nil
 }
@@ -407,6 +411,7 @@ func (s *Service) UpdateDiff(ctx context.Context, userID int64, p Patch) (before
 			SidebarCalendar:   p.SidebarCalendar,
 			SidebarTemplates:  p.SidebarTemplates,
 			SidebarDensity:    p.SidebarDensity,
+			EmbedsAutoload:    p.EmbedsAutoload,
 			Shortcuts:         shortcuts, ColorTheme: set(p.ColorTheme), AccentColor: set(p.AccentColor),
 			AccentTextColor: set(p.AccentTextColor), StartView: set(p.StartView),
 			NotifyMention: p.NotifyMention, NotifyChange: p.NotifyChange,
@@ -482,6 +487,7 @@ func changed(a, b Preferences) []string {
 	add("sidebar_calendar", a.SidebarCalendar != b.SidebarCalendar)
 	add("sidebar_templates", a.SidebarTemplates != b.SidebarTemplates)
 	add("sidebar_density", a.SidebarDensity != b.SidebarDensity)
+	add("embeds_autoload", a.EmbedsAutoload != b.EmbedsAutoload)
 	add("shortcuts", !maps.Equal(a.Shortcuts, b.Shortcuts))
 	add("color_theme", a.ColorTheme != b.ColorTheme)
 	add("accent_color", a.AccentColor != b.AccentColor)
@@ -558,6 +564,9 @@ func merge(p Preferences, row gen.UserPreference) Preferences {
 	}
 	if row.SidebarDensity != nil {
 		p.SidebarDensity = *row.SidebarDensity
+	}
+	if row.EmbedsAutoload != nil {
+		p.EmbedsAutoload = *row.EmbedsAutoload
 	}
 	// Stored values no longer valid (e.g. a removed palette) fall back.
 	if v := row.ColorTheme; v != nil && slices.Contains(config.ColorThemes, *v) {

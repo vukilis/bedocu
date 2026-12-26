@@ -59,6 +59,7 @@ import type { ScrollPos } from "@/features/editor/scroll-sync";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { VersionHistory } from "@/features/editor/VersionHistory";
 import { useViewState } from "@/features/editor/view-state";
+import { useEmbeds } from "@/features/embeds/use-embeds";
 import {
   fillPlaceholders,
   notePlaceholders,
@@ -367,6 +368,7 @@ function EditorShell({
   const tagsClient = useQueryClient();
   const loadTags = useCallback(() => tagsClient.fetchQuery(tagsQueryOptions()), [tagsClient]);
   const emojis = useMemo(() => emojiMap(emojiList), [emojiList]);
+  const embeds = useEmbeds();
 
   return (
     <div
@@ -484,6 +486,7 @@ function EditorShell({
       <Toolbar
         onAction={format}
         onAttach={readOnly ? undefined : () => fileInput.current?.click()}
+        onEmbed={(url) => handle.current?.insertParagraph(url)}
         disabled={readOnly || !showEditor}
         end={
           <>
@@ -557,6 +560,7 @@ function EditorShell({
               me={refs.me}
               docType={draft.type}
               emojis={emojis}
+              embeds={embeds}
               syntaxTheme={ep.syntaxTheme}
               fontSize={ep.fontSize}
               font={ep.font}

@@ -20,13 +20,13 @@ type Backlink struct {
 	ID        int64 `json:"id"`
 	ProjectID int64 `json:"project_id"`
 	// CollectionID: null = the project root; CollectionName is "" then.
-	CollectionID   *int64 `json:"collection_id"`
-	CollectionName string `json:"collection_name"`
-	Folder         string `json:"folder"` // inside the collection
-	Dir            string `json:"dir"`    // relative to the project: [<collection>/][<folder>]
+	CollectionID   *int64 `json:"collection_id" doc:"null = the project root"`
+	CollectionName string `json:"collection_name" doc:"Empty at the project root"`
+	Folder         string `json:"folder" doc:"Folder path inside the collection, empty = its root"`
+	Dir            string `json:"dir" doc:"Directory inside the project: collection and folder slugs"`
 	Slug           string `json:"slug"`
 	Title          string `json:"title"`
-	Type           string `json:"type"` // documentation | install | diagram
+	Type           string `json:"type" enum:"$doctype"`
 	UpdatedAt      int64  `json:"updated_at"`
 }
 
@@ -42,7 +42,7 @@ type ProjectMember struct {
 	ID          int64   `json:"id"`
 	Username    string  `json:"username"`
 	DisplayName string  `json:"display_name"`
-	AvatarURL   *string `json:"avatar_url"` // null = generated initials
+	AvatarURL   *string `json:"avatar_url" doc:"null = no picture"`
 }
 
 // ProjectMembersResponse is the body of GET /api/v1/projects/{id}/members.
@@ -53,23 +53,38 @@ type ProjectMembersResponse struct {
 // Notification is one entry of the notification list. Timestamps are unix ms.
 // Keep in sync with Notification in frontend/src/lib/api/types.ts.
 type Notification struct {
-	ID       int64    `json:"id"`
-	Kind     string   `json:"kind"`  // "mention" | "change"
-	Actor    *UserRef `json:"actor"` // null = deleted user
-	Document struct {
-		ID    int64  `json:"id"`
-		Title string `json:"title"`
-	} `json:"document"`
-	CreatedAt int64  `json:"created_at"`
-	ReadAt    *int64 `json:"read_at"`
+	ID    int64    `json:"id"`
+	Kind  string   `json:"kind" doc:"mention = you were mentioned, change = a document you follow changed, flagged = a content rule matched (admins), webhook_disabled = bedocu switched off a webhook that kept failing" enum:"mention,change,flagged,webhook_disabled"`
+	Actor *UserRef `json:"actor" doc:"Who caused it, null = a deleted user or bedocu itself (webhook_disabled)"`
+	// Document is the note it is about; null for webhook_disabled.
+	Document *NotificationDocument `json:"document" doc:"The document it is about, null for webhook_disabled"`
+	// Webhook is the webhook that was switched off; null for the other kinds.
+	Webhook   *NotificationWebhook `json:"webhook" doc:"The webhook that was switched off, null for the other kinds"`
+	CreatedAt int64                `json:"created_at"`
+	ReadAt    *int64               `json:"read_at" doc:"null = unread"`
+}
+
+// NotificationDocument is the note of a Notification.
+type NotificationDocument struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+// NotificationWebhook is the webhook of a Notification.
+type NotificationWebhook struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Instance: an instance-wide one (Admin → Applications), else the
+	// user's own (Settings → Webhooks).
+	Instance bool `json:"instance" doc:"A webhook of the whole instance, else your own"`
 }
 
 // NotificationPage is the body of GET /api/v1/me/notifications.
 type NotificationPage struct {
 	Items      []Notification `json:"items"`
-	Unread     int64          `json:"unread"`
-	Unseen     int64          `json:"unseen"`
-	NextCursor *string        `json:"next_cursor"`
+	Unread     int64          `json:"unread" doc:"All your unread notifications"`
+	Unseen     int64          `json:"unseen" doc:"Those that arrived since the list was last opened"`
+	NextCursor *string        `json:"next_cursor" doc:"null = the last page"`
 }
 
 // UnreadResponse is the body of GET /api/v1/me/notifications/unread.
@@ -77,7 +92,7 @@ type NotificationPage struct {
 type UnreadResponse struct {
 	Unread int64 `json:"unread"`
 	// Unseen: unread ones that arrived since the panel was last opened (the bell's badge).
-	Unseen int64 `json:"unseen"`
+	Unseen int64 `json:"unseen" doc:"Those that arrived since the list was last opened"`
 }
 
 // SubscriptionResponse is the body of GET/PUT/DELETE
@@ -90,25 +105,41 @@ type SubscriptionResponse struct {
 // MarkReadRequest is the body of POST /api/v1/me/notifications/read:
 // one notification (id), the ones about a note (document_id), or all (neither).
 type MarkReadRequest struct {
-	ID         int64 `json:"id"`
-	DocumentID int64 `json:"document_id"`
+	ID         int64 `json:"id" doc:"Only this notification"`
+	DocumentID int64 `json:"document_id" doc:"Only the notifications about this document"`
 }
 
 func registerRefRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/documents/{id}/backlinks", ResDocuments, Read, handleBacklinks(d))
-	api.handleFunc("GET /api/v1/projects/{id}/members", ResProjects, Read, handleProjectMembers(d))
+	api.handleFunc("GET /api/v1/documents/{id}/backlinks", ResDocuments, Read, handleBacklinks(d),
+		doc("List the documents that link to a document", returns(BacklinksResponse{}), detail("Only those you can read.")))
+	api.handleFunc("GET /api/v1/projects/{id}/members", ResProjects, Read, handleProjectMembers(d),
+		doc("List the users who can read a project", returns(ProjectMembersResponse{}),
+			query("collection_id", "integer", "Those who can read this collection, 0 = the project root (default: anywhere in the project)"),
+			detail("Needs read access.")))
 }
 
 func registerNotificationRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/me/notifications", ResNotifications, Self, handleListNotifications(d))
-	api.handleFunc("GET /api/v1/me/notifications/unread", ResNotifications, Self, handleUnreadNotifications(d))
-	api.handleFunc("GET /api/v1/me/notifications/calendar", ResNotifications, Self, handleNotificationCalendar(d))
-	api.handleFunc("POST /api/v1/me/notifications/read", ResNotifications, Self, handleMarkNotificationsRead(d))
-	api.handleFunc("POST /api/v1/me/notifications/seen", ResNotifications, Self, handleMarkNotificationsSeen(d))
-	api.handleFunc("DELETE /api/v1/me/notifications/{id}", ResNotifications, Self, handleDeleteNotification(d))
-	api.handleFunc("GET /api/v1/documents/{id}/subscription", ResNotifications, Self, handleGetSubscription(d))
-	api.handleFunc("PUT /api/v1/documents/{id}/subscription", ResNotifications, Self, handleSetSubscription(d, true))
-	api.handleFunc("DELETE /api/v1/documents/{id}/subscription", ResNotifications, Self, handleSetSubscription(d, false))
+	api.handleFunc("GET /api/v1/me/notifications", ResNotifications, Self, handleListNotifications(d),
+		doc("List your notifications", returns(NotificationPage{}), paged(notify.MaxPageSize, notify.MaxPageSize), inRange(query, 366),
+			detail("Newest first. `from` and `to` go together.")))
+	api.handleFunc("GET /api/v1/me/notifications/unread", ResNotifications, Self, handleUnreadNotifications(d),
+		doc("Count your unread notifications", returns(UnreadResponse{})))
+	api.handleFunc("GET /api/v1/me/notifications/calendar", ResNotifications, Self, handleNotificationCalendar(d),
+		doc("Count your unread notifications per day", returns(CalendarDays{}), inRange(needsQuery, 62),
+			query("tz", "string", "Time zone of the days, e.g. `Europe/Belgrade` (default UTC)")))
+	api.handleFunc("POST /api/v1/me/notifications/read", ResNotifications, Self, handleMarkNotificationsRead(d),
+		doc("Mark notifications as read", takes(MarkReadRequest{}), returnsNothing(),
+			detail("One notification (`id`), those about a document (`document_id`), or all of them (`{}`).")))
+	api.handleFunc("POST /api/v1/me/notifications/seen", ResNotifications, Self, handleMarkNotificationsSeen(d),
+		doc("Clear the badge of the bell", returnsNothing(), detail("Notifications stay unread.")))
+	api.handleFunc("DELETE /api/v1/me/notifications/{id}", ResNotifications, Self, handleDeleteNotification(d),
+		doc("Delete a notification", returnsNothing()))
+	api.handleFunc("GET /api/v1/documents/{id}/subscription", ResNotifications, Self, handleGetSubscription(d),
+		doc("Check whether you follow a document", returns(SubscriptionResponse{})))
+	api.handleFunc("PUT /api/v1/documents/{id}/subscription", ResNotifications, Self, handleSetSubscription(d, true),
+		doc("Follow a document", returns(SubscriptionResponse{}), detail("You get a notification when someone else changes it.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}/subscription", ResNotifications, Self, handleSetSubscription(d, false),
+		doc("Stop following a document", returns(SubscriptionResponse{})))
 }
 
 // GET /api/v1/documents/{id}/backlinks: the notes that link to this one,
@@ -224,7 +255,12 @@ func handleListNotifications(d Deps) http.HandlerFunc {
 		out := NotificationPage{Items: make([]Notification, len(rows)), Unread: counts.Unread, Unseen: counts.Unseen}
 		for i, n := range rows {
 			it := Notification{ID: n.ID, Kind: n.Kind, Actor: userRef(n.ActorID, n.ActorUsername), CreatedAt: n.CreatedAt, ReadAt: n.ReadAt}
-			it.Document.ID, it.Document.Title = n.DocumentID, n.DocumentTitle
+			switch {
+			case n.DocumentID != nil:
+				it.Document = &NotificationDocument{ID: *n.DocumentID, Title: n.DocumentTitle}
+			case n.WebhookID != nil:
+				it.Webhook = &NotificationWebhook{ID: *n.WebhookID, Name: n.WebhookName, Instance: n.WebhookUserID == nil}
+			}
 			out.Items[i] = it
 		}
 		if next != "" {

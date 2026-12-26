@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vukilis/bedocu/internal/apikeys"
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
@@ -21,6 +22,7 @@ import (
 	"github.com/vukilis/bedocu/internal/branding"
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/diskusage"
+	"github.com/vukilis/bedocu/internal/embedproviders"
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/insights"
 	"github.com/vukilis/bedocu/internal/live"
@@ -28,6 +30,7 @@ import (
 	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/notify"
+	"github.com/vukilis/bedocu/internal/oauthapps"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/present"
@@ -37,6 +40,7 @@ import (
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/totp"
 	"github.com/vukilis/bedocu/internal/users"
+	"github.com/vukilis/bedocu/internal/webhooks"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite testdata/routes.golden")
@@ -48,6 +52,10 @@ const routesGolden = "testdata/routes.golden"
 // them, no request is served.
 func allRoutes(t *testing.T) []routeInfo {
 	t.Helper()
+	return everyRoute()
+}
+
+func everyRoute() []routeInfo {
 	cfg := config.Default()
 	cfg.Server.Pprof = true
 	cfg.Sharing.PublicLinks = true
@@ -59,7 +67,9 @@ func allRoutes(t *testing.T) []routeInfo {
 		Emojis: &emojis.Service{}, Branding: &branding.Service{}, Mail: &mail.Sender{},
 		SSO: &ssoproviders.Service{}, Passkeys: &passkeys.Service{}, QRLogin: &qrlogin.Store{},
 		TOTP: &totp.Service{}, Blacklist: &blacklist.Service{}, DiskUsage: &diskusage.Service{},
-		Live: &live.Hub{}, Present: &present.Manager{},
+		APIKeys: &apikeys.Service{}, Live: &live.Hub{}, Present: &present.Manager{},
+		OAuthApps: &oauthapps.Service{}, Embeds: &embedproviders.Service{},
+		Webhooks: &webhooks.Service{},
 	}
 	_, rt := buildRouter(d)
 	return rt.routes()
@@ -69,6 +79,9 @@ func (ri routeInfo) line() string {
 	s := ri.Method + " " + ri.Path + " " + string(ri.Resource) + " " + ri.Access.String()
 	if ri.SessionOnly {
 		s += " session"
+	}
+	for _, scope := range ri.AlsoScopes {
+		s += " +" + scope
 	}
 	return s
 }
@@ -153,6 +166,7 @@ var verbs = []string{
 	"move", "duplicate", "rename", "restore", "remove", "revoke", "read", "seen", "import", "test",
 	"resolve", "discover", "verify", "start", "finish", "approve", "deny", "poll", "setup",
 	"enable", "disable", "invite", "password", "bulk", "register",
+	"rotate-secret", // OAuth applications (v9.0.0)
 }
 
 // namespaces are first segments that are not a resource collection.
@@ -161,6 +175,7 @@ var namespaces = map[string][]Resource{
 	"admin":  {ResAdmin},
 	"auth":   {ResAuth},
 	"public": {ResPublic},
+	"oauth":  {ResAuth}, // OAuth provider (v9.0.0)
 }
 
 // resourceSegments maps a first path segment to the resources that may use it.
@@ -180,6 +195,8 @@ var resourceSegments = map[string][]Resource{
 	"branding":    {ResMeta},
 	"directory":   {ResMeta},
 	"events":      {ResEvents},
+	// v9.0.0: the API description.
+	"openapi.json": {ResMeta},
 }
 
 // namingExceptions are today's routes that break the naming rules. They
@@ -223,6 +240,11 @@ var namingExceptions = map[string]string{
 	"DELETE /api/v1/admin/roles/{id}/projects/{pid}":  "short param {pid}",
 	"DELETE /api/v1/admin/shares/{sid}":               "short param {sid}",
 	"PATCH /api/v1/admin/shares/{sid}":                "short param {sid}",
+	// v9.0.0: the API description is a file.
+	"GET /api/v1/openapi.json": "file name (/openapi.json)",
+	// Webhooks (v9.0.0).
+	"POST /api/v1/me/webhooks/{id}/deliveries/{delivery_id}/redeliver":    "redeliver only exists for deliveries (not in the verb list)",
+	"POST /api/v1/admin/webhooks/{id}/deliveries/{delivery_id}/redeliver": "redeliver only exists for deliveries (not in the verb list)",
 	// Singletons and views under a document.
 	"GET /api/v1/documents/{id}/lock":                    "singleton lock",
 	"PUT /api/v1/documents/{id}/lock":                    "singleton lock",
@@ -287,6 +309,13 @@ var namingExceptions = map[string]string{
 	"POST /api/v1/auth/qr/{id}/deny":      "sign-in flow",
 	"GET /api/v1/auth/sso/{id}/start":     "OAuth redirect (GET)",
 	"GET /api/v1/auth/sso/{id}/callback":  "OAuth redirect (GET)",
+	// OAuth provider (v9.0.0).
+	"GET /api/v1/oauth/authorize":               "OAuth protocol name",
+	"POST /api/v1/oauth/authorize":              "OAuth protocol name",
+	"POST /api/v1/oauth/token":                  "OAuth protocol name",
+	"GET /api/v1/oauth/apps/{id}/logo":          "singleton logo",
+	"POST /api/v1/admin/oauth-apps/{id}/logo":   "singleton logo",
+	"DELETE /api/v1/admin/oauth-apps/{id}/logo": "singleton logo",
 }
 
 var (

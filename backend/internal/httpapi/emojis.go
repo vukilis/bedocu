@@ -21,10 +21,10 @@ import (
 // Keep in sync with CustomEmoji in frontend/src/lib/api/types.ts.
 type EmojiResponse struct {
 	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	URL       string `json:"url"` // /api/v1/emojis/<name>?v=<version>, cacheable for good
+	Name      string `json:"name" doc:"Written as :name: in documents"`
+	URL       string `json:"url" doc:"Its image"`
 	CreatedAt int64  `json:"created_at"`
-	CreatedBy *int64 `json:"created_by"` // null = deleted user
+	CreatedBy *int64 `json:"created_by" doc:"User id, null = a deleted user"`
 }
 
 // EmojiList is the answer of GET /api/v1/emojis.
@@ -41,8 +41,10 @@ func emojiResponse(e gen.CustomEmoji) EmojiResponse {
 }
 
 func registerEmojiRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/emojis", ResEmojis, Read, handleListEmojis(d))
-	api.handleFunc("GET /api/v1/emojis/{name}", ResEmojis, Read, handleGetEmoji(d))
+	api.handleFunc("GET /api/v1/emojis", ResEmojis, Read, handleListEmojis(d),
+		doc("List custom emojis", returns(EmojiList{})))
+	api.handleFunc("GET /api/v1/emojis/{name}", ResEmojis, Read, handleGetEmoji(d),
+		doc("Get the image of a custom emoji", returnsFile("image/png"), cacheable()))
 	api.handle("POST /api/v1/admin/emojis", ResAdmin, Admin, handleCreateEmoji(d))
 	api.handle("DELETE /api/v1/admin/emojis/{id}", ResAdmin, Admin, handleDeleteEmoji(d))
 	api.handle("GET /api/v1/admin/emojis", ResAdmin, Admin, handleAdminListEmojis(d))

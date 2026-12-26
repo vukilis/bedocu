@@ -1,5 +1,7 @@
 -- In-app notifications (migration 00011). A notification is shown only while
 -- its note is active and the user can still read it (at its location, permissions.sql).
+-- One about a webhook (kind 'webhook_disabled', v9.0.0) has a webhook_id instead of
+-- a document_id and is shown to the webhook's owner, for an instance-wide one to admins.
 
 -- name: CreateMentionNotification :execrows
 -- Notifies user_id that actor_id mentioned them in document_id, if the user
@@ -31,29 +33,32 @@ WHERE u.id = sqlc.arg(user_id) AND d.id = sqlc.arg(document_id) AND u.disabled_a
 -- name: DeleteUnreadMentionNotifications :exec
 -- The mention was removed before the user saw it (e.g. "@vu" while typing "@vuk").
 DELETE FROM notifications
-WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id)
+WHERE user_id = sqlc.arg(user_id) AND document_id = CAST(sqlc.arg(document_id) AS SIGNED)
   AND kind = 'mention' AND read_at IS NULL;
 
 -- name: ListNotifications :many
 -- One page of a user's notifications, newest first (before_id = 0: first page),
 -- that arrived in [from_ms, to_ms) (0 and the max int64 when unbounded).
-SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, d.title AS document_title,
+SELECT n.id, n.kind, n.created_at, n.read_at, n.document_id, COALESCE(d.title, '') AS document_title,
+       n.webhook_id, COALESCE(w.name, '') AS webhook_name, w.user_id AS webhook_user_id,
        n.actor_id, COALESCE(a.username, '') AS actor_username
 FROM notifications n
-JOIN documents d ON d.id = n.document_id
-JOIN projects c ON c.id = d.project_id
+LEFT JOIN documents d ON d.id = n.document_id
+LEFT JOIN projects c ON c.id = d.project_id
+LEFT JOIN webhooks w ON w.id = n.webhook_id
 LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = sqlc.arg(user_id)
   AND (0 = CAST(sqlc.arg(before_id) AS SIGNED) OR n.id < sqlc.arg(before_id))
   AND n.created_at >= sqlc.arg(from_ms) AND n.created_at < sqlc.arg(to_ms)
-  AND d.archived_at IS NULL
-  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
+  AND ((n.document_id IS NOT NULL AND d.archived_at IS NULL
+        AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
                AND cg.collection_id = d.collection_id),
             pg.lvl))
           FROM acl_project_grants pg
-          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2)
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2))
+       OR w.user_id = n.user_id OR (w.id IS NOT NULL AND w.user_id IS NULL AND 1 = CAST(sqlc.arg(is_admin) AS SIGNED)))
 ORDER BY n.id DESC
 LIMIT ?;
 
@@ -63,33 +68,39 @@ LIMIT ?;
 SELECT CAST(COALESCE(SUM(n.read_at IS NULL), 0) AS SIGNED) AS unread,
        CAST(COALESCE(SUM(n.seen_at IS NULL), 0) AS SIGNED) AS unseen
 FROM notifications n
-JOIN documents d ON d.id = n.document_id
-JOIN projects c ON c.id = d.project_id
-WHERE n.user_id = sqlc.arg(user_id) AND (n.read_at IS NULL OR n.seen_at IS NULL) AND d.archived_at IS NULL
-  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
+LEFT JOIN documents d ON d.id = n.document_id
+LEFT JOIN projects c ON c.id = d.project_id
+LEFT JOIN webhooks w ON w.id = n.webhook_id
+WHERE n.user_id = sqlc.arg(user_id) AND (n.read_at IS NULL OR n.seen_at IS NULL)
+  AND ((n.document_id IS NOT NULL AND d.archived_at IS NULL
+        AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
                AND cg.collection_id = d.collection_id),
             pg.lvl))
           FROM acl_project_grants pg
-          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2);
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2))
+       OR w.user_id = n.user_id OR (w.id IS NOT NULL AND w.user_id IS NULL AND 1 = CAST(sqlc.arg(is_admin) AS SIGNED)));
 
 -- name: ListUnreadNotificationTimes :many
 -- created_at of user_id's unread notifications in [from_ms, to_ms) whose
 -- note is active and readable: the calendar marks those days (v7.0.0).
 SELECT n.created_at
 FROM notifications n
-JOIN documents d ON d.id = n.document_id
-JOIN projects c ON c.id = d.project_id
-WHERE n.user_id = sqlc.arg(user_id) AND n.read_at IS NULL AND d.archived_at IS NULL
+LEFT JOIN documents d ON d.id = n.document_id
+LEFT JOIN projects c ON c.id = d.project_id
+LEFT JOIN webhooks w ON w.id = n.webhook_id
+WHERE n.user_id = sqlc.arg(user_id) AND n.read_at IS NULL
   AND n.created_at >= sqlc.arg(from_ms) AND n.created_at < sqlc.arg(to_ms)
-  AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
+  AND ((n.document_id IS NOT NULL AND d.archived_at IS NULL
+        AND (c.owner_id = sqlc.arg(user_id) OR 1 = CAST(sqlc.arg(is_admin) AS SIGNED) OR COALESCE((SELECT MAX(COALESCE(
             (SELECT cg.lvl FROM acl_collection_grants cg
              WHERE cg.user_id = pg.user_id AND cg.kind = pg.kind AND cg.subject_id = pg.subject_id
                AND cg.collection_id = d.collection_id),
             pg.lvl))
           FROM acl_project_grants pg
-          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2);
+          WHERE pg.user_id = sqlc.arg(user_id) AND pg.project_id = c.id), 0) >= 2))
+       OR w.user_id = n.user_id OR (w.id IS NOT NULL AND w.user_id IS NULL AND 1 = CAST(sqlc.arg(is_admin) AS SIGNED)));
 
 -- name: MarkNotificationsRead :execrows
 -- Marks one notification (id) or all of them (id = 0) read. Seen is separate:
@@ -101,7 +112,7 @@ WHERE user_id = sqlc.arg(user_id) AND read_at IS NULL
 -- name: MarkDocumentNotificationsRead :exec
 -- Opening the note marks its notifications read.
 UPDATE notifications SET read_at = sqlc.arg(now)
-WHERE user_id = sqlc.arg(user_id) AND document_id = sqlc.arg(document_id) AND read_at IS NULL;
+WHERE user_id = sqlc.arg(user_id) AND document_id = CAST(sqlc.arg(document_id) AS SIGNED) AND read_at IS NULL;
 
 -- name: MarkNotificationsSeen :exec
 -- The user opened the notification panel: everything there now is seen.
@@ -168,7 +179,7 @@ WHERE s.document_id = sqlc.arg(document_id) AND s.user_id != sqlc.narg(actor_id)
 DELETE FROM notifications
 WHERE id IN (
     SELECT o.id FROM notifications o
-    WHERE o.document_id = sqlc.arg(document_id) AND o.kind = 'change' AND o.read_at IS NULL
+    WHERE o.document_id = CAST(sqlc.arg(document_id) AS SIGNED) AND o.kind = 'change' AND o.read_at IS NULL
       AND o.id < (SELECT MAX(m.id) FROM notifications m
                   WHERE m.user_id = o.user_id AND m.document_id = o.document_id
                     AND m.kind = 'change' AND m.read_at IS NULL)

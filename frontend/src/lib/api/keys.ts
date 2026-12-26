@@ -30,8 +30,17 @@ export const queryKeys = {
   myPasskeys: ["myPasskeys"] as const,
   /** GET /me/totp (two-factor state). */
   myTotp: ["myTotp"] as const,
+  /** GET /me/api-keys. */
+  myApiKeys: ["myApiKeys"] as const,
+  /** GET /me/webhooks or /admin/webhooks, with each webhook's deliveries below it. */
+  webhooks: (scope: "me" | "admin") => ["webhooks", scope] as const,
+  /** GET /{me,admin}/webhooks/{id}/deliveries. */
+  webhookDeliveries: (scope: "me" | "admin", id: number) =>
+    ["webhooks", scope, id, "deliveries"] as const,
   /** GET /auth/qr/{id} (a QR sign-in request, seen by the approving device). */
   qrRequest: (id: string) => ["qrRequest", id] as const,
+  /** GET /openapi.json. */
+  openApi: ["openApi"] as const,
   /** GET /me/sessions. */
   mySessions: ["mySessions"] as const,
   /** Prefix of every log list (own and admin). */
@@ -46,6 +55,8 @@ export const queryKeys = {
   adminUsers: ["admin", "users"] as const,
   /** GET /admin/users/{id}/sessions. */
   adminUserSessions: (userId: number) => ["admin", "users", userId, "sessions"] as const,
+  /** GET /admin/users/{id}/api-keys. */
+  adminUserApiKeys: (userId: number) => ["admin", "users", userId, "api-keys"] as const,
   /** GET /admin/users with filters (v6.0.0; all loaded pages). */
   adminUsersFiltered: (filter: object) => ["admin", "users", "list", filter] as const,
   /** GET /admin/users/{id}/detail. */
@@ -131,6 +142,19 @@ export const queryKeys = {
   template: (id: number) => ["templates", id] as const,
   /** GET /emojis (custom emojis). */
   emojis: ["emojis"] as const,
+  // OAuth provider (v9.0.0).
+  /** GET /oauth/authorize?<query> (the consent page). */
+  oauthRequest: (query: string) => ["oauthRequest", query] as const,
+  /** GET /me/oauth-grants (Settings → Authorized apps). */
+  myOAuthGrants: ["myOAuthGrants"] as const,
+  /** GET /admin/oauth-apps. */
+  adminOAuthApps: ["admin", "oauth-apps"] as const,
+  /** GET /admin/oauth-apps/{id}/grants. */
+  adminOAuthAppUsers: (id: number) => ["admin", "oauth-apps", id, "grants"] as const,
+  /** GET /admin/users/{id}/oauth-grants. */
+  adminUserOAuthGrants: (userId: number) => ["admin", "users", userId, "oauth-grants"] as const,
+  /** GET /admin/embeds (embed providers and their switches). */
+  adminEmbeds: ["admin", "embeds"] as const,
   /** GET /admin/emojis (with usage counts). */
   adminEmojis: ["admin", "emojis"] as const,
   /** GET /auth/methods (no session). */

@@ -21,6 +21,20 @@ type AclProjectGrant struct {
 	Lvl       int64  `json:"lvl"`
 }
 
+type ApiKey struct {
+	ID         int64  `json:"id"`
+	UserID     int64  `json:"user_id"`
+	Name       string `json:"name"`
+	Prefix     string `json:"prefix"`
+	KeyHash    []byte `json:"key_hash"`
+	Scopes     string `json:"scopes"`
+	ExpiresAt  *int64 `json:"expires_at"`
+	CreatedAt  int64  `json:"created_at"`
+	LastUsedAt *int64 `json:"last_used_at"`
+	LastUsedIp string `json:"last_used_ip"`
+	RevokedAt  *int64 `json:"revoked_at"`
+}
+
 type Attachment struct {
 	ID         int64  `json:"id"`
 	ProjectID  int64  `json:"project_id"`
@@ -248,6 +262,13 @@ type EmailSignup struct {
 	UsedAt    *int64 `json:"used_at"`
 }
 
+type EmbedProvider struct {
+	Provider  string `json:"provider"`
+	Enabled   bool   `json:"enabled"`
+	UpdatedBy *int64 `json:"updated_by"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
 type Group struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
@@ -266,11 +287,57 @@ type Notification struct {
 	ID         int64  `json:"id"`
 	UserID     int64  `json:"user_id"`
 	Kind       string `json:"kind"`
-	DocumentID int64  `json:"document_id"`
+	DocumentID *int64 `json:"document_id"`
+	WebhookID  *int64 `json:"webhook_id"`
 	ActorID    *int64 `json:"actor_id"`
 	CreatedAt  int64  `json:"created_at"`
 	ReadAt     *int64 `json:"read_at"`
 	SeenAt     *int64 `json:"seen_at"`
+}
+
+type OauthApp struct {
+	ID               int64   `json:"id"`
+	Name             string  `json:"name"`
+	ClientID         string  `json:"client_id"`
+	ClientSecretHash []byte  `json:"client_secret_hash"`
+	RedirectUris     string  `json:"redirect_uris"`
+	Logo             *string `json:"logo"`
+	CreatedBy        *int64  `json:"created_by"`
+	CreatedAt        int64   `json:"created_at"`
+	UpdatedAt        int64   `json:"updated_at"`
+	DisabledAt       *int64  `json:"disabled_at"`
+}
+
+type OauthCode struct {
+	CodeHash      []byte `json:"code_hash"`
+	GrantID       int64  `json:"grant_id"`
+	Scopes        string `json:"scopes"`
+	RedirectUri   string `json:"redirect_uri"`
+	CodeChallenge string `json:"code_challenge"`
+	CreatedAt     int64  `json:"created_at"`
+	ExpiresAt     int64  `json:"expires_at"`
+	UsedAt        *int64 `json:"used_at"`
+}
+
+type OauthGrant struct {
+	ID         int64  `json:"id"`
+	AppID      int64  `json:"app_id"`
+	UserID     int64  `json:"user_id"`
+	Scopes     string `json:"scopes"`
+	CreatedAt  int64  `json:"created_at"`
+	LastUsedAt *int64 `json:"last_used_at"`
+}
+
+type OauthToken struct {
+	ID        int64  `json:"id"`
+	GrantID   int64  `json:"grant_id"`
+	Kind      string `json:"kind"`
+	TokenHash []byte `json:"token_hash"`
+	CodeHash  []byte `json:"code_hash"`
+	Scopes    string `json:"scopes"`
+	CreatedAt int64  `json:"created_at"`
+	ExpiresAt int64  `json:"expires_at"`
+	UsedAt    *int64 `json:"used_at"`
 }
 
 type Passkey struct {
@@ -421,6 +488,7 @@ type UserPreference struct {
 	SidebarCalendar     *bool   `json:"sidebar_calendar"`
 	SidebarTemplates    *bool   `json:"sidebar_templates"`
 	SidebarDensity      *string `json:"sidebar_density"`
+	EmbedsAutoload      *bool   `json:"embeds_autoload"`
 }
 
 type UserRole struct {
@@ -435,4 +503,36 @@ type UserTotp struct {
 	CreatedAt int64  `json:"created_at"`
 	EnabledAt *int64 `json:"enabled_at"`
 	LastStep  int64  `json:"last_step"`
+}
+
+type Webhook struct {
+	ID             int64  `json:"id"`
+	UserID         *int64 `json:"user_id"`
+	Name           string `json:"name"`
+	Url            string `json:"url"`
+	Secret         string `json:"secret"`
+	EventTypes     string `json:"event_types"`
+	ProjectID      *int64 `json:"project_id"`
+	ProjectLimited bool   `json:"project_limited"`
+	Enabled        bool   `json:"enabled"`
+	FailureCount   int64  `json:"failure_count"`
+	DisabledReason string `json:"disabled_reason"`
+	CreatedBy      *int64 `json:"created_by"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
+type WebhookDelivery struct {
+	ID             int64  `json:"id"`
+	WebhookID      int64  `json:"webhook_id"`
+	EventSeq       int64  `json:"event_seq"`
+	EventType      string `json:"event_type"`
+	Payload        string `json:"payload"`
+	Status         string `json:"status"`
+	Attempts       int64  `json:"attempts"`
+	NextAttemptAt  *int64 `json:"next_attempt_at"`
+	LastStatusCode *int64 `json:"last_status_code"`
+	LastError      string `json:"last_error"`
+	CreatedAt      int64  `json:"created_at"`
+	DeliveredAt    *int64 `json:"delivered_at"`
 }

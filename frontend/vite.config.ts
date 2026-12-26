@@ -44,6 +44,7 @@ export default defineConfig({
     proxy: {
       "/api": backend,
       "/healthz": backend,
+      "/.well-known": backend,
     },
   },
   test: {

@@ -15,9 +15,9 @@ type BuildInfo struct {
 // AboutResponse is GET /api/v1/about.
 // Keep in sync with About in frontend/src/lib/api/types.ts.
 type AboutResponse struct {
-	Version   string `json:"version"`
-	BuildDate string `json:"build_date"` // RFC 3339 UTC, or "unknown" for dev builds
-	GoVersion string `json:"go_version"`
+	Version   string `json:"version" doc:"Version of bedocu"`
+	BuildDate string `json:"build_date" doc:"RFC 3339, or unknown"`
+	GoVersion string `json:"go_version" doc:"Go version it was built with"`
 	OS        string `json:"os"`
 	Arch      string `json:"arch"`
 }
@@ -41,5 +41,5 @@ func registerAboutRoutes(api *routeTable, d Deps) {
 	api.handleFunc("GET /api/v1/about", ResMeta, Read, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, body)
-	})
+	}, doc("Get the version of this instance", returns(AboutResponse{})))
 }

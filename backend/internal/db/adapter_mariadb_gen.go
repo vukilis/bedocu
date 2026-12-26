@@ -125,6 +125,14 @@ func (a mariadbQuerier) BlacklistFlagExists(ctx context.Context, id int64) (bool
 	return a.q.BlacklistFlagExists(ctx, id)
 }
 
+func (a mariadbQuerier) BumpWebhookFailures(ctx context.Context, id int64) error {
+	return a.q.BumpWebhookFailures(ctx, id)
+}
+
+func (a mariadbQuerier) CancelWebhookDeliveries(ctx context.Context, arg gen.CancelWebhookDeliveriesParams) (int64, error) {
+	return a.q.CancelWebhookDeliveries(ctx, mariadb.CancelWebhookDeliveriesParams(arg))
+}
+
 func (a mariadbQuerier) ClearDocumentExternalEdit(ctx context.Context, id int64) error {
 	return a.q.ClearDocumentExternalEdit(ctx, id)
 }
@@ -198,12 +206,24 @@ func (a mariadbQuerier) CountUnreadNotifications(ctx context.Context, arg gen.Co
 	return gen.CountUnreadNotificationsRow(r), err
 }
 
+func (a mariadbQuerier) CountUserAPIKeys(ctx context.Context, userID int64) (int64, error) {
+	return a.q.CountUserAPIKeys(ctx, userID)
+}
+
 func (a mariadbQuerier) CountUserPasskeys(ctx context.Context, userID int64) (int64, error) {
 	return a.q.CountUserPasskeys(ctx, userID)
 }
 
 func (a mariadbQuerier) CountUsers(ctx context.Context) (int64, error) {
 	return a.q.CountUsers(ctx)
+}
+
+func (a mariadbQuerier) CountWebhooks(ctx context.Context, ownerID int64) (int64, error) {
+	return a.q.CountWebhooks(ctx, ownerID)
+}
+
+func (a mariadbQuerier) CreateAPIKey(ctx context.Context, arg gen.CreateAPIKeyParams) (int64, error) {
+	return a.q.CreateAPIKey(ctx, mariadb.CreateAPIKeyParams(arg))
 }
 
 func (a mariadbQuerier) CreateAuthToken(ctx context.Context, arg gen.CreateAuthTokenParams) error {
@@ -246,6 +266,22 @@ func (a mariadbQuerier) CreateMentionNotification(ctx context.Context, arg gen.C
 	return a.q.CreateMentionNotification(ctx, mariadb.CreateMentionNotificationParams(arg))
 }
 
+func (a mariadbQuerier) CreateOAuthApp(ctx context.Context, arg gen.CreateOAuthAppParams) (int64, error) {
+	return a.q.CreateOAuthApp(ctx, mariadb.CreateOAuthAppParams(arg))
+}
+
+func (a mariadbQuerier) CreateOAuthCode(ctx context.Context, arg gen.CreateOAuthCodeParams) error {
+	return a.q.CreateOAuthCode(ctx, mariadb.CreateOAuthCodeParams(arg))
+}
+
+func (a mariadbQuerier) CreateOAuthGrant(ctx context.Context, arg gen.CreateOAuthGrantParams) (int64, error) {
+	return a.q.CreateOAuthGrant(ctx, mariadb.CreateOAuthGrantParams(arg))
+}
+
+func (a mariadbQuerier) CreateOAuthToken(ctx context.Context, arg gen.CreateOAuthTokenParams) error {
+	return a.q.CreateOAuthToken(ctx, mariadb.CreateOAuthTokenParams(arg))
+}
+
 func (a mariadbQuerier) CreatePasskey(ctx context.Context, arg gen.CreatePasskeyParams) error {
 	return a.q.CreatePasskey(ctx, mariadb.CreatePasskeyParams(arg))
 }
@@ -268,6 +304,18 @@ func (a mariadbQuerier) CreateUserIdentity(ctx context.Context, arg gen.CreateUs
 
 func (a mariadbQuerier) CreateUserTOTP(ctx context.Context, arg gen.CreateUserTOTPParams) error {
 	return a.q.CreateUserTOTP(ctx, mariadb.CreateUserTOTPParams(arg))
+}
+
+func (a mariadbQuerier) CreateWebhook(ctx context.Context, arg gen.CreateWebhookParams) (int64, error) {
+	return a.q.CreateWebhook(ctx, mariadb.CreateWebhookParams(arg))
+}
+
+func (a mariadbQuerier) CreateWebhookDelivery(ctx context.Context, arg gen.CreateWebhookDeliveryParams) (int64, error) {
+	return a.q.CreateWebhookDelivery(ctx, mariadb.CreateWebhookDeliveryParams(arg))
+}
+
+func (a mariadbQuerier) CreateWebhookNotification(ctx context.Context, arg gen.CreateWebhookNotificationParams) error {
+	return a.q.CreateWebhookNotification(ctx, mariadb.CreateWebhookNotificationParams(arg))
 }
 
 func (a mariadbQuerier) CurrentDocumentPath(ctx context.Context, path string) (string, error) {
@@ -334,12 +382,24 @@ func (a mariadbQuerier) DeleteDocumentTag(ctx context.Context, arg gen.DeleteDoc
 	return a.q.DeleteDocumentTag(ctx, mariadb.DeleteDocumentTagParams(arg))
 }
 
+func (a mariadbQuerier) DeleteEmbedProvider(ctx context.Context, provider string) (int64, error) {
+	return a.q.DeleteEmbedProvider(ctx, provider)
+}
+
 func (a mariadbQuerier) DeleteExpiredAuthTokens(ctx context.Context, before int64) (int64, error) {
 	return a.q.DeleteExpiredAuthTokens(ctx, before)
 }
 
 func (a mariadbQuerier) DeleteExpiredEmailSignups(ctx context.Context, before int64) (int64, error) {
 	return a.q.DeleteExpiredEmailSignups(ctx, before)
+}
+
+func (a mariadbQuerier) DeleteExpiredOAuthCodes(ctx context.Context, before int64) (int64, error) {
+	return a.q.DeleteExpiredOAuthCodes(ctx, before)
+}
+
+func (a mariadbQuerier) DeleteExpiredOAuthTokens(ctx context.Context, before int64) (int64, error) {
+	return a.q.DeleteExpiredOAuthTokens(ctx, before)
 }
 
 func (a mariadbQuerier) DeleteExpiredSessions(ctx context.Context, arg gen.DeleteExpiredSessionsParams) (int64, error) {
@@ -366,8 +426,28 @@ func (a mariadbQuerier) DeleteNotification(ctx context.Context, arg gen.DeleteNo
 	return a.q.DeleteNotification(ctx, mariadb.DeleteNotificationParams(arg))
 }
 
+func (a mariadbQuerier) DeleteOAuthApp(ctx context.Context, id int64) error {
+	return a.q.DeleteOAuthApp(ctx, id)
+}
+
+func (a mariadbQuerier) DeleteOAuthGrant(ctx context.Context, id int64) error {
+	return a.q.DeleteOAuthGrant(ctx, id)
+}
+
+func (a mariadbQuerier) DeleteOAuthToken(ctx context.Context, id int64) error {
+	return a.q.DeleteOAuthToken(ctx, id)
+}
+
+func (a mariadbQuerier) DeleteOAuthTokensOfCode(ctx context.Context, arg gen.DeleteOAuthTokensOfCodeParams) (int64, error) {
+	return a.q.DeleteOAuthTokensOfCode(ctx, mariadb.DeleteOAuthTokensOfCodeParams(arg))
+}
+
 func (a mariadbQuerier) DeleteOldNotifications(ctx context.Context, cutoff int64) (int64, error) {
 	return a.q.DeleteOldNotifications(ctx, cutoff)
+}
+
+func (a mariadbQuerier) DeleteOldWebhookDeliveries(ctx context.Context, arg gen.DeleteOldWebhookDeliveriesParams) (int64, error) {
+	return a.q.DeleteOldWebhookDeliveries(ctx, mariadb.DeleteOldWebhookDeliveriesParams(arg))
 }
 
 func (a mariadbQuerier) DeletePasskey(ctx context.Context, arg gen.DeletePasskeyParams) (int64, error) {
@@ -438,6 +518,10 @@ func (a mariadbQuerier) DeleteUserIdentity(ctx context.Context, arg gen.DeleteUs
 	return a.q.DeleteUserIdentity(ctx, mariadb.DeleteUserIdentityParams(arg))
 }
 
+func (a mariadbQuerier) DeleteUserOAuthGrants(ctx context.Context, userID int64) (int64, error) {
+	return a.q.DeleteUserOAuthGrants(ctx, userID)
+}
+
 func (a mariadbQuerier) DeleteUserRoleFromSource(ctx context.Context, arg gen.DeleteUserRoleFromSourceParams) (int64, error) {
 	return a.q.DeleteUserRoleFromSource(ctx, mariadb.DeleteUserRoleFromSourceParams(arg))
 }
@@ -462,8 +546,16 @@ func (a mariadbQuerier) DeleteUserTOTP(ctx context.Context, userID int64) (int64
 	return a.q.DeleteUserTOTP(ctx, userID)
 }
 
+func (a mariadbQuerier) DeleteWebhook(ctx context.Context, id int64) error {
+	return a.q.DeleteWebhook(ctx, id)
+}
+
 func (a mariadbQuerier) DisableUser(ctx context.Context, arg gen.DisableUserParams) (int64, error) {
 	return a.q.DisableUser(ctx, mariadb.DisableUserParams(arg))
+}
+
+func (a mariadbQuerier) DisableWebhook(ctx context.Context, arg gen.DisableWebhookParams) (int64, error) {
+	return a.q.DisableWebhook(ctx, mariadb.DisableWebhookParams(arg))
 }
 
 func (a mariadbQuerier) DocumentPathTaken(ctx context.Context, path string) (bool, error) {
@@ -501,6 +593,11 @@ func (a mariadbQuerier) FirstAdminID(ctx context.Context) (int64, error) {
 
 func (a mariadbQuerier) FirstAdminIDExcept(ctx context.Context, excludeID int64) (int64, error) {
 	return a.q.FirstAdminIDExcept(ctx, excludeID)
+}
+
+func (a mariadbQuerier) GetAPIKeyWithUser(ctx context.Context, prefix string) (gen.GetAPIKeyWithUserRow, error) {
+	r, err := a.q.GetAPIKeyWithUser(ctx, prefix)
+	return gen.GetAPIKeyWithUserRow(r), err
 }
 
 func (a mariadbQuerier) GetActiveDocumentBySlug(ctx context.Context, arg gen.GetActiveDocumentBySlugParams) (gen.GetActiveDocumentBySlugRow, error) {
@@ -617,6 +714,36 @@ func (a mariadbQuerier) GetLiveShareByToken(ctx context.Context, arg gen.GetLive
 	return gen.GetLiveShareByTokenRow(r), err
 }
 
+func (a mariadbQuerier) GetOAuthApp(ctx context.Context, id int64) (gen.OauthApp, error) {
+	r, err := a.q.GetOAuthApp(ctx, id)
+	return gen.OauthApp(r), err
+}
+
+func (a mariadbQuerier) GetOAuthAppByClientID(ctx context.Context, clientID string) (gen.OauthApp, error) {
+	r, err := a.q.GetOAuthAppByClientID(ctx, clientID)
+	return gen.OauthApp(r), err
+}
+
+func (a mariadbQuerier) GetOAuthCode(ctx context.Context, codeHash []uint8) (gen.GetOAuthCodeRow, error) {
+	r, err := a.q.GetOAuthCode(ctx, codeHash)
+	return gen.GetOAuthCodeRow(r), err
+}
+
+func (a mariadbQuerier) GetOAuthGrant(ctx context.Context, arg gen.GetOAuthGrantParams) (gen.OauthGrant, error) {
+	r, err := a.q.GetOAuthGrant(ctx, mariadb.GetOAuthGrantParams(arg))
+	return gen.OauthGrant(r), err
+}
+
+func (a mariadbQuerier) GetOAuthToken(ctx context.Context, tokenHash []uint8) (gen.GetOAuthTokenRow, error) {
+	r, err := a.q.GetOAuthToken(ctx, tokenHash)
+	return gen.GetOAuthTokenRow(r), err
+}
+
+func (a mariadbQuerier) GetOAuthTokenWithUser(ctx context.Context, tokenHash []uint8) (gen.GetOAuthTokenWithUserRow, error) {
+	r, err := a.q.GetOAuthTokenWithUser(ctx, tokenHash)
+	return gen.GetOAuthTokenWithUserRow(r), err
+}
+
 func (a mariadbQuerier) GetPasskey(ctx context.Context, arg gen.GetPasskeyParams) (gen.Passkey, error) {
 	r, err := a.q.GetPasskey(ctx, mariadb.GetPasskeyParams(arg))
 	return gen.Passkey(r), err
@@ -667,6 +794,11 @@ func (a mariadbQuerier) GetTemplate(ctx context.Context, id int64) (gen.GetTempl
 	return gen.GetTemplateRow(r), err
 }
 
+func (a mariadbQuerier) GetUserAPIKey(ctx context.Context, arg gen.GetUserAPIKeyParams) (gen.ApiKey, error) {
+	r, err := a.q.GetUserAPIKey(ctx, mariadb.GetUserAPIKeyParams(arg))
+	return gen.ApiKey(r), err
+}
+
 func (a mariadbQuerier) GetUserByID(ctx context.Context, id int64) (gen.User, error) {
 	r, err := a.q.GetUserByID(ctx, id)
 	return gen.User(r), err
@@ -699,6 +831,25 @@ func (a mariadbQuerier) GetUserRoleSource(ctx context.Context, arg gen.GetUserRo
 func (a mariadbQuerier) GetUserTOTP(ctx context.Context, userID int64) (gen.UserTotp, error) {
 	r, err := a.q.GetUserTOTP(ctx, userID)
 	return gen.UserTotp(r), err
+}
+
+func (a mariadbQuerier) GetWebhook(ctx context.Context, arg gen.GetWebhookParams) (gen.Webhook, error) {
+	r, err := a.q.GetWebhook(ctx, mariadb.GetWebhookParams(arg))
+	return gen.Webhook(r), err
+}
+
+func (a mariadbQuerier) GetWebhookDelivery(ctx context.Context, arg gen.GetWebhookDeliveryParams) (gen.WebhookDelivery, error) {
+	r, err := a.q.GetWebhookDelivery(ctx, mariadb.GetWebhookDeliveryParams(arg))
+	return gen.WebhookDelivery(r), err
+}
+
+func (a mariadbQuerier) GetWebhookFailures(ctx context.Context, id int64) (int64, error) {
+	return a.q.GetWebhookFailures(ctx, id)
+}
+
+func (a mariadbQuerier) GetWebhookTarget(ctx context.Context, id int64) (gen.GetWebhookTargetRow, error) {
+	r, err := a.q.GetWebhookTarget(ctx, id)
+	return gen.GetWebhookTargetRow(r), err
 }
 
 func (a mariadbQuerier) GroupNameTaken(ctx context.Context, arg gen.GroupNameTakenParams) (bool, error) {
@@ -765,6 +916,18 @@ func (a mariadbQuerier) ListAllTemplates(ctx context.Context) ([]gen.ListAllTemp
 		out = make([]gen.ListAllTemplatesRow, len(r))
 		for i := range r {
 			out[i] = gen.ListAllTemplatesRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListAppOAuthGrants(ctx context.Context, appID int64) ([]gen.ListAppOAuthGrantsRow, error) {
+	r, err := a.q.ListAppOAuthGrants(ctx, appID)
+	var out []gen.ListAppOAuthGrantsRow
+	if r != nil {
+		out = make([]gen.ListAppOAuthGrantsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListAppOAuthGrantsRow(r[i])
 		}
 	}
 	return out, err
@@ -1026,6 +1189,46 @@ func (a mariadbQuerier) ListDocumentViewers(ctx context.Context, arg gen.ListDoc
 	return out, err
 }
 
+func (a mariadbQuerier) ListDueWebhookDeliveries(ctx context.Context, arg gen.ListDueWebhookDeliveriesParams) ([]gen.ListDueWebhookDeliveriesRow, error) {
+	r, err := a.q.ListDueWebhookDeliveries(ctx, mariadb.ListDueWebhookDeliveriesParams(arg))
+	var out []gen.ListDueWebhookDeliveriesRow
+	if r != nil {
+		out = make([]gen.ListDueWebhookDeliveriesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListDueWebhookDeliveriesRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListEmbedProviders(ctx context.Context) ([]gen.ListEmbedProvidersRow, error) {
+	r, err := a.q.ListEmbedProviders(ctx)
+	var out []gen.ListEmbedProvidersRow
+	if r != nil {
+		out = make([]gen.ListEmbedProvidersRow, len(r))
+		for i := range r {
+			out[i] = gen.ListEmbedProvidersRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListEnabledWebhookIDs(ctx context.Context) ([]int64, error) {
+	return a.q.ListEnabledWebhookIDs(ctx)
+}
+
+func (a mariadbQuerier) ListEnabledWebhooks(ctx context.Context) ([]gen.ListEnabledWebhooksRow, error) {
+	r, err := a.q.ListEnabledWebhooks(ctx)
+	var out []gen.ListEnabledWebhooksRow
+	if r != nil {
+		out = make([]gen.ListEnabledWebhooksRow, len(r))
+		for i := range r {
+			out[i] = gen.ListEnabledWebhooksRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListExpiredArchivedDocuments(ctx context.Context, arg gen.ListExpiredArchivedDocumentsParams) ([]int64, error) {
 	return a.q.ListExpiredArchivedDocuments(ctx, mariadb.ListExpiredArchivedDocumentsParams(arg))
 }
@@ -1109,6 +1312,34 @@ func (a mariadbQuerier) ListNotifications(ctx context.Context, arg gen.ListNotif
 		out = make([]gen.ListNotificationsRow, len(r))
 		for i := range r {
 			out[i] = gen.ListNotificationsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListOAuthAppLogos(ctx context.Context) ([]*string, error) {
+	return a.q.ListOAuthAppLogos(ctx)
+}
+
+func (a mariadbQuerier) ListOAuthAppStats(ctx context.Context) ([]gen.ListOAuthAppStatsRow, error) {
+	r, err := a.q.ListOAuthAppStats(ctx)
+	var out []gen.ListOAuthAppStatsRow
+	if r != nil {
+		out = make([]gen.ListOAuthAppStatsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListOAuthAppStatsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListOAuthApps(ctx context.Context) ([]gen.ListOAuthAppsRow, error) {
+	r, err := a.q.ListOAuthApps(ctx)
+	var out []gen.ListOAuthAppsRow
+	if r != nil {
+		out = make([]gen.ListOAuthAppsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListOAuthAppsRow(r[i])
 		}
 	}
 	return out, err
@@ -1382,6 +1613,18 @@ func (a mariadbQuerier) ListUnreadNotificationTimes(ctx context.Context, arg gen
 	return a.q.ListUnreadNotificationTimes(ctx, mariadb.ListUnreadNotificationTimesParams(arg))
 }
 
+func (a mariadbQuerier) ListUserAPIKeys(ctx context.Context, userID int64) ([]gen.ApiKey, error) {
+	r, err := a.q.ListUserAPIKeys(ctx, userID)
+	var out []gen.ApiKey
+	if r != nil {
+		out = make([]gen.ApiKey, len(r))
+		for i := range r {
+			out[i] = gen.ApiKey(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) ListUserAuditLogs(ctx context.Context, arg gen.ListUserAuditLogsParams) ([]gen.ListUserAuditLogsRow, error) {
 	r, err := a.q.ListUserAuditLogs(ctx, mariadb.ListUserAuditLogsParams(arg))
 	var out []gen.ListUserAuditLogsRow
@@ -1417,6 +1660,18 @@ func (a mariadbQuerier) ListUserIdentities(ctx context.Context, userID int64) ([
 		out = make([]gen.UserIdentity, len(r))
 		for i := range r {
 			out[i] = gen.UserIdentity(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListUserOAuthGrants(ctx context.Context, userID int64) ([]gen.ListUserOAuthGrantsRow, error) {
+	r, err := a.q.ListUserOAuthGrants(ctx, userID)
+	var out []gen.ListUserOAuthGrantsRow
+	if r != nil {
+		out = make([]gen.ListUserOAuthGrantsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListUserOAuthGrantsRow(r[i])
 		}
 	}
 	return out, err
@@ -1466,6 +1721,70 @@ func (a mariadbQuerier) ListVisibleProjects(ctx context.Context, arg gen.ListVis
 	return out, err
 }
 
+func (a mariadbQuerier) ListWebhookBacklogs(ctx context.Context, ownerID int64) ([]gen.ListWebhookBacklogsRow, error) {
+	r, err := a.q.ListWebhookBacklogs(ctx, ownerID)
+	var out []gen.ListWebhookBacklogsRow
+	if r != nil {
+		out = make([]gen.ListWebhookBacklogsRow, len(r))
+		for i := range r {
+			out[i] = gen.ListWebhookBacklogsRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListWebhookDeliveries(ctx context.Context, arg gen.ListWebhookDeliveriesParams) ([]gen.WebhookDelivery, error) {
+	r, err := a.q.ListWebhookDeliveries(ctx, mariadb.ListWebhookDeliveriesParams(arg))
+	var out []gen.WebhookDelivery
+	if r != nil {
+		out = make([]gen.WebhookDelivery, len(r))
+		for i := range r {
+			out[i] = gen.WebhookDelivery(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListWebhookOwners(ctx context.Context) ([]gen.ListWebhookOwnersRow, error) {
+	r, err := a.q.ListWebhookOwners(ctx)
+	var out []gen.ListWebhookOwnersRow
+	if r != nil {
+		out = make([]gen.ListWebhookOwnersRow, len(r))
+		for i := range r {
+			out[i] = gen.ListWebhookOwnersRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListWebhookQueues(ctx context.Context) ([]gen.ListWebhookQueuesRow, error) {
+	r, err := a.q.ListWebhookQueues(ctx)
+	var out []gen.ListWebhookQueuesRow
+	if r != nil {
+		out = make([]gen.ListWebhookQueuesRow, len(r))
+		for i := range r {
+			out[i] = gen.ListWebhookQueuesRow(r[i])
+		}
+	}
+	return out, err
+}
+
+func (a mariadbQuerier) ListWebhookRecipients(ctx context.Context, webhookID int64) ([]int64, error) {
+	return a.q.ListWebhookRecipients(ctx, webhookID)
+}
+
+func (a mariadbQuerier) ListWebhooks(ctx context.Context, ownerID int64) ([]gen.ListWebhooksRow, error) {
+	r, err := a.q.ListWebhooks(ctx, ownerID)
+	var out []gen.ListWebhooksRow
+	if r != nil {
+		out = make([]gen.ListWebhooksRow, len(r))
+		for i := range r {
+			out[i] = gen.ListWebhooksRow(r[i])
+		}
+	}
+	return out, err
+}
+
 func (a mariadbQuerier) MarkDocumentNotificationsRead(ctx context.Context, arg gen.MarkDocumentNotificationsReadParams) error {
 	return a.q.MarkDocumentNotificationsRead(ctx, mariadb.MarkDocumentNotificationsReadParams(arg))
 }
@@ -1502,6 +1821,10 @@ func (a mariadbQuerier) NextCollectionPosition(ctx context.Context, projectID in
 	return a.q.NextCollectionPosition(ctx, projectID)
 }
 
+func (a mariadbQuerier) NextWebhookAttempt(ctx context.Context, webhookID int64) (int64, error) {
+	return a.q.NextWebhookAttempt(ctx, webhookID)
+}
+
 func (a mariadbQuerier) ProjectAccess(ctx context.Context, arg gen.ProjectAccessParams) (gen.ProjectAccessRow, error) {
 	r, err := a.q.ProjectAccess(ctx, mariadb.ProjectAccessParams(arg))
 	return gen.ProjectAccessRow(r), err
@@ -1525,6 +1848,10 @@ func (a mariadbQuerier) RecordDocumentView(ctx context.Context, arg gen.RecordDo
 
 func (a mariadbQuerier) RehashUserPassword(ctx context.Context, arg gen.RehashUserPasswordParams) error {
 	return a.q.RehashUserPassword(ctx, mariadb.RehashUserPasswordParams(arg))
+}
+
+func (a mariadbQuerier) RenameAPIKey(ctx context.Context, arg gen.RenameAPIKeyParams) (int64, error) {
+	return a.q.RenameAPIKey(ctx, mariadb.RenameAPIKeyParams(arg))
 }
 
 func (a mariadbQuerier) RenameCollection(ctx context.Context, arg gen.RenameCollectionParams) error {
@@ -1559,6 +1886,10 @@ func (a mariadbQuerier) ReplaceProjectPathPrefix(ctx context.Context, arg gen.Re
 	return a.q.ReplaceProjectPathPrefix(ctx, mariadb.ReplaceProjectPathPrefixParams(arg))
 }
 
+func (a mariadbQuerier) RequeueWebhookDelivery(ctx context.Context, arg gen.RequeueWebhookDeliveryParams) error {
+	return a.q.RequeueWebhookDelivery(ctx, mariadb.RequeueWebhookDeliveryParams(arg))
+}
+
 func (a mariadbQuerier) ResetUserPreferenceAccentColor(ctx context.Context, arg gen.ResetUserPreferenceAccentColorParams) error {
 	return a.q.ResetUserPreferenceAccentColor(ctx, mariadb.ResetUserPreferenceAccentColorParams(arg))
 }
@@ -1587,6 +1918,10 @@ func (a mariadbQuerier) ResetUserPreferences(ctx context.Context, arg gen.ResetU
 	return a.q.ResetUserPreferences(ctx, mariadb.ResetUserPreferencesParams(arg))
 }
 
+func (a mariadbQuerier) ResetWebhookFailures(ctx context.Context, id int64) error {
+	return a.q.ResetWebhookFailures(ctx, id)
+}
+
 func (a mariadbQuerier) ResolveBlacklistFlag(ctx context.Context, arg gen.ResolveBlacklistFlagParams) (int64, error) {
 	return a.q.ResolveBlacklistFlag(ctx, mariadb.ResolveBlacklistFlagParams(arg))
 }
@@ -1602,6 +1937,10 @@ func (a mariadbQuerier) RestoreArchivedDocument(ctx context.Context, arg gen.Res
 
 func (a mariadbQuerier) RetargetLinks(ctx context.Context, arg gen.RetargetLinksParams) error {
 	return a.q.RetargetLinks(ctx, mariadb.RetargetLinksParams(arg))
+}
+
+func (a mariadbQuerier) RevokeAPIKey(ctx context.Context, arg gen.RevokeAPIKeyParams) (int64, error) {
+	return a.q.RevokeAPIKey(ctx, mariadb.RevokeAPIKeyParams(arg))
 }
 
 func (a mariadbQuerier) RevokeAllDocumentShares(ctx context.Context, arg gen.RevokeAllDocumentSharesParams) (int64, error) {
@@ -1620,8 +1959,16 @@ func (a mariadbQuerier) RevokeEmailSignups(ctx context.Context, arg gen.RevokeEm
 	return a.q.RevokeEmailSignups(ctx, mariadb.RevokeEmailSignupsParams(arg))
 }
 
+func (a mariadbQuerier) RevokeUserAPIKeys(ctx context.Context, arg gen.RevokeUserAPIKeysParams) (int64, error) {
+	return a.q.RevokeUserAPIKeys(ctx, mariadb.RevokeUserAPIKeysParams(arg))
+}
+
 func (a mariadbQuerier) RoleNameTaken(ctx context.Context, arg gen.RoleNameTakenParams) (bool, error) {
 	return a.q.RoleNameTaken(ctx, mariadb.RoleNameTakenParams(arg))
+}
+
+func (a mariadbQuerier) SaveWebhookAttempt(ctx context.Context, arg gen.SaveWebhookAttemptParams) error {
+	return a.q.SaveWebhookAttempt(ctx, mariadb.SaveWebhookAttemptParams(arg))
 }
 
 func (a mariadbQuerier) SearchDirectoryGroups(ctx context.Context, arg gen.SearchDirectoryGroupsParams) ([]gen.SearchDirectoryGroupsRow, error) {
@@ -1670,6 +2017,22 @@ func (a mariadbQuerier) SetDocumentLocationFromPath(ctx context.Context, arg gen
 
 func (a mariadbQuerier) SetDocumentMissing(ctx context.Context, arg gen.SetDocumentMissingParams) error {
 	return a.q.SetDocumentMissing(ctx, mariadb.SetDocumentMissingParams(arg))
+}
+
+func (a mariadbQuerier) SetEmbedProvider(ctx context.Context, arg gen.SetEmbedProviderParams) error {
+	return a.q.SetEmbedProvider(ctx, mariadb.SetEmbedProviderParams(arg))
+}
+
+func (a mariadbQuerier) SetOAuthAppLogo(ctx context.Context, arg gen.SetOAuthAppLogoParams) error {
+	return a.q.SetOAuthAppLogo(ctx, mariadb.SetOAuthAppLogoParams(arg))
+}
+
+func (a mariadbQuerier) SetOAuthAppSecret(ctx context.Context, arg gen.SetOAuthAppSecretParams) error {
+	return a.q.SetOAuthAppSecret(ctx, mariadb.SetOAuthAppSecretParams(arg))
+}
+
+func (a mariadbQuerier) SetOAuthGrantScopes(ctx context.Context, arg gen.SetOAuthGrantScopesParams) error {
+	return a.q.SetOAuthGrantScopes(ctx, mariadb.SetOAuthGrantScopesParams(arg))
 }
 
 func (a mariadbQuerier) SetProjectAppearance(ctx context.Context, arg gen.SetProjectAppearanceParams) error {
@@ -1724,6 +2087,14 @@ func (a mariadbQuerier) TemplateSlugTaken(ctx context.Context, arg gen.TemplateS
 	return a.q.TemplateSlugTaken(ctx, mariadb.TemplateSlugTakenParams(arg))
 }
 
+func (a mariadbQuerier) TouchAPIKey(ctx context.Context, arg gen.TouchAPIKeyParams) error {
+	return a.q.TouchAPIKey(ctx, mariadb.TouchAPIKeyParams(arg))
+}
+
+func (a mariadbQuerier) TouchOAuthGrant(ctx context.Context, arg gen.TouchOAuthGrantParams) error {
+	return a.q.TouchOAuthGrant(ctx, mariadb.TouchOAuthGrantParams(arg))
+}
+
 func (a mariadbQuerier) TouchPasskey(ctx context.Context, arg gen.TouchPasskeyParams) error {
 	return a.q.TouchPasskey(ctx, mariadb.TouchPasskeyParams(arg))
 }
@@ -1756,6 +2127,10 @@ func (a mariadbQuerier) UpdateDocumentShareExpiry(ctx context.Context, arg gen.U
 	return a.q.UpdateDocumentShareExpiry(ctx, mariadb.UpdateDocumentShareExpiryParams(arg))
 }
 
+func (a mariadbQuerier) UpdateOAuthApp(ctx context.Context, arg gen.UpdateOAuthAppParams) error {
+	return a.q.UpdateOAuthApp(ctx, mariadb.UpdateOAuthAppParams(arg))
+}
+
 func (a mariadbQuerier) UpdateRole(ctx context.Context, arg gen.UpdateRoleParams) (int64, error) {
 	return a.q.UpdateRole(ctx, mariadb.UpdateRoleParams(arg))
 }
@@ -1770,6 +2145,14 @@ func (a mariadbQuerier) UpdateUserPreferences(ctx context.Context, arg gen.Updat
 
 func (a mariadbQuerier) UpdateUserProfile(ctx context.Context, arg gen.UpdateUserProfileParams) error {
 	return a.q.UpdateUserProfile(ctx, mariadb.UpdateUserProfileParams(arg))
+}
+
+func (a mariadbQuerier) UpdateWebhook(ctx context.Context, arg gen.UpdateWebhookParams) error {
+	return a.q.UpdateWebhook(ctx, mariadb.UpdateWebhookParams(arg))
+}
+
+func (a mariadbQuerier) UpdateWebhookSecret(ctx context.Context, arg gen.UpdateWebhookSecretParams) error {
+	return a.q.UpdateWebhookSecret(ctx, mariadb.UpdateWebhookSecretParams(arg))
 }
 
 func (a mariadbQuerier) UpsertCollectionGroupACL(ctx context.Context, arg gen.UpsertCollectionGroupACLParams) error {
@@ -1806,6 +2189,14 @@ func (a mariadbQuerier) UseAuthToken(ctx context.Context, arg gen.UseAuthTokenPa
 
 func (a mariadbQuerier) UseEmailSignup(ctx context.Context, arg gen.UseEmailSignupParams) (int64, error) {
 	return a.q.UseEmailSignup(ctx, mariadb.UseEmailSignupParams(arg))
+}
+
+func (a mariadbQuerier) UseOAuthCode(ctx context.Context, arg gen.UseOAuthCodeParams) error {
+	return a.q.UseOAuthCode(ctx, mariadb.UseOAuthCodeParams(arg))
+}
+
+func (a mariadbQuerier) UseOAuthToken(ctx context.Context, arg gen.UseOAuthTokenParams) error {
+	return a.q.UseOAuthToken(ctx, mariadb.UseOAuthTokenParams(arg))
 }
 
 func (a mariadbQuerier) UseTOTPRecoveryCode(ctx context.Context, arg gen.UseTOTPRecoveryCodeParams) (int64, error) {

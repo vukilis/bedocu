@@ -1,6 +1,7 @@
 // Markdown → HTML for the live preview. Raw HTML is disabled (markdown-it
 // escapes it); the caller still sanitizes the result with DOMPurify.
 import markdownit, { type Env, type MarkdownIt as MD } from "markdown-it";
+import { embeds } from "@/features/embeds/markdown";
 import { findTags } from "@/features/tags/parse";
 import { customEmojis } from "./emoji";
 import { DIAGRAM_LANGS, isStep, MERMAID, parseFenceInfo, SHELL_LANGS, shellLabel } from "./fences";
@@ -274,7 +275,13 @@ export function createMarkdown(highlight?: Highlight, opts: MarkdownOptions = {}
     typographer: false,
     highlight: highlight ? (code, lang) => highlight(code, lang) ?? "" : undefined,
   });
-  md.use(taskLists).use(rewriteUrls).use(mentions).use(tags).use(customEmojis).use(codeFigures);
+  md.use(taskLists)
+    .use(rewriteUrls)
+    .use(mentions)
+    .use(tags)
+    .use(customEmojis)
+    .use(codeFigures)
+    .use(embeds);
   if (opts.sourceLines) md.use(sourceLines);
   return md;
 }

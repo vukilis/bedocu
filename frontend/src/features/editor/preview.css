@@ -289,3 +289,104 @@
   margin: 0;
   border: 0;
 }
+
+/* Embeds (features/embeds): a card with the provider, the title or address, a
+   Load button and a link. The frame comes below it once it is loaded. */
+.markdown-body .embed {
+  margin: 0 0 1em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  color: var(--foreground);
+}
+.markdown-body .embed:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.markdown-body .embed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 0.6em;
+  padding: 0.5em 0.6em 0.5em 0.9em;
+  font-size: 0.85em;
+  background: color-mix(in oklab, var(--muted) 60%, var(--background));
+}
+.markdown-body .embed-text {
+  display: flex;
+  flex: 1 1 14em;
+  flex-direction: column;
+  min-width: 0;
+}
+.markdown-body .embed-label {
+  font-weight: 600;
+}
+.markdown-body .embed-title {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markdown-body .embed-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.markdown-body :is(.embed-load, .embed-blocked button) {
+  padding: 0.3em 1em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 500;
+  cursor: pointer;
+}
+.markdown-body :is(.embed-load, .embed-blocked button):hover {
+  background: var(--accent);
+}
+.markdown-body :is(.embed-load, .embed-open, .embed-blocked button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.markdown-body .embed-open {
+  padding: 0.3em 0;
+}
+.markdown-body .embed:has(> .embed-box) .embed-load {
+  display: none;
+}
+.markdown-body .embed-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 85svh;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.85em;
+}
+.markdown-body .embed-ratio {
+  aspect-ratio: 16 / 9;
+}
+.markdown-body .embed-box p {
+  margin: 0;
+  padding: 1em;
+  text-align: center;
+}
+/* Frames are drawn on white (documents) or black (players), also in the dark
+   theme: most of these sites know no dark mode and some have no background. */
+.markdown-body .embed-box iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+.markdown-body .embed-video iframe {
+  background: #000;
+}
+.markdown-body .embed-hint {
+  color: var(--muted-foreground);
+  font-size: 0.85em;
+}

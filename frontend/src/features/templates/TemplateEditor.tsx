@@ -47,6 +47,7 @@ import { loadMarkdownEditor, loadPreview } from "@/features/editor/preload";
 import { SelectionCount, useSelectionStore } from "@/features/editor/SelectionCount";
 import { Toolbar } from "@/features/editor/Toolbar";
 import { useViewState } from "@/features/editor/view-state";
+import { useEmbeds } from "@/features/embeds/use-embeds";
 import { useTheme } from "@/features/theme/theme-provider";
 import { PageTitle } from "@/features/topnav/slot";
 import { uploadAttachment } from "@/lib/api/attachments";
@@ -111,6 +112,7 @@ export function TemplateEditor({
   const wide = useMediaQuery(DESKTOP_QUERY);
   const emojiList = useEmojis().data;
   const emojis = useMemo(() => emojiMap(emojiList), [emojiList]);
+  const embeds = useEmbeds();
   const create = useCreateTemplate();
   const update = useUpdateTemplate();
   const del = useDeleteTemplate();
@@ -423,6 +425,7 @@ export function TemplateEditor({
         onAction={format}
         onAttach={readOnly ? undefined : () => fileInput.current?.click()}
         attachDisabled={readOnly || canUpload ? undefined : NO_FILES}
+        onEmbed={(url) => handle.current?.insertParagraph(url)}
         disabled={readOnly || !showEditor}
         end={
           <>
@@ -483,6 +486,7 @@ export function TemplateEditor({
               dir={linkProject === null ? "" : TEMPLATES_DIR}
               docType={draft.type}
               emojis={emojis}
+              embeds={embeds}
               syntaxTheme={syntaxTheme}
               fontSize={fontSize}
               font={noteFont(prefs?.note_font)}

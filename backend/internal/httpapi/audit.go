@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"strconv"
@@ -11,7 +12,9 @@ import (
 )
 
 // record queues an audit log entry for request r: the request's user (unless
-// e.UserID is set) and client IP are filled in. A nil d.Audit is a no-op.
+// e.UserID is set) and client IP are filled in, and for a Bearer request
+// what it authenticated with (meta "via", "via_key"). A nil d.Audit is a
+// no-op.
 func record(d Deps, r *http.Request, e audit.Entry) {
 	if d.Audit == nil {
 		return
@@ -23,6 +26,12 @@ func record(d Deps, r *http.Request, e audit.Entry) {
 	}
 	if e.IP == "" {
 		e.IP = clientIP(d, r)
+	}
+	if c := auth.CredentialFromContext(r.Context()); c != nil {
+		meta := make(map[string]any, len(e.Meta)+2)
+		maps.Copy(meta, e.Meta)
+		meta["via"], meta["via_key"] = c.Kind, c.Label
+		e.Meta = meta
 	}
 	d.Audit.Log(e)
 }
@@ -46,19 +55,24 @@ func clientIP(d Deps, r *http.Request) string {
 // Keep in sync with LogEntry in frontend/src/lib/api/types.ts.
 type LogEntryResponse struct {
 	ID         int64    `json:"id"`
-	User       *UserRef `json:"user"` // null = anonymous / system / deleted user
+	User       *UserRef `json:"user" doc:"null = nobody signed in or a deleted user"`
 	CreatedAt  int64    `json:"created_at"`
-	Level      string   `json:"level"`
-	Category   string   `json:"category"`
+	Level      string   `json:"level" enum:"$log_level"`
+	Category   string   `json:"category" doc:"Area" enum:"$log_area"`
 	Action     string   `json:"action"`
-	TargetType string   `json:"target_type"`
+	TargetType string   `json:"target_type" doc:"What it was done to, e.g. document"`
 	TargetID   string   `json:"target_id"`
 	IP         string   `json:"ip"`
-	Meta       any      `json:"meta"`
+	Meta       any      `json:"meta" doc:"An object with more details, different for every action"`
 }
 
 func registerLogRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/me/logs", ResMe, Self, handleListLogs(d, false))
+	api.handleFunc("GET /api/v1/me/logs", ResMe, Self, handleListLogs(d, false),
+		doc("List your activity", returns(Page[LogEntryResponse]{}), paged(audit.MaxPageSize, audit.MaxPageSize),
+			query("from", "integer", "Not before this time, unix time in milliseconds"), query("to", "integer", "Not after this time, unix time in milliseconds"),
+			queryOf("level", "$log_level", "Only this level"), queryOf("category", "$log_area", "Only this area"),
+			query("action", "string", "Only this action, e.g. `create`"),
+			detail("Your entries in the activity log, newest first.")))
 	api.handle("GET /api/v1/admin/logs", ResAdmin, Admin, handleListLogs(d, true))
 	api.handle("GET /api/v1/admin/logs/export", ResAdmin, Admin, handleExportLogs(d))
 }
@@ -131,11 +145,6 @@ func handleListLogs(d Deps, admin bool) http.HandlerFunc {
 				IP: e.IP, Meta: e.Meta,
 			}
 		}
-		var nextCursor *string
-		if next != "" {
-			nextCursor = &next
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nextCursor})
+		writePage(w, items, next)
 	}
 }

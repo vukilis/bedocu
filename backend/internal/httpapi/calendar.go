@@ -15,7 +15,7 @@ import (
 // of notes per day ("YYYY-MM-DD" in the asked zone), only days with notes.
 // Keep in sync with CalendarDays in frontend/src/lib/api/types.ts.
 type CalendarDays struct {
-	Days map[string]int `json:"days"`
+	Days map[string]int `json:"days" doc:"Day (YYYY-MM-DD) → count, only days that have any"`
 }
 
 // maxCalendarRange caps the from/to range of the calendar (62 days: a month
@@ -143,12 +143,12 @@ func calendarZone(name string) *time.Location {
 type CalendarSummary struct {
 	// Created: notes created in the range; Modified: notes last changed in
 	// the range after they were created (a note can count in both).
-	Created  int `json:"created"`
-	Modified int `json:"modified"`
+	Created  int `json:"created" doc:"Documents created in the range"`
+	Modified int `json:"modified" doc:"Documents last changed in the range, after they were created"`
 	// Unread: the caller's unread notifications that arrived in the range.
-	Unread   int                     `json:"unread"`
-	Projects []CalendarSummaryCount  `json:"projects"`
-	People   []CalendarSummaryPerson `json:"people"`
+	Unread   int                     `json:"unread" doc:"Your unread notifications from the range"`
+	Projects []CalendarSummaryCount  `json:"projects" doc:"The most active projects"`
+	People   []CalendarSummaryPerson `json:"people" doc:"The most active people"`
 }
 
 // CalendarSummaryCount is a project and its number of active notes.

@@ -8,6 +8,131 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/) (pre-1.0: a minor
 version may contain breaking changes).
 
+## [v9.0.0]
+
+### Added
+
+- **API keys:** let scripts and other apps use BeDocu as you. Create a key in
+  Settings → **API keys** (new **Developer** group), pick what it may read or
+  change and when it expires. You can rename or revoke it at any time and see when
+  it was last used.
+- Admins see a user's API keys in the user's details and can revoke them.
+  Disabling a user revokes their keys.
+- The activity log shows what was done with an API key.
+- **API docs:** Settings → **API docs** explains how to use BeDocu from scripts and
+  other apps, and lists everything an API key can do: what to send, what comes back,
+  the access it needs and an example to copy. It always matches the version you run.
+- The same description as an OpenAPI file to download, for tools like Postman or a
+  code generator.
+- **Webhooks:** BeDocu can tell your other apps when something changes, for example a
+  chat bot when a note is edited. Add one in Settings → **Webhooks**: an address, the
+  events you want and, if you like, one project only. You get events only about what you
+  can see. The message carries only ids, never the title or text of a note.
+- Every message is signed, so the receiver can check that it really comes from BeDocu.
+  The signing secret is shown once and can be replaced at any time.
+- **Send test** shows right away if the receiver answers, and **Deliveries** lists what
+  was sent in the last 14 days, with the answer, the next try and a **Send again** button.
+- Messages that don't get through are repeated for about nine hours. A webhook that keeps
+  failing is switched off, and you get a notification.
+- Admins can add webhooks for the whole instance in Admin → **Applications**. The
+  dashboard warns when events were lost because the server was too busy.
+- **Sign in to other apps with BeDocu:** an admin can register an external
+  application in Admin → **Applications**. The application then asks you for access
+  on a page that names it, shows what it wants to read or change, and where you go
+  next. You allow it or not; it never sees your password.
+- **Authorized apps:** Settings → **Authorized apps** lists the applications you
+  allowed, what each one can do and when it was last used. **Revoke** ends its access
+  at once.
+- Admins see who uses an application, can revoke a user's access, turn an application
+  off for a while, or delete it. A user's details list the applications they allowed.
+  Disabling a user ends the access of their applications.
+- The activity log shows which application made a change.
+- **Embeds:** show a video or a document from another site inside a note. Put its
+  address on a line of its own; readers get a card with a **Load** button, and the
+  site is contacted only when they press it. Works for YouTube, Vimeo, Loom, Figma,
+  diagrams.net, Google Docs, Sheets and Slides, and CodePen, as far as your admin
+  turned them on (all of them start turned off).
+- An `embed` code block sets the height and the title of an embed. The editor's
+  toolbar has an **Embed** button that checks the address for you.
+- **Load embeds automatically** (Settings → Preferences → Reading & editor) loads them
+  as you scroll to them, without the click. Public pages always wait for the click.
+- Admin → **Integrations** turns each site on or off without a restart, and **Reset**
+  goes back to what `.env` says.
+- **Plugins:** the documentation shows how to connect a program of your own to BeDocu,
+  with a complete example that posts changed notes to a chat.
+- The documentation has step-by-step tests for API keys, webhooks, OAuth, embeds and
+  plugins, with the expected result of each and what to do when one fails.
+
+### Changed
+
+- **A sign-in link from an email** takes you back to the page you wanted to open, not
+  always to Home.
+- Going full screen inside a slide (a video) no longer ends the presentation when you
+  leave it.
+
+**Technical details:**
+
+- Send a key as `Authorization: Bearer bdk_…`; no CSRF header is needed. Limits: 20
+  keys per user, 365 days or no expiry, 600 requests per minute per key.
+- API: `GET/POST /api/v1/me/api-keys`, `PATCH/DELETE /api/v1/me/api-keys/{id}`,
+  `GET /api/v1/admin/users/{id}/api-keys`,
+  `DELETE /api/v1/admin/users/{id}/api-keys/{key_id}`. New error codes
+  `invalid_token`, `insufficient_scope`, `session_required`, `invalid_scope`,
+  `api_key_limit`.
+- Migration `api_keys` (SQLite `00046`, PostgreSQL and MariaDB `00025`).
+- Activity log: `settings/api_key_create`, `api_key_rename`, `api_key_revoke`,
+  `admin/user_api_key_revoke`, `auth/api_key_failed`; entries made with a key carry
+  `via` and `via_key`.
+- API: `GET /api/v1/openapi.json` (no session or key needed, OpenAPI 3.1, `ETag` with
+  `Cache-Control: no-cache`, 120 requests per minute per IP). It lists the endpoints an
+  API key can use and the public ones; admin, sign-in and session-only endpoints are
+  left out. Features that are off are not listed.
+- Webhooks need `BEDOCU_SECRET_KEY` (it encrypts the signing secrets). New setting
+  `BEDOCU_WEBHOOK_ALLOW_PRIVATE` (default `false`): `true` also allows `http://` and
+  private addresses.
+- Requests go straight to the receiver: `HTTP_PROXY` / `HTTPS_PROXY` are used for webhooks
+  only with `BEDOCU_WEBHOOK_ALLOW_PRIVATE=true`.
+- API (signed-in session only, no API keys): `GET/POST /api/v1/me/webhooks`,
+  `PATCH/DELETE /api/v1/me/webhooks/{id}`, `POST …/{id}/test`, `POST …/{id}/rotate-secret`,
+  `GET …/{id}/deliveries`, `POST …/{id}/deliveries/{delivery_id}/redeliver`, and the same
+  under `/api/v1/admin/webhooks`. New error codes `webhook_limit`, `webhook_disabled`.
+- `GET /api/v1/me/notifications` has a new kind `webhook_disabled`: such an entry has
+  `document: null` and a new `webhook` field (null for the other kinds).
+- Migration `webhooks` (SQLite `00047`, PostgreSQL and MariaDB `00026`): tables `webhooks`
+  and `webhook_deliveries`; `notifications.document_id` becomes nullable.
+- Activity log: `webhook_create`, `webhook_update`, `webhook_delete`, `webhook_test`,
+  `webhook_secret_rotate`, `webhook_redeliver`, `webhook_auto_disable` in the areas
+  `settings` (own) and `admin` (instance-wide). They hold the host, never the full address.
+- OAuth 2.0 authorization code flow with PKCE (`S256`) for applications with a client
+  secret; the scopes are those of the API keys. Access tokens (`bdo_…`) last 1 hour,
+  refresh tokens (`bdr_…`) 30 days and change with every use. 600 requests per minute per
+  user and application.
+- For applications: `GET /oauth/authorize` (the consent page), `POST /api/v1/oauth/token`,
+  `POST /api/v1/oauth/revoke`, `GET /.well-known/oauth-authorization-server`.
+- API: `GET/POST /api/v1/admin/oauth-apps`, `PATCH/DELETE /api/v1/admin/oauth-apps/{id}`,
+  `POST …/{id}/rotate-secret`, `POST/DELETE …/{id}/logo`, `GET …/{id}/grants`,
+  `DELETE …/{id}/grants/{grant_id}`, `GET /api/v1/admin/users/{id}/oauth-grants`,
+  `GET /api/v1/me/oauth-grants`, `DELETE /api/v1/me/oauth-grants/{id}`, and for the consent
+  page `GET/POST /api/v1/oauth/authorize`, `GET /api/v1/oauth/apps/{id}/logo`. New error
+  codes `invalid_oauth_request`, `consent_required`.
+- Migration `oauth` (SQLite `00048`, PostgreSQL and MariaDB `00027`). Application logos are
+  files in `data/oauth-logos/` (size limit `BEDOCU_MAX_LOGO_KB`). No new settings.
+- Activity log: `auth/oauth_grant`, `auth/oauth_deny`, `auth/oauth_failed`,
+  `settings/oauth_grant_revoke`, `admin/oauth_app_create`, `oauth_app_update`,
+  `oauth_app_delete`, `oauth_app_secret_rotate`, `oauth_grant_revoke`; entries made by an
+  application carry `via` = `oauth` and its name in `via_key`.
+- New settings: `BEDOCU_EMBEDS` (comma list of `youtube`, `vimeo`, `loom`, `figma`,
+  `drawio`, `googledocs`, `googlesheets`, `googleslides`, `codepen`; default none; an
+  unknown name stops the start) and `BEDOCU_DEFAULT_EMBEDS_AUTOLOAD` (default `false`).
+- The Content-Security-Policy now always has `frame-src`: the sites that are on, or
+  `'none'`. Pages that are already open keep the old policy until they are reloaded.
+- API: `GET /api/v1/admin/embeds`, `PATCH` and `DELETE /api/v1/admin/embeds/{id}`
+  (`DELETE` = back to `.env`); `embeds` (list of ids) in `GET /api/v1/config` and in the
+  public share answer; preference `embeds_autoload`.
+- Migration `embeds` (SQLite `00049`, PostgreSQL and MariaDB `00028`): table
+  `embed_providers` and column `user_preferences.embeds_autoload`.
+- Activity log: `admin/embed_update`.
+
 ## [v8.5.0]
 
 ### Added
@@ -1417,6 +1542,7 @@ First version.
 - argon2id passwords, server-side sessions, CSRF checks, login rate limiting,
   admin bootstrap from `BEDOCU_ADMIN_USERNAME` / `BEDOCU_ADMIN_PASSWORD`.
 
+[v9.0.0]: https://github.com/vukilis/bedocu/compare/v8.5.0...v9.0.0
 [v8.5.0]: https://github.com/vukilis/bedocu/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/vukilis/bedocu/compare/v8.3.0...v8.4.0
 [v8.3.0]: https://github.com/vukilis/bedocu/compare/v8.2.0...v8.3.0

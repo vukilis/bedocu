@@ -48,9 +48,9 @@ func TestDuplicateDocumentAPI(t *testing.T) {
 		t.Fatalf("third duplicate = %q", third.Title)
 	}
 	// Duplicates notify no mentioned user.
-	rec = e.as("bob", http.MethodGet, "/api/v1/me/notifications/unread", "")
-	if got := decodeBody[UnreadResponse](t, rec).Unread; got != 0 {
-		t.Fatalf("bob unread = %d", got)
+	var notified int
+	if err := e.db.Reader().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM notifications").Scan(&notified); err != nil || notified != 0 {
+		t.Fatalf("notifications = %d (%v), want none", notified, err)
 	}
 	// A note with the same title elsewhere doesn't count.
 	e.createDocument(t, "alice", cat.ID, "Other (copy)", "x")

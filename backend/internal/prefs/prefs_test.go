@@ -174,13 +174,13 @@ func TestUpdateReadingAndSidebar(t *testing.T) {
 	set := Patch{
 		NoteWidth: ptr("full"), NoteFont: ptr("mono"), EditorTextSize: ptr(14), EditorLineNumbers: ptr(true),
 		EditorWordWrap: ptr(false), NewNoteType: ptr("todo"), SidebarCalendar: ptr(false),
-		SidebarTemplates: ptr(false), SidebarDensity: ptr("compact"),
+		SidebarTemplates: ptr(false), SidebarDensity: ptr("compact"), EmbedsAutoload: ptr(true),
 	}
-	names := "note_width,note_font,editor_text_size,editor_line_numbers,editor_word_wrap,new_note_type,sidebar_calendar,sidebar_templates,sidebar_density"
+	names := "note_width,note_font,editor_text_size,editor_line_numbers,editor_word_wrap,new_note_type,sidebar_calendar,sidebar_templates,sidebar_density,embeds_autoload"
 	want := s.Defaults()
 	want.NoteWidth, want.NoteFont, want.EditorTextSize, want.EditorLineNumbers = "full", "mono", 14, true
 	want.EditorWordWrap, want.NewNoteType, want.SidebarCalendar = false, "todo", false
-	want.SidebarTemplates, want.SidebarDensity = false, "compact"
+	want.SidebarTemplates, want.SidebarDensity, want.EmbedsAutoload = false, "compact", true
 	p, changed, err := s.Update(ctx, uid, set)
 	if err != nil || !reflect.DeepEqual(p, want) || strings.Join(changed, ",") != names {
 		t.Fatalf("update: %v %+v %v", err, p, changed)
@@ -194,6 +194,7 @@ func TestUpdateReadingAndSidebar(t *testing.T) {
 		{NoteWidth: set.NoteWidth}, {NoteFont: set.NoteFont}, {EditorTextSize: set.EditorTextSize},
 		{EditorLineNumbers: set.EditorLineNumbers}, {EditorWordWrap: set.EditorWordWrap}, {NewNoteType: set.NewNoteType},
 		{SidebarCalendar: set.SidebarCalendar}, {SidebarTemplates: set.SidebarTemplates}, {SidebarDensity: set.SidebarDensity},
+		{EmbedsAutoload: set.EmbedsAutoload},
 	} {
 		if one.Empty() {
 			t.Errorf("Empty(%+v)", one)

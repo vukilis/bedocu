@@ -21,25 +21,29 @@ type SearchHit struct {
 	ProjectID   int64  `json:"project_id"`
 	ProjectName string `json:"project_name"`
 	// CollectionID: null = the project root; CollectionName is "" then.
-	CollectionID   *int64              `json:"collection_id"`
-	CollectionName string              `json:"collection_name"`
-	Folder         string              `json:"folder"` // inside the collection
-	Dir            string              `json:"dir"`    // relative to the project: [<collection>/][<folder>]
+	CollectionID   *int64              `json:"collection_id" doc:"null = the project root"`
+	CollectionName string              `json:"collection_name" doc:"Empty at the project root"`
+	Folder         string              `json:"folder" doc:"Folder path inside the collection, empty = its root"`
+	Dir            string              `json:"dir" doc:"Directory inside the project: collection and folder slugs"`
 	Slug           string              `json:"slug"`
 	Title          string              `json:"title"`
-	Type           string              `json:"type"` // documentation | install | diagram
+	Type           string              `json:"type" enum:"$doctype"`
 	UpdatedAt      int64               `json:"updated_at"`
-	Snippet        []notes.SnippetPart `json:"snippet"` // content excerpt; match=true marks hits
+	Snippet        []notes.SnippetPart `json:"snippet" doc:"Excerpt of the content in parts"`
 }
 
 // SearchPage is a page of search results.
 type SearchPage struct {
 	Items      []SearchHit `json:"items"`
-	NextCursor *string     `json:"next_cursor"`
+	NextCursor *string     `json:"next_cursor" doc:"null = the last page"`
 }
 
 func registerSearchRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/search", ResSearch, Read, handleSearch(d))
+	api.handleFunc("GET /api/v1/search", ResSearch, Read, handleSearch(d),
+		doc("Search documents", returns(SearchPage{}), needsQuery("q", "string", "Words to find; each one also matches the start of longer words"),
+			query("project", "integer", "Only this project"), query("collection", "integer", "Only this collection"), ofType(),
+			query("tag", "string", "Only documents with this tag"), paged(20, notes.MaxPageSize), fails(CodeNotFound, CodeInvalidType),
+			detail("Full-text search in the documents you can read, best match first. Diacritics don't matter (č = c, đ = d). An empty `q` finds nothing.")))
 }
 
 // GET /api/v1/search?q=&project=&collection=&type=&tag=&cursor=&limit=

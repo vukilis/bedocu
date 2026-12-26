@@ -21,19 +21,19 @@ import (
 // Keep in sync with Template in frontend/src/lib/api/types.ts.
 type TemplateResponse struct {
 	ID          int64    `json:"id"`
-	ProjectID   *int64   `json:"project_id"`   // null = workspace template
-	ProjectName string   `json:"project_name"` // "" for workspace templates
+	ProjectID   *int64   `json:"project_id" doc:"null = a workspace template"`
+	ProjectName string   `json:"project_name" doc:"Empty for a workspace template"`
 	Name        string   `json:"name"`
 	Slug        string   `json:"slug"`
-	Type        string   `json:"type"` // documentation | install | diagram
-	CreatedBy   *UserRef `json:"created_by"`
-	UpdatedBy   *UserRef `json:"updated_by"`
+	Type        string   `json:"type" enum:"$doctype"`
+	CreatedBy   *UserRef `json:"created_by" doc:"null = a deleted user"`
+	UpdatedBy   *UserRef `json:"updated_by" doc:"null = a deleted user"`
 	CreatedAt   int64    `json:"created_at"`
 	UpdatedAt   int64    `json:"updated_at"`
 	// CanManage: the user may edit and delete it (admin for workspace
 	// templates, write access for project templates).
-	CanManage bool    `json:"can_manage"`
-	Content   *string `json:"content,omitempty"`
+	CanManage bool    `json:"can_manage" doc:"You can change and delete it"`
+	Content   *string `json:"content,omitempty" doc:"Markdown; left out in the list"`
 }
 
 // TemplateList is the answer of GET /api/v1/templates.
@@ -43,30 +43,30 @@ type TemplateList struct {
 
 // CreateTemplateRequest is the body of POST /api/v1/templates.
 type CreateTemplateRequest struct {
-	ProjectID *int64 `json:"project_id"` // null/absent = workspace template (admins)
-	Name      string `json:"name"`
-	Type      string `json:"type"` // "" = documentation
-	Content   string `json:"content"`
+	ProjectID *int64 `json:"project_id" doc:"Left out or null = a workspace template (admins only)" api:"nullable"`
+	Name      string `json:"name" api:"required"`
+	Type      string `json:"type" doc:"Default: documentation" enum:"$doctype"`
+	Content   string `json:"content" doc:"Markdown; the placeholders {{title}}, {{date}}, {{time}}, {{author}} and {{project}} are filled in by the app when a document is made from it"`
 	// CollectionID is the collection of the note the template is made from
 	// (Templatize); null/absent = the project root or no source note. It
 	// must belong to project_id, and the user needs write there too.
-	CollectionID *int64 `json:"collection_id"`
+	CollectionID *int64 `json:"collection_id" doc:"Collection of the document it is made from"`
 	// AttachmentsFrom is the project the content's attachment links were
 	// uploaded into while the new template's scope was still undecided; its
 	// linked attachments are copied into project_id (read access to it
 	// needed). Ignored for a workspace template or the same project.
-	AttachmentsFrom *int64 `json:"attachments_from"`
+	AttachmentsFrom *int64 `json:"attachments_from" doc:"Project the linked attachments are copied from"`
 }
 
 // UpdateTemplateRequest is the body of PATCH /api/v1/templates/{id}; absent
 // fields are kept.
 type UpdateTemplateRequest struct {
 	Name    *string `json:"name"`
-	Type    *string `json:"type"`
-	Content *string `json:"content"`
+	Type    *string `json:"type" enum:"$doctype"`
+	Content *string `json:"content" doc:"Markdown"`
 	// ProjectID moves the template: null = the workspace (admins), a
 	// number = that project (write access). Absent keeps the scope.
-	ProjectID optionalID `json:"project_id"`
+	ProjectID optionalID `json:"project_id" doc:"Moves the template to this project, null = to the workspace (admins only)"`
 }
 
 func templateResponse(t notes.TemplateRow, canManage bool) TemplateResponse {
@@ -85,11 +85,21 @@ func writeTemplate(w http.ResponseWriter, status int, t notes.Template) {
 }
 
 func registerTemplateRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/templates", ResTemplates, Read, handleListTemplates(d))
-	api.handleFunc("POST /api/v1/templates", ResTemplates, Write, handleCreateTemplate(d))
-	api.handleFunc("GET /api/v1/templates/{id}", ResTemplates, Read, handleGetTemplate(d))
-	api.handleFunc("PATCH /api/v1/templates/{id}", ResTemplates, Write, handleUpdateTemplate(d))
-	api.handleFunc("DELETE /api/v1/templates/{id}", ResTemplates, Write, handleDeleteTemplate(d))
+	api.handleFunc("GET /api/v1/templates", ResTemplates, Read, handleListTemplates(d),
+		doc("List templates", returns(TemplateList{}), ofProject(),
+			query("workspace", "boolean", "With `project_id`: `1` = also the workspace templates"), fails(CodeNotFound),
+			detail("Workspace templates and those of the projects you can read, without their content.")))
+	api.handleFunc("POST /api/v1/templates", ResTemplates, Write, handleCreateTemplate(d),
+		doc("Create a template", takes(CreateTemplateRequest{}), creates(TemplateResponse{}),
+			fails(CodeNotFound, CodeInvalidType, CodeInvalidLocation, CodeTemplateNameTaken),
+			detail("Project templates need write access to the project, workspace templates an admin.")))
+	api.handleFunc("GET /api/v1/templates/{id}", ResTemplates, Read, handleGetTemplate(d),
+		doc("Get a template with its content", returns(TemplateResponse{})))
+	api.handleFunc("PATCH /api/v1/templates/{id}", ResTemplates, Write, handleUpdateTemplate(d),
+		doc("Change a template", takes(UpdateTemplateRequest{}), returns(TemplateResponse{}), fails(CodeInvalidType, CodeTemplateNameTaken),
+			detail("Fields you leave out stay. Needs the same access as creating one, on both sides when it moves.")))
+	api.handleFunc("DELETE /api/v1/templates/{id}", ResTemplates, Write, handleDeleteTemplate(d),
+		doc("Delete a template", returnsNothing()))
 }
 
 // authorizeTemplateScope checks act on the scope of a template: the project

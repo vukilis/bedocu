@@ -20,9 +20,14 @@ import (
 type PreferencesPatch = prefs.Patch
 
 func registerPrefsRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/me/preferences", ResMe, Self, handleGetPrefs(d))
-	api.handleFunc("PATCH /api/v1/me/preferences", ResMe, Self, handlePatchPrefs(d))
-	api.handleFunc("DELETE /api/v1/me/preferences", ResMe, Self, handleResetPrefs(d))
+	api.handleFunc("GET /api/v1/me/preferences", ResMe, Self, handleGetPrefs(d),
+		doc("Get your preferences", returns(prefs.Preferences{})))
+	api.handleFunc("PATCH /api/v1/me/preferences", ResMe, Self, handlePatchPrefs(d),
+		doc("Change your preferences", takes(PreferencesPatch{}), returns(prefs.Preferences{}),
+			detail("Send only the preferences to change; an unknown one is refused.")))
+	api.handleFunc("DELETE /api/v1/me/preferences", ResMe, Self, handleResetPrefs(d),
+		doc("Reset your preferences", returns(prefs.Preferences{}),
+			detail("Everything goes back to the defaults of this instance, except keyboard shortcuts.")))
 }
 
 // handleGetPrefs returns the user's effective preferences (row over defaults).

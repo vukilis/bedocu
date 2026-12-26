@@ -366,3 +366,34 @@ export function safeRedirect(target: unknown): string {
     return "/";
   return target;
 }
+
+const RETURN_TO_KEY = "bedocu:return-to";
+const RETURN_TO_TTL = 60 * 60_000;
+
+/**
+ * Remembers where a sign-in should end when it leaves the login page: a
+ * mailed link opens in a new tab, and a long target doesn't survive an SSO
+ * provider. takeReturnTo reads it there.
+ */
+export function stashReturnTo(target: string): void {
+  try {
+    if (target === "/") localStorage.removeItem(RETURN_TO_KEY);
+    else localStorage.setItem(RETURN_TO_KEY, JSON.stringify({ target, at: Date.now() }));
+  } catch {
+    // Storage off or full: the sign-in ends on Home.
+  }
+}
+
+/** The stashed target, once; "/" without a recent one. */
+export function takeReturnTo(): string {
+  try {
+    const raw = localStorage.getItem(RETURN_TO_KEY);
+    localStorage.removeItem(RETURN_TO_KEY);
+    const { target, at } = JSON.parse(raw ?? "{}") as { target?: unknown; at?: unknown };
+    return typeof at === "number" && Math.abs(Date.now() - at) < RETURN_TO_TTL
+      ? safeRedirect(target)
+      : "/";
+  } catch {
+    return "/";
+  }
+}

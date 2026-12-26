@@ -21,6 +21,18 @@ const ArchivePage = lazy(() =>
 const AttachmentsPage = lazy(() =>
   import("@/features/attachments/AttachmentsPage").then((m) => ({ default: m.AttachmentsPage })),
 );
+const ApiKeysPanel = lazy(() =>
+  import("./ApiKeysPanel").then((m) => ({ default: m.ApiKeysPanel })),
+);
+const WebhooksPanel = lazy(() =>
+  import("./WebhooksPanel").then((m) => ({ default: m.WebhooksPanel })),
+);
+const AuthorizedAppsPanel = lazy(() =>
+  import("./AuthorizedAppsPanel").then((m) => ({ default: m.AuthorizedAppsPanel })),
+);
+const ApiDocsPanel = lazy(() =>
+  import("./ApiDocsPanel").then((m) => ({ default: m.ApiDocsPanel })),
+);
 const AboutPage = lazy(() =>
   import("@/features/about/AboutPage").then((m) => ({ default: m.AboutPage })),
 );
@@ -31,13 +43,14 @@ type Tab = SettingsTab;
 const WIDTH: Partial<Record<Tab, string>> = {
   archive: "max-w-5xl",
   attachments: "max-w-5xl",
+  "api-docs": "max-w-5xl",
   about: "max-w-xl",
 };
 
 /**
  * Settings: profile, security (sign-in methods, email, password), preferences, keyboard shortcuts, managers for projects, collections and
  * templates, sessions, activity log, account management, archive,
- * attachments and about. `project` is the
+ * attachments, developer tools and about. `project` is the
  * Collections tab's project (from the URL). The sidebar lists the sections
  * (SectionNav); the page shows only the current one.
  */
@@ -116,6 +129,14 @@ function SettingsPanel({
       return <ArchivePage />;
     case "attachments":
       return <AttachmentsPage />;
+    case "api-keys":
+      return <ApiKeysPanel />;
+    case "webhooks":
+      return <WebhooksPanel />;
+    case "apps":
+      return <AuthorizedAppsPanel />;
+    case "api-docs":
+      return <ApiDocsPanel />;
     case "about":
       return <AboutPage />;
   }

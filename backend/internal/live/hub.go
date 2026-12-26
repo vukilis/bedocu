@@ -253,8 +253,8 @@ func (h *Hub) Open(u *auth.User, lastEventID string) (*Stream, error) {
 		return nil, ErrTooManyStreams
 	}
 	s := &Stream{
-		hub: h, user: u, userID: u.ID, ch: make(chan Item, h.bufSize),
-		stale: true, Seq: h.lastSeq,
+		Filter: NewFilter(u, h.visible), hub: h, userID: u.ID, ch: make(chan Item, h.bufSize),
+		Seq: h.lastSeq,
 	}
 	if lastEventID != "" {
 		epoch, seq, ok := parseID(lastEventID)

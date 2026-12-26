@@ -18,6 +18,7 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
     - [Projects, collections and folders](#projects-collections-and-folders)
     - [Reading and editing](#reading-and-editing)
     - [Writing Markdown](#writing-markdown)
+    - [Embeds](#embeds)
     - [Document types](#document-types)
     - [Templates](#templates)
     - [Links, mentions and notifications](#links-mentions-and-notifications)
@@ -27,7 +28,15 @@ see the [README](https://github.com/vukilis/bedocu/blob/main/README.md).
     - [Public links](#public-links)
     - [Personal settings](#personal-settings)
     - [Keyboard shortcuts](#keyboard-shortcuts)
+    - [API keys](#api-keys)
+    - [Authorized apps](#authorized-apps)
   - [Administration](#administration)
+  - [For developers](#for-developers)
+    - [API docs](#api-docs)
+    - [Webhooks](#webhooks)
+    - [OAuth applications](#oauth-applications)
+    - [Plugins](#plugins)
+    - [Test the features](#test-the-features)
   - [Behind a reverse proxy (HTTPS)](#behind-a-reverse-proxy-https)
     - [Proxy from `compose.yml`](#proxy-from-composeyml)
     - [Your own proxy](#your-own-proxy)
@@ -166,7 +175,7 @@ Startup stops with a clear message if the configuration is invalid or `notes/` /
 | Host path | Container path | Contents |
 | --- | --- | --- |
 | `./notes` | `/app/notes` | Markdown files: `<project>/[<collection>/[<folder>/...]]<doc>.md`, `<project>/_attachments/`, `<project>/_templates/`, `_templates/` (workspace templates), `.archive/` |
-| `./data` | `/app/data` | `bedocu.db` (SQLite; absent with PostgreSQL/MariaDB), `avatars/`, `emojis/`, `branding/` |
+| `./data` | `/app/data` | `bedocu.db` (SQLite; absent with PostgreSQL/MariaDB), `avatars/`, `emojis/`, `branding/`, `oauth-logos/` |
 | `./data/postgres` or `./data/mariadb` (optional) | the `db` service | PostgreSQL or MariaDB data files, see [Database](#database) |
 
 ## First steps
@@ -294,6 +303,75 @@ strikethrough). Raw HTML is not rendered, for safety.
 - **Headings** get anchors, so `[see setup](#setup)` jumps within a note.
 - **Images from the web** (`![](https://…)`) are allowed.
 
+### Embeds
+
+A note can show a video or a document from another site. Put the address on a line of
+its own, with an empty line before and after it:
+
+```markdown
+Watch the demo first:
+
+https://www.youtube.com/watch?v=M7lc1UVf-VE
+```
+
+For a height or a title, use an `embed` block. Options go after `embed`, or below the
+address, one per line:
+
+````markdown
+```embed height=600 title="Team roadmap"
+https://www.figma.com/design/nrPSsILSYjesyc5UHjYYa4/Roadmap
+```
+````
+
+| Option | Meaning |
+| --- | --- |
+| `height` | Height in pixels, 160 to 1600. Without it videos and slides are 16:9 and documents 420 to 600 pixels high. |
+| `title` | Shown instead of the address, up to 120 characters. |
+
+The **Embed** button in the editor's toolbar inserts an address and tells you when it
+can't be embedded. An address inside a sentence, in a list without empty lines or with
+a link text stays a normal link, and so does the address of a site that is turned off.
+HTML export and print show links.
+
+**Turning sites on (admins).** Every site starts turned off. List the ones you want in
+`.env` and restart, or switch them in Admin → **Integrations** without a restart:
+
+```sh
+BEDOCU_EMBEDS=youtube,figma,googledocs
+```
+
+A switch changed in Admin wins over `.env` and stays after a restart; **Reset** goes
+back to `.env`. Pages that are already open follow after a reload.
+
+| Name in `.env` | Site | Addresses | The page must be |
+| --- | --- | --- | --- |
+| `youtube` | YouTube | `youtube.com/watch?v=…`, `youtu.be/…`, `/shorts/…`, `/live/…`, `/playlist?list=…`; a start time (`t=90`) works | public or unlisted, with embedding allowed |
+| `vimeo` | Vimeo | `vimeo.com/76979871`, also with the code of an unlisted video | allowed to be embedded in the video's privacy settings (on your domain, if limited) |
+| `loom` | Loom | `loom.com/share/…` | shared with anyone who has the link |
+| `figma` | Figma | `figma.com/design/…`, `/proto/…`, `/board/…`, `/slides/…`, `/deck/…`; not a branch | viewable by anyone with the link |
+| `drawio` | diagrams.net | `app.diagrams.net/#G…` (Google Drive), `#U…` (file at an `https://` address), `#R…` (diagram in the address) | readable without signing in |
+| `googledocs` | Google Docs | `docs.google.com/document/d/…` | shared as **Anyone with the link**, or published (File → Share → Publish to web) |
+| `googlesheets` | Google Sheets | `docs.google.com/spreadsheets/d/…`; `#gid=…` picks the sheet | same as Google Docs |
+| `googleslides` | Google Slides | `docs.google.com/presentation/d/…` | same as Google Docs |
+| `codepen` | CodePen | `codepen.io/<user>/pen/…` | a public pen |
+
+Addresses must start with `https://`. Readers usually can't sign in to a site inside a
+note, because browsers block its cookies there; **Open in new tab** always works. If
+your own proxy adds a `Content-Security-Policy`, its `frame-src` must allow the sites
+too.
+
+**Privacy.** A note shows only a card with the address. Nothing is sent to the other
+site, not even for a preview image, until the reader presses **Load**. From then on the
+site sees the reader's IP address and browser, and may set cookies, like on any visit.
+YouTube and Vimeo are also told the address of your BeDocu server (never which note),
+since their players refuse to run without it. With **Load embeds automatically**
+(Settings → Preferences) your embeds load as you scroll to them; the default for
+everyone is `BEDOCU_DEFAULT_EMBEDS_AUTOLOAD`. YouTube videos come from
+`youtube-nocookie.com`, and Vimeo is asked not to track.
+
+On a [public link](#public-links) embeds always wait for a click, whatever the
+preferences say.
+
 ### Document types
 
 Each note has a type, chosen when it is created and changeable in the editor:
@@ -396,14 +474,17 @@ Settings (from the user menu) has:
   your own logo, name and description, note text size, syntax theme, table of
   contents position, date and time format, first day of week, start page
   (home, last note, search, recent changes, a project or a note), autosave,
-  viewer insights and notifications. **Reset to defaults** undoes all of them.
+  automatic loading of embeds, viewer insights and notifications. **Reset to defaults** undoes all of them.
 - **Shortcuts:** change or turn off any keyboard shortcut.
 - **Sessions:** every device where you are signed in, with browser, system, IP
   and location; sign them out.
 - **Logs:** your own activity.
 - **Account:** download a backup zip, import one, delete your account.
 - **Projects, Collections, Templates, Archive, Attachments:** managers for your
-  content. **About** shows the version.
+  content.
+- **API keys, Webhooks, Authorized apps, API docs:** for scripts and other apps, see
+  [API keys](#api-keys) and [For developers](#for-developers).
+- **About** shows the version.
 
 **Viewer insights:** with write access, **Viewers** in the read view lists who
 read the note and when. Turning viewer insights off in Preferences stops
@@ -453,6 +534,52 @@ Shortcuts.
 | Editor | Mod+Shift+. | Quote |
 | Editor | Esc | Leave fullscreen, close the editor |
 
+### API keys
+
+An API key lets a script or another app use BeDocu as you. Settings → **API docs** lists
+everything it can do. Create one in Settings →
+**API keys**: give it a name, an expiry (up to a year, or none) and the access it
+needs. The key is shown once, so copy it right away.
+
+```sh
+curl -H "Authorization: Bearer bdk_…" https://docs.example.com/api/v1/projects
+```
+
+- A key never gets more access than you have, only less: each area (notes, projects,
+  tags, …) is **Read** or **Write**, and Write includes Read. Downloading a backup
+  needs Read on both your account and notes, importing one Write on both.
+- A key can't open Admin, change your password, sessions or sign-in methods, or
+  create other keys.
+- Up to 20 keys per user and 600 requests per minute per key. Above that the answer
+  is `429` with a `Retry-After` header.
+- Revoked and expired keys stop working at once. Disabling a user revokes their keys;
+  admins see and revoke a user's keys in Admin → Users → the user's details.
+- Changes made with a key are marked in the activity log.
+
+| Answer | Meaning |
+| --- | --- |
+| `401 invalid_token` | The key is wrong, expired or revoked. |
+| `403 insufficient_scope` | The key lacks the access named in the message. |
+| `403 session_required` | This never works with a key, only signed in. |
+
+Behind a proxy that uses the `Authorization` header itself (Basic auth), API keys
+can't get through: exclude `/api/` from the proxy's own login.
+
+### Authorized apps
+
+Other applications can use BeDocu for you, if an admin registered them. When one asks,
+BeDocu opens a page with the application's name, the account you are signed in with, what
+the application will be able to do, and the address you go to next. **Allow** connects
+it, **Deny** sends you back without access. The next time you connect the same
+application it continues without asking, unless it wants more than you allowed.
+
+- An application never gets more access than you have. It can't open Admin, or see or
+  change your password, sessions and sign-in methods.
+- Settings → **Authorized apps** lists your applications. **Revoke** ends the access at
+  once; the application has to ask you again.
+- Changing your password doesn't disconnect applications. If you think somebody else
+  used your account, revoke them too.
+
 ## Administration
 
 The **Admin** page (user menu, admins only) has these sections:
@@ -467,12 +594,807 @@ The **Admin** page (user menu, admins only) has these sections:
 | Public links | Every public link; filter, change the expiry, revoke (also in bulk). |
 | Emojis | Upload, rename and delete custom emojis, or import a zip of images. |
 | Authentication | Active sign-in methods (read-only, from `.env`), SSO providers, test buttons for providers and mail. |
+| Applications | Applications that sign people in with BeDocu and use it for them (see [OAuth applications](#oauth-applications)), and webhooks for the whole instance (see [Webhooks](#webhooks)). |
+| Integrations | Turn on the sites whose videos and documents notes can show (see [Embeds](#embeds)). |
 | Blacklist | Block sign-ups and reject or flag note content (see [Self sign-up](#self-sign-up)). |
 | Logs | Everyone's activity log with filters, exportable as CSV. |
 
 There always is at least one active admin: the last one can't be deleted,
 disabled or lose the `admin` role. Admins can't disable or delete their own
 account from this page.
+
+## For developers
+
+Scripts, other applications and plugins use BeDocu through its HTTP API. For your own
+scripts an [API key](#api-keys) is all you need.
+
+### API docs
+
+Settings → **API docs** describes the HTTP API of the version you run: a short guide
+(keys, access, pages, saving notes, errors, limits, OAuth, webhooks, plugins) and every endpoint with its
+fields and a `curl` example. Admin, sign-in and account security endpoints are not
+listed, because API keys and applications can't use them.
+
+The page is drawn from an [OpenAPI](https://www.openapis.org/) 3.1 file that other
+tools can read too, for example to import the API into Postman or to generate a client:
+
+```sh
+curl -o bedocu-openapi.json https://docs.example.com/api/v1/openapi.json
+```
+
+The file needs no login. It holds the version and the public address
+(`BEDOCU_BASE_URL`) of the instance, but no names, notes or settings. After an update,
+download it again: new versions may add endpoints and fields.
+
+### Webhooks
+
+A webhook tells another app that something changed in BeDocu: BeDocu sends a signed
+`POST` request to an address you choose. Add one in Settings → **Webhooks** → **New
+webhook**:
+
+1. Enter a name and the address, then pick the events. **Project** limits it to one
+   project.
+2. Copy the signing secret (`whsec_…`). It is shown only once; **New signing secret…** in
+   the ⋯ menu replaces it, and the old one stops working at once.
+3. Click **Send test**. It works while the webhook is switched off too.
+
+You get events only about projects you can see at the moment they happen. Up to 20
+webhooks per user. Admins add webhooks that get the events of **every** project in Admin →
+**Applications** (20 more).
+
+Webhooks need `BEDOCU_SECRET_KEY` in `.env`, because BeDocu stores the signing secrets
+encrypted. If the key changes, webhooks stop sending until they get a new secret.
+
+#### The request
+
+```http
+POST /hook HTTP/1.1
+Content-Type: application/json
+User-Agent: bedocu-webhooks/9.0.0
+X-Bedocu-Event: document.updated
+X-Bedocu-Delivery: 4711-my3dx678
+X-Bedocu-Timestamp: 1798226990
+X-Bedocu-Signature: sha256=5f0c…
+
+{"id":"1798226974427-42","type":"document.updated","time":1798226990565,
+ "actor_id":2,"project_id":7,"collection_id":3,"document_id":128,"fields":["content"]}
+```
+
+The body has only numbers, codes and the names of changed fields, never a title, a name
+or text. Read the rest through the API with an [API key](#api-keys), for example
+`GET /api/v1/documents/128`. Fields that don't apply are left out.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The event. The same in every webhook that gets it. |
+| `type` | The event type, see below. |
+| `time` | When it happened (unix time in milliseconds). |
+| `actor_id` | The user who did it. Missing when BeDocu did it itself, for example when a link expired. |
+| `project_id`, `collection_id`, `document_id` | Where it happened, after the change. |
+| `prev_project_id`, `prev_collection_id` | Where it was before a move. A project you can't see is left out. |
+| `fields` | What changed. |
+| `meta` | More details, see below. |
+
+| Event types | `fields` | `meta` |
+| --- | --- | --- |
+| `document.created` | | `type` (type of note), `duplicate_of` (note it was copied from) |
+| `document.updated` | `title`, `content`, `type` | `version_id` (after restoring a version) |
+| `document.moved` | `location`, and the ones above | `version_id` |
+| `document.archived`, `document.restored` | | |
+| `document.deleted` | | `expired` (deleted by the archive retention) |
+| `collection.created`, `collection.moved`, `collection.deleted` | | |
+| `collection.updated` | `name`, `icon`, `color` | |
+| `folder.renamed`, `folder.moved` | | `documents` (number of notes in it) |
+| `project.created` | | `owner_id` |
+| `project.updated` | `name`, `icon`, `color`, `owner` | `owner_id` (new owner) |
+| `project.deleted` | | |
+| `access.changed` | | `subject` (`role`, `user`, `group`), `access` (empty = removed), `member`, `reason` |
+| `template.created`, `template.deleted` | | `template_id` |
+| `template.updated` | `name`, `type`, `content`, `scope` | `template_id` |
+| `tag.renamed`, `tag.removed` (only your own changes) | | `changed` (number of notes) |
+| `share.created`, `share.updated`, `share.revoked`, `share.expired` (public links) | `expires_at` | `share_id` |
+| `notification.created` (your own, not for instance-wide webhooks) | | `kind` |
+| `notification.read`, `notification.deleted`, `notification.seen` (same) | | `id`, `document_id`, `all` |
+
+A test has the type `ping` and a `webhook_id`. Ignore types and fields you don't know: new
+ones may be added. Autosave sends a `document.updated` for every save, so while someone
+types there can be one every few seconds.
+
+#### Check the signature
+
+Without this check anyone who knows the address can send you made-up events. The signature
+is the HMAC-SHA256 of the timestamp, a dot and the **raw** body, keyed with the whole
+secret (`whsec_` included). Refuse old timestamps, so nobody can send a caught request
+again. Each example is a complete receiver on port 9000 that reads the secret from
+`WEBHOOK_SECRET`.
+
+Go:
+
+```go
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+)
+
+func genuine(secret string, h http.Header, body []byte) bool {
+	ts := h.Get("X-Bedocu-Timestamp")
+	sent, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil || time.Since(time.Unix(sent, 0)).Abs() > 5*time.Minute {
+		return false // too old: a replayed request
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts + "."))
+	mac.Write(body)
+	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(want), []byte(h.Get("X-Bedocu-Signature")))
+}
+
+func main() {
+	http.HandleFunc("POST /hook", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil || !genuine(os.Getenv("WEBHOOK_SECRET"), r.Header, body) {
+			http.Error(w, "bad signature", http.StatusUnauthorized)
+			return
+		}
+		log.Println(r.Header.Get("X-Bedocu-Event"), string(body))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	log.Fatal(http.ListenAndServe(":9000", nil))
+}
+```
+
+Node.js:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+
+function genuine(secret, headers, body) {
+  const ts = headers["x-bedocu-timestamp"] ?? "";
+  const age = Math.abs(Date.now() / 1000 - Number(ts));
+  if (ts === "" || !(age <= 300)) return false; // too old: a replayed request
+  const mac = createHmac("sha256", secret).update(`${ts}.`).update(body).digest("hex");
+  const want = Buffer.from(`sha256=${mac}`);
+  const got = Buffer.from(headers["x-bedocu-signature"] ?? "");
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = Buffer.concat(chunks); // the raw bytes, before any JSON parsing
+  if (!genuine(process.env.WEBHOOK_SECRET, req.headers, body)) {
+    res.writeHead(401).end();
+    return;
+  }
+  console.log(req.headers["x-bedocu-event"], JSON.parse(body));
+  res.writeHead(204).end();
+}).listen(9000);
+```
+
+Python:
+
+```python
+import hashlib, hmac, json, os, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+def genuine(secret: str, headers, body: bytes) -> bool:
+    ts = headers.get("X-Bedocu-Timestamp", "")
+    if not ts.isdigit() or abs(time.time() - int(ts)) > 300:
+        return False  # too old: a replayed request
+    mac = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256)
+    want = "sha256=" + mac.hexdigest()
+    return hmac.compare_digest(want.encode(), headers.get("X-Bedocu-Signature", "").encode())
+
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        ok = genuine(os.environ["WEBHOOK_SECRET"], self.headers, body)
+        if ok:
+            print(self.headers["X-Bedocu-Event"], json.loads(body), flush=True)
+        self.send_response(204 if ok else 401)
+        self.end_headers()
+
+
+HTTPServer(("", 9000), Hook).serve_forever()
+```
+
+#### Delivery
+
+- Any `2xx` answer within 10 seconds means delivered. Answer first and do slow work
+  afterwards. Redirects are not followed.
+- Otherwise BeDocu tries again after 10 seconds, 40 seconds, 2, 8 and 30 minutes, 2 and
+  6 hours: 8 tries in about nine hours. Each try has a new timestamp and signature.
+- `410 Gone` switches the webhook off at once, and so do 20 failed deliveries in a row. You
+  get a notification. Fix the receiver, then switch the webhook on again; what was waiting
+  is not sent, but **Send again** in **Deliveries** still sends single events.
+- An event can arrive **more than once**: remember `X-Bedocu-Delivery` and skip what you
+  already handled (it stays the same for every try and for **Send again**).
+- Events can arrive **out of order**, for example when one is repeated. Compare `time`, or
+  read the current state through the API.
+- Deliveries that wait survive a restart. If the server crashes, events of the last moment
+  before the crash may be lost, and so may events during an extreme burst (the admin
+  dashboard then shows a warning). Use webhooks to react quickly and the API to catch up.
+- **Deliveries** keeps the last 14 days.
+
+#### Allowed addresses
+
+Only public `https://` addresses work. BeDocu refuses private, loopback and other reserved
+addresses, also when a name leads to one, so nobody can use the server to reach your
+internal network. To send to a service in your own network, set in `.env`:
+
+```sh
+BEDOCU_WEBHOOK_ALLOW_PRIVATE=true
+```
+
+This also allows `http://`. It counts for **every** user of the instance, so turn it on
+only if you trust them with your network. Link-local addresses, such as the metadata
+service of cloud providers (`169.254.169.254`), stay blocked.
+
+### OAuth applications
+
+BeDocu can be the login of another application: an OAuth 2.0 provider with the
+authorization code flow and PKCE. This is for applications with a server of their own,
+which can keep a client secret. For your own scripts an [API key](#api-keys) is simpler.
+
+#### Register an application
+
+In Admin → **Applications** → **Register app** enter:
+
+- **Name** and an optional logo: users see them when they are asked for access.
+- **Redirect URIs**, one per line, up to 10: where the application takes people back.
+  `https://` only, or `http://` for `localhost`, `127.0.0.1` and `[::1]`. The application
+  has to send exactly the same text, port and trailing slash included; there are no
+  wildcards.
+
+You get a **client ID** and a **client secret**. The secret is shown once. If it is lost
+or leaked, **New client secret…** in the row menu replaces it: the old one stops working
+at once, users stay connected.
+
+BeDocu shows only the name you typed and doesn't check who runs the application, so
+register only applications you trust.
+
+#### Connect a user, step by step
+
+Most OAuth libraries do all of this once they know the address of BeDocu, the client ID
+and the secret. The addresses are also at
+`https://docs.example.com/.well-known/oauth-authorization-server`. By hand:
+
+```sh
+BASE=https://docs.example.com
+CLIENT_ID=bdc_…
+CLIENT_SECRET=bds_…
+REDIRECT_URI=https://app.example.com/oauth/callback
+```
+
+1. Make a new random verifier and state for every sign-in, and keep both in the user's
+   session of your application:
+
+   ```sh
+   VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')
+   CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=\n')
+   STATE=$(openssl rand -hex 16)
+   ```
+
+2. Send the user's browser to this address (parameters URL-encoded, scopes separated by
+   a space):
+
+   ```sh
+   echo "$BASE/oauth/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=$REDIRECT_URI&scope=documents:read%20me:read&state=$STATE&code_challenge=$CHALLENGE&code_challenge_method=S256"
+   ```
+
+   Somebody who is not signed in signs in first and then sees the same request.
+
+3. BeDocu sends the browser back to
+   `https://app.example.com/oauth/callback?code=…&iss=…&state=…`. Check that `state` is
+   yours and `iss` is the address of BeDocu.
+
+4. From your server, trade the code for tokens. It works once, within 10 minutes:
+
+   ```sh
+   CODE=…
+   curl "$BASE/api/v1/oauth/token" -u "$CLIENT_ID:$CLIENT_SECRET" \
+     --data-urlencode grant_type=authorization_code \
+     --data-urlencode "code=$CODE" \
+     --data-urlencode "redirect_uri=$REDIRECT_URI" \
+     --data-urlencode "code_verifier=$VERIFIER"
+   ```
+
+   ```json
+   {"access_token": "bdo_…", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "bdr_…", "scope": "documents:read me:read"}
+   ```
+
+5. Use the [API](#api-docs) as that user:
+
+   ```sh
+   ACCESS_TOKEN=bdo_…
+   curl -H "Authorization: Bearer $ACCESS_TOKEN" "$BASE/api/v1/me"
+   ```
+
+6. When the API answers `401`, get new tokens and store **both**:
+
+   ```sh
+   REFRESH_TOKEN=bdr_…
+   curl "$BASE/api/v1/oauth/token" -u "$CLIENT_ID:$CLIENT_SECRET" \
+     --data-urlencode grant_type=refresh_token \
+     --data-urlencode "refresh_token=$REFRESH_TOKEN"
+   ```
+
+7. When the user disconnects in your application, tell BeDocu:
+
+   ```sh
+   curl "$BASE/api/v1/oauth/revoke" -u "$CLIENT_ID:$CLIENT_SECRET" \
+     --data-urlencode "token=$REFRESH_TOKEN"
+   ```
+
+To let people sign in to your application, ask for `me:read` and use the `id` from
+`GET /api/v1/me` to recognize them: names and emails can change. There is no OpenID
+Connect ID token.
+
+#### Endpoints
+
+| Address | What it does |
+| --- | --- |
+| `GET /oauth/authorize` | The page that asks the user. Open it as a normal page. |
+| `POST /api/v1/oauth/token` | Trades a code or a refresh token for tokens. |
+| `POST /api/v1/oauth/revoke` | Ends a token. Answers `200` with an empty body, also for an unknown one. |
+| `GET /.well-known/oauth-authorization-server` | These addresses and all scopes as JSON. |
+
+The two `POST` endpoints take a form (`application/x-www-form-urlencoded`), not JSON, and
+the client ID and secret either with Basic auth or as `client_id` and `client_secret` in
+the form. Call them from your server, not from a web page.
+
+Parameters of `/oauth/authorize`:
+
+| Parameter | Value |
+| --- | --- |
+| `response_type` | `code` |
+| `client_id`, `redirect_uri` | As registered. |
+| `scope` | What the application needs, separated by spaces. Required. |
+| `code_challenge`, `code_challenge_method` | The PKCE challenge and `S256`. Required. |
+| `state` | A random value that comes back unchanged. |
+| `prompt` | `consent` (or `login`, `select_account`) shows the page even when the user allowed the application before, for example to switch accounts. |
+
+#### Scopes
+
+The scopes are the areas of the [API keys](#api-keys): `<area>:read` or `<area>:write`,
+where write includes read. Ask for as little as you need; users see the list.
+
+`documents`, `projects`, `collections`, `templates`, `tags`, `attachments`, `shares`,
+`archive`, `notifications` and `me` have both; `search`, `users`, `emojis` and `meta` only
+`:read`. A scope never gives more than the user can do. Admin pages, passwords, sessions
+and sign-in methods have no scope.
+
+Asking for more later shows the page again with the new areas marked. Tokens hold what
+their own request asked for.
+
+#### How long things last
+
+| | Lasts | Notes |
+| --- | --- | --- |
+| Code | 10 minutes | Works once. A second use also ends the tokens the first one gave. |
+| Access token | 1 hour | |
+| Refresh token | 30 days | Every refresh gives a new one with a new 30 days. An application not used for 30 days has to connect again. |
+
+**Refresh tokens change with every use.** The old one keeps working for one more minute, in
+case an answer got lost or two of your processes refresh at the same time. If it is used
+after that, somebody else may have it: BeDocu ends the application's access for that user,
+who has to allow it again. A refresh can ask for fewer scopes with `scope`, never for more.
+
+#### End the access
+
+- The **user** revokes the application in Settings → **Authorized apps**.
+- The **application** calls `/api/v1/oauth/revoke`: an access token ends alone, a refresh
+  token ends that whole sign-in. The user's permission stays, so connecting again doesn't
+  show the page.
+- An **admin** revokes one user in Admin → **Applications** → **Users…** (or in the user's
+  details), turns the application off with its switch (everything works again when it is
+  back on), or deletes it, which ends the access of every user.
+- **Disabling a user** ends the access of all their applications for good.
+
+All of these work at once.
+
+#### Errors
+
+An unknown application or a redirect URI that isn't registered stays on a BeDocu page and
+is never sent back. Other problems come back to the redirect URI as `error` and
+`error_description`:
+
+| `error` | Meaning |
+| --- | --- |
+| `access_denied` | The user chose **Deny**. |
+| `invalid_request` | A parameter is missing, wrong or given twice, most often the PKCE challenge. |
+| `invalid_scope` | `scope` is missing or has an unknown scope. |
+| `unsupported_response_type` | Only `response_type=code` works. |
+
+The token and revoke endpoints answer `{"error": "…", "error_description": "…"}`:
+
+| Answer | Meaning |
+| --- | --- |
+| `400 invalid_request` | A parameter is missing or given twice, or the body is not a form. |
+| `401 invalid_client` | Unknown application, wrong secret, or an admin turned the application off. |
+| `400 invalid_grant` | The code or refresh token is wrong, used, expired or revoked, or `redirect_uri` or `code_verifier` don't match. Connect the user again (step 1). |
+| `400 invalid_scope` | A refresh asked for more than the user allowed. |
+| `400 unsupported_grant_type` | Use `authorization_code` or `refresh_token`. |
+| `429 temporarily_unavailable` | More than 300 requests per minute from one IP address, or 600 for one application. Wait as long as `Retry-After` says. |
+
+API calls answer like for API keys, with the usual error shape:
+
+| Answer | Meaning |
+| --- | --- |
+| `401 invalid_token` | The access token is expired or revoked: refresh it. |
+| `403 insufficient_scope` | The application lacks the scope named in the message. |
+| `403 session_required` | This never works for an application, only signed in. |
+| `403 password_change_required` | The user has to set a new password in BeDocu first. |
+| `429` | More than 600 requests per minute for one user of the application. |
+
+Refused requests are in Admin → **Logs** (action **Refused an app's request**) with the
+exact reason.
+
+#### Good to know
+
+- `BEDOCU_BASE_URL` has to be the address people use: it is the `iss` value and the start of
+  every endpoint.
+- The consent page can't be shown in a frame. In a popup it works, but the popup can't
+  reach the window that opened it through `window.opener` before it is back on your own
+  address; use a normal redirect if your library relies on that.
+- Behind a proxy with its own login (Basic auth), exclude `/api/`, as for API keys.
+
+### Plugins
+
+A plugin is a program of your own that runs next to BeDocu and talks to it over HTTP.
+BeDocu never runs foreign code inside itself, so a plugin can be written in any language,
+can't slow BeDocu down, and gets only the access you give it. It combines:
+
+| Building block | What the plugin does with it |
+| --- | --- |
+| [Webhook](#webhooks) | Hears that something changed, without asking all the time. |
+| [API key](#api-keys) | Reads and changes notes as one user, for example a user made for the plugin. |
+| [OAuth application](#oauth-applications) | The same for many users, each with their own access. |
+| [Embed](#embeds) or a link | Shows its result inside a note, if it is on a site BeDocu can embed. |
+
+#### Example: tell a chat about changed notes
+
+A complete plugin for Node.js 20 or newer, without any packages. It waits for webhooks,
+checks the signature, reads the note with an API key and posts a message to the incoming
+webhook of a chat (Slack, Mattermost and others take `{"text": "…"}`):
+
+```js
+// Posts to a chat channel when somebody adds or changes a note.
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+
+const { BEDOCU_URL, BEDOCU_KEY, WEBHOOK_SECRET, CHAT_URL } = process.env;
+const seen = new Set(); // deliveries already handled; a retry has the same id
+
+function signed(headers, body) {
+  const timestamp = headers["x-bedocu-timestamp"] ?? "";
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false; // an old request sent again
+  const want = Buffer.from(`sha256=${createHmac("sha256", WEBHOOK_SECRET).update(`${timestamp}.${body}`).digest("hex")}`);
+  const got = Buffer.from(headers["x-bedocu-signature"] ?? "");
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+async function handle(event) {
+  if (event.type !== "document.created" && event.type !== "document.updated") return; // e.g. ping
+  // The event has only ids: read the note with the API key.
+  const res = await fetch(`${BEDOCU_URL}/api/v1/documents/${event.document_id}`, {
+    headers: { Authorization: `Bearer ${BEDOCU_KEY}` },
+  });
+  if (!res.ok) return console.error("note", event.document_id, res.status); // e.g. deleted meanwhile
+  const note = await res.json();
+  const verb = event.type === "document.created" ? "added" : "changed";
+  const who = note.updated_by?.display_name || note.updated_by?.username || "Somebody";
+  await fetch(CHAT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: `${who} ${verb} "${note.title}": ${BEDOCU_URL}/d/${note.id}` }),
+  });
+}
+
+createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req.setEncoding("utf8")) body += chunk;
+  if (req.method !== "POST" || !signed(req.headers, body)) return res.writeHead(401).end();
+  res.writeHead(204).end(); // answer first, work after
+  const delivery = req.headers["x-bedocu-delivery"];
+  if (seen.has(delivery)) return;
+  seen.add(delivery);
+  handle(JSON.parse(body)).catch(console.error);
+}).listen(process.env.PORT ?? 3000);
+```
+
+To set it up:
+
+1. Create an API key with **Read** on notes only, in Settings → **API keys**.
+2. Add a webhook in Settings → **Webhooks** with the address of the plugin and the events
+   **Note created** and **Note edited**. Copy the signing secret.
+3. Start the plugin and press **Send test** on the webhook:
+
+   ```sh
+   BEDOCU_URL=https://docs.example.com BEDOCU_KEY=bdk_… WEBHOOK_SECRET=whsec_… \
+     CHAT_URL=https://chat.example.com/hooks/… PORT=3000 node plugin.mjs
+   ```
+
+The plugin needs a public `https://` address, for example behind the same reverse proxy. If
+it runs in your own network, see [Allowed addresses](#allowed-addresses).
+
+#### Good habits
+
+- Give the key only the scopes the plugin needs, and an expiry date. A user of its own keeps
+  the plugin's changes apart in the activity log.
+- A change the plugin makes sends an event too. Skip events whose `actor_id` is the plugin's
+  own user, or it will answer itself forever.
+- Autosave sends many `document.updated` events while somebody types. Wait until a note has
+  been quiet for a minute before you do something expensive.
+- Save with `If-Match` and be ready for `409` and `423`: somebody may be editing the note.
+
+### Test the features
+
+These six checks show that API keys, API docs, webhooks, OAuth, embeds and plugins work on
+your instance. Together they take about 20 minutes. Do them on a test instance or with a
+test note: some steps show titles of notes in the terminal.
+
+- [Before you start](#before-you-start)
+- [1. API key](#1-api-key)
+- [2. API docs](#2-api-docs)
+- [3. Webhook](#3-webhook)
+- [4. OAuth application](#4-oauth-application)
+- [5. Embed](#5-embed)
+- [6. Plugin](#6-plugin)
+- [Clean up](#clean-up)
+- [When a test fails](#when-a-test-fails)
+
+#### Before you start
+
+You need an admin account, BeDocu running with Docker Compose, and a terminal (bash or zsh)
+on the same machine.
+
+1. Webhooks need two settings in `.env`. If `BEDOCU_SECRET_KEY` already has a value, **keep
+   it**: a new one makes stored secrets unreadable. Otherwise make one with
+   `openssl rand -base64 48`. The second setting lets webhooks reach your test programs:
+
+   ```sh
+   BEDOCU_SECRET_KEY=<at least 32 characters>
+   BEDOCU_WEBHOOK_ALLOW_PRIVATE=true
+   ```
+
+2. Load the settings. `docker compose restart` is not enough, it doesn't read `.env` again:
+
+   ```sh
+   docker compose up -d
+   ```
+
+   If you build the image yourself, use
+   `docker compose -f compose.yml -f compose.build.yml up -d` instead.
+
+3. Check that BeDocu got the setting. The answer must be `BEDOCU_WEBHOOK_ALLOW_PRIVATE=true`:
+
+   ```sh
+   docker inspect bedocu --format '{{range .Config.Env}}{{println .}}{{end}}' | grep ALLOW_PRIVATE
+   ```
+
+4. Set the address of your instance, and stay in this terminal for all tests. The first
+   line makes sure that `curl` is the real one and not an alias for another tool:
+
+   ```sh
+   unalias curl 2>/dev/null
+   BASE='http://localhost:8080'
+   ```
+
+In the commands below, replace every `…` with your own value and keep the quotes.
+
+#### 1. API key
+
+1. In Settings → **API keys** → **New key**, enter the name `Test`, tick **Read** for
+   **Notes**, leave the rest off, and copy the key.
+2. Ask for a note, which the key may do, and then for the tags, which it may not:
+
+   ```sh
+   KEY='bdk_…'
+   curl -s -w '\n%{http_code}\n' -H "Authorization: Bearer $KEY" "$BASE/api/v1/documents/recent?limit=1"
+   curl -s -w '\n%{http_code}\n' -H "Authorization: Bearer $KEY" "$BASE/api/v1/tags"
+   ```
+
+3. Click **Revoke** next to the key and run the first `curl` again.
+
+**Expected:** `200`, then `403` with `insufficient_scope`, and `401` with `invalid_token`
+after the revoke.
+
+#### 2. API docs
+
+1. Open Settings → **API docs** and expand any endpoint: it shows the access it needs, its
+   fields and a `curl` example.
+2. Get the OpenAPI file:
+
+   ```sh
+   curl -s -o bedocu-openapi.json -w '%{http_code}\n' "$BASE/api/v1/openapi.json"
+   ```
+
+**Expected:** `200`, and a file `bedocu-openapi.json` that Postman and similar tools can
+import.
+
+#### 3. Webhook
+
+The receiver runs in a container next to BeDocu, so no port and no firewall rule is needed.
+
+1. Save the **Python** example from [Check the signature](#check-the-signature) as
+   `receiver.py`.
+2. In Settings → **Webhooks** → **New webhook**, enter the name `Test`, the address below
+   and the event **Note edited**. Copy the signing secret.
+
+   ```text
+   http://receiver:9000/
+   ```
+
+3. Start the receiver with that secret. It prints nothing yet and keeps running:
+
+   ```sh
+   WEBHOOK_SECRET='whsec_…'
+   docker run --rm -i --init --name receiver --network bedocu_default \
+     -e WEBHOOK_SECRET="$WEBHOOK_SECRET" python:3-alpine python - < receiver.py
+   ```
+
+4. Click **Send test** on the webhook. Then change a note and save it.
+5. Open **Deliveries** on the webhook. Stop the receiver with `Ctrl+C`; the
+   `KeyboardInterrupt` it prints then is normal.
+
+**Expected:** the terminal shows a line with `ping` and one with `document.updated`, and
+**Deliveries** lists the change as delivered. The receiver checks the signature, so this
+proves that the secret works too.
+
+#### 4. OAuth application
+
+You play the application yourself. Do all steps in the **same terminal**: it remembers
+values that belong together.
+
+1. In Admin → **Applications** → **Register app**, enter the name `Test` and exactly this
+   redirect URI. Copy the client ID and the client secret.
+
+   ```text
+   http://localhost:9999/cb
+   ```
+
+2. Make the link that asks for access:
+
+   ```sh
+   CLIENT_ID='bdc_…'
+   CLIENT_SECRET='bds_…'
+   ```
+
+   ```sh
+   REDIRECT_URI='http://localhost:9999/cb'
+   VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')
+   CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=\n')
+   echo "$BASE/oauth/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=$REDIRECT_URI&scope=me:read&state=test&code_challenge=$CHALLENGE&code_challenge_method=S256"
+   ```
+
+3. Open the printed link in the browser and click **Allow**. The browser then says that it
+   can't open `localhost:9999`. **That is right:** no application runs there, you only need
+   the address.
+4. In the address bar, copy the text between `code=` and the next `&`. Trade it for tokens
+   within 10 minutes:
+
+   ```sh
+   CODE='…'
+   curl -s "$BASE/api/v1/oauth/token" -u "$CLIENT_ID:$CLIENT_SECRET" \
+     --data-urlencode grant_type=authorization_code \
+     --data-urlencode "code=$CODE" \
+     --data-urlencode "redirect_uri=$REDIRECT_URI" \
+     --data-urlencode "code_verifier=$VERIFIER"
+   ```
+
+5. Copy the `access_token` from the answer and use it:
+
+   ```sh
+   TOKEN='bdo_…'
+   curl -s -w '\n%{http_code}\n' -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/me"
+   ```
+
+6. In Settings → **Authorized apps**, click **Revoke** next to `Test` and run the last
+   `curl` again.
+
+**Expected:** step 4 answers with `access_token` and `refresh_token`, step 5 with your
+account and `200`, step 6 with `401` and `invalid_token`.
+
+#### 5. Embed
+
+1. In Admin → **Integrations**, turn on **YouTube**, then reload the page.
+2. Put this address in a note, on a line of its own with an empty line before and after it,
+   and save:
+
+   ```text
+   https://www.youtube.com/watch?v=M7lc1UVf-VE
+   ```
+
+3. Open the note and click **Load** on the card.
+4. Turn YouTube off again (or click **Reset**) and reload the note.
+
+**Expected:** first a card without a video, the video only after **Load**, and a normal
+link once YouTube is off. If you chose to load embeds automatically in Preferences, the
+video shows without the click.
+
+#### 6. Plugin
+
+This runs the [example plugin](#example-tell-a-chat-about-changed-notes) with a stand-in for
+the chat that prints what it gets. You need three terminals.
+
+1. **Terminal 1**, the chat:
+
+   ```sh
+   docker run --rm --init --name chat --network bedocu_default node:24-alpine node -e \
+     'require("http").createServer(async (q, r) => { let b = ""; for await (const c of q) b += c; console.log(b); r.end(); }).listen(9001)'
+   ```
+
+2. Save the example as `plugin.mjs`.
+3. In Settings → **API keys**, create a key with only **Read** for **Notes**.
+4. In Settings → **Webhooks**, add a webhook with the events **Note created** and **Note
+   edited** and this address. Copy the signing secret.
+
+   ```text
+   http://plugin:3000/
+   ```
+
+5. **Terminal 2**, the plugin, in the folder with `plugin.mjs`. If `BEDOCU_PORT` in your
+   `.env` isn't `8080`, change it in `BEDOCU_URL`:
+
+   ```sh
+   BEDOCU_KEY='bdk_…'
+   WEBHOOK_SECRET='whsec_…'
+   ```
+
+   ```sh
+   docker run --rm -i --init --name plugin --network bedocu_default \
+     -e BEDOCU_URL=http://bedocu:8080 -e BEDOCU_KEY="$BEDOCU_KEY" \
+     -e WEBHOOK_SECRET="$WEBHOOK_SECRET" -e CHAT_URL=http://chat:9001/ \
+     node:24-alpine node --input-type=module - < plugin.mjs
+   ```
+
+6. Click **Send test** on the webhook, then create a note called `Plugin test`.
+
+**Expected:** the test is delivered, and terminal 1 shows a message like
+`{"text":"admin added \"Plugin test\": http://bedocu:8080/d/12"}`. The link uses the address
+inside Docker, so it doesn't open in your browser; a real plugin gets the public address.
+Autosave can add more messages that say `changed`.
+
+#### Clean up
+
+1. Stop the test programs with `Ctrl+C`.
+2. Delete the two webhooks, revoke the API keys, and delete the application `Test` in
+   Admin → **Applications**.
+3. Set `BEDOCU_WEBHOOK_ALLOW_PRIVATE=false` in `.env`, unless you need it, and load it as in
+   [Before you start](#before-you-start). While it is on, every user can send webhooks into
+   your network. Keep `BEDOCU_SECRET_KEY`.
+4. Delete `receiver.py`, `plugin.mjs` and `bedocu-openapi.json`.
+
+#### When a test fails
+
+| What you see | What to do |
+| --- | --- |
+| No **Developer** group in Settings | The instance is older than 9.0.0: [update](#update) it. |
+| Webhook: `address not allowed`, or "URL must start with https://" | BeDocu doesn't have `BEDOCU_WEBHOOK_ALLOW_PRIVATE=true` yet. Repeat steps 2 and 3 of [Before you start](#before-you-start). |
+| Webhook: `host not found` | The receiver isn't running, or has another name than in the address. Start it first. |
+| Webhook: `connection refused` | The program is still starting, or the port in the address is wrong. |
+| Webhook: `no answer within 10 seconds` | The address leads to your computer and its firewall drops the request. Use the containers above, or allow the port. |
+| Webhook: `receiver answered with an error` (401) | The secret in the terminal belongs to another webhook, or was replaced. |
+| `network bedocu_default not found` | Find the name of the network with `docker network ls` and use it in the commands. |
+| OAuth: "This request can't be used" with `redirect_uri` | The address in the link isn't exactly the registered one. Compare every character, `/cb` and slashes included. |
+| OAuth: `invalid_client` | The application was deleted or turned off, the secret is wrong, or this is a new terminal and the values are empty. |
+| OAuth: `invalid_grant` | The code was used, is older than 10 minutes, or belongs to another `VERIFIER`. Open the link again for a new code. |
+| OAuth: "send the parameters as application/x-www-form-urlencoded" | `curl` is an alias, for example for `curlie`. Run `unalias curl` and repeat. |
+| `401` right away with a new key or token | It wasn't copied whole, or the quotes are missing. |
+| Embed stays a link | The site is off in Admin → **Integrations**, the page wasn't reloaded, or the address has text on the same line. |
 
 ## Behind a reverse proxy (HTTPS)
 
@@ -663,6 +1585,10 @@ NO_PROXY=localhost,127.0.0.1,id.example.internal
 BeDocu uses the proxy when it talks to SSO providers (Google, GitHub, GitLab,
 OpenID Connect). List internal providers, such as your own Keycloak, in
 `NO_PROXY` to reach them directly. Lowercase names (`https_proxy`) work too.
+
+[Webhooks](#webhooks) don't use the proxy and connect directly, because behind a proxy
+BeDocu can't check which address a request really goes to. With
+`BEDOCU_WEBHOOK_ALLOW_PRIVATE=true` they use it too.
 
 Mail (SMTP) and the database always connect directly, so use a mail server that
 the host can reach. Pulling images is done by Docker, which has its own proxy
@@ -908,6 +1834,10 @@ the admin with [`reset-admin`](#recover-the-admin-account).
   and set `BEDOCU_GEOIP_DB=/app/geoip.mmdb`. No external geo API is ever called.
 - **Public share links:** on by default; set `BEDOCU_PUBLIC_SHARING=false` to turn
   off `/s/<token>` links entirely.
+- **Embeds:** off by default; `BEDOCU_EMBEDS` or Admin → Integrations turns them on per
+  site (see [Embeds](#embeds)).
+- **Webhooks:** need `BEDOCU_SECRET_KEY`; `BEDOCU_WEBHOOK_ALLOW_PRIVATE=true` lets them
+  reach your own network (see [Allowed addresses](#allowed-addresses)).
 - **Profiling:** `BEDOCU_PPROF=true` exposes pprof to admins at
   `/api/v1/admin/debug/pprof/`. Leave it off in normal use.
 

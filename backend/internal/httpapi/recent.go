@@ -21,17 +21,17 @@ type RecentDocument struct {
 	ProjectID   int64  `json:"project_id"`
 	ProjectName string `json:"project_name"`
 	// CollectionID: null = the project root; CollectionName is "" then.
-	CollectionID   *int64   `json:"collection_id"`
-	CollectionName string   `json:"collection_name"`
-	Folder         string   `json:"folder"`
-	Dir            string   `json:"dir"`
+	CollectionID   *int64   `json:"collection_id" doc:"null = the project root"`
+	CollectionName string   `json:"collection_name" doc:"Empty at the project root"`
+	Folder         string   `json:"folder" doc:"Folder path inside the collection, empty = its root"`
+	Dir            string   `json:"dir" doc:"Directory inside the project: collection and folder slugs"`
 	Slug           string   `json:"slug"`
 	Title          string   `json:"title"`
-	Type           string   `json:"type"`
+	Type           string   `json:"type" enum:"$doctype"`
 	UpdatedAt      int64    `json:"updated_at"`
-	UpdatedBy      *UserRef `json:"updated_by"` // null = deleted user / outside edit
+	UpdatedBy      *UserRef `json:"updated_by" doc:"null = a deleted user, or the file was changed outside bedocu"`
 	CreatedAt      int64    `json:"created_at"`
-	CreatedBy      *UserRef `json:"created_by"` // null = deleted user / found on disk
+	CreatedBy      *UserRef `json:"created_by" doc:"null = a deleted user, or the file was found on disk"`
 }
 
 // RecentList is the answer of GET /api/v1/documents/recent.
@@ -40,7 +40,7 @@ type RecentList struct {
 	Items []RecentDocument `json:"items"`
 	// NextCursor: the next page of a ranged list; always null without a
 	// range.
-	NextCursor *string `json:"next_cursor"`
+	NextCursor *string `json:"next_cursor" doc:"null = the last page, always null without from and to"`
 }
 
 // maxRecentRange caps the from/to range of the recent list (366 days).

@@ -14,11 +14,14 @@ import (
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
+// CodeInvalidTag: 400, a tag rename to something that can't be a tag.
+const CodeInvalidTag = "invalid_tag"
+
 // Tag is one row of the tag list: a tag and how many notes use it.
 // Keep in sync with Tag in frontend/src/lib/api/types.ts.
 type Tag struct {
-	Tag   string `json:"tag"`
-	Count int64  `json:"count"`
+	Tag   string `json:"tag" doc:"Without #, lower case"`
+	Count int64  `json:"count" doc:"Documents that use it"`
 }
 
 // TagList is the answer of GET /api/v1/tags.
@@ -31,17 +34,27 @@ type TagList struct {
 type TagDocumentsPage struct {
 	Items []RecentDocument `json:"items"`
 	// NextCursor: the next page, null on the last one.
-	NextCursor *string `json:"next_cursor"`
+	NextCursor *string `json:"next_cursor" doc:"null = the last page"`
 }
 
 // maxTagOffset caps the offset cursor of a tag's notes.
 const maxTagOffset = 100_000
 
 func registerTagRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/tags", ResTags, Read, handleListTags(d))
-	api.handleFunc("GET /api/v1/tags/documents", ResTags, Read, handleTagDocuments(d))
-	api.handleFunc("POST /api/v1/tags/rename", ResTags, Write, handleRenameTag(d))
-	api.handleFunc("POST /api/v1/tags/remove", ResTags, Write, handleRemoveTag(d))
+	api.handleFunc("GET /api/v1/tags", ResTags, Read, handleListTags(d),
+		doc("List tags", returns(TagList{}), query("q", "string", "Only tags that start like this"), ofProject(), ofType(),
+			limited(notes.DefaultTags, notes.MaxTags), fails(CodeNotFound, CodeInvalidType),
+			detail("The tags of the documents you can read, by name.")))
+	api.handleFunc("GET /api/v1/tags/documents", ResTags, Read, handleTagDocuments(d),
+		doc("List the documents with a tag", returns(TagDocumentsPage{}), needsQuery("tag", "string", "The tag, without `#`"), ofProject(), ofType(),
+			paged(notes.DefaultTagDocuments, notes.MaxTagDocuments), fails(CodeNotFound, CodeInvalidType),
+			detail("By title, only those you can read.")))
+	api.handleFunc("POST /api/v1/tags/rename", ResTags, Write, handleRenameTag(d),
+		doc("Rename or merge a tag", takes(RenameTagRequest{}), returns(TagRewriteResult{}), fails(CodeInvalidTag),
+			detail("Rewrites `#from` to `#to` in every document you can write; a `to` already in use merges the two.")))
+	api.handleFunc("POST /api/v1/tags/remove", ResTags, Write, handleRemoveTag(d),
+		doc("Remove a tag", takes(RemoveTagRequest{}), returns(TagRewriteResult{}),
+			detail("Drops the `#` in every document you can write; the word stays as plain text.")))
 }
 
 // normalizeTagInput lower-cases s and drops spaces and a leading '#'. ok is
@@ -202,13 +215,13 @@ const maxTagRewrite = 1000
 
 // RenameTagRequest is the body of POST /api/v1/tags/rename.
 type RenameTagRequest struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	From string `json:"from" api:"required"`
+	To   string `json:"to" doc:"Letters, digits, _, - and /, at most 50" api:"required"`
 }
 
 // RemoveTagRequest is the body of POST /api/v1/tags/remove.
 type RemoveTagRequest struct {
-	Tag string `json:"tag"`
+	Tag string `json:"tag" api:"required"`
 }
 
 // TagRewriteSkip is a note a tag rename or remove left alone. Reason:
@@ -218,17 +231,17 @@ type RemoveTagRequest struct {
 type TagRewriteSkip struct {
 	ID     int64  `json:"id"`
 	Title  string `json:"title"`
-	Reason string `json:"reason"`
+	Reason string `json:"reason" enum:"read_only,locked,conflict,content_blocked,error"`
 }
 
 // TagRewriteResult answers a tag rename or remove. Keep in sync with
 // TagRewriteResult in frontend/src/lib/api/types.ts.
 type TagRewriteResult struct {
 	// Changed is the number of notes rewritten.
-	Changed int              `json:"changed"`
-	Skipped []TagRewriteSkip `json:"skipped"`
+	Changed int              `json:"changed" doc:"Documents that were rewritten"`
+	Skipped []TagRewriteSkip `json:"skipped" doc:"Documents that were left alone"`
 	// Remaining: more notes than one call rewrites carry the tag; call again.
-	Remaining bool `json:"remaining"`
+	Remaining bool `json:"remaining" doc:"More documents have the tag: call again"`
 }
 
 // isTagAlnum reports whether c is a lower-case ASCII letter or a digit.
@@ -262,11 +275,11 @@ func handleRenameTag(d Deps) http.HandlerFunc {
 		}
 		to, ok := normalizeTagInput(req.To)
 		if !ok || !validTag(to) {
-			WriteError(w, http.StatusBadRequest, "invalid_tag", "the new name must be a tag: it starts with a letter or digit, holds a letter and uses only letters, digits, _, - and / (at most 50)")
+			WriteError(w, http.StatusBadRequest, CodeInvalidTag, "the new name must be a tag: it starts with a letter or digit, holds a letter and uses only letters, digits, _, - and / (at most 50)")
 			return
 		}
 		if to == from {
-			WriteError(w, http.StatusBadRequest, "invalid_tag", "the new name is the same tag")
+			WriteError(w, http.StatusBadRequest, CodeInvalidTag, "the new name is the same tag")
 			return
 		}
 		rewriteTag(w, r, d, from, to, "tag_rename")

@@ -19,13 +19,29 @@ import (
 // collections involved.
 
 func registerCollectionRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/projects/{id}/collections", ResCollections, Read, handleListCollections(d))
-	api.handleFunc("POST /api/v1/projects/{id}/collections", ResCollections, Write, handleCreateCollection(d))
-	api.handleFunc("PATCH /api/v1/collections/{id}", ResCollections, Write, handleUpdateCollection(d))
-	api.handleFunc("POST /api/v1/collections/{id}/move", ResCollections, Write, handleMoveCollection(d))
-	api.handleFunc("DELETE /api/v1/collections/{id}", ResCollections, Write, handleDeleteCollection(d))
-	api.handleFunc("POST /api/v1/collections/{id}/folders/rename", ResCollections, Write, handleRenameFolder(d))
-	api.handleFunc("POST /api/v1/collections/{id}/folders/move", ResCollections, Write, handleMoveFolder(d))
+	api.handleFunc("GET /api/v1/projects/{id}/collections", ResCollections, Read, handleListCollections(d),
+		doc("List a project's collections", returns(CollectionList{}), detail("Needs view access.")))
+	api.handleFunc("POST /api/v1/projects/{id}/collections", ResCollections, Write, handleCreateCollection(d),
+		doc("Create a collection", takes(CollectionRequest{}), creates(CollectionResponse{}), fails(CodeCollectionNameTaken),
+			detail("Needs write access to the project.")))
+	api.handleFunc("PATCH /api/v1/collections/{id}", ResCollections, Write, handleUpdateCollection(d),
+		doc("Rename a collection or change its icon and colour", takes(UpdateCollectionRequest{}), returns(CollectionResponse{}),
+			fails(CodeCollectionNameTaken, CodeInvalidIcon, CodeInvalidColor),
+			detail("Send at least one field; the others stay. Needs write access to the project; for the icon and colour manage access to the collection is enough.")))
+	api.handleFunc("POST /api/v1/collections/{id}/move", ResCollections, Write, handleMoveCollection(d),
+		doc("Move a collection to another project", takes(MoveCollectionRequest{}), returns(CollectionResponse{}), respectsLock(),
+			fails(CodeCollectionNameTaken),
+			detail("Its documents go with it, its own permissions don't. Needs write access to both projects.")))
+	api.handleFunc("DELETE /api/v1/collections/{id}", ResCollections, Write, handleDeleteCollection(d),
+		doc("Delete an empty collection", returnsNothing(), fails(CodeCollectionNotEmpty),
+			detail("Needs write access to the project.")))
+	api.handleFunc("POST /api/v1/collections/{id}/folders/rename", ResCollections, Write, handleRenameFolder(d),
+		doc("Rename a folder", takes(RenameFolderRequest{}), returns(RenameFolderResponse{}), fails(CodeFolderTaken),
+			detail("Its documents and the links to them follow. Needs write access to the collection.")))
+	api.handleFunc("POST /api/v1/collections/{id}/folders/move", ResCollections, Write, handleMoveFolder(d),
+		doc("Move a folder", takes(MoveFolderRequest{}), returns(MoveFolderResponse{}), respectsLock(),
+			fails(CodeFolderTaken, CodeInvalidLocation),
+			detail("Moves the folder with everything in it to another folder, collection or project. Needs write access on both sides.")))
 }
 
 // authorizeCollection loads collection {id} and checks write access at the
@@ -88,14 +104,14 @@ func loadCollection(w http.ResponseWriter, r *http.Request, d Deps, inside bool)
 
 // RenameFolderRequest is the body of POST /collections/{id}/folders/rename.
 type RenameFolderRequest struct {
-	Folder string `json:"folder"` // current path inside the collection, e.g. "api/v2"
-	Name   string `json:"name"`   // new last segment, slugified ("V 3" → "v-3")
+	Folder string `json:"folder" doc:"Path inside the collection, e.g. api/v2" api:"required"`
+	Name   string `json:"name" doc:"New name of its last part" api:"required"`
 }
 
 // RenameFolderResponse carries the folder's new path.
 // Keep in sync with RenameFolderResponse in frontend/src/lib/api/types.ts.
 type RenameFolderResponse struct {
-	Folder string `json:"folder"`
+	Folder string `json:"folder" doc:"Its new path"`
 }
 
 // POST /api/v1/collections/{id}/folders/rename: rename a folder's last
@@ -133,18 +149,18 @@ func handleRenameFolder(d Deps) http.HandlerFunc {
 
 // MoveFolderRequest is the body of POST /collections/{id}/folders/move.
 type MoveFolderRequest struct {
-	Folder       string `json:"folder"`        // path inside collection {id}, e.g. "api/v2"
-	CollectionID int64  `json:"collection_id"` // target collection
-	Parent       string `json:"parent"`        // folder in the target collection, "" = its root
+	Folder       string `json:"folder" doc:"Path inside the collection, e.g. api/v2" api:"required"`
+	CollectionID int64  `json:"collection_id" doc:"Target collection" api:"required"`
+	Parent       string `json:"parent" doc:"Folder in the target collection, empty = its root"`
 }
 
 // MoveFolderResponse is where the folder is now.
 // Keep in sync with MoveFolderResponse in frontend/src/lib/api/types.ts.
 type MoveFolderResponse struct {
-	Folder       string `json:"folder"`
+	Folder       string `json:"folder" doc:"Its new path"`
 	CollectionID int64  `json:"collection_id"`
 	ProjectID    int64  `json:"project_id"`
-	Moved        int64  `json:"moved"`
+	Moved        int64  `json:"moved" doc:"Documents that moved"`
 }
 
 // POST /api/v1/collections/{id}/folders/move: move a folder with everything
@@ -214,29 +230,29 @@ func handleMoveFolder(d Deps) http.HandlerFunc {
 
 // CollectionRequest is the body of POST /projects/{id}/collections.
 type CollectionRequest struct {
-	Name string `json:"name"`
+	Name string `json:"name" api:"required"`
 }
 
 // UpdateCollectionRequest is the body of PATCH /collections/{id} (and
 // PATCH /projects/{id}): at least one field; absent fields stay.
 type UpdateCollectionRequest struct {
 	Name  *string `json:"name"`
-	Icon  *string `json:"icon"`  // [a-z0-9-]{0,48}, "" = default
-	Color *string `json:"color"` // "" or a palette name (validColors)
+	Icon  *string `json:"icon" doc:"Up to 48 characters of a-z, 0-9 and -, empty = the default"`
+	Color *string `json:"color" doc:"Empty = the default" enum:"$color"`
 }
 
 // CollectionResponse is a collection with the caller's effective access in
 // it. Keep in sync with Collection in frontend/src/lib/api/types.ts.
 type CollectionResponse struct {
 	gen.Collection
-	CanRead   bool `json:"can_read"`
-	CanWrite  bool `json:"can_write"`
-	CanManage bool `json:"can_manage"` // manage at the collection: its permissions and appearance
+	CanRead   bool `json:"can_read" doc:"You can read documents in it"`
+	CanWrite  bool `json:"can_write" doc:"You can write documents in it"`
+	CanManage bool `json:"can_manage" doc:"You can change its permissions, icon and colour"`
 }
 
 // MoveCollectionRequest is the body of POST /collections/{id}/move.
 type MoveCollectionRequest struct {
-	ProjectID int64 `json:"project_id"`
+	ProjectID int64 `json:"project_id" doc:"Target project" api:"required"`
 }
 
 // CollectionList is the answer of GET /projects/{id}/collections.

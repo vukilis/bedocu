@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,11 +23,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/apikeys"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
 	"github.com/vukilis/bedocu/internal/db/dbtest"
 	"github.com/vukilis/bedocu/internal/db/gen"
 	"github.com/vukilis/bedocu/internal/notes"
+	"github.com/vukilis/bedocu/internal/oauthapps"
 	"github.com/vukilis/bedocu/internal/rbac"
 )
 
@@ -172,6 +175,68 @@ func BenchmarkProjectList(b *testing.B) {
 		if rec := e.as("u0", http.MethodGet, "/api/v1/projects", ""); rec.Code != http.StatusOK {
 			b.Fatalf("list: %d %s", rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// BenchmarkAuthenticate compares what identifying the user costs per
+// request: the session cookie, an API key and an OAuth access token.
+func BenchmarkAuthenticate(b *testing.B) {
+	e := newPerfEnv(b, 1)
+	ctx := context.Background()
+	user := e.ids["u0"]
+	scopes := auth.ParseScopes([]string{"documents:write", "me:read"})
+
+	keys := apikeys.New(e.db, slog.New(slog.DiscardHandler), nil)
+	_, key, err := keys.Create(ctx, user, "Bench", scopes, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	const callback, verifier = "https://app.example.com/cb", "dBjftJeZ4CVP-mBnY1zRkP2oL9qXw3sT5uV7yA0bCdE"
+	apps, err := oauthapps.Open(ctx, oauthapps.Config{
+		DB: e.db, LogoDir: filepath.Join(b.TempDir(), "logos"), Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = apps.Close() })
+	app, _, err := apps.Create(ctx, user, "Bench", []string{callback})
+	if err != nil {
+		b.Fatal(err)
+	}
+	req, err := apps.ParseAuthRequest(ctx, url.Values{
+		"response_type": {"code"}, "client_id": {app.ClientID}, "redirect_uri": {callback}, "scope": {scopes.String()},
+		"code_challenge": {pkceChallenge(verifier)}, "code_challenge_method": {"S256"},
+	}.Encode(), validScope)
+	if err != nil {
+		b.Fatal(err)
+	}
+	location, _, err := apps.Approve(ctx, req, user, testOrigin, false)
+	if err != nil {
+		b.Fatal(err)
+	}
+	back, err := url.Parse(location)
+	if err != nil {
+		b.Fatal(err)
+	}
+	tokens, err := apps.Exchange(ctx, app, back.Query().Get("code"), callback, verifier)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	for name, authenticate := range map[string]func() error{
+		"session": func() error { _, err := e.svc.Authenticate(ctx, e.cookies["u0"]); return err },
+		"api_key": func() error { _, _, err := keys.Authenticate(ctx, key, "192.0.2.1"); return err },
+		"oauth":   func() error { _, _, err := apps.Authenticate(ctx, tokens.Access); return err },
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := authenticate(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

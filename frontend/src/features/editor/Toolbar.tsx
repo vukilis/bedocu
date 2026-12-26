@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { EmbedButton } from "@/features/embeds/EmbedButton";
 import { formatCombo, type ShortcutId, type ShortcutMap } from "@/lib/shortcuts";
 import { useShortcuts } from "@/lib/use-shortcuts";
 import type { FormatAction } from "./format";
@@ -59,19 +60,22 @@ function shortcutOf(keys: ShortcutMap, action: FormatAction): string {
 
 /**
  * Markdown formatting buttons, plus an attach button when `onAttach` is set
- * (shown disabled, with `attachDisabled` as its tooltip, when that is set);
+ * (shown disabled, with `attachDisabled` as its tooltip, when that is set)
+ * and an embed button when `onEmbed` is set and an embed provider is on;
  * `end` holds view toggles on the right.
  */
 export function Toolbar({
   onAction,
   onAttach,
   attachDisabled,
+  onEmbed,
   disabled,
   end,
 }: {
   onAction: (action: FormatAction) => void;
   onAttach?: () => void;
   attachDisabled?: string;
+  onEmbed?: (url: string) => void;
   disabled?: boolean;
   end?: ReactNode;
 }) {
@@ -134,6 +138,7 @@ export function Toolbar({
           </span>
         </div>
       )}
+      {onEmbed && <EmbedButton onInsert={onEmbed} disabled={disabled} />}
       <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2">{end}</div>
     </div>
   );

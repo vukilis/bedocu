@@ -30,11 +30,11 @@ import (
 type ShareResponse struct {
 	ID         int64    `json:"id"`
 	DocumentID int64    `json:"document_id"`
-	Token      string   `json:"token"`
-	URL        string   `json:"url"` // BEDOCU_BASE_URL + "/s/" + token
+	Token      string   `json:"token" doc:"Secret part of the link"`
+	URL        string   `json:"url" doc:"The link to give out"`
 	CreatedAt  int64    `json:"created_at"`
-	ExpiresAt  *int64   `json:"expires_at"` // null = never
-	CreatedBy  *UserRef `json:"created_by"` // null = deleted user
+	ExpiresAt  *int64   `json:"expires_at" doc:"null = never"`
+	CreatedBy  *UserRef `json:"created_by" doc:"null = a deleted user"`
 }
 
 // AdminShareResponse is a live link in the admin list.
@@ -70,23 +70,31 @@ type UpdateShareRequest struct {
 // maxBulkShares caps one bulk revoke.
 const maxBulkShares = 500
 
+// ShareList is GET /api/v1/documents/{id}/shares.
+type ShareList struct {
+	Items []ShareResponse `json:"items"`
+}
+
 // CreateShareRequest is the body of POST /api/v1/documents/{id}/shares.
 type CreateShareRequest struct {
-	ExpiresInDays int `json:"expires_in_days"` // 0 (never), 1, 7 or 30
+	ExpiresInDays int `json:"expires_in_days" doc:"0 = never, or 1, 7 or 30"`
 }
 
 // PublicDocumentResponse is what /api/v1/public/shares/{token} returns.
 // Keep in sync with PublicDocument in frontend/src/lib/api/types.ts.
 type PublicDocumentResponse struct {
 	Title     string `json:"title"`
-	Type      string `json:"type"`    // documentation | install | diagram
-	Content   string `json:"content"` // Markdown
-	Dir       string `json:"dir"`     // relative to the project, to resolve relative attachment links
+	Type      string `json:"type" enum:"$doctype"`
+	Content   string `json:"content" doc:"Markdown"`
+	Dir       string `json:"dir" doc:"Directory inside the project: collection and folder slugs"`
 	UpdatedAt int64  `json:"updated_at"`
-	ExpiresAt *int64 `json:"expires_at"`
+	ExpiresAt *int64 `json:"expires_at" doc:"null = never"`
 	// Emojis maps the custom emojis the note uses (`:name:`) to their image
 	// URLs under the share token.
-	Emojis map[string]string `json:"emojis"`
+	Emojis map[string]string `json:"emojis" doc:"Custom emojis the document uses: name → image URL"`
+	// Embeds are the ids of the embed providers that are on (the page has no
+	// session to ask /api/v1/config).
+	Embeds []string `json:"embeds" doc:"Sites whose addresses may be shown embedded, e.g. youtube"`
 }
 
 func publicSharingOn(d Deps) bool { return d.Config != nil && d.Config.Sharing.PublicLinks }
@@ -100,9 +108,13 @@ func shareURL(d Deps, token string) string {
 }
 
 func registerShareRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/documents/{id}/shares", ResShares, Read, handleListDocumentShares(d))
-	api.handleFunc("POST /api/v1/documents/{id}/shares", ResShares, Write, handleCreateShare(d))
-	api.handleFunc("DELETE /api/v1/documents/{id}/shares/{sid}", ResShares, Write, handleRevokeShare(d))
+	api.handleFunc("GET /api/v1/documents/{id}/shares", ResShares, Read, handleListDocumentShares(d),
+		doc("List the public links of a document", returns(ShareList{}), detail("Needs write access.")))
+	api.handleFunc("POST /api/v1/documents/{id}/shares", ResShares, Write, handleCreateShare(d),
+		doc("Create a public link", takes(CreateShareRequest{}), creates(ShareResponse{}), fails(CodeShareExists),
+			detail("Anyone with the link can read the document without signing in. A document has at most one link. Needs write access.")))
+	api.handleFunc("DELETE /api/v1/documents/{id}/shares/{sid}", ResShares, Write, handleRevokeShare(d),
+		doc("Revoke a public link", returnsNothing(), pathText("sid", "Link id (`id` in the list of links)"), detail("Needs write access.")))
 	api.handle("GET /api/v1/admin/shares", ResAdmin, Admin, handleAdminListShares(d))
 	api.handle("DELETE /api/v1/admin/shares/{sid}", ResAdmin, Admin, handleAdminRevokeShare(d))
 	api.handle("PATCH /api/v1/admin/shares/{sid}", ResAdmin, Admin, handleAdminUpdateShare(d))
@@ -152,7 +164,7 @@ func handleListDocumentShares(d Deps) http.HandlerFunc {
 			}
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+		WriteJSON(w, http.StatusOK, ShareList{Items: items})
 	}
 }
 
@@ -385,9 +397,13 @@ func registerPublicRoutes(root *routeTable, d Deps, spa http.Handler) {
 	lim := newIPLimiter(perMin, time.Minute)
 	publicMux := http.NewServeMux()
 	public := root.on(publicMux)
-	public.handleFunc("GET /api/v1/public/shares/{token}", ResPublic, Public, handlePublicShare(d))
-	public.handleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", ResPublic, Public, handlePublicAttachment(d))
-	public.handleFunc("GET /api/v1/public/shares/{token}/emojis/{name}", ResPublic, Public, handlePublicEmoji(d))
+	public.handleFunc("GET /api/v1/public/shares/{token}", ResPublic, Public, handlePublicShare(d),
+		doc("Get a shared document", returns(PublicDocumentResponse{})))
+	public.handleFunc("GET /api/v1/public/shares/{token}/attachments/{name}", ResPublic, Public, handlePublicAttachment(d),
+		doc("Download an attachment of a shared document", returnsFile("*/*"),
+			pathText("name", "The file name in the document's link"), detail("Only files the document links to.")))
+	public.handleFunc("GET /api/v1/public/shares/{token}/emojis/{name}", ResPublic, Public, handlePublicEmoji(d),
+		doc("Get a custom emoji of a shared document", returnsFile("image/png"), cacheable(), detail("Only emojis the document uses.")))
 	if d.Insights != nil {
 		public.handleFunc("PUT /api/v1/public/shares/{token}/presence", ResPublic, Public, handlePublicPresence(d))
 		public.handleFunc("DELETE /api/v1/public/shares/{token}/presence", ResPublic, Public, handlePublicLeave(d))
@@ -439,6 +455,7 @@ func handlePublicShare(d Deps) http.HandlerFunc {
 		WriteJSON(w, http.StatusOK, PublicDocumentResponse{
 			Title: doc.Title, Type: string(doc.Type), Content: doc.Content, Dir: doc.Dir, UpdatedAt: doc.UpdatedAt, ExpiresAt: doc.ExpiresAt,
 			Emojis: publicEmojis(r, d, r.PathValue("token"), doc.Content),
+			Embeds: d.Embeds.Current().Enabled,
 		})
 	}
 }

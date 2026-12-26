@@ -15,6 +15,12 @@ const BlacklistPanel = lazy(() =>
   import("./BlacklistPanel").then((m) => ({ default: m.BlacklistPanel })),
 );
 const GroupsPanel = lazy(() => import("./GroupsPanel").then((m) => ({ default: m.GroupsPanel })));
+const ApplicationsPanel = lazy(() =>
+  import("./ApplicationsPanel").then((m) => ({ default: m.ApplicationsPanel })),
+);
+const IntegrationsPanel = lazy(() =>
+  import("./IntegrationsPanel").then((m) => ({ default: m.IntegrationsPanel })),
+);
 const LogsPanel = lazy(() => import("./LogsPanel").then((m) => ({ default: m.LogsPanel })));
 const EmojisPanel = lazy(() => import("./EmojisPanel").then((m) => ({ default: m.EmojisPanel })));
 
@@ -64,6 +70,18 @@ function AdminPanel({ tab }: { tab: AdminTab }) {
       return (
         <Suspense fallback={<Skeleton className="h-24" />}>
           <AuthenticationPanel />
+        </Suspense>
+      );
+    case "applications":
+      return (
+        <Suspense fallback={<Skeleton className="h-24" />}>
+          <ApplicationsPanel />
+        </Suspense>
+      );
+    case "integrations":
+      return (
+        <Suspense fallback={<Skeleton className="h-24" />}>
+          <IntegrationsPanel />
         </Suspense>
       );
     case "blacklist":

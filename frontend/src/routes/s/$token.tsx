@@ -49,6 +49,10 @@ function PublicSharePage() {
   const emojiData = doc.data?.emojis;
   const emojis = useMemo(() => new Map(Object.entries(emojiData ?? {})), [emojiData]);
 
+  // Always on a click here: the visitor made no choice about other sites.
+  const embedIds = doc.data?.embeds;
+  const embeds = useMemo(() => ({ enabled: embedIds ?? [], autoload: false }), [embedIds]);
+
   const title = doc.data?.title;
   useDocumentTitle(title || undefined);
 
@@ -92,6 +96,7 @@ function PublicSharePage() {
                 dir={doc.data.dir}
                 docType={doc.data.type}
                 emojis={emojis}
+                embeds={embeds}
                 attachmentBase={publicAttachmentBase(token)}
                 syntaxTheme={resolvedTheme === "dark" ? "github-dark" : "github-light"}
                 fontSize={16}

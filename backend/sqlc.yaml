@@ -52,6 +52,10 @@ sql:
             go_type: bool
           - column: users.must_change_password
             go_type: bool
+          - column: webhooks.project_limited
+            go_type: bool
+          - column: webhooks.enabled
+            go_type: bool
           - column: user_preferences.autosave
             go_type:
               type: bool
@@ -92,3 +96,10 @@ sql:
               type: bool
               pointer: true
             nullable: true
+          - column: user_preferences.embeds_autoload
+            go_type:
+              type: bool
+              pointer: true
+            nullable: true
+          - column: embed_providers.enabled
+            go_type: bool

@@ -18,27 +18,32 @@ import (
 type ProjectResponse struct {
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
-	Slug          string `json:"slug"`
+	Slug          string `json:"slug" doc:"Name of its directory and first part of the paths of its documents"`
 	OwnerID       int64  `json:"owner_id"`
 	OwnerUsername string `json:"owner_username"`
-	Icon          string `json:"icon"`  // "" = default
-	Color         string `json:"color"` // "" = default
-	Owned         bool   `json:"owned"`
-	Shared        bool   `json:"shared"`    // visible through a role, not owned
-	CanRead       bool   `json:"can_read"`  // read content at the project root (false: view-only there)
-	CanWrite      bool   `json:"can_write"` // write at the project root (root notes, collections, templates)
+	Icon          string `json:"icon" doc:"Icon name, empty = the default"`
+	Color         string `json:"color" doc:"Empty = the default" enum:"$color"`
+	Owned         bool   `json:"owned" doc:"You are the owner"`
+	Shared        bool   `json:"shared" doc:"Someone else owns it and you have access"`
+	CanRead       bool   `json:"can_read" doc:"You can read documents at the project root"`
+	CanWrite      bool   `json:"can_write" doc:"You can write at the project root and manage collections and templates"`
 	// CanReadAny / CanWriteAny: read / write at the root or in at least
 	// one collection (collection overrides can widen a role).
-	CanReadAny    bool  `json:"can_read_any"`
-	CanWriteAny   bool  `json:"can_write_any"`
-	CanManage     bool  `json:"can_manage"` // manage at the root: permissions, appearance (owner, admin or a manage entry)
-	CanRename     bool  `json:"can_rename"` // rename, delete: owner or admin
-	DocumentCount int64 `json:"document_count"`
+	CanReadAny    bool  `json:"can_read_any" doc:"You can read at the root or in at least one collection"`
+	CanWriteAny   bool  `json:"can_write_any" doc:"You can write at the root or in at least one collection"`
+	CanManage     bool  `json:"can_manage" doc:"You can change permissions, icon and colour"`
+	CanRename     bool  `json:"can_rename" doc:"You can rename and delete it"`
+	DocumentCount int64 `json:"document_count" doc:"Active documents"`
+}
+
+// ProjectList is GET /api/v1/projects.
+type ProjectList struct {
+	Items []ProjectResponse `json:"items"`
 }
 
 // ProjectRequest is the body of POST /projects.
 type ProjectRequest struct {
-	Name string `json:"name"`
+	Name string `json:"name" api:"required"`
 }
 
 func projectResponse(c rbac.VisibleProject) ProjectResponse {
@@ -51,11 +56,22 @@ func projectResponse(c rbac.VisibleProject) ProjectResponse {
 }
 
 func registerProjectRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/projects", ResProjects, Read, handleListProjects(d))
-	api.handleFunc("POST /api/v1/projects", ResProjects, Write, handleCreateProject(d))
-	api.handleFunc("PATCH /api/v1/projects/{id}", ResProjects, Write, handleUpdateProject(d))
-	api.handleFunc("DELETE /api/v1/projects/{id}", ResProjects, Write, handleDeleteProject(d))
-	api.handleFunc("GET /api/v1/projects/{id}/documents", ResDocuments, Read, handleListProjectDocuments(d))
+	api.handleFunc("GET /api/v1/projects", ResProjects, Read, handleListProjects(d),
+		doc("List projects", returns(ProjectList{}),
+			detail("Every project you can see, your own first, then by name.")))
+	api.handleFunc("POST /api/v1/projects", ResProjects, Write, handleCreateProject(d),
+		doc("Create a project", takes(ProjectRequest{}), creates(ProjectResponse{}), fails(CodeProjectNameTaken),
+			detail("You own the new project. It stays private until someone gets access to it.")))
+	api.handleFunc("PATCH /api/v1/projects/{id}", ResProjects, Write, handleUpdateProject(d),
+		doc("Rename a project or change its icon and colour", takes(UpdateCollectionRequest{}), returns(ProjectResponse{}),
+			fails(CodeProjectNameTaken, CodeInvalidIcon, CodeInvalidColor),
+			detail("Send at least one field; the others stay. Renaming needs the owner or an admin, the icon and colour need manage access.")))
+	api.handleFunc("DELETE /api/v1/projects/{id}", ResProjects, Write, handleDeleteProject(d),
+		doc("Delete an empty project", returnsNothing(), fails(CodeProjectNotEmpty),
+			detail("Owner or admin only. Delete or move its documents first, archived ones too.")))
+	api.handleFunc("GET /api/v1/projects/{id}/documents", ResDocuments, Read, handleListProjectDocuments(d),
+		doc("List a project's documents", returns(DocumentPage{}), paged(notes.MaxPageSize, notes.MaxPageSize),
+			detail("The active documents by title, without their content. Needs view access.")))
 }
 
 // pathID parses the {id} path value; ok=false means a 404 was written.
@@ -188,7 +204,7 @@ func handleListProjects(d Deps) http.HandlerFunc {
 			items[i] = projectResponse(c)
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+		WriteJSON(w, http.StatusOK, ProjectList{Items: items})
 	}
 }
 

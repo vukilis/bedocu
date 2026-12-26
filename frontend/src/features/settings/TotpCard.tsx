@@ -1,7 +1,6 @@
 // Settings → Security → Two-factor authentication (v5.1.0): set up TOTP with
 // an authenticator app, see and regenerate recovery codes, turn it off.
 import {
-  CheckIcon,
   CopyIcon,
   DownloadIcon,
   ShieldCheckIcon,
@@ -41,6 +40,7 @@ import {
   useSetupTotp,
 } from "@/lib/api/totp";
 import { formatDate } from "@/lib/datetime";
+import { CopyButton } from "./CopyButton";
 import { FormError } from "./FormError";
 import { groupSecret, recoveryCodesFileName, recoveryCodesText } from "./totp";
 
@@ -250,33 +250,6 @@ function ManualKey({ secret }: { secret: string }) {
         <CopyButton text={secret} label="Copy key" />
       </div>
     </div>
-  );
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="size-8"
-      aria-label={copied ? "Copied" : label}
-      title={label}
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(
-          () => setCopied(true),
-          () => toast.error("Could not copy"),
-        );
-      }}
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </Button>
   );
 }
 

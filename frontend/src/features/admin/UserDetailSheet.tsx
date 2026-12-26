@@ -11,11 +11,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { scopeText } from "@/features/settings/api-keys";
 import { logDetails, logLabel } from "@/features/settings/log-labels";
 import { useLogs } from "@/lib/api/account";
 import { useAdminUserSessions, useRevokeUserSession } from "@/lib/api/admin";
 import { useAdminUserDetail } from "@/lib/api/admin-users";
+import { useAdminRevokeApiKey, useAdminUserApiKeys } from "@/lib/api/api-keys";
 import { apiErrorMessage } from "@/lib/api/errors";
+import { useAdminRevokeOAuthGrant, useAdminUserOAuthGrants } from "@/lib/api/oauth-apps";
 import { usePreferences } from "@/lib/api/preferences";
 import type { AdminUser } from "@/lib/api/types";
 import { authMethodLabel } from "@/lib/auth-methods";
@@ -272,6 +275,9 @@ function DetailBody({
         )}
       </Section>
 
+      <ApiKeysSection userId={user.id} />
+      <AuthorizedAppsSection userId={user.id} />
+
       <Section title="Recent activity">
         {logs.isPending ? (
           <Skeleton className="h-24" />
@@ -304,5 +310,119 @@ function DetailBody({
         )}
       </Section>
     </div>
+  );
+}
+
+/** The user's API keys (never the keys themselves), with Revoke. */
+function ApiKeysSection({ userId }: { userId: number }) {
+  const prefs = usePreferences().data;
+  const keys = useAdminUserApiKeys(userId);
+  const revoke = useAdminRevokeApiKey();
+  return (
+    <Section title="API keys">
+      {keys.isPending ? (
+        <Skeleton className="h-14" />
+      ) : keys.isError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {apiErrorMessage(keys.error, "Could not load API keys.")}
+        </p>
+      ) : keys.data.length === 0 ? (
+        <Empty>No API keys.</Empty>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-lg border">
+          {keys.data.map((k) => (
+            <li key={k.id} className="flex items-center gap-3 px-3 py-2">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="break-words">{k.name}</span>
+                  <code className="text-muted-foreground text-xs">bdk_{k.prefix}_…</code>
+                  {k.expired && <Badge variant="destructive">Expired</Badge>}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {k.scopes.map(scopeText).join(", ")}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {k.last_used_at
+                    ? `Last used ${formatDateTime(k.last_used_at, prefs)}`
+                    : "Never used"}{" "}
+                  · {k.expires_at ? `expires ${formatDateTime(k.expires_at, prefs)}` : "no expiry"}
+                </span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={revoke.isPending}
+                onClick={() =>
+                  revoke.mutate(
+                    { userId, keyId: k.id },
+                    {
+                      onSuccess: () => toast.success("API key revoked"),
+                      onError: (e) => toast.error(apiErrorMessage(e, "Could not revoke the key.")),
+                    },
+                  )
+                }
+              >
+                Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** The OAuth apps the user allowed, with Revoke; nothing while there are none. */
+function AuthorizedAppsSection({ userId }: { userId: number }) {
+  const prefs = usePreferences().data;
+  const grants = useAdminUserOAuthGrants(userId);
+  const revoke = useAdminRevokeOAuthGrant();
+  if (grants.isError) {
+    return (
+      <Section title="Authorized apps">
+        <p className="text-destructive text-sm" role="alert">
+          {apiErrorMessage(grants.error, "Could not load the authorized apps.")}
+        </p>
+      </Section>
+    );
+  }
+  if (!grants.data?.length) return null;
+  return (
+    <Section title="Authorized apps">
+      <ul className="flex flex-col divide-y rounded-lg border">
+        {grants.data.map((g) => (
+          <li key={g.id} className="flex items-center gap-3 px-3 py-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="break-words text-sm">{g.app.name}</span>
+              <span className="text-muted-foreground text-xs">
+                {g.scopes.map(scopeText).join(", ")}
+              </span>
+              <span className="text-muted-foreground text-xs">
+                {g.last_used_at
+                  ? `Last used ${formatDateTime(g.last_used_at, prefs)}`
+                  : "Never used"}
+              </span>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={revoke.isPending}
+              aria-label={`Revoke access of ${g.app.name}`}
+              onClick={() =>
+                revoke.mutate(
+                  { appId: g.app.id, grantId: g.id, userId },
+                  {
+                    onSuccess: () => toast.success("Access revoked"),
+                    onError: (e) => toast.error(apiErrorMessage(e, "Could not revoke the access.")),
+                  },
+                )
+              }
+            >
+              Revoke
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }

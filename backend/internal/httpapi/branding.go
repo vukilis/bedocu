@@ -22,9 +22,9 @@ import (
 type BrandingResponse struct {
 	Name            string `json:"name"`
 	ColorTheme      string `json:"color_theme"`
-	AccentColor     string `json:"accent_color"`      // "" = the palette's own
-	AccentTextColor string `json:"accent_text_color"` // "" = the palette's own
-	Version         string `json:"version"`           // app version shown on the login page ("dev" when unstamped)
+	AccentColor     string `json:"accent_color" doc:"Empty = the theme's own"`
+	AccentTextColor string `json:"accent_text_color" doc:"Empty = the theme's own"`
+	Version         string `json:"version" doc:"Version of bedocu"`
 }
 
 // brandingPerMin is the per-IP rate limit of the public branding routes:
@@ -35,14 +35,19 @@ const brandingPerMin = 300
 // the root mux (like the session probe).
 func registerBrandingRoutes(root *routeTable, d Deps) {
 	lim := newIPLimiter(brandingPerMin, time.Minute)
-	root.handle("GET /api/v1/branding", ResMeta, Public, rateLimited(d, lim, handleBranding(d)))
+	root.handle("GET /api/v1/branding", ResMeta, Public, rateLimited(d, lim, handleBranding(d)),
+		doc("Get the name, colours and version", returns(BrandingResponse{})))
 }
 
 // registerUserLogoRoutes registers the personal logo routes.
 func registerUserLogoRoutes(api *routeTable, d Deps) {
-	api.handleFunc("POST /api/v1/me/logo", ResMe, Self, handleSetUserLogo(d))
-	api.handleFunc("DELETE /api/v1/me/logo", ResMe, Self, handleDeleteUserLogo(d))
-	api.handleFunc("GET /api/v1/me/logo", ResMe, Self, handleUserLogo(d))
+	api.handleFunc("POST /api/v1/me/logo", ResMe, Self, handleSetUserLogo(d),
+		doc("Set your own logo", takesUpload("A PNG, JPEG, GIF or WebP image"), returns(prefs.Preferences{}), fails(CodeTooLarge, CodeUnsupportedType),
+			detail("Only you see it. The answer has your preferences with the new `brand_logo_url`.")))
+	api.handleFunc("DELETE /api/v1/me/logo", ResMe, Self, handleDeleteUserLogo(d),
+		doc("Remove your own logo", returnsNothing()))
+	api.handleFunc("GET /api/v1/me/logo", ResMe, Self, handleUserLogo(d),
+		doc("Get your own logo", returnsFile("image/png"), cacheable(), fails(CodeNotFound), detail("404 when you have none.")))
 }
 
 // GET /api/v1/branding: no session needed.

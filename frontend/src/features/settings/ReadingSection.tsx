@@ -9,6 +9,7 @@ import {
 } from "@/features/documents/reading";
 import { tocPosition } from "@/features/documents/toc";
 import { getHighlighter, resolveTheme, SYNTAX_THEMES } from "@/features/editor/highlight";
+import { useClientConfig } from "@/lib/api/config";
 import type { Preferences, PreferencesPatch } from "@/lib/api/types";
 import { CheckRow, Section, SelectRow } from "./pref-ui";
 import { TOC_OPTIONS } from "./toc-options";
@@ -45,6 +46,7 @@ export function ReadingSection({
   save: (patch: PreferencesPatch) => void;
 }) {
   const id = useId();
+  const embeds = useClientConfig().data?.embeds.length ?? 0;
   return (
     <Section title="Reading & editor" description="How notes look when you read and write them.">
       <SelectRow
@@ -113,6 +115,15 @@ export function ReadingSection({
         options={TOC_OPTIONS}
         onChange={(v) => save({ toc_position: v })}
       />
+      {embeds > 0 && (
+        <CheckRow
+          id={`${id}-embeds`}
+          label="Load embeds automatically"
+          hint="Videos and documents from other sites load as you scroll to them, without a click on Load. Those sites then learn that you opened the note."
+          checked={prefs.embeds_autoload}
+          onChange={(c) => save({ embeds_autoload: c })}
+        />
+      )}
     </Section>
   );
 }

@@ -6,6 +6,7 @@ import {
   CheckCheckIcon,
   FlagIcon,
   PencilIcon,
+  WebhookIcon,
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -24,12 +25,19 @@ import {
 import type { Notification } from "@/lib/api/types";
 import { formatRelative } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
-import { notificationVerb } from "./notification-text";
+import { notificationParts, notificationVerb } from "./notification-text";
 
 /** "99+" above 99. */
 function badge(n: number): string {
   return n > 99 ? "99+" : String(n);
 }
+
+const ICONS = {
+  mention: AtSignIcon,
+  change: PencilIcon,
+  flagged: FlagIcon,
+  webhook_disabled: WebhookIcon,
+};
 
 function NotificationItem({
   n,
@@ -41,8 +49,8 @@ function NotificationItem({
   onDismiss: (n: Notification) => void;
 }) {
   const unread = n.read_at === null;
-  const title = n.document.title || "Untitled";
-  const Icon = n.kind === "change" ? PencilIcon : n.kind === "flagged" ? FlagIcon : AtSignIcon;
+  const { who, title } = notificationParts(n);
+  const Icon = ICONS[n.kind] ?? AtSignIcon;
   return (
     <li className="group flex items-start gap-1 rounded-md hover:bg-accent focus-within:bg-accent">
       <button
@@ -56,10 +64,8 @@ function NotificationItem({
         <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block">
-            <span className="font-medium text-foreground">
-              {n.actor?.username ?? "A deleted user"}
-            </span>{" "}
-            {notificationVerb(n.kind)} <span className="font-medium text-foreground">{title}</span>
+            <span className="font-medium text-foreground">{who}</span> {notificationVerb(n.kind)}{" "}
+            <span className="font-medium text-foreground">{title}</span>
           </span>
           <span className="block text-muted-foreground text-xs">
             {formatRelative(n.created_at)}
@@ -115,7 +121,13 @@ export function NotificationBell() {
   const openItem = (n: Notification) => {
     if (n.read_at === null) markRead.mutate({ id: n.id });
     setOpen(false);
-    void navigate({ to: "/d/$docId", params: { docId: String(n.document.id) } });
+    if (n.document) {
+      void navigate({ to: "/d/$docId", params: { docId: String(n.document.id) } });
+    } else if (n.webhook?.instance) {
+      void navigate({ to: "/admin", search: { tab: "applications" } });
+    } else {
+      void navigate({ to: "/settings", search: { tab: "webhooks" } });
+    }
   };
 
   return (

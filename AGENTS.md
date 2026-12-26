@@ -66,6 +66,11 @@ bedocu/
 │       ├── users/              # admin user management + self-service profile, avatars, account delete
 │       ├── notes/              # filesystem store, versions, reconcile, backup zip
 │       ├── attachments/
+│       ├── apikeys/            # personal API keys (Bearer authentication)
+│       ├── oauthapps/          # OAuth 2.0 provider: apps, consents, codes, tokens
+│       ├── webhooks/           # signed event deliveries: queue, sender, address guard
+│       ├── embeds/             # embed sites: address matching, framed address, CSP sources
+│       ├── embedproviders/     # which embed sites are on (.env + the admin's switch)
 │       ├── shares/             # public read-only links (/s/<token>), expiry sweep
 │       ├── audit/              # user activity log (async batched writer, retention, filtered list)
 │       ├── prefs/              # user preferences
@@ -347,6 +352,70 @@ Client only (`frontend/src/features/tabs/`), no API of its own; the backend only
 - **New note type:** `/new` without `?type=` starts with `new_note_type`; a link that means a certain type always carries `?type=`, also for documentation. Templates bring their own type.
 - **Sidebar:** hiding a section only hides it there (`/calendar` and Settings → Templates stay). Row heights and gaps are the CSS variables `--sidebar-head`, `--sidebar-row`, `--sidebar-gap` (`index.css`), changed by `data-density` on the list area; new sidebar rows must use them, not `h-7` / `h-8`.
 - Settings rows with fixed choices use `SelectRow` (`features/settings/pref-ui.tsx`).
+
+## v9.0.0 decisions: developer platform (decided 2026-12-25)
+
+Track 6 of the roadmap; builds on the v7.1.0 event bus and route registry.
+
+- **Where it lives:** Settings gets a third group **Developer** (`SETTINGS_NAV`) for every user: **API keys**, **Webhooks**, **Authorized apps**, **API docs**. Admin gets **Applications** (OAuth app registry, instance-wide webhooks) and **Integrations** (embeds). A section is added when its feature ships, never as an empty tab.
+- **API keys:** `bdk_<prefix>_<secret>`: prefix 8 characters `[a-z0-9]` (unique, shown in lists, used for the lookup), secret 32 random bytes base64url. Only the SHA-256 of the whole key is stored; the key is shown once (`no-store`). At most 20 unrevoked keys per user; expiry up to 365 days or none (the UI warns); 600 requests per minute per key (`429` + `Retry-After`). Managing keys is session-only: a key can't make keys. Disabling a user revokes their keys.
+- **Scopes:** `<resource>:read` / `<resource>:write` from the route registry (write includes read). `Self` routes need `<resource>:read` for GET, else `:write`. **No admin scope in v9:** `Admin` and session-only routes answer a Bearer request `403 session_required`; a missing scope is `403 insufficient_scope`. A route that exposes another resource's content also needs that resource's scope (`alsoScope`: the backup needs `documents:read`, the import `documents:write`). A scope only narrows: RBAC still applies as for the user.
+- **Bearer requests** skip CSRF and ignore the cookie; an unknown, revoked or expired key, or one of a disabled user, is `401 invalid_token`. A user who must change their password can't use keys until they did (`403 password_change_required`).
+- **Webhooks:** every user makes their own; they receive only events about what the owner can view when the event happens. Admins may add instance-wide ones. Offered types: `events.Types` without `lock.*`, `presence.*`, `presentation.*`.
+  - **Payload:** the event's ids and changed field names, never names or content (the receiver reads the note through the API with its own key). Headers `X-Bedocu-Event`, `X-Bedocu-Delivery`, `X-Bedocu-Timestamp`, `X-Bedocu-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
+  - **Durability:** a bus subscriber writes each delivery to `webhook_deliveries` and a worker sends it, so a restart resumes pending ones. Events still in the bus buffer at a crash are lost (documented).
+  - **Retries:** 8 attempts, exponential backoff 10 s → ~6 h, timeout 10 s, 2xx = delivered, `410` disables the webhook, 20 failed deliveries in a row disable it too (owner notified); delivery log kept 14 days.
+  - **Targets (SSRF):** `https://` only; private, loopback and link-local addresses are refused after the DNS lookup, on the address actually dialled; no redirects. `BEDOCU_WEBHOOK_ALLOW_PRIVATE=true` allows private addresses and `http://`.
+- **OpenAPI:** generated from the route registry plus the Go request and response types (reflection over json tags), `GET /api/v1/openapi.json`, with a golden test. No Swagger UI: **API docs** is our own lazy page drawn from that file.
+- **OAuth provider:** authorization code + PKCE (S256) only; only admins register apps. Access token 1 h, refresh token 30 days, rotated on every use (reuse revokes the grant). Tokens use the same Bearer path and scopes as API keys. Consent is remembered per user, app and scopes, and the user can revoke it.
+- **Embeds:** fixed built-in providers (YouTube, Vimeo, Loom, Figma, diagrams.net, Google Docs/Sheets/Slides, CodePen). `BEDOCU_EMBEDS=youtube,figma,…` says which are on (default none); **an admin can turn any of them on or off in Admin → Integrations**. That switch is stored in the database, wins over `.env` and survives restarts, like the switch of `.env` SSO providers; **Reset** goes back to `.env`. This is the approved exception to "no instance-wide settings layer" (v4.1.0), for embeds only. CSP `frame-src` lists only the enabled providers and follows the switch without a restart.
+  - **Syntax:** a provider URL alone on a line, or an `embed` fence for options (e.g. height).
+  - **Loading:** click-to-load, so nothing reaches a third party before the click; a user preference loads embeds automatically. The public share page shows them click-to-load, always.
+- **Plugins:** external services over HTTP (webhooks + API keys or OAuth + embeds). bedocu runs no third-party code.
+
+Rules of the code as shipped:
+
+- **OpenAPI and developer docs:**
+  - **Route docs (decided 2026-12-25):** every route an API key can use carries `doc("Summary", ...)` (`internal/httpapi/routedoc.go`) as the last argument of its registration: `takes(T{})`, `returns(T{})` / `creates(T{})` / `returnsNothing()` / `returnsFile(types...)`, `query` / `needsQuery` / `queryOf`, `paged`, `needsVersion()`, `respectsLock()`, `fails(codes...)`. Scopes, path parameters and the usual 400, 401, 403, 404 and 429 are added by the generator. Public routes are documented only when they make sense for API clients; admin and session-only ones never.
+  - **Field docs:** struct tags `doc:"..."`, `enum:"a,b"` or `enum:"$set"` (`enumSets`), and for request types `api:"required"` / `api:"nullable"`. Types of other packages, the preferences (`prefsDocs`) and `ClientConfig` are described in `typeDocs` (`openapi_schema.go`); a new preference without a description fails a test. Texts use no Markdown but `code`. In answers a pointer is nullable and a field without `omitempty` always there; in requests a pointer only means "may be left out" unless tagged `api:"nullable"`. An `int64` named `at`, `since` or `*_at` is documented as unix ms.
+  - **The description is tested, not trusted:** `testdata/openapi.golden.json` (`go test ./internal/httpapi -run 'TestOpenAPI' -update`) shows API changes in review, and `contract.check` in `authEnv.do` (`openapi_contract_test.go`) compares every request and answer of the package's tests with it (status, error code, fields, types, parameters); `TestMain` fails the package on a mismatch. Send test requests through `do` / `as`, and answer with named structs, not `map[string]any`.
+  - **API docs page:** `features/settings/ApiGuide.tsx` (guide; a new topic is one more `SECTIONS` entry), `ApiReference.tsx` (drawn from the file), helpers in `api-docs.ts`. No Markdown renderer: `InlineCode` shows `code` spans only.
+  - **OAuth in the description:** the security scheme `oauth2` (authorization code) next to the Bearer one, with the same scopes; the `oauth` token and revoke routes are described by hand (`resourceDoc`), since they take forms and answer the RFC error shape.
+- **Webhooks:**
+  - **Tables (migration SQLite `00047_webhooks`, Postgres/MariaDB `00026`):** `webhooks(id, user_id NULL = instance-wide, name, url, secret (secretbox), event_types, project_id, project_limited, enabled, failure_count, disabled_reason ''|failures|gone, created_by, created_at, updated_at)`, `webhook_deliveries(id, webhook_id, event_seq, event_type, payload, status pending|ok|failed, attempts, next_attempt_at, last_status_code, last_error, created_at, delivered_at)`, index `(status, webhook_id, next_attempt_at)`. Deleting the project of a limited webhook keeps `project_limited`, so it sends nothing instead of everything. SQLite ids are `AUTOINCREMENT`: a late answer for a deleted webhook must not count for a new one with its id.
+  - **Code (`internal/webhooks`):** `queue.go` (bus subscriber `webhooks`, matching, bulk inserts), `sender.go` (one lane per webhook; at most 32 requests at once, 4 per host, 4 per owner), `payload.go` (whitelist), `guard.go` (addresses). Started and stopped only in `serve.go`; the shutdown hook runs right after `events`.
+  - **Visibility:** `live.Filter` is the one rule for live streams and webhooks. A project the owner can't view is left out of a move's payload.
+  - **Payload meta** is a whitelist per type (`metaKeys`) and only numbers, booleans and `[a-z_]` codes pass; a new event meta key is not sent until it is added there. Paths and names never.
+  - **Secret:** `whsec_` + 32 random bytes base64url, shown on create and rotate only; without `BEDOCU_SECRET_KEY` creating answers `409 secret_key_missing`; one that no longer decrypts shows as a problem, sends nothing and gives up on its queue.
+  - **Delivery id** is `<row id>-<created_at base 36>`, the same on retries and redelivery (which reuses the row). A test ping is synchronous, works while the webhook is off and never counts as a failure. Switching off gives up on what waits.
+  - **Addresses:** link-local, multicast and unspecified are refused in every mode. `HTTP(S)_PROXY` counts only with `BEDOCU_WEBHOOK_ALLOW_PRIVATE=true` (a proxy resolves the name itself, past the check).
+  - **Limits:** 20 webhooks per user and 20 instance-wide, 20 tests and redeliveries per minute per user. Instance-wide webhooks don't get `notification.*`. Management is session-only.
+  - **Notification kind `webhook_disabled`** (owner; every active admin for instance-wide ones) has `webhook_id` instead of `document_id` (exactly one is set); clients must expect `document: null`.
+  - **UI:** `features/webhooks/` (`WebhooksCard` with `scope` `me` | `admin`), used by `WebhooksPanel` and `InstanceWebhooksCard`; a new event type needs a label in `webhooks.ts`.
+- **OAuth provider:**
+  - **Tables (migration SQLite `00048_oauth`, Postgres/MariaDB `00027`):** `oauth_apps`, `oauth_grants` (one per app and user, scopes = everything ever allowed), `oauth_codes` and `oauth_tokens` (both point at the grant, CASCADE; tokens have `kind` access|refresh, `code_hash` = the sign-in they come from, own `scopes`, `used_at`). Only SHA-256 hashes. Revoking deletes rows, there is no `revoked_at`. Codes and tokens stay 24 h past their expiry (hourly sweep) so a late second use is still recognized. Code: `internal/oauthapps`, `httpapi/oauth.go` (flow), `httpapi/oauth_apps.go` (admin and user management).
+  - **Prefixes:** client ID `bdc_`, client secret `bds_`, access token `bdo_`, refresh token `bdr_`. A refresh token is refused as a Bearer token.
+  - **Consent page `/oauth/authorize` is a page of the SPA;** every check is in `GET/POST /api/v1/oauth/authorize` (session-only, never a key or token), which take the raw query string. A bad `client_id` or `redirect_uri` or an app that is off is `400 invalid_oauth_request`, shown on the page; every other error answers `200 {redirect_to}`. Decisions: `allow`, `deny`, `continue` (remembered consent; `409 consent_required` when it no longer covers the request). TanStack Router parses search params, so the page packs the query as it came into one opaque `?params=` (base64url): never pass OAuth parameters through typed search params.
+  - **Coming back after sign-in:** the login page stashes its redirect target (`stashReturnTo`, localStorage `bedocu:return-to`, 1 hour) for sign-ins that finish in another document (magic link, SSO with a target that is too long); every sign-in path must end on the target with its query intact.
+  - **PKCE and a client secret always, no public clients.** Redirect URIs match exactly (no loopback port exception) and are always required. Answers carry `iss` (RFC 9207).
+  - **Refresh rotation:** a used refresh token still works for 60 s (`oauthapps.RefreshReuseWindow`: lost answers, parallel workers); later use deletes the grant, consent included. The new refresh token keeps the old scopes, only the access token can be narrowed. The 30 days slide.
+  - **Code reuse** deletes only the tokens that came from that code.
+  - **Revocation endpoint (RFC 7009):** an access token ends alone, a refresh token ends every token of its sign-in; the consent stays. Only the user, an admin, a reused refresh token, disabling the user or deleting the app remove the grant.
+  - **App off** pauses it (tokens refused, grants kept). A new secret keeps tokens working. A password change doesn't end grants, like API keys.
+  - **Token and revoke endpoints** use the RFC error shape, forms only (URL parameters are ignored), no session and no CSRF header, 300/min per IP and 600/min per authenticated app. Expired access tokens are not logged; other refused ones are `auth/oauth_failed` (at most 5 per IP and minute, reuse always).
+  - App logos: `imaging` like the personal logo, `data/oauth-logos/`, limit `uploads.max_logo_kb`.
+- **Embeds:**
+  - **Embeds, code:** `internal/embeds` is the closed registry (no dependencies; matching, framed address, CSP sources), `internal/embedproviders` the switches (table `embed_providers`, only providers switched by hand; cached `Set{Enabled, FrameSrc}`). The client has the same rules in `features/embeds/providers.ts`; both test suites read `internal/embeds/testdata/urls.json`. A new or changed rule goes into both sides and that file.
+  - **Matching:** one strict regular expression splits the address, the same in Go and TS (no URL parser: they disagree on odd input); https only, exact hosts, no user or port. The framed address is built only from parts that passed a pattern. Figma branch addresses are refused (no documented embed).
+  - **CSP sources:** Google's three providers share a host, so their sources carry a path (`https://docs.google.com/document/`). Figma needs `www.figma.com` too, because `embed.figma.com` redirects there.
+  - **No frame in HTML:** the renderer emits an inert `figure.embed`, DOMPurify keeps refusing `<iframe>`, and only `EmbedHost` (`features/embeds/host.ts`) creates frames, after matching the address again. Frame attributes are fixed (`frameAttributes`): `sandbox="allow-scripts allow-same-origin allow-popups"`, `allow="fullscreen"`, `referrerpolicy` `no-referrer`, for YouTube and Vimeo `strict-origin`.
+  - **Preview content:** `Preview` writes its HTML with `setContent`, not `dangerouslySetInnerHTML`: blocks with a loaded frame stay in place (a moved frame reloads), everything else is replaced. In the editor preview autoload waits until an address stood still for 1 s.
+  - **Admin API:** `PATCH /api/v1/admin/embeds/{id} {enabled}` switches, `DELETE` resets to `.env`.
+  - **After a switch** an open page keeps its CSP: the client reads the refusal from `securitypolicyviolation` and offers a reload.
+  - **Tight lists:** an address in a list without empty lines stays a link (no paragraph there). Without `RenderEnv.embeds` (exports) every embed is a link.
+  - **Chunks:** the matching rules are part of the preview's chunks; the embed dialog takes them from `loadPreview()`, so the public page loads no extra chunk.
+  - **Fixtures of the backend** are read in `frontend/build/*.test.ts` with `readFileSync`: an import from `src/` breaks the image build, which type-checks the frontend without the backend.
+- **Plugins:** only a documented pattern (DOCUMENTATION.md → Plugins, with a tested example); there is no plugin API of its own. The guide in API docs links to that heading, so keep its name.
 
 ## Architecture rules
 

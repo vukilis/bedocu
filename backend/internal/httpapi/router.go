@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/vukilis/bedocu/internal/apikeys"
 	"github.com/vukilis/bedocu/internal/attachments"
 	"github.com/vukilis/bedocu/internal/audit"
 	"github.com/vukilis/bedocu/internal/auth"
@@ -15,6 +16,7 @@ import (
 	"github.com/vukilis/bedocu/internal/config"
 	"github.com/vukilis/bedocu/internal/db"
 	"github.com/vukilis/bedocu/internal/diskusage"
+	"github.com/vukilis/bedocu/internal/embedproviders"
 	"github.com/vukilis/bedocu/internal/emojis"
 	"github.com/vukilis/bedocu/internal/events"
 	"github.com/vukilis/bedocu/internal/insights"
@@ -23,6 +25,7 @@ import (
 	"github.com/vukilis/bedocu/internal/mail"
 	"github.com/vukilis/bedocu/internal/notes"
 	"github.com/vukilis/bedocu/internal/notify"
+	"github.com/vukilis/bedocu/internal/oauthapps"
 	"github.com/vukilis/bedocu/internal/passkeys"
 	"github.com/vukilis/bedocu/internal/prefs"
 	"github.com/vukilis/bedocu/internal/present"
@@ -32,6 +35,7 @@ import (
 	"github.com/vukilis/bedocu/internal/ssoproviders"
 	"github.com/vukilis/bedocu/internal/totp"
 	"github.com/vukilis/bedocu/internal/users"
+	"github.com/vukilis/bedocu/internal/webhooks"
 )
 
 // Deps carries everything handlers need. It is built in cmd/bedocu (serve.go).
@@ -104,6 +108,15 @@ type Deps struct {
 	// checks and /api/v1/admin/blacklist off (content checks are wired into
 	// Notes separately).
 	Blacklist *blacklist.Service
+	// APIKeys holds the users' API keys (Bearer authentication); nil turns
+	// them off: only cookie sessions work.
+	APIKeys *apikeys.Service
+	// OAuthApps makes bedocu an OAuth 2.0 provider: registered apps, their
+	// users' grants and tokens; nil turns it off.
+	OAuthApps *oauthapps.Service
+	// Webhooks sends events to URLs that users and admins register; nil
+	// turns /me/webhooks and /admin/webhooks off.
+	Webhooks *webhooks.Service
 	// DiskUsage measures notes/, data/ and the database (cached); nil
 	// leaves storage out of the admin dashboard and project sizes at 0.
 	DiskUsage *diskusage.Service
@@ -117,6 +130,9 @@ type Deps struct {
 	// Present holds live presentation sessions; nil (or nil Notes, RBAC)
 	// disables /api/v1/documents/{id}/presentation.
 	Present *present.Manager
+	// Embeds says which embed providers are on (CSP frame-src, client
+	// config, public shares); nil = none, and no /api/v1/admin/embeds.
+	Embeds *embedproviders.Service
 }
 
 // NewRouter returns the application's root handler.
@@ -126,6 +142,7 @@ type Deps struct {
 //   - /api/v1/...            JSON API; unknown API routes get a JSON 404, never the SPA
 //   - /api/v1/public/, /s/   public share API (no session, rate-limited) and its SPA page
 //   - /api/v1/branding       public branding (no session, rate-limited)
+//   - /.well-known/oauth-authorization-server  OAuth provider metadata
 //   - everything else        SPA (static files, fallback to index.html)
 //
 // Every response carries the security headers from securityHeaders (CSP,
@@ -135,8 +152,10 @@ type Deps struct {
 // Register new API routes through the route registry (routes.go) with
 // method + path patterns, resource and access, e.g.
 // api.handleFunc("GET /api/v1/projects", ResProjects, Read, ...), from a
-// registerXxxRoutes(api, d) function in the feature's own file. Routes on
-// `api` get the CSRF guard (mutating methods) and require a session; use
+// registerXxxRoutes(api, d) function in the feature's own file. A route an
+// API key can use needs a doc(...) (routedoc.go). Routes on
+// `api` get the CSRF guard (mutating methods) and require a session or an
+// API key with the route's scope (bearer.go); use
 // auth.UserFromContext in handlers (Admin access wraps auth.RequireAdmin).
 // Only routes that must work without a session (login, logout, public share
 // API) go on `root`.
@@ -174,6 +193,16 @@ func buildRouter(d Deps) (http.Handler, *routeTable) {
 	if d.Auth != nil {
 		registerAuthRoutes(root, api, d)
 		registerAdminAuthRoutes(api, d)
+		if d.APIKeys != nil {
+			registerAPIKeyRoutes(api, d)
+		}
+		if d.OAuthApps != nil {
+			registerOAuthRoutes(root, api, d)
+			registerOAuthAppRoutes(api, d)
+		}
+	}
+	if d.Auth != nil && d.RBAC != nil && d.Webhooks != nil {
+		registerWebhookRoutes(api, d)
 	}
 	if d.Prefs != nil {
 		registerPrefsRoutes(api, d)
@@ -222,6 +251,8 @@ func buildRouter(d Deps) (http.Handler, *routeTable) {
 	// Unauthenticated: the name, colours and version of the login and
 	// public share pages.
 	registerBrandingRoutes(root, d)
+	// Also public: the description of the API, generated from the routes.
+	registerOpenAPIRoutes(root, d)
 	registerAboutRoutes(api, d)
 	if d.Users != nil && d.Roles != nil && d.Notes != nil && d.RBAC != nil {
 		registerAdminRoutes(api, d)
@@ -229,6 +260,9 @@ func buildRouter(d Deps) (http.Handler, *routeTable) {
 	}
 	if d.Blacklist != nil {
 		registerAdminBlacklistRoutes(api, d)
+	}
+	if d.Embeds != nil {
+		registerAdminEmbedRoutes(api, d)
 	}
 	if d.Config != nil && d.Config.Server.Pprof && d.Auth != nil {
 		registerPprofRoutes(api)
@@ -254,7 +288,7 @@ func buildRouter(d Deps) (http.Handler, *routeTable) {
 	mux.Handle("/api/", protectAPI(apiMux, d))
 
 	mux.Handle("/", spa)
-	return securityHeaders(mux), root
+	return securityHeaders(mux, d.Embeds), root
 }
 
 // pinger checks that the database answers (*db.DB).

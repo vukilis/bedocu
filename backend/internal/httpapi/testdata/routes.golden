@@ -18,6 +18,9 @@ DELETE /api/v1/admin/blacklist/rules/{id} admin admin
 PATCH /api/v1/admin/blacklist/rules/{id} admin admin
 POST /api/v1/admin/blacklist/test admin admin
 * /api/v1/admin/debug/pprof/ admin admin
+GET /api/v1/admin/embeds admin admin
+DELETE /api/v1/admin/embeds/{id} admin admin
+PATCH /api/v1/admin/embeds/{id} admin admin
 GET /api/v1/admin/emojis admin admin
 POST /api/v1/admin/emojis admin admin
 POST /api/v1/admin/emojis/import admin admin
@@ -32,6 +35,15 @@ DELETE /api/v1/admin/groups/{id}/members/{user_id} admin admin
 PUT /api/v1/admin/groups/{id}/members/{user_id} admin admin
 GET /api/v1/admin/logs admin admin
 GET /api/v1/admin/logs/export admin admin
+GET /api/v1/admin/oauth-apps admin admin
+POST /api/v1/admin/oauth-apps admin admin
+DELETE /api/v1/admin/oauth-apps/{id} admin admin
+PATCH /api/v1/admin/oauth-apps/{id} admin admin
+GET /api/v1/admin/oauth-apps/{id}/grants admin admin
+DELETE /api/v1/admin/oauth-apps/{id}/grants/{grant_id} admin admin
+DELETE /api/v1/admin/oauth-apps/{id}/logo admin admin
+POST /api/v1/admin/oauth-apps/{id}/logo admin admin
+POST /api/v1/admin/oauth-apps/{id}/rotate-secret admin admin
 GET /api/v1/admin/projects admin admin
 PUT /api/v1/admin/projects/{id}/owner admin admin
 GET /api/v1/admin/roles admin admin
@@ -51,17 +63,28 @@ POST /api/v1/admin/users/bulk admin admin session
 DELETE /api/v1/admin/users/{id} admin admin
 GET /api/v1/admin/users/{id} admin admin
 PATCH /api/v1/admin/users/{id} admin admin
+GET /api/v1/admin/users/{id}/api-keys admin admin
+DELETE /api/v1/admin/users/{id}/api-keys/{key_id} admin admin
 GET /api/v1/admin/users/{id}/delete-preview admin admin
 GET /api/v1/admin/users/{id}/detail admin admin
 POST /api/v1/admin/users/{id}/disable admin admin
 POST /api/v1/admin/users/{id}/enable admin admin
 POST /api/v1/admin/users/{id}/invite admin admin
+GET /api/v1/admin/users/{id}/oauth-grants admin admin
 POST /api/v1/admin/users/{id}/password admin admin session
 PUT /api/v1/admin/users/{id}/roles admin admin
 DELETE /api/v1/admin/users/{id}/sessions admin admin session
 GET /api/v1/admin/users/{id}/sessions admin admin session
 DELETE /api/v1/admin/users/{id}/sessions/{sid} admin admin
 DELETE /api/v1/admin/users/{id}/totp admin admin
+GET /api/v1/admin/webhooks admin admin
+POST /api/v1/admin/webhooks admin admin
+DELETE /api/v1/admin/webhooks/{id} admin admin
+PATCH /api/v1/admin/webhooks/{id} admin admin
+GET /api/v1/admin/webhooks/{id}/deliveries admin admin
+POST /api/v1/admin/webhooks/{id}/deliveries/{delivery_id}/redeliver admin admin
+POST /api/v1/admin/webhooks/{id}/rotate-secret admin admin
+POST /api/v1/admin/webhooks/{id}/test admin admin
 GET /api/v1/archive archive read
 DELETE /api/v1/archive/{id} archive write
 POST /api/v1/archive/{id}/restore archive write
@@ -140,10 +163,14 @@ GET /api/v1/events events read session
 DELETE /api/v1/me me self session
 GET /api/v1/me me self
 PATCH /api/v1/me me self
+GET /api/v1/me/api-keys me self session
+POST /api/v1/me/api-keys me self session
+DELETE /api/v1/me/api-keys/{id} me self session
+PATCH /api/v1/me/api-keys/{id} me self session
 DELETE /api/v1/me/avatar me self
 POST /api/v1/me/avatar me self
-GET /api/v1/me/backup me self
-POST /api/v1/me/backup/import me self
+GET /api/v1/me/backup me self +documents:read
+POST /api/v1/me/backup/import me self +documents:write
 POST /api/v1/me/email/verify me self session
 POST /api/v1/me/email/verify/confirm me self session
 GET /api/v1/me/identities me self session
@@ -158,6 +185,8 @@ POST /api/v1/me/notifications/read notifications self
 POST /api/v1/me/notifications/seen notifications self
 GET /api/v1/me/notifications/unread notifications self
 DELETE /api/v1/me/notifications/{id} notifications self
+GET /api/v1/me/oauth-grants me self session
+DELETE /api/v1/me/oauth-grants/{id} me self session
 GET /api/v1/me/passkeys me self session
 POST /api/v1/me/passkeys/register/finish me self session
 POST /api/v1/me/passkeys/register/start me self session
@@ -175,6 +204,20 @@ POST /api/v1/me/totp/disable me self session
 POST /api/v1/me/totp/enable me self session
 POST /api/v1/me/totp/recovery-codes me self session
 POST /api/v1/me/totp/setup me self session
+GET /api/v1/me/webhooks me self session
+POST /api/v1/me/webhooks me self session
+DELETE /api/v1/me/webhooks/{id} me self session
+PATCH /api/v1/me/webhooks/{id} me self session
+GET /api/v1/me/webhooks/{id}/deliveries me self session
+POST /api/v1/me/webhooks/{id}/deliveries/{delivery_id}/redeliver me self session
+POST /api/v1/me/webhooks/{id}/rotate-secret me self session
+POST /api/v1/me/webhooks/{id}/test me self session
+GET /api/v1/oauth/apps/{id}/logo auth read session
+GET /api/v1/oauth/authorize auth self session
+POST /api/v1/oauth/authorize auth self session
+POST /api/v1/oauth/revoke auth public
+POST /api/v1/oauth/token auth public
+GET /api/v1/openapi.json meta public
 GET /api/v1/projects projects read
 POST /api/v1/projects projects write
 DELETE /api/v1/projects/{id} projects write

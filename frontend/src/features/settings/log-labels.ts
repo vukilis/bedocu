@@ -15,6 +15,10 @@ const LABELS: Record<string, string> = {
   "auth/reset_admin_create": "Admin created from the command line",
   "auth/signup_blocked": "Sign-up blocked by the blacklist",
   "auth/sso_group_sync": "Groups synced from an SSO provider",
+  "auth/api_key_failed": "Refused an API key",
+  "auth/oauth_grant": "Allowed an app",
+  "auth/oauth_deny": "Refused an app",
+  "auth/oauth_failed": "Refused an app's request",
   "auth/invite_accept": "Accepted an invite and set a password",
   "document/create": "Created a document",
   "document/update": "Saved a document",
@@ -61,6 +65,25 @@ const LABELS: Record<string, string> = {
   "settings/passkey_add": "Added a passkey",
   "settings/passkey_rename": "Renamed a passkey",
   "settings/passkey_delete": "Deleted a passkey",
+  "settings/api_key_create": "Created an API key",
+  "settings/api_key_rename": "Renamed an API key",
+  "settings/api_key_revoke": "Revoked an API key",
+  "settings/oauth_grant_revoke": "Revoked an app's access",
+  // Webhooks (v9.0.0).
+  "settings/webhook_create": "Created a webhook",
+  "settings/webhook_update": "Changed a webhook",
+  "settings/webhook_delete": "Deleted a webhook",
+  "settings/webhook_test": "Tested a webhook",
+  "settings/webhook_secret_rotate": "Replaced a webhook's signing secret",
+  "settings/webhook_redeliver": "Sent a webhook delivery again",
+  "settings/webhook_auto_disable": "A webhook was switched off",
+  "admin/webhook_create": "Created an instance-wide webhook",
+  "admin/webhook_update": "Changed an instance-wide webhook",
+  "admin/webhook_delete": "Deleted an instance-wide webhook",
+  "admin/webhook_test": "Tested an instance-wide webhook",
+  "admin/webhook_secret_rotate": "Replaced an instance-wide webhook's signing secret",
+  "admin/webhook_redeliver": "Sent an instance-wide webhook delivery again",
+  "admin/webhook_auto_disable": "An instance-wide webhook was switched off",
   "session/revoke": "Signed out a session",
   "session/revoke_others": "Signed out all other sessions",
   "attachment/upload": "Uploaded an attachment",
@@ -73,6 +96,13 @@ const LABELS: Record<string, string> = {
   "admin/user_invite": "Sent an invite",
   "admin/user_email_verify": "Changed a user's email verification",
   "admin/user_delete": "Deleted a user",
+  "admin/embed_update": "Switched an embed provider",
+  "admin/user_api_key_revoke": "Revoked a user's API key",
+  "admin/oauth_app_create": "Registered an application",
+  "admin/oauth_app_update": "Changed an application",
+  "admin/oauth_app_delete": "Deleted an application",
+  "admin/oauth_app_secret_rotate": "Replaced an application's client secret",
+  "admin/oauth_grant_revoke": "Revoked an app's access to a user",
   "admin/session_revoke": "Revoked a user's session",
   "admin/sessions_revoke_all": "Revoked all sessions of a user",
   "admin/role_create": "Created a role",
@@ -162,6 +192,15 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
     if (typeof m.error === "string") parts.push(m.error);
     return parts.join(" · ");
   }
+
+  if (e.category === "admin" && e.action === "embed_update") {
+    // YouTube · turned on · reset to .env
+    if (str(m.provider)) parts.push(str(m.provider) ?? "");
+    parts.push(m.enabled === true ? "turned on" : "turned off");
+    if (m.reset === true) parts.push("reset to .env");
+    return parts.join(" · ");
+  }
+  if (e.action.startsWith("webhook_")) return webhookDetails(m, renamed, parts);
 
   const isCollection = e.category === "project" && e.action.startsWith("collection_");
   // Project and collection names; older entries and some actions carry only ids.
@@ -274,6 +313,39 @@ export function logDetails(e: Pick<LogEntry, "category" | "action" | "meta">): s
   }
   if (typeof m.size_bytes === "number") parts.push(formatBytes(m.size_bytes));
   if (typeof m.error === "string") parts.push(m.error);
+  // The key itself, or the key a request was made with.
+  if (str(m.prefix)) parts.push(`key bdk_${str(m.prefix)}…`);
+  if (m.via === "api_key" && str(m.via_key)) parts.push(`with API key bdk_${str(m.via_key)}…`);
+  // OAuth apps: the app an entry is about, or the one that made the request.
+  if (str(m.app)) parts.push(`app “${str(m.app)}”`);
+  if (e.action === "oauth_app_update" && typeof m.enabled === "boolean") {
+    parts.push(m.enabled ? "turned on" : "turned off");
+  }
+  if (m.via === "oauth" && str(m.via_key)) parts.push(`with app “${str(m.via_key)}”`);
+  return parts.join(" · ");
+}
+
+/** “CI” · hooks.example.com · url, enabled · switched off. */
+function webhookDetails(
+  m: LogEntry["meta"],
+  renamed: (oldKey: string, newKey: string) => boolean,
+  parts: string[],
+): string {
+  if (!renamed("old_name", "name") && str(m.name)) parts.push(`“${str(m.name)}”`);
+  if (str(m.host))
+    parts.push(str(m.old_host) ? `${str(m.old_host)} → ${str(m.host)}` : `${str(m.host)}`);
+  // "name", "enabled" and the host are told by their new values.
+  const changed = (str(m.changed) ?? "")
+    .split(", ")
+    .filter((f) => f !== "" && f !== "name" && f !== "enabled");
+  if (changed.length > 0) parts.push(`changed ${changed.join(", ").replaceAll("_", " ")}`);
+  if (typeof m.enabled === "boolean") parts.push(m.enabled ? "switched on" : "switched off");
+  if (str(m.project)) parts.push(`only “${str(m.project)}”`);
+  if (typeof m.ok === "boolean") parts.push(m.ok ? "delivered" : "failed");
+  if (str(m.status_code)) parts.push(`HTTP ${str(m.status_code)}`);
+  if (str(m.event)) parts.push(`${str(m.event)}`);
+  if (m.reason === "failures") parts.push("too many failed deliveries in a row");
+  if (m.reason === "gone") parts.push("the receiver answered 410 Gone");
   return parts.join(" · ");
 }
 

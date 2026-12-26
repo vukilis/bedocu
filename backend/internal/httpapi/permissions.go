@@ -20,18 +20,36 @@ import (
 // (admin_roles.go).
 
 func registerPermissionRoutes(api *routeTable, d Deps) {
-	api.handleFunc("GET /api/v1/projects/{id}/permissions", ResProjects, Read, handleGetProjectPermissions(d))
-	api.handleFunc("PUT /api/v1/projects/{id}/permissions/{role_id}", ResProjects, Write, handleSetProjectPermission(d))
-	api.handleFunc("DELETE /api/v1/projects/{id}/permissions/{role_id}", ResProjects, Write, handleDeleteProjectPermission(d))
-	api.handleFunc("GET /api/v1/collections/{id}/permissions", ResCollections, Read, handleGetCollectionPermissions(d))
-	api.handleFunc("PUT /api/v1/collections/{id}/permissions/{role_id}", ResCollections, Write, handleSetCollectionPermission(d))
-	api.handleFunc("DELETE /api/v1/collections/{id}/permissions/{role_id}", ResCollections, Write, handleDeleteCollectionPermission(d))
+	api.handleFunc("GET /api/v1/projects/{id}/permissions", ResProjects, Read, handleGetProjectPermissions(d),
+		doc("List who has access to a project", returns(ProjectPermissionsResponse{}), detail("Needs manage access.")))
+	api.handleFunc("PUT /api/v1/projects/{id}/permissions/{role_id}", ResProjects, Write, handleSetProjectPermission(d),
+		doc("Give a role access to a project", takes(RoleAccessRequest{}), returns(ProjectPermissionsResponse{}), fails(CodeBuiltinRole),
+			detail("Also changes the access it has. The admin role can't be given: admins have access to everything. Needs manage access.")))
+	api.handleFunc("DELETE /api/v1/projects/{id}/permissions/{role_id}", ResProjects, Write, handleDeleteProjectPermission(d),
+		doc("Remove a role's access to a project", returns(ProjectPermissionsResponse{}),
+			detail("Its access to the project's collections goes too. Needs manage access.")))
+	api.handleFunc("GET /api/v1/collections/{id}/permissions", ResCollections, Read, handleGetCollectionPermissions(d),
+		doc("List who has access to a collection", returns(CollectionPermissionsResponse{}), detail("Needs manage access.")))
+	api.handleFunc("PUT /api/v1/collections/{id}/permissions/{role_id}", ResCollections, Write, handleSetCollectionPermission(d),
+		doc("Override a role's access in a collection", takes(RoleAccessRequest{}), returns(CollectionPermissionsResponse{}), fails(CodeRoleNotBound, CodeBuiltinRole),
+			detail("The role must have access to the project. Needs manage access.")))
+	api.handleFunc("DELETE /api/v1/collections/{id}/permissions/{role_id}", ResCollections, Write, handleDeleteCollectionPermission(d),
+		doc("Drop a role's override in a collection", returns(CollectionPermissionsResponse{}),
+			detail("Its access to the project applies again. Needs manage access.")))
 	for _, k := range []rbac.Subject{rbac.SubjectUser, rbac.SubjectGroup} {
 		seg := string(k) + "s/{subject_id}"
-		api.handleFunc("PUT /api/v1/projects/{id}/permissions/"+seg, ResProjects, Write, handleSetProjectACL(d, k))
-		api.handleFunc("DELETE /api/v1/projects/{id}/permissions/"+seg, ResProjects, Write, handleDeleteProjectACL(d, k))
-		api.handleFunc("PUT /api/v1/collections/{id}/permissions/"+seg, ResCollections, Write, handleSetCollectionACL(d, k))
-		api.handleFunc("DELETE /api/v1/collections/{id}/permissions/"+seg, ResCollections, Write, handleDeleteCollectionACL(d, k))
+		api.handleFunc("PUT /api/v1/projects/{id}/permissions/"+seg, ResProjects, Write, handleSetProjectACL(d, k),
+			doc("Give a "+string(k)+" access to a project", takes(AccessRequest{}), returns(ProjectPermissionsResponse{}),
+				detail("Also changes the access it has. Needs manage access.")))
+		api.handleFunc("DELETE /api/v1/projects/{id}/permissions/"+seg, ResProjects, Write, handleDeleteProjectACL(d, k),
+			doc("Remove a "+string(k)+"'s access to a project", returns(ProjectPermissionsResponse{}),
+				detail("Its access to the project's collections goes too. Needs manage access.")))
+		api.handleFunc("PUT /api/v1/collections/{id}/permissions/"+seg, ResCollections, Write, handleSetCollectionACL(d, k),
+			doc("Override a "+string(k)+"'s access in a collection", takes(AccessRequest{}), returns(CollectionPermissionsResponse{}), fails(CodeSubjectNotBound),
+				detail("The "+string(k)+" must have its own access to the project. Needs manage access.")))
+		api.handleFunc("DELETE /api/v1/collections/{id}/permissions/"+seg, ResCollections, Write, handleDeleteCollectionACL(d, k),
+			doc("Drop a "+string(k)+"'s override in a collection", returns(CollectionPermissionsResponse{}),
+				detail("Its access to the project applies again. Needs manage access.")))
 	}
 	registerGroupRoutes(api, d)
 }
@@ -40,7 +58,7 @@ func registerPermissionRoutes(api *routeTable, d Deps) {
 type RoleAccess struct {
 	RoleID   int64  `json:"role_id"`
 	RoleName string `json:"role_name"`
-	Access   string `json:"access"`
+	Access   string `json:"access" enum:"$role_access"`
 }
 
 // RoleOption is a role the panel offers.
@@ -55,7 +73,7 @@ type UserAccess struct {
 	UserID      int64  `json:"user_id"`
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
-	Access      string `json:"access"`
+	Access      string `json:"access" enum:"$access"`
 }
 
 // GroupAccess is a group entry ("view" | "read" | "write" | "manage").
@@ -63,33 +81,38 @@ type UserAccess struct {
 type GroupAccess struct {
 	GroupID   int64  `json:"group_id"`
 	GroupName string `json:"group_name"`
-	Access    string `json:"access"`
+	Access    string `json:"access" enum:"$access"`
 }
 
 // ProjectPermissionsResponse is the answer of the project permission routes.
 // Keep in sync with frontend/src/lib/api/types.ts.
 type ProjectPermissionsResponse struct {
-	Bindings []RoleAccess  `json:"bindings"` // by role name
-	Roles    []RoleOption  `json:"roles"`    // roles that may be bound, by name
-	Users    []UserAccess  `json:"users"`    // user entries, by username
-	Groups   []GroupAccess `json:"groups"`   // group entries, by name
+	Bindings []RoleAccess  `json:"bindings" doc:"Roles with access"`
+	Roles    []RoleOption  `json:"roles" doc:"Roles that can get access"`
+	Users    []UserAccess  `json:"users" doc:"Users with their own access"`
+	Groups   []GroupAccess `json:"groups" doc:"Groups with access"`
 }
 
 // CollectionPermissionsResponse is the answer of the collection permission
 // routes. Keep in sync with frontend/src/lib/api/types.ts.
 type CollectionPermissionsResponse struct {
-	Inherited       []RoleAccess  `json:"inherited"` // the project's bindings
-	Overrides       []RoleAccess  `json:"overrides"`
-	Roles           []RoleOption  `json:"roles"`            // roles bound to the project
-	InheritedUsers  []UserAccess  `json:"inherited_users"`  // the project's user entries
-	InheritedGroups []GroupAccess `json:"inherited_groups"` // the project's group entries
-	OverrideUsers   []UserAccess  `json:"override_users"`
-	OverrideGroups  []GroupAccess `json:"override_groups"`
+	Inherited       []RoleAccess  `json:"inherited" doc:"Access of roles to the project"`
+	Overrides       []RoleAccess  `json:"overrides" doc:"Roles whose access differs here"`
+	Roles           []RoleOption  `json:"roles" doc:"Roles that can be overridden"`
+	InheritedUsers  []UserAccess  `json:"inherited_users" doc:"Access of users to the project"`
+	InheritedGroups []GroupAccess `json:"inherited_groups" doc:"Access of groups to the project"`
+	OverrideUsers   []UserAccess  `json:"override_users" doc:"Users whose access differs here"`
+	OverrideGroups  []GroupAccess `json:"override_groups" doc:"Groups whose access differs here"`
 }
 
-// AccessRequest is the body of the permission PUT routes.
+// RoleAccessRequest is the body of the permission PUT routes of a role.
+type RoleAccessRequest struct {
+	Access string `json:"access" enum:"$role_access" api:"required"`
+}
+
+// AccessRequest is the body of the permission PUT routes of a user or group.
 type AccessRequest struct {
-	Access string `json:"access"`
+	Access string `json:"access" enum:"$access" api:"required"`
 }
 
 func roleAccess(in []rbac.RoleLevel) []RoleAccess {
@@ -137,7 +160,7 @@ func roleIDParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
 // parseAccess decodes {"access": ...} of a role route (view | read |
 // write); ok=false means a 400 was written.
 func parseAccess(w http.ResponseWriter, r *http.Request) (rbac.Level, bool) {
-	var req AccessRequest
+	var req RoleAccessRequest
 	if !decodeJSON(w, r, 1<<10, &req) {
 		return "", false
 	}

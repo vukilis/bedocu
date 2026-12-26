@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { editorTextSize, noteFont } from "@/features/documents/reading";
+import { useEmbeds } from "@/features/embeds/use-embeds";
 import { conflictCurrent } from "@/lib/api/documents";
 import { useEmojiMap } from "@/lib/api/emojis";
 import { apiErrorMessage } from "@/lib/api/errors";
@@ -187,6 +188,7 @@ function VersionDialog({
   const full = useVersion(doc.id, version?.id ?? null);
   const restore = useRestoreVersion();
   const emojis = useEmojiMap();
+  const embeds = useEmbeds();
 
   function doRestore() {
     if (!version) return;
@@ -259,6 +261,7 @@ function VersionDialog({
                   dir={doc.dir}
                   docType={full.data.type ?? doc.type}
                   emojis={emojis}
+                  embeds={embeds}
                   syntaxTheme={syntaxTheme}
                   fontSize={prefs?.note_text_size ?? 16}
                   font={noteFont(prefs?.note_font)}

@@ -87,6 +87,7 @@ type Config struct {
 	Sharing  Sharing  `yaml:"sharing"`
 	Search   Search   `yaml:"search"`
 	Uploads  Uploads  `yaml:"uploads"`
+	Embeds   Embeds   `yaml:"embeds"`
 	Logs     Logs     `yaml:"logs"`
 	Defaults Defaults `yaml:"defaults"`
 	Database Database `yaml:"database"`
@@ -95,6 +96,8 @@ type Config struct {
 	Auth Auth `yaml:"-"`
 	// Mail is the outgoing SMTP server (env only).
 	Mail Mail `yaml:"-"`
+	// Webhooks is what webhooks may send to (env only).
+	Webhooks Webhooks `yaml:"-"`
 	// Admin holds the bootstrap admin credentials (env only). They are used
 	// only when the users table is empty.
 	Admin Admin `yaml:"-"`
@@ -158,6 +161,13 @@ type Uploads struct {
 	AllowedTypes []string `yaml:"allowed_types"` // MIME types accepted for attachments
 }
 
+// Embeds holds the embed providers (v9.0.0).
+type Embeds struct {
+	// Providers are the ids of internal/embeds that are on (BEDOCU_EMBEDS).
+	// An admin's switch in Admin → Integrations wins over it.
+	Providers []string `yaml:"providers"`
+}
+
 // Logs holds audit log settings.
 type Logs struct {
 	RetentionDays int `yaml:"retention_days"` // BEDOCU_LOG_RETENTION_DAYS
@@ -201,6 +211,8 @@ type Defaults struct {
 	SidebarTemplates bool `yaml:"sidebar_templates"`
 	// SidebarDensity: how tall the sidebar's rows are (normal|compact).
 	SidebarDensity string `yaml:"sidebar_density"`
+	// EmbedsAutoload: embeds load when scrolled into view, without a click.
+	EmbedsAutoload bool `yaml:"embeds_autoload"`
 	// ColorTheme: the colour palette (see ColorThemes).
 	ColorTheme string `yaml:"color_theme"`
 	// StartView: what / opens (see ValidStartView).
@@ -291,6 +303,14 @@ type Auth struct {
 	// SSO are the providers declared in env (BEDOCU_SSO_PROVIDERS), in list
 	// order; startup syncs them into auth_providers.
 	SSO []SSOProvider
+}
+
+// Webhooks holds the security settings of webhooks (env only, v9.0.0).
+type Webhooks struct {
+	// AllowPrivate lets webhooks use http:// and reach private addresses
+	// (BEDOCU_WEBHOOK_ALLOW_PRIVATE). Off by default: any user could then
+	// make the server call services inside its network.
+	AllowPrivate bool
 }
 
 // Admin holds the bootstrap admin (env only).
@@ -459,7 +479,10 @@ func (u Uploads) MaxEmojiBytes() int64 { return int64(u.MaxEmojiKB) << 10 }
 // BrandingDir is where the personal logos are stored.
 func (c *Config) BrandingDir() string { return filepath.Join(c.Paths.Data, "branding") }
 
-// MaxLogoBytes is the personal logo upload limit in bytes.
+// OAuthLogosDir is where the logos of OAuth apps are stored.
+func (c *Config) OAuthLogosDir() string { return filepath.Join(c.Paths.Data, "oauth-logos") }
+
+// MaxLogoBytes is the logo upload limit in bytes (personal and OAuth app logos).
 func (u Uploads) MaxLogoBytes() int64 { return int64(u.MaxLogoKB) << 10 }
 
 // ValidColor reports whether v is an accent colour: #rrggbb in lowercase.

@@ -30,6 +30,25 @@ function replace(s: TextState, from: number, to: number, insert: string): string
   return s.text.slice(0, from) + insert + s.text.slice(to);
 }
 
+/**
+ * Inserts block as a paragraph of its own at the line of the selection's end:
+ * in place of an empty line, else below it, with empty lines around. The
+ * caret ends after it.
+ */
+export function insertParagraph(s: TextState, block: string): TextState {
+  const eol = s.text.indexOf("\n", s.end);
+  const to = eol < 0 ? s.text.length : eol;
+  const line = s.text.lastIndexOf("\n", s.end - 1) + 1;
+  const from = s.text.slice(line, to).trim() === "" ? line : to;
+  const before = s.text.slice(0, from).replace(/[^\S\n]+$/, "");
+  const after = s.text.slice(to);
+  const gap = (n: number) => "\n".repeat(Math.max(0, n));
+  const lead = before.trim() === "" ? "" : gap(2 - (/\n*$/.exec(before)?.[0].length ?? 0));
+  const trail = after.trim() === "" ? "" : gap(2 - (/^\n*/.exec(after)?.[0].length ?? 0));
+  const end = before.length + lead.length + block.length;
+  return { text: before + lead + block + trail + after, start: end, end };
+}
+
 /** Wraps the selection in before/after, or unwraps it if it is already wrapped. */
 export function wrap(s: TextState, before: string, after: string, placeholder: string): TextState {
   const sel = s.text.slice(s.start, s.end);

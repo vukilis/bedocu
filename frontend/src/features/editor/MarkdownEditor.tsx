@@ -7,7 +7,7 @@ import type { TagCount } from "@/lib/api/types";
 import { parseCombo, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
 import { useShortcuts } from "@/lib/use-shortcuts";
 import { emojiQueryAt, emojiSuggestions } from "./emoji";
-import { applyFormat, type FormatAction } from "./format";
+import { applyFormat, type FormatAction, insertParagraph, type TextState } from "./format";
 import { appendBlock, isInlineUpload } from "./links";
 import { type MentionSuggestion, mentionQueryAt } from "./mentions";
 import { ensureMonacoTheme, monaco } from "./monaco";
@@ -20,6 +20,8 @@ type CodeEditor = monaco.editor.IStandaloneCodeEditor;
 export interface EditorHandle {
   format(action: FormatAction): void;
   focus(): void;
+  /** Inserts a paragraph of its own at the caret (embeds). */
+  insertParagraph(block: string): void;
   /** Uploads files (toolbar button): images at the caret, other files at the end. */
   upload(files: File[]): void;
   /** Scrolls to a source position (synced scroll from the preview); fires no onScrollSync. */
@@ -95,15 +97,16 @@ function keybindings(combo: string): number[] {
   ];
 }
 
-/** Applies a formatting action as one undoable edit (only the changed span is replaced). */
-function format(ed: CodeEditor, action: FormatAction) {
+/** Applies a formatting action (or another change) as one undoable edit (only the changed span is replaced). */
+function format(ed: CodeEditor, action: FormatAction | ((s: TextState) => TextState)) {
   const model = ed.getModel();
   const sel = ed.getSelection();
   if (!model || !sel || ed.getOption(monaco.editor.EditorOption.readOnly)) return;
   const text = model.getValue();
   const a = model.getOffsetAt(sel.getStartPosition());
   const b = model.getOffsetAt(sel.getEndPosition());
-  const next = applyFormat({ text, start: a, end: b }, action);
+  const state = { text, start: a, end: b };
+  const next = typeof action === "function" ? action(state) : applyFormat(state, action);
 
   // Common prefix/suffix → a single minimal replacement.
   let p = 0;
@@ -435,6 +438,9 @@ export default function MarkdownEditor({
   useImperativeHandle(handleRef, () => ({
     format: (action) => {
       if (edRef.current) format(edRef.current, action);
+    },
+    insertParagraph: (block) => {
+      if (edRef.current) format(edRef.current, (s) => insertParagraph(s, block));
     },
     focus: () => edRef.current?.focus(),
     upload: (files) => {

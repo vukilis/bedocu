@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applyFormat, type FormatAction, type TextState, toggleLinePrefix } from "./format";
+import {
+  applyFormat,
+  type FormatAction,
+  insertParagraph,
+  type TextState,
+  toggleLinePrefix,
+} from "./format";
 
 /** Builds a state from text with [ and ] marking the selection (or | for a caret). */
 function st(marked: string): TextState {
@@ -53,5 +59,21 @@ describe("toggleLinePrefix", () => {
   it("toggles when every non-empty line has the marker", () => {
     expect(toggleLinePrefix(["- a", "", "- b"], "bullet")).toEqual(["a", "", "b"]);
     expect(toggleLinePrefix(["- a", "b"], "bullet")).toEqual(["- a", "- b"]);
+  });
+});
+
+describe("insertParagraph", () => {
+  it.each([
+    ["|", "URL|"],
+    ["text|", "text\n\nURL|"],
+    ["te|xt\nmore", "text\n\nURL|\n\nmore"],
+    ["text\n|\nmore", "text\n\nURL|\n\nmore"],
+    ["text\n\n|\n\nmore", "text\n\nURL|\n\nmore"],
+    ["text\n  |", "text\n\nURL|"],
+    ["[[a\nb]]\nc\n", "a\nb\n\nURL|\n\nc\n"],
+    ["text|\n", "text\n\nURL|\n"],
+    ["\n|\ntext", "\nURL|\n\ntext"],
+  ])("%j → %j", (input, want) => {
+    expect(show(insertParagraph(st(input), "URL"))).toBe(want);
   });
 });

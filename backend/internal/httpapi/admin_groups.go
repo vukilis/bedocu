@@ -24,7 +24,9 @@ func registerGroupRoutes(api *routeTable, d Deps) {
 	api.handle("GET /api/v1/admin/groups/{id}/members", ResAdmin, Admin, handleAdminListGroupMembers(d))
 	api.handle("PUT /api/v1/admin/groups/{id}/members/{user_id}", ResAdmin, Admin, handleAdminAddGroupMember(d))
 	api.handle("DELETE /api/v1/admin/groups/{id}/members/{user_id}", ResAdmin, Admin, handleAdminRemoveGroupMember(d))
-	api.handleFunc("GET /api/v1/directory", ResMeta, Read, handleDirectory(d))
+	api.handleFunc("GET /api/v1/directory", ResMeta, Read, handleDirectory(d),
+		doc("Find users and groups", returns(DirectoryResponse{}), query("q", "string", "Part of the name"),
+			limited(rbac.MaxDirectoryLimit, rbac.MaxDirectoryLimit), detail("To pick who gets access to something. At most `limit` of each.")))
 }
 
 // GroupResponse is one group. Keep in sync with frontend/src/lib/api/types.ts.

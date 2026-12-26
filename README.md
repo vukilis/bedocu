@@ -43,7 +43,12 @@ on a Raspberry Pi, a NAS or the smallest VPS.
   nothing else is ever exposed.
 - **Share with the outside world.** Publish a read-only link to a single note, with
   an optional expiry date, and revoke it at any time.
-- **Attachments.** Paste or drop images and files straight into the editor.
+- **Attachments and embeds.** Paste or drop images and files straight into the editor,
+  or show a video, design or spreadsheet from another site. Nothing is loaded from
+  there until the reader asks for it.
+- **Connects to your other tools.** API keys, signed webhooks, sign-in for other
+  applications (OAuth 2.0) and an API described in OpenAPI, so your scripts and
+  plugins can read and write notes with exactly the access you give them.
 - **Built for administrators too.** User and role management, an activity log,
   a session overview with device and (optional) location, per-user backup and
   import, and light/dark themes with personal date and time formats.
